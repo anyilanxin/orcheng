@@ -1,0 +1,20 @@
+plugins {
+    id 'orcheng.build-publish'
+}
+
+description = "Jackson Datatype Feel"
+
+configure(jarInfo) {
+    archiveName = "orcheng-connector-jackson-datatype-feel"
+}
+
+
+dependencies {
+    implementation project(':connector:runtime:connector-feel')
+    implementation 'tools.jackson.core:jackson-databind'
+    implementation project(':connector:sdk:core')
+    implementation project(':connector:commons:connector-object-mapper')
+
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testImplementation 'org.assertj:assertj-core'
+}

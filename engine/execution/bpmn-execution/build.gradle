@@ -38,7 +38,7 @@ dependencies {
     implementation project(':engine:actor:actor-scheduling')
     implementation project(':engine:configuration')
     implementation project(':engine:execution:script-execution')
-    implementation project(':engine:bpm-model:model-parse')
+    implementation project(':engine:model:model-parse')
     implementation project(':engine:repository:business-repository')
     implementation project(':engine:repository:kvstore')
     implementation project(':engine:structpack')
@@ -54,7 +54,7 @@ dependencies {
     implementation 'com.fasterxml.jackson.core:jackson-annotations'
 
     testImplementation 'org.openjdk.jmh:jmh-core'
-    testAnnotationProcessor platform(project(':bom:dependency-bom'))
+    testAnnotationProcessor platform(project(':bom:dependency'))
     testAnnotationProcessor 'org.openjdk.jmh:jmh-generator-annprocess'
     // 引擎冻结恢复测试需要直接开真实 RocksDB 仓储（rocksdb/配置模块对 main 不可见）
     testImplementation project(':engine:repository:rocksdb')

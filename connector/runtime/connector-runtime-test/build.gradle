@@ -1,0 +1,27 @@
+plugins {
+    id 'orcheng.build-publish'
+}
+
+description = "Connector Runtime Test"
+
+configure(jarInfo) {
+    archiveName = "orcheng-connector-runtime-test"
+}
+
+
+dependencies {
+    implementation project(':connector:sdk:core')
+    implementation project(':connector:sdk:test')
+    implementation project(':connector:runtime:connector-runtime-core')
+    implementation project(':connector:commons:connector-object-mapper')
+    implementation project(':connector:commons:host-ip-validator')
+    implementation 'jakarta.validation:jakarta.validation-api'
+    implementation 'org.hibernate.validator:hibernate-validator'
+    implementation 'tools.jackson.core:jackson-databind'
+    implementation project(':connector:runtime:jackson-datatype-feel')
+    implementation 'org.slf4j:slf4j-api'
+    implementation 'org.assertj:assertj-core'
+    implementation project(':connector:sdk:validation')
+
+    testImplementation 'org.junit.jupiter:junit-jupiter-api'
+}

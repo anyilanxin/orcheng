@@ -1,4 +1,5 @@
-[English](CHANGELOG.md) | 简体中文
+[English](CH- Gradle 工程路径去掉重复词并保持模块名全局唯一：连接器三个分组更名为 `connector/sdk/`、`connector/commons/`、`connector/runtime/`（组内模块名不变——Gradle 以 group+name 标识工程，跨组重名裸名（如两组各一个 `core`）会被冲突消解统一、任务图自环），两个启动器更名为 `connector/application/runtime` 与 `connector/application/bundle`，引擎的 `engine-query` 更名为 `engine/query`，模型分组 `bpm-model` 更名为 `model`，三个 BOM 更名为 `bom/dependency`、`bom/client-sdk`、`bom/connector-sdk` 并钉死构件 id（`orcheng-dependency-bom` 等，此前两个 SDK BOM 按目录名动态拼接）。两个 Spring Boot starter 统一更名为 `orcheng-spring-boot-starter-client` 与 `orcheng-spring-boot-starter-connectors` 坐标：按旧 starter id 消费的下游构建需同步更新。`settings.gradle` 以一个通用两级发现闭包取代 22 个复制粘贴的 eachDir 块（新增模块与新增分组均免改 settings 即被收录；bom 域改为按工程路径而非 `-bom` 名字后缀豁免 java 插件）。连接器 README 与 Dockerfile 中的 fork 时代死引用一并清理：Maven `pom.xml` 命令改 Gradle，上游 `io/camunda` 源码路径指向迁移后的 `com/anyilanxin` 源码，移除上游兄弟连接器链接与仅 Camunda SaaS 可用的代理机制章节，运行时应用 Dockerfile 按构建产物路径对齐 bundle 的形态
+ANGELOG.md) | 简体中文
 
 # 更新日志
 

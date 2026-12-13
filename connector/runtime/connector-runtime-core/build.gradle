@@ -1,0 +1,43 @@
+plugins {
+    id 'orcheng.build-publish'
+}
+
+description = "Connector Runtime Core"
+
+configure(jarInfo) {
+    archiveName = "orcheng-connector-runtime-core"
+}
+
+
+dependencies {
+    implementation 'org.jspecify:jspecify'
+    implementation project(':connector:sdk:core')
+    implementation 'tools.jackson.core:jackson-databind'
+    implementation 'org.apache.httpcomponents.core5:httpcore5'
+    implementation 'io.grpc:grpc-api'
+    implementation 'com.google.guava:guava'
+    implementation project(':connector:runtime:jackson-datatype-feel')
+    implementation project(':connector:runtime:connector-feel')
+    implementation project(':connector:commons:connector-utils')
+    implementation project(':clients:client-java')
+    implementation 'org.slf4j:slf4j-api'
+    implementation 'org.apache.commons:commons-lang3'
+    implementation 'org.apache.commons:commons-collections4'
+    implementation 'jakarta.annotation:jakarta.annotation-api'
+    implementation project(':connector:commons:http-client')
+    implementation 'com.auth0:java-jwt'
+    implementation 'org.bouncycastle:bcprov-jdk18on'
+
+    testImplementation project(':connector:sdk:validation')
+    testImplementation 'io.grpc:grpc-stub'
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testImplementation 'uk.org.webcompere:system-stubs-core'
+    testImplementation 'uk.org.webcompere:system-stubs-jupiter'
+    testImplementation 'org.assertj:assertj-core'
+    testImplementation 'org.mockito:mockito-core'
+    testImplementation 'org.mockito:mockito-junit-jupiter'
+    testImplementation 'org.wiremock:wiremock-standalone'
+    testImplementation 'org.skyscreamer:jsonassert'
+    testImplementation project(':connector:commons:connector-object-mapper')
+    testImplementation 'jakarta.validation:jakarta.validation-api'
+}

@@ -137,3 +137,11 @@
 - 上游项目以 Apache 2.0 协议发布。文件协议头已在原有版权之上追加了 anyilanxin 版权声明，
    请勿修改或删除。
 - 新增文件的适用协议以各文件自身的 license header 与版权声明为准。
+17. **工程路径去重与 fork 时代文档欠账清理（2026-12-13）**：连接器分组目录更名为 `sdk/`、`commons/`、`runtime/`
+   （组内模块名不变——Gradle 以 group+name 标识工程，模块名必须全局唯一且自描述；若收敛为裸 `core`/`utils` 这类名字会跨组撞名并被冲突消解统一，任务图自环），两个启动器更名为
+   `connector/application/runtime` 与 `connector/application/bundle`。随附清理：两个 Spring Boot starter 统一为
+   `orcheng-spring-boot-starter-connectors` / `orcheng-spring-boot-starter-client` 坐标；运行时应用的 Dockerfile
+   按构建产物路径对齐 bundle 形态（去掉 Maven `target/`、`camunda` 用户、io.camunda 健康检查类与 sonatype 下载注释）；
+   `example/` 目录改写为本仓镜像上的自包含打包示例。全树 README 欠账修复：指向 `apps/`、`pom.xml`、上游 `io/camunda`
+   源码路径与上游兄弟连接器目录的死链或修正或移除，Maven 命令改 Gradle，REST 连接器仅 Camunda SaaS 可用的代理机制章节删除（fork 无代理模式）。
+

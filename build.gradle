@@ -110,7 +110,8 @@ allprojects {
 subprojects {
 	apply plugin: 'idea'
 
-	if (!project.name.endsWith("-bom")) {
+	// bom 域是 java-platform 平台件，不能与 java 插件同挂（按域路径判定，不随模块名）
+	if (!project.path.startsWith(':bom:')) {
 		apply plugin: "java"
 		apply plugin: "java-test-fixtures"
 
@@ -142,11 +143,11 @@ subprojects {
 		}
 		// 公共依赖
 		dependencies {
-			implementation platform(project(':bom:dependency-bom'))
-			annotationProcessor platform(project(':bom:dependency-bom'))
-			testImplementation platform(project(':bom:dependency-bom'))
-			testAnnotationProcessor platform(project(':bom:dependency-bom'))
-			testFixturesImplementation platform(project(':bom:dependency-bom'))
+			implementation platform(project(':bom:dependency'))
+			annotationProcessor platform(project(':bom:dependency'))
+			testImplementation platform(project(':bom:dependency'))
+			testAnnotationProcessor platform(project(':bom:dependency'))
+			testFixturesImplementation platform(project(':bom:dependency'))
 
 			implementation 'org.slf4j:slf4j-api'
 			implementation 'org.assertj:assertj-core'

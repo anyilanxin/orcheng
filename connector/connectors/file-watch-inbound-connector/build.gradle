@@ -19,7 +19,7 @@ configure(jarInfo) {
 
 
 dependencies {
-    compileOnly project(':connector:connector-sdk:core')
+    compileOnly project(':connector:sdk:core')
     compileOnly project(':connector:template-generator:annotations')
     implementation 'org.slf4j:slf4j-api'
 }

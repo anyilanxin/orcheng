@@ -45,7 +45,7 @@ dependencies {
     implementation project(':engine:repository:admin-repository')
     implementation project(':engine:repository:business-repository')
     // 引擎查询统一通道（四域只读查询处理器在 engine-query，broker 只提供分区路由执行面）
-    implementation project(':engine:engine-query')
+    implementation project(':engine:query')
     implementation project(':engine:structpack')
     implementation project(':engine:eventlog')
     implementation project(':engine:actor:actor-runtime')

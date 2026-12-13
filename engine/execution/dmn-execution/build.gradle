@@ -27,7 +27,7 @@ configure(jarInfo) {
 
 dependencies {
     implementation project(':engine:execution:script-execution')
-    implementation project(':engine:bpm-model:model-parse')
+    implementation project(':engine:model:model-parse')
     implementation project(':engine:utils')
     implementation 'org.apache.commons:commons-lang3'
     implementation 'org.springframework:spring-beans'

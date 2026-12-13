@@ -25,17 +25,29 @@ pluginManagement {
 rootProject.name = 'orcheng'
 
 
-// 基础核心模块
+// 排除模块（按目录名，组目录与模块目录两级都生效）
 def excludes = [
 ]
 
-// 一、 客户端
-if (file("${rootDir}/clients").directory) {
-	file("${rootDir}/clients").eachDir {
-		if (it.directory) {
-			if (file("${it.path}/build.gradle").file) {
-				if (!excludes.contains(it.name)) {
-					include "clients:${it.name}"
+// 通用两级模块发现：域目录下带 build.gradle 的子目录直接收为模块；
+// 不带 build.gradle 的视为分组目录，再下探一层收组内模块。
+// 新增模块/新增分组 = 建目录 + build.gradle，无需改本文件（例外才进 excludes）。
+// 工程路径与目录路径一致（include "a:b" 默认找 <根>/a/b，勿显式映射 projectDir）。
+def includeDomainModules = { String domainDir, String prefix ->
+	def domain = file("${rootDir}/${domainDir}")
+	if (domain.directory) {
+		domain.eachDir { groupDir ->
+			if (file("${groupDir.path}/build.gradle").file) {
+				if (!excludes.contains(groupDir.name)) {
+					include "${prefix}:${groupDir.name}"
+				}
+			} else if (!excludes.contains(groupDir.name)) {
+				groupDir.eachDir { moduleDir ->
+					if (file("${moduleDir.path}/build.gradle").file) {
+						if (!excludes.contains(moduleDir.name)) {
+							include "${prefix}:${groupDir.name}:${moduleDir.name}"
+						}
+					}
 				}
 			}
 		}
@@ -43,268 +55,20 @@ if (file("${rootDir}/clients").directory) {
 }
 
 
-// 二、 连接器
-if (file("${rootDir}/connector/connector-commons").directory) {
-	file("${rootDir}/connector/connector-commons").eachDir {
-		if (it.directory) {
-			if (file("${it.path}/build.gradle").file) {
-				if (!excludes.contains(it.name)) {
-					include "connector:connector-commons:${it.name}"
-				}
-			}
-		}
-	}
-}
+// 功能域：客户端 / 连接器 / 引擎 / 外发实现 / 备份实现 / 依赖治理
+includeDomainModules('clients', 'clients')
+includeDomainModules('connector', 'connector')
+includeDomainModules('engine', 'engine')
+includeDomainModules('sinks', 'sinks')
+includeDomainModules('backup-stores', 'backup-stores')
+includeDomainModules('bom', 'bom')
 
 
-if (file("${rootDir}/connector/connector-runtime").directory) {
-	file("${rootDir}/connector/connector-runtime").eachDir {
-		if (it.directory) {
-			if (file("${it.path}/build.gradle").file) {
-				if (!excludes.contains(it.name)) {
-					include "connector:connector-runtime:${it.name}"
-				}
-			}
-		}
-	}
-}
-
-if (file("${rootDir}/connector").directory) {
-	file("${rootDir}/connector").eachDir {
-		if (it.directory) {
-			if (file("${it.path}/build.gradle").file) {
-				if (!excludes.contains(it.name)) {
-					include "connector:${it.name}"
-				}
-			}
-		}
-	}
-}
-
-
-if (file("${rootDir}/connector/connector-sdk").directory) {
-	file("${rootDir}/connector/connector-sdk").eachDir {
-		if (it.directory) {
-			if (file("${it.path}/build.gradle").file) {
-				if (!excludes.contains(it.name)) {
-					include "connector:connector-sdk:${it.name}"
-				}
-			}
-		}
-	}
-}
-
-
-if (file("${rootDir}/connector/connectors").directory) {
-	file("${rootDir}/connector/connectors").eachDir {
-		if (it.directory) {
-			if (file("${it.path}/build.gradle").file) {
-				if (!excludes.contains(it.name)) {
-					include "connector:connectors:${it.name}"
-				}
-			}
-		}
-	}
-}
-
-if (file("${rootDir}/connector/application").directory) {
-	file("${rootDir}/connector/application").eachDir {
-		if (it.directory) {
-			if (file("${it.path}/build.gradle").file) {
-				if (!excludes.contains(it.name)) {
-					include "connector:application:${it.name}"
-				}
-			}
-		}
-	}
-}
-
-
-if (file("${rootDir}/connector/template-generator").directory) {
-	file("${rootDir}/connector/template-generator").eachDir {
-		if (it.directory) {
-			if (file("${it.path}/build.gradle").file) {
-				if (!excludes.contains(it.name)) {
-					include "connector:template-generator:${it.name}"
-				}
-			}
-		}
-	}
-}
-
-// 三、引擎
-if (file("${rootDir}/engine").directory) {
-	file("${rootDir}/engine").eachDir {
-		if (it.directory) {
-			if (file("${it.path}/build.gradle").file) {
-				if (!excludes.contains(it.name)) {
-					include "engine:${it.name}"
-				}
-			}
-		}
-	}
-}
-
-if (file("${rootDir}/engine/bpm-model").directory) {
-	file("${rootDir}/engine/bpm-model").eachDir {
-		if (it.directory) {
-			if (file("${it.path}/build.gradle").file) {
-				if (!excludes.contains(it.name)) {
-					include "engine:bpm-model:${it.name}"
-				}
-			}
-		}
-	}
-}
-
-if (file("${rootDir}/engine/broker").directory) {
-	file("${rootDir}/engine/broker").eachDir {
-		if (it.directory) {
-			if (file("${it.path}/build.gradle").file) {
-				if (!excludes.contains(it.name)) {
-					include "engine:broker:${it.name}"
-				}
-			}
-		}
-	}
-}
-
-if (file("${rootDir}/engine/cluster").directory) {
-	file("${rootDir}/engine/cluster").eachDir {
-		if (it.directory) {
-			if (file("${it.path}/build.gradle").file) {
-				if (!excludes.contains(it.name)) {
-					include "engine:cluster:${it.name}"
-				}
-			}
-		}
-	}
-}
-
-if (file("${rootDir}/engine/actor").directory) {
-	file("${rootDir}/engine/actor").eachDir {
-		if (it.directory) {
-			if (file("${it.path}/build.gradle").file) {
-				if (!excludes.contains(it.name)) {
-					include "engine:actor:${it.name}"
-				}
-			}
-		}
-	}
-}
-
-
-if (file("${rootDir}/engine/gateway").directory) {
-	file("${rootDir}/engine/gateway").eachDir {
-		if (it.directory) {
-			if (file("${it.path}/build.gradle").file) {
-				if (!excludes.contains(it.name)) {
-					include "engine:gateway:${it.name}"
-				}
-			}
-		}
-	}
-}
-
-if (file("${rootDir}/engine/protocol").directory) {
-	file("${rootDir}/engine/protocol").eachDir {
-		if (it.directory) {
-			if (file("${it.path}/build.gradle").file) {
-				if (!excludes.contains(it.name)) {
-					include "engine:protocol:${it.name}"
-				}
-			}
-		}
-	}
-}
-
-
-if (file("${rootDir}/engine/repository").directory) {
-	file("${rootDir}/engine/repository").eachDir {
-		if (it.directory) {
-			if (file("${it.path}/build.gradle").file) {
-				if (!excludes.contains(it.name)) {
-					include "engine:repository:${it.name}"
-				}
-			}
-		}
-	}
-}
-
-if (file("${rootDir}/engine/execution").directory) {
-	file("${rootDir}/engine/execution").eachDir {
-		if (it.directory) {
-			if (file("${it.path}/build.gradle").file) {
-				if (!excludes.contains(it.name)) {
-					include "engine:execution:${it.name}"
-				}
-			}
-		}
-	}
-}
-
-if (file("${rootDir}/engine/sink").directory) {
-	file("${rootDir}/engine/sink").eachDir {
-		if (it.directory) {
-			if (file("${it.path}/build.gradle").file) {
-				if (!excludes.contains(it.name)) {
-					include "engine:sink:${it.name}"
-				}
-			}
-		}
-	}
-}
-
-
-
-// 四、 导出器
-if (file("${rootDir}/sinks").directory) {
-	file("${rootDir}/sinks").eachDir {
-		if (it.directory) {
-			if (file("${it.path}/build.gradle").file) {
-				if (!excludes.contains(it.name)) {
-					include "sinks:${it.name}"
-				}
-			}
-		}
-	}
-}
-
-
-// 五、 备份器
-if (file("${rootDir}/backup-stores").directory) {
-	file("${rootDir}/backup-stores").eachDir {
-		if (it.directory) {
-			if (file("${it.path}/build.gradle").file) {
-				if (!excludes.contains(it.name)) {
-					include "backup-stores:${it.name}"
-				}
-			}
-		}
-	}
-}
-
-
-// 六、bom
-if (file("${rootDir}/bom").directory) {
-	file("${rootDir}/bom").eachDir {
-		if (it.directory) {
-			if (file("${it.path}/build.gradle").file) {
-				if (!excludes.contains(it.name)) {
-					include "bom:${it.name}"
-				}
-			}
-		}
-	}
-}
-
-
+// 根目录下带 build.gradle 的目录（如 example），buildSrc 除外
 file("${rootDir}").eachDir {
-	if (it.directory) {
-		if (file("${it.path}/build.gradle").file) {
-			if (!excludes.contains(it.name) && it.name != 'buildSrc') {
-				include "${it.name}"
-			}
+	if (file("${it.path}/build.gradle").file) {
+		if (!excludes.contains(it.name) && it.name != 'buildSrc') {
+			include "${it.name}"
 		}
 	}
 }

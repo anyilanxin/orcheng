@@ -26,7 +26,7 @@ processResources {
 
 dependencies {
     implementation project(':connector:template-generator:generator-core')
-    implementation project(':connector:connector-sdk:core')
+    implementation project(':connector:sdk:core')
     implementation 'tools.jackson.core:jackson-databind'
 
     compileOnly 'org.apache.maven:maven-model'

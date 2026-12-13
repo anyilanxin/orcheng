@@ -10,17 +10,17 @@ connectors, and the element-template generator tooling.
 
 | Directory | Purpose |
 |-----------|---------|
-| [`connector-sdk/`](connector-sdk) | API and helpers for writing connectors: `core` (annotations, contexts, secret API), `validation` (bean validation wiring), `test` (test harness for connector functions) |
-| [`connector-commons/`](connector-commons) | Shared building blocks: `http-base` / `http-client` (HTTP plumbing), `connector-object-mapper`, `connector-utils`, `host-ip-validator(-annotation)`, `connector-test-utils` |
-| [`connector-runtime/`](connector-runtime) | The connector runtime: `connector-runtime-core` (framework-free core), `connector-runtime-spring` (Spring wiring), `spring-boot-starter-connectors` (recommended entry point), `connector-feel` / `jackson-datatype-feel` (FEEL support) |
-| [`apps/`](apps) | Runnable launchers: `connector-runtime-application` (runtime only, no connectors on the classpath), `connector-bundle-application` (executable boot jar bundling every out-of-the-box connector) |
+| [`sdk/`](sdk) | API and helpers for writing connectors: `core` (annotations, contexts, secret API), `validation` (bean validation wiring), `test` (test harness for connector functions) |
+| [`commons/`](commons) | Shared building blocks: `http-base` / `http-client` (HTTP plumbing), `connector-object-mapper`, `connector-utils`, `host-ip-validator(-annotation)`, `connector-test-utils` |
+| [`runtime/`](runtime) | The connector runtime: `connector-runtime-core` (framework-free core), `connector-runtime-spring` (Spring wiring), `spring-boot-starter-connectors` (recommended entry point), `connector-feel` / `jackson-datatype-feel` (FEEL support) |
+| [`application/`](application) | Runnable launchers: `runtime` (runtime only, no connectors on the classpath), `bundle` (executable boot jar bundling every out-of-the-box connector) |
 | [`connectors/`](connectors) | Out-of-the-box connectors: `script-outbound-connector`, `rest-outbound-connector`, `email-watch-inbound-connector`, `file-watch-inbound-connector` |
 | [`template-generator/`](template-generator) | Element-template tooling: `annotations`, `generator-core`, Maven/Gradle plugins, `http-dsl`, `openapi-parser`, `postman-collections-parser`, `congen-cli`, `validator`, `uniquet` |
 
 ## Coordinates
 
 All modules are published under the group `com.anyilanxin.orcheng` with artifact names prefixed
-`orcheng-connector-` (for example `com.anyilanxin.orcheng:orcheng-connector-spring-boot-starter-connectors`).
+`orcheng-` (for example `com.anyilanxin.orcheng:orcheng-spring-boot-starter-connectors`).
 
 ## Quick start
 
@@ -41,7 +41,7 @@ orcheng:
 ```
 
 Connector functions on the classpath are discovered automatically and registered as job workers.
-See the [runtime README](connector-runtime/README.md) for configuration, discovery and secrets,
+See the [runtime README](runtime/README.md) for configuration, discovery and secrets,
 and the [generator README](template-generator/README.md) for element-template tooling.
 
 ## Provenance & changes

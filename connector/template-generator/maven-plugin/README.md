@@ -5,7 +5,7 @@ generates [Connector Templates](https://docs.camunda.io/docs/components/connecto
 based on Connector code.
 
 To use the plugin, your Connector must be annotated with `@ElementTemplate` annotation.
-See the [Element Template Generator](../core) module for more information.
+See the [Element Template Generator](../generator-core) module for more information.
 
 ## How to Build a Connector's Element Templates
 
