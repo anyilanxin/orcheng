@@ -37,7 +37,7 @@ Add the embeddable Connector runtime to your Spring Boot project:
 ```xml
 <dependency>
   <groupId>com.anyilanxin.orcheng</groupId>
-  <artifactId>orcheng-spring-boot-starter-connectors</artifactId>
+  <artifactId>orcheng-connector-spring-boot-starter</artifactId>
   <version>${version.orcheng-connector}</version>
 </dependency>
 ```
@@ -81,7 +81,7 @@ conflicts, for example because two connectors use different versions of Jackson.
   <dependencies>
     <dependency>
       <groupId>com.anyilanxin.orcheng</groupId>
-      <artifactId>orcheng-spring-boot-starter-connectors</artifactId>
+      <artifactId>orcheng-connector-spring-boot-starter</artifactId>
       <version>${version.orcheng-connector}</version>
     </dependency>
     <dependency>

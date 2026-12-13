@@ -18,7 +18,7 @@
 ## 坐标
 
 全部模块以 `com.anyilanxin.orcheng` 为 group 发布，制品名统一 `orcheng-` 前缀（如
-`com.anyilanxin.orcheng:orcheng-spring-boot-starter-connectors`）。
+`com.anyilanxin.orcheng:orcheng-connector-spring-boot-starter`）。
 
 ## 快速开始
 
@@ -27,7 +27,7 @@
 ```xml
 <dependency>
   <groupId>com.anyilanxin.orcheng</groupId>
-  <artifactId>orcheng-spring-boot-starter-connectors</artifactId>
+  <artifactId>orcheng-connector-spring-boot-starter</artifactId>
   <version>${version.orcheng-connector}</version>
 </dependency>
 ```

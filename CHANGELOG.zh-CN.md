@@ -7,6 +7,13 @@ ANGELOG.md) | 简体中文
 
 ## [Unreleased]
 
+## [2026.12.1-alpha2] - 2026-12-13
+
+### Changed
+- 两个 Spring Boot starter 坐标改为遵循 Spring Boot 第三方命名规范（`spring-boot-starter-` 前缀为官方 starter 保留，第三方用 `<项目名>-spring-boot-starter` 后缀式）：`orcheng-client-spring-boot-starter` 与 `orcheng-connector-spring-boot-starter`。2026.12.1-alpha1 曾短暂使用中间形态 `orcheng-spring-boot-starter-*`——请勿引用，下游以本版后缀式坐标为准
+
+## [2026.12.1-alpha1] - 2026-12-13
+
 ### 新增
 - 入站连接器所需的流程定义/节点信息查询改由引擎自身经统一只读查询通道提供（不依赖 exporter/外部导出数据）：流程定义分页放开为任意分区可执行（定义经部署分发全分区本地可得——消费方可随机路由分摊读负载；分页游标钉住执行分区），并新增两类查询——流程元素分页（`process-element-page`，遍历 BPMN 解析树，含子流程内嵌套元素与边界事件）与活动实例分页（`activity-instance-page`，新增活动定义索引列族，按流程定义+元素 id 以严格后继游标滚动扫描活跃实例）。消费侧公共组件 `EngineQueryClient` 提供两种路由策略：随机分区（cursor 钉分区）与按拓扑全分区外层循环滚动
 

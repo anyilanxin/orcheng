@@ -6,6 +6,13 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [2026.12.1-alpha2] - 2026-12-13
+
+### Changed
+- The two Spring Boot starter coordinates follow the Spring Boot third-party naming convention (the `spring-boot-starter-` prefix is reserved for official starters; third parties use the `<project>-spring-boot-starter` suffix form): `orcheng-client-spring-boot-starter` and `orcheng-connector-spring-boot-starter`. 2026.12.1-alpha1 briefly carried the intermediate `orcheng-spring-boot-starter-*` forms - do not use them; downstream builds should reference the suffix-form ids
+
+## [2026.12.1-alpha1] - 2026-12-13
+
 ### Added
 - Inbound-connector lookup queries are now served by the engine itself over the unified read-only query channel (no exporter/external-side data dependency): process-definition paging may execute on any partition (definitions are distributed to all partitions at deploy time - consumers can random-route to spread read load; a cursor pins the page walk to one partition), and two new query types are registered - process-element paging (`process-element-page`, walks the parsed BPMN element tree, including nested subprocess elements and boundary events) and activity-instance paging (`activity-instance-page`, a new activity-definition index column family scans active instances by process definition + element id with a strictly-after cursor). A shared consumer-side `EngineQueryClient` implements the two routing strategies: random partition with cursor pinning, and an outer partition loop over the topology for all-partitions scrolling
 

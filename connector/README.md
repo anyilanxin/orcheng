@@ -20,7 +20,7 @@ connectors, and the element-template generator tooling.
 ## Coordinates
 
 All modules are published under the group `com.anyilanxin.orcheng` with artifact names prefixed
-`orcheng-` (for example `com.anyilanxin.orcheng:orcheng-spring-boot-starter-connectors`).
+`orcheng-` (for example `com.anyilanxin.orcheng:orcheng-connector-spring-boot-starter`).
 
 ## Quick start
 

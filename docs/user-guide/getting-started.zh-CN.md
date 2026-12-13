@@ -198,7 +198,7 @@ docker run -d --name orcheng \
 多节点集群可用 Docker Compose 编排：同目录 [docker-compose.yml](docker-compose.yml) 提供一个最小集群示例——1 个独立 gateway（客户端统一接入，gRPC `24108` / HTTP `2024` / actuator `9600`）+ 3 个 broker（4 业务分区 × 3 副本，关闭内嵌网关，`broker1` 为种子节点），节点配置全部通过环境变量完成，数据与日志按节点挂载到 `./orcheng-cluster/`。
 
 ```bash
-# 镜像版本可用环境变量指定（缺省 2026.11.1-alpha1）
+# 镜像版本可用环境变量指定（缺省 2026.12.1-alpha2）
 ORCHENG_VERSION=<version> docker compose up -d
 ```
 

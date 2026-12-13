@@ -178,7 +178,7 @@ constrained by the upstream release cadence.
    across groups and self-cycle the task graph), and the two launchers rename to
    `connector/application/runtime` and `connector/application/bundle`. Related cleanup rides
    along: the two Spring Boot starters are unified to the
-   `orcheng-spring-boot-starter-connectors` / `orcheng-spring-boot-starter-client` coordinates,
+   `orcheng-connector-spring-boot-starter` / `orcheng-client-spring-boot-starter` coordinates,
    the runtime application's Dockerfile is adapted to the Gradle build output like the bundle
    one (Maven `target/`, the `camunda` user, the io.camunda healthcheck class and the
    sonatype-download comment are gone), and the `example/` directory is rewritten as a
