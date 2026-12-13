@@ -145,3 +145,11 @@
    `example/` 目录改写为本仓镜像上的自包含打包示例。全树 README 欠账修复：指向 `apps/`、`pom.xml`、上游 `io/camunda`
    源码路径与上游兄弟连接器目录的死链或修正或移除，Maven 命令改 Gradle，REST 连接器仅 Camunda SaaS 可用的代理机制章节删除（fork 无代理模式）。
 
+
+18. **本仓首个从零编写的连接器（2026-12-13）**：`connectors/dingtalk-outbound-connector`
+   通过钉钉群机器人 webhook API 发送消息（text / markdown / link 三种消息类型、`at` @人段、
+   `HmacSHA256` 加签安全设置）。全新实现、无上游来源；契约 id
+   `com.anyilanxin.connector:dingtalk-message`（version 1），制品
+   `orcheng-dingtalk-outbound-connector`，Apache 2.0，零外部依赖（JDK `HttpClient` +
+   运行时供给的 `tools.jackson`）。详见其
+   [CHANGES.zh-CN.md](connectors/dingtalk-outbound-connector/CHANGES.zh-CN.md)。

@@ -12,7 +12,7 @@
 | [`commons/`](commons) | 公共构件：`http-base` / `http-client`（HTTP 基础设施）、`connector-object-mapper`、`connector-utils`、`host-ip-validator(-annotation)`、`connector-test-utils` |
 | [`runtime/`](runtime) | 连接器运行时：`connector-runtime-core`（无框架核心）、`connector-runtime-spring`（Spring 接线）、`spring-boot-starter-connectors`（推荐接入方式）、`connector-feel` / `jackson-datatype-feel`（FEEL 支持） |
 | [`application/`](application) | 可独立运行的启动器：`runtime`（纯运行时，类路径不带连接器）、`bundle`（聚合全部开箱连接器的可执行 boot jar） |
-| [`connectors/`](connectors) | 开箱连接器：`script-outbound-connector`、`rest-outbound-connector`、`email-watch-inbound-connector`、`file-watch-inbound-connector` |
+| [`connectors/`](connectors) | 开箱连接器：`script-outbound-connector`、`rest-outbound-connector`、`dingtalk-outbound-connector`、`email-watch-inbound-connector`、`file-watch-inbound-connector` |
 | [`template-generator/`](template-generator) | 模板工具链：`annotations`、`generator-core`、Maven/Gradle 双插件、`http-dsl`、`openapi-parser`、`postman-collections-parser`、`congen-cli`、`validator`、`uniquet` |
 
 ## 坐标
