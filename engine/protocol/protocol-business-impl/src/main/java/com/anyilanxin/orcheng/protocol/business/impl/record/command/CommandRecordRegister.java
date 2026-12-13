@@ -30,6 +30,7 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.command.message.Mess
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.message.MessageSubscriptionRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.processinstance.ProcessInstanceBatchRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.processinstance.ProcessInstanceRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.secret.SecretRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.signal.SignalDistributeCorrelateRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.signal.SignalSubscriptionRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.timer.TimerEventRecord;
@@ -50,6 +51,7 @@ import com.anyilanxin.orcheng.protocol.business.record.command.message.MessageDi
 import com.anyilanxin.orcheng.protocol.business.record.command.message.MessageSubscriptionLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.ProcessInstanceBatchState;
 import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.ProcessInstanceLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.secret.SecretLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.signal.SignalDistributeCorrelateLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.signal.SignalSubscriptionLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.timer.TimerLifeCycle;
@@ -70,6 +72,7 @@ public class CommandRecordRegister {
     valueMapper
         .register(DelayLifeCycle.NULL_VAL, DelayEventCommandRecord::new)
         .register(DeploymentLifeCycle.NULL_VAL, DeploymentRecord::new)
+        .register(SecretLifeCycle.NULL_VAL, SecretRecord::new)
         .register(ProcessDefinitionLifeCycle.NULL_VAL, ProcessDefinitionRecord::new)
         .register(DecisionDefinitionLifeCycle.NULL_VAL, DecisionDefinitionRecord::new)
         .register(

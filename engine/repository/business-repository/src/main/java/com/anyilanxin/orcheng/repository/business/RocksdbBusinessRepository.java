@@ -55,6 +55,7 @@ import com.anyilanxin.orcheng.repository.business.modules.position.MutableProces
 import com.anyilanxin.orcheng.repository.business.modules.position.ProcessedPositionRepository;
 import com.anyilanxin.orcheng.repository.business.modules.processinstance.MutableProcessInstanceRepository;
 import com.anyilanxin.orcheng.repository.business.modules.processinstance.ProcessInstanceRepository;
+import com.anyilanxin.orcheng.repository.business.modules.secret.SecretRepository;
 import com.anyilanxin.orcheng.repository.business.modules.signal.MutableSignalEventRepository;
 import com.anyilanxin.orcheng.repository.business.modules.signal.SignalEventRepository;
 import com.anyilanxin.orcheng.repository.business.modules.sink.MutableSinkRepository;
@@ -88,6 +89,7 @@ final class RocksdbBusinessRepository implements BusinessRepository {
   private final AsyncRepository asyncRepository;
   private final BatchRepository batchRepository;
   private final DelayRepository delayRepository;
+  private final SecretRepository secretRepository;
   private final BpmnResourceRepository bpmnResourceRepository;
   private final ByteArrayResourceRepository byteArrayResourceRepository;
   private final RepositoryDeploymentRepository deploymentRepository;
@@ -133,6 +135,7 @@ final class RocksdbBusinessRepository implements BusinessRepository {
     asyncRepository = new AsyncRepository(db, transaction, splitRegister);
     batchRepository = new BatchRepository(db, transaction, splitRegister);
     delayRepository = new DelayRepository(db, transaction, splitRegister);
+    secretRepository = new SecretRepository(db, transaction);
     bpmnResourceRepository =
         new BpmnResourceRepository(db, transaction, splitRegister, beanFactory, meterRegistry);
     byteArrayResourceRepository = new ByteArrayResourceRepository(db, transaction, splitRegister);
@@ -222,6 +225,11 @@ final class RocksdbBusinessRepository implements BusinessRepository {
   @Override
   public MutableDelayRepository delayRepository() {
     return delayRepository;
+  }
+
+  @Override
+  public SecretRepository secretRepository() {
+    return secretRepository;
   }
 
   @Override

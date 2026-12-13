@@ -28,6 +28,7 @@ import com.anyilanxin.orcheng.protocol.business.record.command.message.MessageDi
 import com.anyilanxin.orcheng.protocol.business.record.command.message.MessageSubscriptionLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.ProcessInstanceBatchState;
 import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.ProcessInstanceLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.secret.SecretLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.signal.SignalDistributeCorrelateLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.signal.SignalSubscriptionLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.timer.TimerLifeCycle;
@@ -42,6 +43,7 @@ import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.job.Com
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.message.CommandApiMessageValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.processdefinition.CommandApiProcessDefinitionValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.processinstance.CommandApiProcessInstanceValueLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.secret.CommandApiSecretValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.signal.CommandApiSignalValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.usertask.CommandApiUserTaskValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.variable.CommandApiVariableValueLifeCycle;
@@ -92,7 +94,9 @@ public interface ValueLifeCycle {
           HistoryCleanupLifeCycle.class,
           BusinessRouteApiLifeCycle.class,
           CommandApiEmptyValueLifeCycle.class,
-          CommandApiExpressionValueLifeCycle.class);
+          CommandApiExpressionValueLifeCycle.class,
+          CommandApiSecretValueLifeCycle.class,
+          SecretLifeCycle.class);
   short NULL_VAL = 255;
   ValueLifeCycle UNKNOWN = UnknownState.UNKNOWN;
 
@@ -153,6 +157,8 @@ public interface ValueLifeCycle {
       case RESPONSE_BUSINESS_ROUTE -> BusinessRouteApiLifeCycle.from(state);
       case EMPTY -> CommandApiEmptyValueLifeCycle.from(state);
       case EXPRESSION_API -> CommandApiExpressionValueLifeCycle.from(state);
+      case SECRET_API -> CommandApiSecretValueLifeCycle.from(state);
+      case SECRET -> SecretLifeCycle.from(state);
       default -> throw new IllegalStateException("Illegal valueType: " + valueType);
     };
   }

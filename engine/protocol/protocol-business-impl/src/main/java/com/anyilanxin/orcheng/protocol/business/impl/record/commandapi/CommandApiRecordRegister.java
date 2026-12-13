@@ -24,6 +24,7 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.job.JobAp
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.message.MessageApiRecordRegister;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.processdefinition.ProcessDefinitionApiRecordRegister;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.processinstance.ProcessInstanceApiRecordRegister;
+import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.secret.SecretApiRecordRegister;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.signal.SignalApiRecordRegister;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.usertask.UserTaskApiRecordRegister;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.variable.VariableApiRecordRegister;
@@ -50,5 +51,6 @@ public class CommandApiRecordRegister {
     EmptyRecordRegister.register(valueMapper);
     VariableApiRecordRegister.register(valueMapper);
     ExpressionApiRecordRegister.register(valueMapper);
+    SecretApiRecordRegister.register(valueMapper);
   }
 }

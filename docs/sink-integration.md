@@ -106,6 +106,7 @@ public final class MySink implements RecordSink {
 
 ### 生命周期硬约束
 
+- **密钥值域永不投递（引擎侧硬闸，与 RecordMatcher 无关）**：`ValueType.SECRET` / `SECRET_API` 记录在分发槽位之前即被引擎短路——任何 sink（包括全收型第三方 sink）都收不到密钥记录，被闸记录计入 `orcheng.sink.records{action=skipped}` 指标。`RecordMatcher` 是 sink 的自觉过滤，不是安全边界；密钥不外流由引擎保证。
 - **无参构造器是唯一的实例化入口**：引擎经反射调用公有无参构造器（`getDeclaredConstructor().newInstance()`，不做 setAccessible），实现类必须 public 且保有公有无参构造器。**带参构造器永远不会被调用**——构造注入不可用；若只声明了带参构造器而无无参构造器，注册校验即失败（`SinkLoadException`）。除回调外不要依赖构造器做事。
 - **`initialize` 会被调用两次、在不同实例上**：第一次在注册校验时（抛弃型实例，`context.getPartitionId()` 为 `PARTITION_ID_UNSET`，校验完即 close），第二次在真实实例参与外发前。抛异常 = 拒绝注册。因此 initialize 里**不要分配重型资源**。
 - **`sink` 失败即重试**：正常返回 = 成功；抛异常 = 同一条记录按退避重试直到成功或服务关闭。引擎**绝不丢数据**——代价是持续失败会拖住日志压缩。

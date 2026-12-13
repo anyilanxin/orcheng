@@ -32,6 +32,7 @@ import com.anyilanxin.orcheng.repository.business.modules.incident.applier.Repos
 import com.anyilanxin.orcheng.repository.business.modules.job.applier.RepositoryJobApplierRegister;
 import com.anyilanxin.orcheng.repository.business.modules.message.applier.RepositoryMessageApplierRegister;
 import com.anyilanxin.orcheng.repository.business.modules.processinstance.applier.RepositoryProcessInstanceApplierRegister;
+import com.anyilanxin.orcheng.repository.business.modules.secret.applier.RepositorySecretApplierRegister;
 import com.anyilanxin.orcheng.repository.business.modules.signal.applier.RepositorySignalApplierRegister;
 import com.anyilanxin.orcheng.repository.business.modules.timer.applier.RepositoryTimerApplierRegister;
 import com.anyilanxin.orcheng.repository.business.modules.usertask.applier.RepositoryUserTaskApplierRegister;
@@ -71,6 +72,7 @@ final class RocksdbBusinessRepositoryApplier implements EnableRegisterRepository
     RepositoryVariableApplierRegister.register(this, repository);
     RepositoryUserTaskApplierRegister.register(this, repository);
     RepositoryIncidentApplierRegister.register(this, repository);
+    RepositorySecretApplierRegister.register(this, repository);
   }
 
   @Override

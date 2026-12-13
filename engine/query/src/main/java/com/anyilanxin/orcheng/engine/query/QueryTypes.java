@@ -48,5 +48,11 @@ public final class QueryTypes {
   /** 活动实例分页（按流程定义 + 活动定义 key 滚动扫描；实例按 key 分区分布，消费方拓扑轮询全分区聚合） */
   public static final String ACTIVITY_INSTANCE_PAGE = "activity-instance-page";
 
+  /** 密钥取值（任意分区可执行——密钥经分发全分区可得，消费方随机路由分摊读负载） */
+  public static final String SECRET_GET = "secret-get";
+
+  /** 密钥列表（任意分区可执行——同取值；租户内名字字典序 cursor 续扫，只回名字与元数据） */
+  public static final String SECRET_LIST = "secret-list";
+
   private QueryTypes() {}
 }

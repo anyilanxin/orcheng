@@ -31,6 +31,7 @@ import com.anyilanxin.connector.runtime.annotation.ConnectorsObjectMapper;
 import com.anyilanxin.connector.runtime.annotation.OutboundConnectorObjectMapper;
 import com.anyilanxin.connector.runtime.core.secret.SecretProviderAggregator;
 import com.anyilanxin.connector.runtime.core.secret.SecretProviderDiscovery;
+import com.anyilanxin.connector.runtime.secret.EngineSecretProvider;
 import com.anyilanxin.connector.runtime.secret.EnvironmentSecretProvider;
 import com.anyilanxin.connector.validation.impl.DefaultValidationProvider;
 import com.anyilanxin.orcheng.client.OrchengClient;
@@ -86,6 +87,9 @@ public class ConnectorsAutoConfiguration {
   @Value("${orcheng.connector.secretprovider.environment.processdefinitionaware:false}")
   boolean environmentSecretProviderProcessDefinitionAware;
 
+  @Value("${orcheng.connector.secretprovider.engine.cache-ttl-seconds:60}")
+  long engineSecretProviderCacheTtlSeconds;
+
   public ConnectorsAutoConfiguration(
       final ObjectProvider<OAuthTokenCache> oAuthTokenCacheProvider) {
     this.oAuthTokenCacheProvider = oAuthTokenCacheProvider;
@@ -136,6 +140,20 @@ public class ConnectorsAutoConfiguration {
       secretProviders.addAll(discoveredSecretProviders);
     }
     return new SecretProviderAggregator(secretProviders);
+  }
+
+  /**
+   * Engine-backed secret provider: resolves secrets deployed to the engine's secret store through
+   * the shared {@link OrchengClient}. Opt-in (default off) — the environment provider remains the
+   * default escape hatch; both can coexist on the provider chain.
+   */
+  @Bean
+  @ConditionalOnProperty(
+      name = "orcheng.connector.secretprovider.engine.enabled",
+      havingValue = "true")
+  public EngineSecretProvider engineSecretProvider(final OrchengClient client) {
+    return new EngineSecretProvider(
+        client, Duration.ofSeconds(engineSecretProviderCacheTtlSeconds));
   }
 
   @Bean

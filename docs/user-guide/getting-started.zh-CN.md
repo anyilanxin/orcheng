@@ -218,6 +218,36 @@ OrchengClient client =
 
 客户端内置网关发现与负载均衡：只需配置一个网关地址，即可自动发现集群内其余网关并动态分摊负载。SDK 与 Spring Boot starter 的完整说明见 [clients/client-java](../../clients/client-java) 与 [clients/spring-boot-starter-client](../../clients/spring-boot-starter-client)。
 
+### 密钥管理
+
+引擎自带密钥存储：部署一次即分发到全部业务分区，读取随机路由分摊负载。连接器任务变量中的 `secrets.NAME` 占位符在开启引擎 provider 后自动替换为部署值。
+
+```java
+// 部署（同名重新部署即轮换，版本递增）
+client.newDeploySecretCommand("db-password", "s3cret")
+    .tenantId("ACME").send().join();
+
+// 取值（不存在的密钥不是错误：isFound()=false）
+client.newGetSecretCommand("db-password")
+    .tenantId("ACME").send().join().getSecretValue();
+
+// 列表（只回名字与版本/时间，密钥值永不出列表）
+client.newListSecretsCommand().tenantId("ACME").send().join().getSecrets();
+```
+
+连接器运行时开启引擎密钥解析（默认关闭，环境变量 provider 仍是缺省逃生舱，两者可共存按链尝试）：
+
+```yaml
+orcheng:
+  connector:
+    secretprovider:
+      engine:
+        enabled: true          # 引擎密钥 provider（走 GetSecret，随机分区由网关承担）
+        cache-ttl-seconds: 60  # 取值 TTL 缓存；轮换后的旧值最多再服务一个 TTL
+```
+
+> **安全须知**：`GetSecret` 返回明文值，生产环境必须开启 TLS（`orcheng.*.network.security.enabled`）；密钥在存储侧为明文落盘（加密为后续版本规划）。删除是墓碑语义——删除后 TTL 窗口内旧值仍可能被读取。
+
 ## 10. 常用配置项
 
 配置可通过 `config/application-*.yml`、命令行 `-D` 系统属性或 `--` 参数指定（Spring 松散绑定）。发行包 `config/` 目录内含各形态全量配置模板。

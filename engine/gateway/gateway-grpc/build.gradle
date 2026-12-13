@@ -32,6 +32,7 @@ dependencies {
     implementation project(':engine:cluster:cluster-config')
     api project(':engine:broker:broker-client')
     implementation project(':engine:configuration')
+    implementation project(':engine:query')
     implementation project(':engine:structpack')
     implementation project(':engine:actor:actor-runtime')
     implementation project(':engine:protocol:protocol-business')

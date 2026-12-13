@@ -30,13 +30,15 @@ import com.anyilanxin.orcheng.engine.query.business.definition.ProcessElementPag
 import com.anyilanxin.orcheng.engine.query.business.instance.ProcessInstanceDetailProcessor;
 import com.anyilanxin.orcheng.engine.query.business.instance.ProcessInstancePageProcessor;
 import com.anyilanxin.orcheng.engine.query.business.job.JobPageProcessor;
+import com.anyilanxin.orcheng.engine.query.business.secret.SecretGetProcessor;
+import com.anyilanxin.orcheng.engine.query.business.secret.SecretListProcessor;
 import com.anyilanxin.orcheng.engine.query.business.usertask.UserTaskPageProcessor;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * 引擎查询服务的 broker 启动步骤：装配统一查询通道（单一 subject，八类查询处理器经引擎查询模块注入——新增查询即新增处理器并在本步骤登记一行），
+ * 引擎查询服务的 broker 启动步骤：装配统一查询通道（单一 subject，十类查询处理器经引擎查询模块注入——新增查询即新增处理器并在本步骤登记一行），
  * 分区路由执行面由本步骤提供（分区归属是 broker 内部事实）。读路径经各分区 transition actor 串行，依赖分区启动后置本步骤 （ClusterRaftStep
  * 之后）；停机逆序先于分区停止，摘 subject 处理器时分区仓储仍可用，在途回包自然完成。
  *
@@ -74,7 +76,9 @@ public final class BusinessQueryServiceStep extends AbstractBrokerStartupStep {
                             new ProcessInstanceDetailProcessor(),
                             new UserTaskPageProcessor(),
                             new JobPageProcessor(),
-                            new ActivityInstancePageProcessor()),
+                            new ActivityInstancePageProcessor(),
+                            new SecretGetProcessor(),
+                            new SecretListProcessor()),
                         new BusinessPartitionQueryExecutor(
                             brokerStartupContext.getClusterBusinessService()));
                 queryService.register(brokerStartupContext.getAtomixCluster());

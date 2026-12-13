@@ -17,6 +17,7 @@
 package com.anyilanxin.orcheng.sink.runtime;
 
 import com.anyilanxin.orcheng.eventlog.LoggedEntry;
+import com.anyilanxin.orcheng.protocol.business.ValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.ValueType;
 import com.anyilanxin.orcheng.protocol.business.impl.RecordMetadata;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.TypedRecordReader;
@@ -61,12 +62,22 @@ final class RecordDispatcher {
   /**
    * 准备一条条目的分发：把它的元数据与值解码进复用的记录视图。
    *
+   * <p>密钥值域硬闸：{@code SECRET}/{@code SECRET_API} 记录一律不投递任何 sink——引擎侧保证 （密钥值不外流），不依赖各 sink 的 {@code
+   * RecordMatcher} 自觉；被闸记录计 skipped 指标可观测。
+   *
    * @param entry 原始日志条目
    */
   void wrap(final LoggedEntry entry) {
     entry.readMetadata(rawMetadata);
 
-    final UnifiedRecordValue value = valueMapper.getCacheValue(rawMetadata.getLifeCycle());
+    final ValueLifeCycle lifeCycle = rawMetadata.getLifeCycle();
+    final ValueType valueType = lifeCycle == null ? null : lifeCycle.getValueType();
+    if (valueType == ValueType.SECRET || valueType == ValueType.SECRET_API) {
+      metrics.recordSkipped(valueType);
+      dispatchable = false;
+      return;
+    }
+    final UnifiedRecordValue value = valueMapper.getCacheValue(lifeCycle);
     dispatchable = value != null;
     if (dispatchable) {
       entry.readValue(value);

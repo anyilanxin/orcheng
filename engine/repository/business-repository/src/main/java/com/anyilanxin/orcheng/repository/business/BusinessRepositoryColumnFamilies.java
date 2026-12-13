@@ -56,6 +56,8 @@ public enum BusinessRepositoryColumnFamilies implements ColumnFamilies {
   START_EVENT_SIGNAL_SUBSCRIPTION(GLOBAL_COLUMN_FAMILY, 50),
   START_EVENT_SIGNAL_SUBSCRIPTION_CORRELATION(GLOBAL_COLUMN_FAMILY, 51),
   START_EVENT_SIGNAL_SUBSCRIPTION_PROCESS_DEFINITION_KEY_CORRELATION(GLOBAL_COLUMN_FAMILY, 52),
+  /** 密钥存储（部署族全局资源：键=租户+密钥名，值含收敛 id/版本/墓碑标记；引擎侧硬闸保证不进任何 sink） */
+  SECRET(GLOBAL_COLUMN_FAMILY, 53),
 
   // 本地业务数据，需要进行迁移，如果集群变更(跟随 分区 resource id 变动)
   KEY(LOCAL_COLUMN_FAMILY, 80),

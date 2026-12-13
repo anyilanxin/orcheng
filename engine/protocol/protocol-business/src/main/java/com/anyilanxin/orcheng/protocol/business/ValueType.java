@@ -64,6 +64,10 @@ public enum ValueType {
   EMPTY((short) 52),
 
   EXPRESSION_API((short) 53),
+
+  // 密钥存储（部署族资源，全局列族分发到全分区）
+  SECRET_API((short) 54),
+  SECRET((short) 55),
   ;
 
   private final short value;

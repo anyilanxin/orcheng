@@ -26,6 +26,10 @@ import com.anyilanxin.orcheng.client.command.processinstance.CancelProcessInstan
 import com.anyilanxin.orcheng.client.command.processinstance.CreateProcessInstanceCommand;
 import com.anyilanxin.orcheng.client.command.processinstance.SetProcessInstanceDelegateCommand;
 import com.anyilanxin.orcheng.client.command.processinstance.SetProcessInstanceStartUserCommand;
+import com.anyilanxin.orcheng.client.command.secret.DeleteSecretCommand;
+import com.anyilanxin.orcheng.client.command.secret.DeploySecretCommand;
+import com.anyilanxin.orcheng.client.command.secret.GetSecretCommand;
+import com.anyilanxin.orcheng.client.command.secret.ListSecretsCommand;
 import com.anyilanxin.orcheng.client.command.signal.correlation.SignalCorrelationCommand;
 import com.anyilanxin.orcheng.client.command.topology.TopologyCommand;
 import com.anyilanxin.orcheng.client.command.usertask.assignee.AssignUserTaskCommand;
@@ -227,6 +231,71 @@ public interface OrchengClient extends AutoCloseable, JobClient, GatewayServiceD
    * @return a builder for the worker registration
    */
   JobWorkerBuilderStep1 newWorker();
+
+  /**
+   * Command to deploy a secret. Deploying an existing name rotates its value and increments its
+   * version.
+   *
+   * <pre>
+   * orchengClient
+   *  .newDeploySecretCommand("db-password", "s3cret")
+   *  .tenantId("ACME")
+   *  .send();
+   * </pre>
+   *
+   * @param secretName the name of the secret, unique within the tenant
+   * @param secretValue the secret value
+   * @return the builder for the command
+   */
+  DeploySecretCommand newDeploySecretCommand(String secretName, String secretValue);
+
+  /**
+   * Command to delete a secret.
+   *
+   * <pre>
+   * orchengClient
+   *  .newDeleteSecretCommand("db-password")
+   *  .tenantId("ACME")
+   *  .send();
+   * </pre>
+   *
+   * @param secretName the name of the secret to delete
+   * @return the builder for the command
+   */
+  DeleteSecretCommand newDeleteSecretCommand(String secretName);
+
+  /**
+   * Request the value of a secret. A missing or deleted secret is reported via {@link
+   * com.anyilanxin.orcheng.client.response.GetSecretResponse#isFound()} = false, not as an error.
+   *
+   * <pre>
+   * GetSecretResponse secret = orchengClient
+   *  .newGetSecretCommand("db-password")
+   *  .tenantId("ACME")
+   *  .send()
+   *  .join();
+   * </pre>
+   *
+   * @param secretName the name of the secret to fetch
+   * @return the builder for the request
+   */
+  GetSecretCommand newGetSecretCommand(String secretName);
+
+  /**
+   * Request the secrets of a tenant. The response contains names and metadata only; secret values
+   * are never listed.
+   *
+   * <pre>
+   * ListSecretsResponse page = orchengClient
+   *  .newListSecretsCommand()
+   *  .tenantId("ACME")
+   *  .send()
+   *  .join();
+   * </pre>
+   *
+   * @return the builder for the request
+   */
+  ListSecretsCommand newListSecretsCommand();
 
   /**
    * Request the current cluster topology. Can be used to inspect which brokers are available at
