@@ -13,7 +13,7 @@
 # 可执行 fat jar：engine/application/build/libs/orcheng-<version>.jar
 ./gradlew :engine:application:bootJar
 
-# 分发目录/压缩包（bin/orcheng 启动脚本 + lib + config），当前版本 2026.12.1-alpha2
+# 分发目录/压缩包（bin/orcheng 启动脚本 + lib + config），当前版本 2026.12.1-alpha3
 ./gradlew :engine:application:installDist
 ./gradlew :engine:application:distZip
 

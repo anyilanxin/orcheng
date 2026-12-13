@@ -6,6 +6,11 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [2026.12.1-alpha3] - 2026-12-13
+
+### Changed
+- The two SDK BOMs stop re-exporting the full engine dependency-bom: `orcheng-client-sdk-bom` and `orcheng-connector-sdk-bom` now carry only their own module constraints plus the bounded `io.grpc:grpc-bom` platform. Consumers manage their spring/jackson/mybatis versions themselves - the full re-export silently forced a downstream spring 4.1.2 stack onto 4.2.0 (with mybatis-plus and springdoc bumps riding along); 2026.12.1-alpha1/alpha2 consumers aligning their own platforms are unaffected by anything else
+
 ## [2026.12.1-alpha2] - 2026-12-13
 
 ### Changed

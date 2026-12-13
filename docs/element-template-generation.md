@@ -7,18 +7,18 @@
 
 ## 1. 依赖与注解声明
 
-连接器工程需要以下编译依赖（版本以当前发布为准，示例用 `2026.12.1-alpha2`）：
+连接器工程需要以下编译依赖（版本以当前发布为准，示例用 `2026.12.1-alpha3`）：
 
 ```xml
 <dependency>
   <groupId>com.anyilanxin.orcheng</groupId>
   <artifactId>orcheng-connector-element-template-annotations</artifactId>
-  <version>2026.12.1-alpha2</version>
+  <version>2026.12.1-alpha3</version>
 </dependency>
 <dependency>
   <groupId>com.anyilanxin.orcheng</groupId>
   <artifactId>orcheng-connector-sdk-core</artifactId>
-  <version>2026.12.1-alpha2</version>
+  <version>2026.12.1-alpha3</version>
 </dependency>
 ```
 
@@ -83,7 +83,7 @@ pluginManagement {
 ```groovy
 plugins {
     id 'java'
-    id 'com.anyilanxin.connector.template-generator' version '2026.12.1-alpha2'
+    id 'com.anyilanxin.connector.template-generator' version '2026.12.1-alpha3'
 }
 
 elementTemplate {
@@ -109,7 +109,7 @@ elementTemplate {
 <plugin>
   <groupId>com.anyilanxin.orcheng</groupId>
   <artifactId>orcheng-connector-element-template-maven-plugin</artifactId>
-  <version>2026.12.1-alpha2</version>
+  <version>2026.12.1-alpha3</version>
   <executions>
     <execution>
       <goals>

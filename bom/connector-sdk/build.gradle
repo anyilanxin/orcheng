@@ -25,7 +25,9 @@ javaPlatform {
 
 
 dependencies {
-    api platform(project(':bom:dependency'))
+    // 只转售客户端传输面（grpc 族），不整包转售引擎内部依赖治理：消费方的 spring/jackson/mybatis
+    // 等版本由其自身平台管理（2026-12-13 定：全量转售曾把消费方 spring 静默抬到 4.2.0）
+    api platform("io.grpc:grpc-bom:$grpcBomVersion")
     constraints {
         def allProjects = []
         rootProject.allprojects.each {

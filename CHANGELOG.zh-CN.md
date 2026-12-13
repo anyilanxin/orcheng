@@ -7,6 +7,11 @@ ANGELOG.md) | 简体中文
 
 ## [Unreleased]
 
+## [2026.12.1-alpha3] - 2026-12-13
+
+### Changed
+- 两个 SDK BOM 不再整包转售引擎 dependency-bom：`orcheng-client-sdk-bom` 与 `orcheng-connector-sdk-bom` 只保留自家模块约束 + 有界的 `io.grpc:grpc-bom` 平台。spring/jackson/mybatis 等版本由消费方自行管理——此前全量转售曾把下游 4.1.2 的 spring 栈静默抬到 4.2.0（mybatis-plus 与 springdoc 跟着漂）；自管平台的对齐型消费方不受其他影响
+
 ## [2026.12.1-alpha2] - 2026-12-13
 
 ### Changed
