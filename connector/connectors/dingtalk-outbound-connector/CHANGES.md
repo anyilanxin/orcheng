@@ -36,3 +36,8 @@ source. It was added to send messages to DingTalk group chat robots through thei
   unknown properties).
 - `DingTalkMessageSenderTest` — request shape, signing query, and error-code mapping against a
   local HTTP stub.
+
+## 2026-12-13: icon replaced
+
+The placeholder bolt icon was replaced with the DingTalk-style mark (`#59ADF8`); the element
+template was regenerated with the new embedded icon.

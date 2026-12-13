@@ -32,3 +32,7 @@ webhook API 向群聊发送消息。
 - `DingTalkSignerTest` —— 加签算法黄金向量与确定性。
 - `DingTalkConnectorInputTest` —— 变量绑定反序列化（判别字段、at 段、未知属性）。
 - `DingTalkMessageSenderTest` —— 请求形态、加签 query、错误码映射（本地 HTTP 桩）。
+
+## 2026-12-13：图标更换
+
+占位闪电图标更换为钉钉风格图形（`#59ADF8`）；element 模板已随新内嵌图标重新生成。
