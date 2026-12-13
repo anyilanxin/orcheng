@@ -194,3 +194,12 @@ constrained by the upstream release cadence.
   copyright notice appended to the original one; do not modify or remove them.
 - For newly added files, the applicable license is determined by the license header and copyright
   notice of each file.
+
+18. **First connector written from scratch in this repository (2026-12-13)**:
+   `connectors/dingtalk-outbound-connector` sends messages to DingTalk group chat robots via
+   their webhook API (text / markdown / link message types, the `at` mention section, and
+   sign-based security via `HmacSHA256` of `timestamp\nsecret`). It is a brand-new
+   implementation with no upstream source; contract id `com.anyilanxin.connector:dingtalk-message`
+   (version 1), artifact `orcheng-dingtalk-outbound-connector`, Apache 2.0, zero external
+   dependencies (JDK `HttpClient` + runtime-supplied `tools.jackson`). See its
+   [CHANGES.md](connectors/dingtalk-outbound-connector/CHANGES.md) for details.

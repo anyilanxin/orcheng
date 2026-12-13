@@ -1,0 +1,373 @@
+{
+    "$schema": "https://unpkg.com/@orcheng/element-templates-json-schema/resources/schema.json",
+    "name": "DingTalk Message Connector",
+    "icon": {"contents": "data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiPz4KPCEtLQogIENvcHlyaWdodCDCqSAyMDI2IGFueWlsYW54aW4genhoIChhbnlpbGFueGluQGFsaXl1bi5jb20pCgogIExpY2Vuc2VkIHVuZGVyIHRoZSBBcGFjaGUgTGljZW5zZSwgVmVyc2lvbiAyLjAgKHRoZSAiTGljZW5zZSIpOwogIHlvdSBtYXkgbm90IHVzZSB0aGlzIGZpbGUgZXhjZXB0IGluIGNvbXBsaWFuY2Ugd2l0aCB0aGUgTGljZW5zZS4KICBZb3UgbWF5IG9idGFpbiBhIGNvcHkgb2YgdGhlIExpY2Vuc2UgYXQKCiAgICAgIGh0dHA6Ly93d3cuYXBhY2hlLm9yZy9saWNlbnNlcy9MSUNFTlNFLTIuMAoKICBVbmxlc3MgcmVxdWlyZWQgYnkgYXBwbGljYWJsZSBsYXcgb3IgYWdyZWVkIHRvIGluIHdyaXRpbmcsIHNvZnR3YXJlCiAgZGlzdHJpYnV0ZWQgdW5kZXIgdGhlIExpY2Vuc2UgaXMgZGlzdHJpYnV0ZWQgb24gYW4gIkFTIElTIiBCQVNJUywKICBXSVRIT1VUIFdBUlJBTlRJRVMgT1IgQ09ORElUSU9OUyBPRiBBTlkgS0lORCwgZWl0aGVyIGV4cHJlc3Mgb3IgaW1wbGllZC4KICBTZWUgdGhlIExpY2Vuc2UgZm9yIHRoZSBzcGVjaWZpYyBsYW5ndWFnZSBnb3Zlcm5pbmcgcGVybWlzc2lvbnMgYW5kCiAgbGltaXRhdGlvbnMgdW5kZXIgdGhlIExpY2Vuc2UuCi0tPgo8c3ZnIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgdmlld0JveD0iMCAwIDIwMDAgMjAwMCIgd2lkdGg9IjIwMDAiIGhlaWdodD0iMjAwMCI+CiAgPHJlY3QgeD0iMTAwIiB5PSIxMDAiIHdpZHRoPSIxODAwIiBoZWlnaHQ9IjE4MDAiIHJ4PSIzNjAiIGZpbGw9IiMwMDg5RkYiLz4KICA8cGF0aCBkPSJNMTExMCAyNTAgTDU0MCAxMTEwIEg5MDUgTDgzMCAxNzUwIEwxNDAwIDg4MCBIMTA0MCBaIiBmaWxsPSIjRkZGRkZGIi8+Cjwvc3ZnPgo="},
+    "description": "Send a text, markdown or link message to a DingTalk group chat robot",
+    "appliesTo": ["bpmn:Task"],
+    "groups": [
+        {
+            "id": "at",
+            "label": "At"
+        },
+        {
+            "id": "message",
+            "label": "Message"
+        },
+        {
+            "id": "authentication",
+            "label": "Authentication"
+        },
+        {
+            "id": "connector",
+            "label": "Connector"
+        },
+        {
+            "id": "output",
+            "label": "Output mapping"
+        },
+        {
+            "id": "error",
+            "label": "Error handling"
+        },
+        {
+            "id": "retries",
+            "label": "Retries"
+        }
+    ],
+    "id": "com.anyilanxin.connector:dingtalk-message",
+    "category": {
+        "name": "Connectors",
+        "id": "connectors"
+    },
+    "version": 1,
+    "elementType": {"value": "bpmn:ServiceTask"},
+    "properties": [
+        {
+            "binding": {
+                "property": "type",
+                "type": "orcheng:taskDefinition"
+            },
+            "type": "Hidden",
+            "value": "com.anyilanxin.connector:dingtalk-message:1"
+        },
+        {
+            "description": "Mobile numbers of users to mention",
+            "feel": "optional",
+            "binding": {
+                "name": "at.atMobiles",
+                "type": "orcheng:input"
+            },
+            "optional": false,
+            "label": "Mentioned mobile numbers",
+            "id": "at.atMobiles",
+            "type": "String",
+            "group": "at"
+        },
+        {
+            "description": "DingTalk user ids of users to mention",
+            "feel": "optional",
+            "binding": {
+                "name": "at.atUserIds",
+                "type": "orcheng:input"
+            },
+            "optional": false,
+            "label": "Mentioned user ids",
+            "id": "at.atUserIds",
+            "type": "String",
+            "group": "at"
+        },
+        {
+            "description": "Mention all members of the group (@everyone)",
+            "feel": "static",
+            "binding": {
+                "name": "at.isAtAll",
+                "type": "orcheng:input"
+            },
+            "optional": false,
+            "label": "Mention everyone",
+            "id": "at.isAtAll",
+            "type": "Boolean",
+            "group": "at"
+        },
+        {
+            "description": "The kind of message to send",
+            "binding": {
+                "name": "message.type",
+                "type": "orcheng:input"
+            },
+            "label": "Message type",
+            "id": "message.type",
+            "choices": [
+                {
+                    "name": "Text",
+                    "value": "text"
+                },
+                {
+                    "name": "Markdown",
+                    "value": "markdown"
+                },
+                {
+                    "name": "Link",
+                    "value": "link"
+                }
+            ],
+            "type": "Dropdown",
+            "value": "text",
+            "group": "message"
+        },
+        {
+            "condition": {
+                "equals": "text",
+                "property": "message.type",
+                "type": "simple"
+            },
+            "description": "The message content; may reference process variables via FEEL",
+            "feel": "optional",
+            "binding": {
+                "name": "message.content",
+                "type": "orcheng:input"
+            },
+            "optional": false,
+            "label": "Content",
+            "id": "message.content",
+            "type": "String",
+            "constraints": {"notEmpty": true},
+            "group": "message"
+        },
+        {
+            "condition": {
+                "equals": "markdown",
+                "property": "message.type",
+                "type": "simple"
+            },
+            "description": "The notification title shown in the session list",
+            "feel": "optional",
+            "binding": {
+                "name": "message.title",
+                "type": "orcheng:input"
+            },
+            "optional": false,
+            "label": "Title",
+            "id": "message.title",
+            "type": "String",
+            "constraints": {"notEmpty": true},
+            "group": "message"
+        },
+        {
+            "condition": {
+                "equals": "markdown",
+                "property": "message.type",
+                "type": "simple"
+            },
+            "description": "The markdown body of the message",
+            "feel": "optional",
+            "binding": {
+                "name": "message.text",
+                "type": "orcheng:input"
+            },
+            "optional": false,
+            "label": "Markdown text",
+            "id": "message.text",
+            "type": "Text",
+            "constraints": {"notEmpty": true},
+            "group": "message"
+        },
+        {
+            "condition": {
+                "equals": "link",
+                "property": "message.type",
+                "type": "simple"
+            },
+            "description": "The message title",
+            "feel": "optional",
+            "binding": {
+                "name": "message.title",
+                "type": "orcheng:input"
+            },
+            "optional": false,
+            "label": "Title",
+            "id": "message.linkTitle",
+            "type": "String",
+            "constraints": {"notEmpty": true},
+            "group": "message"
+        },
+        {
+            "condition": {
+                "equals": "link",
+                "property": "message.type",
+                "type": "simple"
+            },
+            "description": "The message summary",
+            "feel": "optional",
+            "binding": {
+                "name": "message.text",
+                "type": "orcheng:input"
+            },
+            "optional": false,
+            "label": "Text",
+            "id": "message.linkText",
+            "type": "String",
+            "constraints": {"notEmpty": true},
+            "group": "message"
+        },
+        {
+            "condition": {
+                "equals": "link",
+                "property": "message.type",
+                "type": "simple"
+            },
+            "description": "Optional picture shown with the message",
+            "feel": "optional",
+            "binding": {
+                "name": "message.picUrl",
+                "type": "orcheng:input"
+            },
+            "optional": false,
+            "label": "Picture URL",
+            "id": "message.picUrl",
+            "type": "String",
+            "group": "message"
+        },
+        {
+            "condition": {
+                "equals": "link",
+                "property": "message.type",
+                "type": "simple"
+            },
+            "description": "The address opened when the message is clicked",
+            "feel": "optional",
+            "binding": {
+                "name": "message.messageUrl",
+                "type": "orcheng:input"
+            },
+            "optional": false,
+            "label": "Message URL",
+            "id": "message.messageUrl",
+            "type": "String",
+            "group": "message"
+        },
+        {
+            "description": "Full robot webhook address (https://oapi.dingtalk.com/robot/send?access_token=...); secret values can be referenced as secrets.MY_WEBHOOK",
+            "feel": "optional",
+            "binding": {
+                "name": "authentication.webhook",
+                "type": "orcheng:input"
+            },
+            "optional": false,
+            "label": "Webhook address",
+            "id": "authentication.webhook",
+            "type": "String",
+            "constraints": {"notEmpty": true},
+            "group": "authentication"
+        },
+        {
+            "description": "The signing secret of robots using sign-based security; leave empty when the robot uses keyword or IP-whitelist security instead",
+            "feel": "optional",
+            "binding": {
+                "name": "authentication.secret",
+                "type": "orcheng:input"
+            },
+            "optional": false,
+            "label": "Signing secret",
+            "id": "authentication.secret",
+            "type": "String",
+            "group": "authentication"
+        },
+        {
+            "description": "Version of the element template",
+            "binding": {
+                "type": "orcheng:taskHeader",
+                "key": "elementTemplateVersion"
+            },
+            "label": "Version",
+            "id": "version",
+            "type": "Hidden",
+            "value": "1",
+            "group": "connector"
+        },
+        {
+            "description": "ID of the element template",
+            "binding": {
+                "type": "orcheng:taskHeader",
+                "key": "elementTemplateId"
+            },
+            "label": "ID",
+            "id": "id",
+            "type": "Hidden",
+            "value": "com.anyilanxin.connector:dingtalk-message",
+            "group": "connector"
+        },
+        {
+            "description": "Name of variable to store the response in. Details in the <a href=\"https://docs.camunda.io/docs/components/connectors/use-connectors/#result-variable\" target=\"_blank\">documentation<\/a>.",
+            "binding": {
+                "type": "orcheng:taskHeader",
+                "key": "resultVariable"
+            },
+            "label": "Result variable",
+            "id": "resultVariable",
+            "type": "String",
+            "group": "output"
+        },
+        {
+            "description": "Expression to map the response into process variables. Details in the <a href=\"https://docs.camunda.io/docs/components/connectors/use-connectors/#result-expression\" target=\"_blank\">documentation<\/a>.",
+            "feel": "required",
+            "binding": {
+                "type": "orcheng:taskHeader",
+                "key": "resultExpression"
+            },
+            "label": "Result expression",
+            "id": "resultExpression",
+            "type": "Text",
+            "group": "output"
+        },
+        {
+            "description": "Expression to handle errors. Details in the <a href=\"https://docs.camunda.io/docs/components/connectors/use-connectors/\" target=\"_blank\">documentation<\/a>.",
+            "feel": "required",
+            "binding": {
+                "type": "orcheng:taskHeader",
+                "key": "errorExpression"
+            },
+            "label": "Error expression",
+            "id": "errorExpression",
+            "type": "Text",
+            "group": "error"
+        },
+        {
+            "description": "Number of retries",
+            "feel": "optional",
+            "binding": {
+                "property": "retries",
+                "type": "orcheng:taskDefinition"
+            },
+            "label": "Retries",
+            "id": "retryCount",
+            "type": "String",
+            "value": "3",
+            "group": "retries"
+        },
+        {
+            "description": "ISO-8601 duration to wait between retries",
+            "binding": {
+                "type": "orcheng:taskHeader",
+                "key": "retryBackoff"
+            },
+            "label": "Retry backoff",
+            "id": "retryBackoff",
+            "type": "String",
+            "value": "PT30S",
+            "group": "retries"
+        },
+        {
+            "description": "ISO-8601 duration after which Zeebe considers this job timed out if not yet completed. Leave empty to use the default timeout",
+            "binding": {
+                "type": "orcheng:taskHeader",
+                "key": "jobTimeout"
+            },
+            "optional": true,
+            "label": "Job timeout",
+            "id": "jobTimeout",
+            "type": "String",
+            "group": "retries"
+        }
+    ]
+}

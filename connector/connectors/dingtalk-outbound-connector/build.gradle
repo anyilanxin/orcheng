@@ -1,0 +1,27 @@
+plugins {
+    id 'orcheng.build-publish'
+    id 'template-generator'
+}
+
+elementTemplate {
+    connectors = ['com.anyilanxin.connector.dingtalk.outbound.DingTalkOutboundFunction']
+    fileNames = ['com.anyilanxin.connector:dingtalk-message': 'dingtalk-message-connector.json']
+}
+
+description = "DingTalk Outbound Connector"
+
+configure(jarInfo) {
+    archiveName = "orcheng-dingtalk-outbound-connector"
+    licenseType = 'apache'
+}
+
+
+dependencies {
+    compileOnly project(':connector:sdk:core')
+    compileOnly project(':connector:template-generator:annotations')
+    compileOnly 'jakarta.validation:jakarta.validation-api'
+    compileOnly 'tools.jackson.core:jackson-databind'
+
+    testImplementation project(':connector:sdk:core')
+    testImplementation 'tools.jackson.core:jackson-databind'
+}
