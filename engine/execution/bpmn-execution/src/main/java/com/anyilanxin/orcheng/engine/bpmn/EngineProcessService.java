@@ -23,7 +23,7 @@ import com.anyilanxin.orcheng.actor.runtime.future.CompletableActorFuture;
 import com.anyilanxin.orcheng.actor.scheduling.*;
 import com.anyilanxin.orcheng.actor.scheduling.cache.BoundedPendingCommandRegistry;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.CommandApiHandle;
-import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionResources;
+import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionShards;
 import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
 import com.anyilanxin.orcheng.engine.bpmn.exception.EngineErrorHandleException;
 import com.anyilanxin.orcheng.engine.bpmn.exception.EngineRollbackException;
@@ -115,7 +115,7 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
   private BpmnEngine bpmnEngine;
   private BatchProcessingCollect processingCollect;
   private final LogEventProcessors logEventProcessors;
-  private final RaftPartitionResources partitionResources;
+  private final RaftPartitionShards partitionShards;
   private final PartitionId partitionId;
   private final InterPartitionCommandSender commandSender;
   private final int maxBatch;
@@ -148,13 +148,13 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
       final EventLog logStream,
       final BusinessRepositoryFactory repositoryFactory,
       final CommandApiHandle commandApiHandle,
-      final RaftPartitionResources partitionResources,
+      final RaftPartitionShards partitionShards,
       final InterPartitionCommandSender commandSender,
       final MeterRegistry meterRegistry,
       final TimerClock clock,
       final ActorSchedulingService actorSchedulingService) {
-    this.partitionResources = partitionResources;
-    partitionId = partitionResources.getPartitionId();
+    this.partitionShards = partitionShards;
+    partitionId = partitionShards.getPartitionId();
     this.meterRegistry = meterRegistry;
     this.jobDeliveryPort = jobDeliveryPort;
     this.commandSender = commandSender;
@@ -254,7 +254,7 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
             clock,
             repository,
             collectSupplier,
-            partitionResources,
+            partitionShards,
             partitionId.id(),
             beanFactory,
             commandSender,
@@ -265,7 +265,7 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
         new BpmnEngine(
             logEventProcessors,
             repository,
-            partitionResources,
+            partitionShards,
             beanFactory,
             commandSender,
             meterRegistry,

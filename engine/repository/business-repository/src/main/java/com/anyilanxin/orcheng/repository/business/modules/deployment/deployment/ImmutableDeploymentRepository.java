@@ -17,7 +17,7 @@
 package com.anyilanxin.orcheng.repository.business.modules.deployment.deployment;
 
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.DeploymentRecord;
-import com.anyilanxin.orcheng.repository.business.ResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.ShardDataSplit;
 
 /**
  * 部署域只读仓储接口。
@@ -25,6 +25,6 @@ import com.anyilanxin.orcheng.repository.business.ResourceDataSplit;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public interface ImmutableDeploymentRepository extends ResourceDataSplit {
+public interface ImmutableDeploymentRepository extends ShardDataSplit {
   DeploymentRecord get(long key, final String tenantId);
 }

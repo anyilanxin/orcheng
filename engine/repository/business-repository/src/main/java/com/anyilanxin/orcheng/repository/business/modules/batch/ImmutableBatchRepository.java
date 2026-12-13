@@ -17,7 +17,7 @@
 package com.anyilanxin.orcheng.repository.business.modules.batch;
 
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.processinstance.ProcessInstanceBatchRecord;
-import com.anyilanxin.orcheng.repository.business.ResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.ShardDataSplit;
 import java.util.Optional;
 
 /**
@@ -26,6 +26,6 @@ import java.util.Optional;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public interface ImmutableBatchRepository extends ResourceDataSplit {
+public interface ImmutableBatchRepository extends ShardDataSplit {
   Optional<ProcessInstanceBatchRecord> query(long key);
 }

@@ -17,7 +17,7 @@
 package com.anyilanxin.orcheng.repository.business.modules.distribute.serial;
 
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.distribute.serial.DistributeSerialRecord;
-import com.anyilanxin.orcheng.repository.business.ResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.ShardDataSplit;
 import java.util.List;
 
 /**
@@ -26,7 +26,7 @@ import java.util.List;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public interface ImmutableDistributeSerialRepository extends ResourceDataSplit {
+public interface ImmutableDistributeSerialRepository extends ShardDataSplit {
 
   DistributeSerialRecord getDistribute(long key);
 

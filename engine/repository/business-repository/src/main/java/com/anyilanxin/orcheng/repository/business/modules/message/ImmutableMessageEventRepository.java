@@ -18,7 +18,7 @@ package com.anyilanxin.orcheng.repository.business.modules.message;
 
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.message.MessageDistributeCorrelateRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.message.MessageSubscriptionRecord;
-import com.anyilanxin.orcheng.repository.business.ResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.ShardDataSplit;
 import java.util.Optional;
 
 /**
@@ -27,7 +27,7 @@ import java.util.Optional;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public interface ImmutableMessageEventRepository extends ResourceDataSplit {
+public interface ImmutableMessageEventRepository extends ShardDataSplit {
   Optional<MessageSubscriptionRecord> query(long key);
 
   Optional<MessageDistributeCorrelateRecord> queryCorrelate(long key);

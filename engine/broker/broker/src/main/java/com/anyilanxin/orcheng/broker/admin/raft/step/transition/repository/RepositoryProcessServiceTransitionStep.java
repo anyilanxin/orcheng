@@ -82,7 +82,7 @@ public final class RepositoryProcessServiceTransitionStep
                     logStream,
                     context.getRepositoryFactory().create(),
                     context.getRaftPartitionId(),
-                    context.getPartitionResources(),
+                    context.getPartitionShards(),
                     context.getMeterRegistry());
             schedulingService
                 .submitActor(applierService)

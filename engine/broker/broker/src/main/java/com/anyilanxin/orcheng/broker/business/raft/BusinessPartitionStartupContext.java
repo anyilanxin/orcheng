@@ -25,7 +25,7 @@ import com.anyilanxin.orcheng.broker.jobstream.JobStreamDispatcher;
 import com.anyilanxin.orcheng.broker.topology.TopologyManager;
 import com.anyilanxin.orcheng.cluster.business.PartitionStartupContext;
 import com.anyilanxin.orcheng.cluster.business.RaftPartitionFactory;
-import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionResources;
+import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionShards;
 import com.anyilanxin.orcheng.cluster.business.step.transition.PartitionTransition;
 import com.anyilanxin.orcheng.cluster.config.topology.cluster.ClusterTopologyService;
 import com.anyilanxin.orcheng.cluster.raft.logentry.EntryValidator;
@@ -65,7 +65,7 @@ public class BusinessPartitionStartupContext
 
   private PartitionTransition<BusinessTransitionContent> partitionTransition;
   private Path partitionDirectory;
-  private RaftPartitionResources partitionResources;
+  private RaftPartitionShards partitionShards;
   private RaftPartition raftPartition;
   private final TopologyManager brokerTopologyService;
 
@@ -198,12 +198,12 @@ public class BusinessPartitionStartupContext
     return beanFactory;
   }
 
-  public void setPartitionResources(final RaftPartitionResources partitionResources) {
-    this.partitionResources = partitionResources;
+  public void setPartitionResources(final RaftPartitionShards partitionShards) {
+    this.partitionShards = partitionShards;
   }
 
-  public RaftPartitionResources getPartitionResources() {
-    return partitionResources;
+  public RaftPartitionShards getPartitionShards() {
+    return partitionShards;
   }
 
   public ClusterTopologyService getTopologyService() {

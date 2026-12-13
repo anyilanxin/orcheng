@@ -62,7 +62,7 @@ public class HistoryCleanupBehavior {
     if (historyTtl != -1) {
       cleanupRecord.reset();
       cleanupRecord
-          .setHistoryCleanupId(writer.nextResourceKey(record.getProcessInstanceId()))
+          .setHistoryCleanupId(writer.nextShardKey(record.getProcessInstanceId()))
           .setProcessInstanceId(record.getProcessInstanceId())
           .setProcessDefinitionName(record.getProcessDefinitionNameBuffer())
           .setProcessDefinitionId(record.getProcessDefinitionId())

@@ -121,7 +121,7 @@ public class ApiRequestWriterImpl implements ApiRequestWriter {
         .requestType(RecordType.get((short) requestType))
         .valueType((short) valueType)
         .lifeCycle((short) lifeCycle)
-        .resourceId(Protocol.decodeResourceId(key))
+        .resourceId(Protocol.decodeShardId(key))
         .requestTime(System.currentTimeMillis())
         .hasData(to(hasData))
         .language(language.wireCode());

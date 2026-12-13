@@ -63,7 +63,7 @@ public final class TimerRecordHandler implements RecordModelHandler {
       model.setTimerType(value.getTimerType());
       model.setTimerContent(value.getTimerContent());
       model.setState(nameOf(value.getState()));
-      model.setResourceId(record.getResourceId());
+      model.setResourceId(record.getShardId());
       buffer.offer(RowChange.insert(TIMER, List.of(value.getTimerId()), model));
       return;
     }

@@ -16,7 +16,7 @@
  */
 package com.anyilanxin.orcheng.broker.client.admin;
 
-import static com.anyilanxin.orcheng.protocol.common.ClusterCommonConstant.ADMIN_PARTITION_SOURCE;
+import static com.anyilanxin.orcheng.protocol.common.ClusterCommonConstant.ADMIN_PARTITION_SHARD;
 
 /**
  * 主题工具：构造 broker 间通信的主题字符串。
@@ -28,6 +28,6 @@ public class TopicUtils {
   private static final String API_TOPIC_PREFIX = "admin-api-";
 
   public static String getTopicName() {
-    return API_TOPIC_PREFIX + ADMIN_PARTITION_SOURCE;
+    return API_TOPIC_PREFIX + ADMIN_PARTITION_SHARD;
   }
 }

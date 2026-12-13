@@ -20,7 +20,7 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinst
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.processinstance.ProcessInstanceRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.usertask.UserTaskRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.variable.VariableRecord;
-import com.anyilanxin.orcheng.repository.business.ResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.ShardDataSplit;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 
@@ -32,7 +32,7 @@ import java.util.function.BiFunction;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public interface ImmutableHistoryArchiveRepository extends ResourceDataSplit {
+public interface ImmutableHistoryArchiveRepository extends ShardDataSplit {
 
   /**
    * 升序遍历已完结实例摘要行（存储键为实例 id 按位取反，升序即实例 id 降序——最新完结在前）。 startAfterInstanceId 为分页游标（0 从最大实例 id

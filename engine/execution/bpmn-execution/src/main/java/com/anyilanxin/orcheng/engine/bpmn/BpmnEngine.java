@@ -17,7 +17,7 @@
 package com.anyilanxin.orcheng.engine.bpmn;
 
 import com.anyilanxin.orcheng.actor.scheduling.SchedulerCheckerAware;
-import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionResources;
+import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionShards;
 import com.anyilanxin.orcheng.engine.bpmn.command.CommandProcessorRegister;
 import com.anyilanxin.orcheng.engine.bpmn.commandapi.ApiCommandProcessorRegister;
 import com.anyilanxin.orcheng.protocol.business.ValueLifeCycle;
@@ -39,7 +39,7 @@ import org.springframework.beans.factory.BeanFactory;
 public class BpmnEngine {
 
   private final LogEventProcessors processors;
-  private final RaftPartitionResources partitionResources;
+  private final RaftPartitionShards partitionShards;
   private final ProcessingCollectSupplier collectSupplier;
   private final LogEventWriter writer;
   private final BeanFactory beanFactory;
@@ -52,7 +52,7 @@ public class BpmnEngine {
   public BpmnEngine(
       final LogEventProcessors processors,
       final BusinessRepository repository,
-      final RaftPartitionResources partitionResources,
+      final RaftPartitionShards partitionShards,
       final BeanFactory beanFactory,
       final InterPartitionCommandSender commandSender,
       final MeterRegistry meterRegistry,
@@ -61,7 +61,7 @@ public class BpmnEngine {
     this.meterRegistry = meterRegistry;
     this.processors = processors;
     this.repository = repository;
-    this.partitionResources = partitionResources;
+    this.partitionShards = partitionShards;
     this.commandSender = commandSender;
     this.beanFactory = beanFactory;
     writer = logEventWriter;

@@ -21,7 +21,7 @@ import com.anyilanxin.orcheng.repository.admin.modules.business.ImmutableBusines
 import com.anyilanxin.orcheng.repository.admin.modules.delayed.ImmutableDelayedRepository;
 import com.anyilanxin.orcheng.repository.admin.modules.key.ImmutableKeyRepository;
 import com.anyilanxin.orcheng.repository.admin.modules.node.ImmutableNodeOrdinalRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.partition.ImmutablePartitionResourceRepository;
+import com.anyilanxin.orcheng.repository.admin.modules.partition.ImmutablePartitionShardRepository;
 import com.anyilanxin.orcheng.repository.admin.modules.position.ImmutablePositionRepository;
 
 /**
@@ -44,5 +44,5 @@ public interface AdminImmutableRepository {
 
   ImmutableNodeOrdinalRepository nodeOrdinalRepository();
 
-  ImmutablePartitionResourceRepository partitionResourceRepository();
+  ImmutablePartitionShardRepository partitionShardRepository();
 }

@@ -89,7 +89,7 @@ public final class RocksdbPartitionTransitionStep
               final RocksdbBusinessRepositoryFactory repositoryFactory =
                   new RocksdbBusinessRepositoryFactory(
                       db,
-                      context.getRaftPartitionResources(),
+                      context.getRaftPartitionShards(),
                       context.getBeanFactory(),
                       context.getMeterRegistry());
               context.setRepositoryFactory(repositoryFactory);

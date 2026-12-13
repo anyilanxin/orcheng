@@ -283,7 +283,7 @@ public final class BpmnResourceRepository implements MutableBpmnResourceReposito
     if (processDefinitionColumnFamily.get(processDefinitionIdDbKey) != null) {
       final ProcessDefinitionRecord processDefinitionRecord = record.processDefinitions().add();
       entityDbValue.unwrap(processDefinitionRecord);
-      addResourceInfo(processDefinitionRecord);
+      addShardInfo(processDefinitionRecord);
     }
   }
 
@@ -297,14 +297,14 @@ public final class BpmnResourceRepository implements MutableBpmnResourceReposito
         != null) {
       if (processDefinitionColumnFamily.get(processDefinitionIdDbKey) != null) {
         entityDbValue.unwrap(recordBuffer);
-        addResourceInfo(recordBuffer);
+        addShardInfo(recordBuffer);
         return recordBuffer;
       }
     }
     return null;
   }
 
-  private void addResourceInfo(final ProcessDefinitionRecord definitionRecord) {
+  private void addShardInfo(final ProcessDefinitionRecord definitionRecord) {
     final ResourceDefinitionRecord resourceDefinitionRecord =
         byteArrayResource.get(definitionRecord.getResourceDefinitionId());
     final DirectBuffer resourceBuffer = resourceDefinitionRecord.getResourceBuffer();
@@ -461,5 +461,5 @@ public final class BpmnResourceRepository implements MutableBpmnResourceReposito
   }
 
   @Override
-  public void splitLocalFamilyData(final int resourceId, final DataVisitor visitor) {}
+  public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {}
 }

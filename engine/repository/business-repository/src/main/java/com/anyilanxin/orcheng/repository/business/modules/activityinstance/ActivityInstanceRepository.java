@@ -29,7 +29,7 @@ import com.anyilanxin.orcheng.kvstore.types.StringType;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinstance.ActivityInstanceRecord;
 import com.anyilanxin.orcheng.repository.business.BusinessRepositoryColumnFamilies;
 import com.anyilanxin.orcheng.repository.business.DataSplitRegister;
-import com.anyilanxin.orcheng.repository.business.RockResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.RockShardDataSplit;
 import com.anyilanxin.orcheng.repository.business.modules.activityinstance.record.ActivityInstanceRecordEntity;
 import java.util.ArrayList;
 import java.util.List;
@@ -44,7 +44,7 @@ import org.agrona.collections.MutableBoolean;
  * @since 2026.9.0
  */
 public class ActivityInstanceRepository
-    implements MutableActivityInstanceRepository, RockResourceDataSplit {
+    implements MutableActivityInstanceRepository, RockShardDataSplit {
   private final LongType activityInstanceIdDbKey;
   private final ColumnFamily<LongType, ActivityInstanceRecordEntity> activityInstanceColumnFamily;
   private final ActivityInstanceRecordEntity entityDbValue;
@@ -195,10 +195,10 @@ public class ActivityInstanceRepository
   }
 
   @Override
-  public void splitLocalFamilyData(final int resourceId, final DataVisitor visitor) {
+  public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
     activityInstanceColumnFamily.forEach(
         (_, _) -> {
-          if (check(activityInstanceIdDbKey.getValue(), resourceId)) {
+          if (check(activityInstanceIdDbKey.getValue(), shardId)) {
             visitor.visit(
                 writeKey(
                     activityInstanceIdDbKey, BusinessRepositoryColumnFamilies.EXECUTION_INSTANCE),

@@ -120,7 +120,7 @@ public interface BusinessRecordConstant {
   /** 部署 id */
   String DEPLOYMENT_ID = "DEPLOYMENT_ID";
 
-  /** 资源 id */
+  /** 分片 id */
   String RESOURCE_ID = "RESOURCE_ID";
 
   /** 版本标签 */

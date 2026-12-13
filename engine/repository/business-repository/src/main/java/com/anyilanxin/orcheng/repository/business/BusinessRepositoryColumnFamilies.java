@@ -56,15 +56,15 @@ public enum BusinessRepositoryColumnFamilies implements ColumnFamilies {
   START_EVENT_SIGNAL_SUBSCRIPTION(GLOBAL_COLUMN_FAMILY, 50),
   START_EVENT_SIGNAL_SUBSCRIPTION_CORRELATION(GLOBAL_COLUMN_FAMILY, 51),
   START_EVENT_SIGNAL_SUBSCRIPTION_PROCESS_DEFINITION_KEY_CORRELATION(GLOBAL_COLUMN_FAMILY, 52),
-  /** 密钥存储（部署族全局资源：键=租户+密钥名，值含收敛 id/版本/墓碑标记；引擎侧硬闸保证不进任何 sink） */
+  /** 密钥存储（部署族全局分片：键=租户+密钥名，值含收敛 id/版本/墓碑标记；引擎侧硬闸保证不进任何 sink） */
   SECRET(GLOBAL_COLUMN_FAMILY, 53),
 
-  // 本地业务数据，需要进行迁移，如果集群变更(跟随 分区 resource id 变动)
+  // 本地业务数据，需要进行迁移，如果集群变更(跟随 分区分片 id 变动)
   KEY(LOCAL_COLUMN_FAMILY, 80),
   PROCESS_POSITION(LOCAL_COLUMN_FAMILY, 81),
-  RESOURCE_MAX(LOCAL_COLUMN_FAMILY, 82),
-  RESOURCE(LOCAL_COLUMN_FAMILY, 83),
-  RESOURCE_ALL(LOCAL_COLUMN_FAMILY, 84),
+  SHARD_MAX(LOCAL_COLUMN_FAMILY, 82),
+  SHARD(LOCAL_COLUMN_FAMILY, 83),
+  SHARD_ALL(LOCAL_COLUMN_FAMILY, 84),
   EXECUTION_INSTANCE(LOCAL_COLUMN_FAMILY, 85),
   EXECUTION_PARENT_INSTANCE(LOCAL_COLUMN_FAMILY, 86),
   EXECUTION_INSTANCE_SEQUENCE_COUNTER(LOCAL_COLUMN_FAMILY, 87),
@@ -158,8 +158,8 @@ public enum BusinessRepositoryColumnFamilies implements ColumnFamilies {
    * 数据手术（合并/拆分）迁移列族集合：全部本地业务列族与历史归档列族，唯 {@link #PROCESS_POSITION} 除外——它是分区级单行处理水位，
    * 属主是本分区事件日志，被合并方的数值对接收方无意义，覆盖反而损坏接收方自身的水位。
    *
-   * <p>KEY 列族（key 生成器）按资源 id 整型直接做 key，donor 与接收方行天然不相交，纯拷贝即完成接收方生成器越过被合并方
-   * 已用最大值；RESOURCE_MAX/RESOURCE/RESOURCE_ALL 为预留列族（当前无读写方），空拷贝无害。历史归档列族 key 前半段是实例 id（高位编码分区资源
+   * <p>KEY 列族（key 生成器）按分片 id 整型直接做 key，donor 与接收方行天然不相交，纯拷贝即完成接收方生成器越过被合并方
+   * 已用最大值；SHARD_MAX/SHARD/SHARD_ALL 为预留列族（当前无读写方），空拷贝无害。历史归档列族 key 前半段是实例 id（高位编码分区分片
    * id），与本地业务列族同规则随分区归属迁移。
    */
   public static Set<BusinessRepositoryColumnFamilies> migrationFamilies() {

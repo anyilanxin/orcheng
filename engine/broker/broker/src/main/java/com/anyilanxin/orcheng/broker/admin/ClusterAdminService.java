@@ -16,10 +16,10 @@
  */
 package com.anyilanxin.orcheng.broker.admin;
 
-import static com.anyilanxin.orcheng.cluster.config.BusinessResourceMetaUtils.addResourceInfo;
+import static com.anyilanxin.orcheng.cluster.config.BusinessShardMetaUtils.addShardInfo;
 import static com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.ExecutionRecordSerialize.decode;
 import static com.anyilanxin.orcheng.protocol.admin.record.command.PartitionExecutionType.getTopic;
-import static com.anyilanxin.orcheng.protocol.common.ClusterCommonConstant.ADMIN_PARTITION_SOURCE;
+import static com.anyilanxin.orcheng.protocol.common.ClusterCommonConstant.ADMIN_PARTITION_SHARD;
 import static com.anyilanxin.orcheng.protocol.common.ClusterCommonConstant.ADMIN_RAFT_GROUP;
 
 import com.anyilanxin.orcheng.actor.runtime.Actor;
@@ -269,7 +269,7 @@ public class ClusterAdminService extends Actor implements ClusterAdmin, AdminExe
             (_, throwable) -> {
               if (throwable == null) {
                 final RaftPartition raftPartition = service.raftPartition();
-                addResourceInfo(ADMIN_PARTITION_SOURCE, raftPartition);
+                addShardInfo(ADMIN_PARTITION_SHARD, raftPartition);
                 future.complete(null);
               } else {
                 if (partitionService == service) {

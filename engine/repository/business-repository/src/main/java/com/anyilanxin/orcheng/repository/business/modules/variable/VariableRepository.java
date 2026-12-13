@@ -23,7 +23,7 @@ import com.anyilanxin.orcheng.kvstore.types.LongType;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.variable.VariableRecord;
 import com.anyilanxin.orcheng.repository.business.BusinessRepositoryColumnFamilies;
 import com.anyilanxin.orcheng.repository.business.DataSplitRegister;
-import com.anyilanxin.orcheng.repository.business.RockResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.RockShardDataSplit;
 import com.anyilanxin.orcheng.repository.business.modules.variable.record.VariableRecordEntity;
 import java.util.Optional;
 
@@ -33,7 +33,7 @@ import java.util.Optional;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public class VariableRepository implements MutableVariableRepository, RockResourceDataSplit {
+public class VariableRepository implements MutableVariableRepository, RockShardDataSplit {
   private final LongType scopIdDbKey;
   private final VariableRecordEntity entityDbValue;
   private final VariableRecord recordBuffer;
@@ -59,10 +59,10 @@ public class VariableRepository implements MutableVariableRepository, RockResour
   }
 
   @Override
-  public void splitLocalFamilyData(final int resourceId, final DataVisitor visitor) {
+  public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
     columnFamily.forEach(
         (_, _) -> {
-          if (check(scopIdDbKey.getValue(), resourceId)) {
+          if (check(scopIdDbKey.getValue(), shardId)) {
             visitor.visit(
                 writeKey(scopIdDbKey, BusinessRepositoryColumnFamilies.VARIABLE),
                 writeValue(entityDbValue));

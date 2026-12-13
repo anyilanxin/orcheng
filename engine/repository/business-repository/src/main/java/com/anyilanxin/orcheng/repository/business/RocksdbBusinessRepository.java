@@ -16,7 +16,7 @@
  */
 package com.anyilanxin.orcheng.repository.business;
 
-import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionResources;
+import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionShards;
 import com.anyilanxin.orcheng.kvstore.KvStore;
 import com.anyilanxin.orcheng.kvstore.TransactionContext;
 import com.anyilanxin.orcheng.repository.business.modules.activityinstance.ActivityInstanceRepository;
@@ -110,23 +110,23 @@ final class RocksdbBusinessRepository implements BusinessRepository {
   private final UserTaskRepository userTaskRepository;
   private final VariableRepository variableRepository;
   private final FrozenStateRepository frozenStateRepository;
-  private final RaftPartitionResources partitionResources;
+  private final RaftPartitionShards partitionShards;
 
   public RocksdbBusinessRepository(
-      final RaftPartitionResources partitionResources,
+      final RaftPartitionShards partitionShards,
       final KvStore<BusinessRepositoryColumnFamilies> db,
       final BeanFactory beanFactory,
       final MeterRegistry meterRegistry) {
-    this(partitionResources, db, db.createTransactionContext(), beanFactory, meterRegistry);
+    this(partitionShards, db, db.createTransactionContext(), beanFactory, meterRegistry);
   }
 
   public RocksdbBusinessRepository(
-      final RaftPartitionResources partitionResources,
+      final RaftPartitionShards partitionShards,
       final KvStore<BusinessRepositoryColumnFamilies> db,
       final TransactionContext transaction,
       final BeanFactory beanFactory,
       final MeterRegistry meterRegistry) {
-    this.partitionResources = partitionResources;
+    this.partitionShards = partitionShards;
     this.transaction = transaction;
     this.db = db;
     splitRegister = new DataSplitRegister();
@@ -162,12 +162,12 @@ final class RocksdbBusinessRepository implements BusinessRepository {
   }
 
   @Override
-  public void writeResourceData(final int resourceId, final Path snapshotDirectory) {
+  public void writeShardData(final int shardId, final Path snapshotDirectory) {
     try (final SplitPayloadWriter<BusinessRepositoryColumnFamilies> writer =
         new SplitPayloadWriter<>(snapshotDirectory, BusinessRepositoryColumnFamilies.KEY)) {
-      for (final ResourceDataSplit dataSplit : splitRegister.getDataSplits()) {
+      for (final ShardDataSplit dataSplit : splitRegister.getDataSplits()) {
         dataSplit.splitLocalFamilyData(
-            resourceId,
+            shardId,
             (key, value) -> {
               writer.write(key, value);
               return true;
@@ -178,12 +178,12 @@ final class RocksdbBusinessRepository implements BusinessRepository {
 
   @Override
   @SuppressWarnings("unchecked")
-  public void removeResourceData(final int resourceId) {
+  public void removeShardData(final int shardId) {
     final RocksdbTransactionDb<BusinessRepositoryColumnFamilies> rocksdbDb =
         (RocksdbTransactionDb<BusinessRepositoryColumnFamilies>) db;
-    for (final ResourceDataSplit dataSplit : splitRegister.getDataSplits()) {
+    for (final ShardDataSplit dataSplit : splitRegister.getDataSplits()) {
       // 物理列族按 key 前缀路由（迁移集合含 history 根列族）
-      dataSplit.removeLocalFamilyData(resourceId, rocksdbDb::deleteRaw);
+      dataSplit.removeLocalFamilyData(shardId, rocksdbDb::deleteRaw);
     }
   }
 
@@ -203,7 +203,7 @@ final class RocksdbBusinessRepository implements BusinessRepository {
   }
 
   @Override
-  public List<ResourceDataSplit> getResourceDataSplits() {
+  public List<ShardDataSplit> getShardDataSplits() {
     return splitRegister.getDataSplits();
   }
 

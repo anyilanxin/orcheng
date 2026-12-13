@@ -54,7 +54,7 @@ public interface DeploymentProcessDefinitionResponseRecordValue {
    */
   String getVersionTag();
 
-  /** 资源 id */
+  /** 分片 id */
   long getResourceDefinitionId();
 
   /** 资源名称 */

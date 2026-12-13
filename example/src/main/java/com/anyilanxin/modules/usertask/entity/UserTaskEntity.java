@@ -128,9 +128,9 @@ public class UserTaskEntity extends BaseEntity {
   @TableField(value = "REVISION")
   private Integer rev;
 
-  /** 资源 id */
+  /** 分片 id */
   @TableField(value = "RESOURCE_ID")
-  private Integer resourceId;
+  private Integer shardId;
 
   /** 加签角色（NONE=原任务，ADD_SIGN=加签任务） */
   @TableField(value = "ADD_SIGN_ROLE")

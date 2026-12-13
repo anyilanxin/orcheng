@@ -89,7 +89,7 @@ class UserTaskCompleteVariableScopingTest {
     when(behavior.variableBehavior()).thenReturn(variableBehavior);
     when(writer.behavior()).thenReturn(behavior);
     when(writer.millis()).thenReturn(1L);
-    when(writer.getResourceId()).thenReturn(0);
+    when(writer.getShardId()).thenReturn(0);
     localWrites.clear();
     localWriteVars.clear();
     globalWrites.clear();

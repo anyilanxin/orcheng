@@ -16,7 +16,7 @@
  */
 package com.anyilanxin.orcheng.repository.admin;
 
-import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionResources;
+import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionShards;
 import com.anyilanxin.orcheng.kvstore.KvStore;
 import io.micrometer.core.instrument.MeterRegistry;
 
@@ -28,20 +28,20 @@ import io.micrometer.core.instrument.MeterRegistry;
  */
 public final class RocksdbAdminRepositoryFactory implements AdminRepositoryFactory {
   private final KvStore<AdminRepositoryColumnFamilies> db;
-  private final RaftPartitionResources partitionResources;
+  private final RaftPartitionShards partitionShards;
   private final MeterRegistry meterRegistry;
 
   public RocksdbAdminRepositoryFactory(
       final KvStore<AdminRepositoryColumnFamilies> db,
-      final RaftPartitionResources partitionResources,
+      final RaftPartitionShards partitionShards,
       final MeterRegistry meterRegistry) {
     this.db = db;
-    this.partitionResources = partitionResources;
+    this.partitionShards = partitionShards;
     this.meterRegistry = meterRegistry;
   }
 
   @Override
   public AdminRepository create() {
-    return new RocksdbAdminRepository(partitionResources, db, meterRegistry);
+    return new RocksdbAdminRepository(partitionShards, db, meterRegistry);
   }
 }

@@ -108,7 +108,7 @@ public final class TypedRecordReader implements AdminLogRecord {
   }
 
   @Override
-  public int getResourceId() {
+  public int getShardId() {
     return 0;
   }
 

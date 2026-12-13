@@ -77,7 +77,7 @@ public final class EngineProcessServiceTransitionStep
                   context.getEventLog(),
                   context.getRepositoryFactory(),
                   commandApiService.gettCommandApiHandle(),
-                  context.getRaftPartitionResources(),
+                  context.getRaftPartitionShards(),
                   commandSender,
                   context.getMeterRegistry(),
                   TimerClock.passthrough(context.getTimerClock()),

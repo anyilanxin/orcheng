@@ -24,7 +24,7 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.command.timer.TimerE
 import com.anyilanxin.orcheng.protocol.business.record.command.timer.TimerElementType;
 import com.anyilanxin.orcheng.repository.business.BusinessRepositoryColumnFamilies;
 import com.anyilanxin.orcheng.repository.business.DataSplitRegister;
-import com.anyilanxin.orcheng.repository.business.RockResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.RockShardDataSplit;
 import com.anyilanxin.orcheng.repository.business.modules.timer.record.TimerEntity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,7 +35,7 @@ import org.slf4j.LoggerFactory;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public class TimerEventRepository implements MutableTimerEventRepository, RockResourceDataSplit {
+public class TimerEventRepository implements MutableTimerEventRepository, RockShardDataSplit {
   private static final Logger LOG = LoggerFactory.getLogger(TimerEventRepository.class);
   private final TimerEventRecord recordBuffer;
   private final LongType timerIdDbKey;
@@ -155,10 +155,10 @@ public class TimerEventRepository implements MutableTimerEventRepository, RockRe
   }
 
   @Override
-  public void splitLocalFamilyData(final int resourceId, final DataVisitor visitor) {
+  public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
     timerColumnFamily.forEach(
         (_, _) -> {
-          if (check(timerIdDbKey.getValue(), resourceId)) {
+          if (check(timerIdDbKey.getValue(), shardId)) {
             visitor.visit(
                 writeKey(timerIdDbKey, BusinessRepositoryColumnFamilies.TIMER),
                 writeValue(entityDbValue));

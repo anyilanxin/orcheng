@@ -24,7 +24,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.anyilanxin.orcheng.broker.client.business.commandapi.CommandApiHandle;
-import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionResources;
+import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionShards;
 import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
 import com.anyilanxin.orcheng.configuration.broker.rocksdb.RocksdbConfiguration;
 import com.anyilanxin.orcheng.actor.scheduling.TimerClock;
@@ -145,11 +145,11 @@ class EngineProcessServiceCatchUpYieldTest {
         .when(flowControl)
         .onProcessed(anyLong());
     when(logStream.getFlowControl()).thenReturn(flowControl);
-    final RaftPartitionResources partitionResources = mock(RaftPartitionResources.class);
-    when(partitionResources.getPartitionId()).thenReturn(PartitionId.from("business-raft", 1));
+    final RaftPartitionShards partitionShards = mock(RaftPartitionShards.class);
+    when(partitionShards.getPartitionId()).thenReturn(PartitionId.from("business-raft", 1));
     final var repositoryFactory =
         new RocksdbBusinessRepositoryFactory(
-            db, partitionResources, null, new SimpleMeterRegistry());
+            db, partitionShards, null, new SimpleMeterRegistry());
 
     scheduler =
         ActorScheduler.newActorScheduler()
@@ -165,7 +165,7 @@ class EngineProcessServiceCatchUpYieldTest {
             logStream,
             repositoryFactory,
             mock(CommandApiHandle.class),
-            partitionResources,
+            partitionShards,
             mock(InterPartitionCommandSender.class),
             new SimpleMeterRegistry(),
             TimerClock.passthrough(InstantSource.system()),

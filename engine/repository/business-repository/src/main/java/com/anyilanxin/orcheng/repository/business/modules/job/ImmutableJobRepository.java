@@ -18,7 +18,7 @@ package com.anyilanxin.orcheng.repository.business.modules.job;
 
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.job.JobRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.job.JobKindType;
-import com.anyilanxin.orcheng.repository.business.ResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.ShardDataSplit;
 import com.anyilanxin.orcheng.repository.business.modules.job.record.DeadlineIndex;
 import java.util.List;
 import java.util.Optional;
@@ -31,7 +31,7 @@ import org.agrona.DirectBuffer;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public interface ImmutableJobRepository extends ResourceDataSplit {
+public interface ImmutableJobRepository extends ShardDataSplit {
   Optional<JobRecord> query(long key);
 
   JobRecord getRecord(long key);

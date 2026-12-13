@@ -32,7 +32,7 @@ import com.anyilanxin.orcheng.eventlog.storage.EventStore;
 import com.anyilanxin.orcheng.eventlog.storage.EventStoreReader;
 import com.anyilanxin.orcheng.protocol.business.BusinessEventRecord;
 import com.anyilanxin.orcheng.repository.business.BusinessRepository;
-import com.anyilanxin.orcheng.repository.business.ResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.ShardDataSplit;
 import com.anyilanxin.orcheng.repository.business.modules.activityinstance.ImmutableActivityInstanceRepository;
 import com.anyilanxin.orcheng.repository.business.modules.activityinstance.MutableActivityInstanceRepository;
 import com.anyilanxin.orcheng.repository.business.modules.deployment.bpmnresource.ImmutableBpmnResourceRepository;
@@ -389,7 +389,7 @@ class SinkServiceTest {
     }
 
     @Override
-    public void splitLocalFamilyData(final int resourceId, final DataVisitor visitor) {
+    public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
       // 测试不涉及分片导出
     }
   }
@@ -547,7 +547,7 @@ class SinkServiceTest {
     }
 
     @Override
-    public org.agrona.collections.IntHashSet getActivityResourceIds() {
+    public org.agrona.collections.IntHashSet getActivityShardIds() {
       throw new UnsupportedOperationException();
     }
 
@@ -557,12 +557,12 @@ class SinkServiceTest {
     }
 
     @Override
-    public PartitionId getPartitionByResourceId(final int resourceId) {
+    public PartitionId getPartitionByShardId(final int shardId) {
       throw new UnsupportedOperationException();
     }
 
     @Override
-    public int getPartitionResourceId(final PartitionId partitionId) {
+    public int getPartitionShardId(final PartitionId partitionId) {
       throw new UnsupportedOperationException();
     }
   }

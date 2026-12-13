@@ -98,7 +98,7 @@ public class UnwrittenRecord implements BusinessLogRecord {
   }
 
   @Override
-  public int getResourceId() {
+  public int getShardId() {
     return 0;
   }
 

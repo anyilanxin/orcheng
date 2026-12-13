@@ -95,7 +95,7 @@ public class UserTaskElementProcessor implements BpmnActivityElementProcessor<Bp
     // 活动激活完成
     final ActivityInstanceRecord newInstanceRecord = activityContext.copy();
     newInstanceRecord.setState(ActivityInstanceState.ACTIVE);
-    newInstanceRecord.setTaskId(writer.nextResourceKey(activityContext.getProcessInstanceId()));
+    newInstanceRecord.setTaskId(writer.nextShardKey(activityContext.getProcessInstanceId()));
     newInstanceRecord.setLifeCycle(ActivityInstanceLifeCycle.ACTIVATED);
 
     final Either<String, Boolean> either =

@@ -24,7 +24,7 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.command.incodent.Inc
 import com.anyilanxin.orcheng.protocol.business.record.command.incident.IncidentType;
 import com.anyilanxin.orcheng.repository.business.BusinessRepositoryColumnFamilies;
 import com.anyilanxin.orcheng.repository.business.DataSplitRegister;
-import com.anyilanxin.orcheng.repository.business.RockResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.RockShardDataSplit;
 import com.anyilanxin.orcheng.repository.business.modules.incident.record.IncidentRecordEntity;
 
 /**
@@ -33,7 +33,7 @@ import com.anyilanxin.orcheng.repository.business.modules.incident.record.Incide
  * @author zxuanhong
  * @since 2026.9.0
  */
-public class IncidentRepository implements MutableIncidentRepository, RockResourceDataSplit {
+public class IncidentRepository implements MutableIncidentRepository, RockShardDataSplit {
   private final IncidentRecord recordBuffer;
   private final LongType incidentIdDbKey;
   private final IncidentRecordEntity entityDbValue;
@@ -72,10 +72,10 @@ public class IncidentRepository implements MutableIncidentRepository, RockResour
   }
 
   @Override
-  public void splitLocalFamilyData(final int resourceId, final DataVisitor visitor) {
+  public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
     incidentColumnFamily.forEach(
         (_, _) -> {
-          if (check(incidentIdDbKey.getValue(), resourceId)) {
+          if (check(incidentIdDbKey.getValue(), shardId)) {
             visitor.visit(
                 writeKey(incidentIdDbKey, BusinessRepositoryColumnFamilies.INCIDENT),
                 writeValue(entityDbValue));

@@ -77,17 +77,17 @@ public class DistributeParallelBehavior {
 
   public <T extends UnifiedRecordValue> void distributeParallelAck(
       final BusinessLogRecord<T> record) {
-    final int resourceId = Protocol.decodeResourceId(record.getOperationReferenceKey());
+    final int shardId = Protocol.decodeShardId(record.getOperationReferenceKey());
     final DistributeParallelRecord distributeRecord = new DistributeParallelRecord();
     distributeRecord.setDistributeRecordLifeCycle(record.getValueState());
     distributeRecord.setDistributeRecordValueType(record.getValueType());
     distributeRecord.setDistributeRecordId(record.getKey());
     distributeRecord.setDistributeId(record.getOperationReferenceKey());
-    // 摘除编号与索引列族的计账体系一致：目标列表存分区 id，ACK 必须回填分区 id（ getResourceId 是
+    // 摘除编号与索引列族的计账体系一致：目标列表存分区 id，ACK 必须回填分区 id（ getShardId 是
     // resource 编号，两个体系错位会让 ackDistribute 永远摘不掉目标）
     distributeRecord.setCurrentDistributeIndex(writer.getPartitionId());
     commandSender.sendCommand(
-        resourceId,
+        shardId,
         DistributeParallelLifeCycle.DISTRIBUTE_ACK,
         record.getOperationReferenceKey(),
         distributeRecord);
@@ -95,7 +95,7 @@ public class DistributeParallelBehavior {
 
   public <T extends UnifiedRecordValue> void distributeParallelAfterAck(
       final BusinessLogRecord<T> record) {
-    final int resourceId = Protocol.decodeResourceId(record.getOperationReferenceKey());
+    final int shardId = Protocol.decodeShardId(record.getOperationReferenceKey());
     final DistributeParallelRecord distributeRecord = new DistributeParallelRecord();
     distributeRecord.setDistributeRecordLifeCycle(record.getValueState());
     distributeRecord.setDistributeRecordValueType(record.getValueType());
@@ -104,16 +104,16 @@ public class DistributeParallelBehavior {
     // 同 distributeParallelAck：摘除编号与计账体系（分区 id）保持一致
     distributeRecord.setCurrentDistributeIndex(writer.getPartitionId());
     commandSender.sendCommand(
-        resourceId,
+        shardId,
         DistributeParallelLifeCycle.DISTRIBUTE_AFTER_ACK,
         record.getOperationReferenceKey(),
         distributeRecord);
   }
 
   public void distributeParallel(final DistributeParallelRecord record, final int partitionId) {
-    final int partitionResourceId = commandSender.getPartitionResourceId(partitionId);
+    final int partitionShardId = commandSender.getPartitionShardId(partitionId);
     commandSender.sendCommand(
-        partitionResourceId,
+        partitionShardId,
         record.getDistributeRecordLifeCycle(),
         record.getDistributeRecordId(),
         record.getDistributeId(),
@@ -122,9 +122,9 @@ public class DistributeParallelBehavior {
 
   public void distributeParallelAfter(
       final DistributeParallelRecord record, final int partitionId) {
-    final int partitionResourceId = commandSender.getPartitionResourceId(partitionId);
+    final int partitionShardId = commandSender.getPartitionShardId(partitionId);
     commandSender.sendCommand(
-        partitionResourceId,
+        partitionShardId,
         record.getFollowUpLifeCycle(),
         record.getDistributeRecordId(),
         record.getDistributeId(),

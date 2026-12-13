@@ -61,7 +61,7 @@ public class DistributeSerialDistributeStartProcessor extends AbstractDistribute
     final List<Integer> remainIndex = distribute.getDistributeRemainIndex(value.getDistributeId());
     final IntHashSet activityPartitionIds = writer.getActivityPartitionIds();
     for (final Integer partitionId : remainIndex) {
-      value.setCurrentDistributeResourceId(partitionId);
+      value.setCurrentDistributeShardId(partitionId);
       if (!activityPartitionIds.contains(partitionId)) {
         // 死目标（分区已随缩容摘除）无处送达：按已送达摘除。接盘其 resource 的幸存分区本就在
         // 目标集内，数据不缺

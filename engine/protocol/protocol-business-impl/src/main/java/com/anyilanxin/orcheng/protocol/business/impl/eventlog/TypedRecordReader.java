@@ -117,7 +117,7 @@ public final class TypedRecordReader implements BusinessLogRecord {
   }
 
   @Override
-  public int getResourceId() {
+  public int getShardId() {
     return 0;
   }
 

@@ -16,7 +16,7 @@
  */
 package com.anyilanxin.orcheng.broker.bootstrap.step.adminapi;
 
-import static com.anyilanxin.orcheng.protocol.common.ClusterCommonConstant.ADMIN_PARTITION_SOURCE;
+import static com.anyilanxin.orcheng.protocol.common.ClusterCommonConstant.ADMIN_PARTITION_SHARD;
 
 import com.anyilanxin.orcheng.actor.runtime.ConcurrencyControl;
 import com.anyilanxin.orcheng.broker.BrokerLoggers;
@@ -208,7 +208,7 @@ public class AdminCommandApiHandleImpl implements AdminCommandApiHandle, Closeab
     // null lifeCycle = 错误响应（无生命状态）：封装层落 UNKNOWN，与旧版 writer 的默认行为一致
     return new BrokerResponseWriter<>(
         requestId,
-        ADMIN_PARTITION_SOURCE,
+        ADMIN_PARTITION_SHARD,
         lifeCycle == null ? -1 : lifeCycle.getValueType().getValue(),
         lifeCycle == null ? AdminValueLifeCycle.UNKNOWN.value() : lifeCycle.value());
   }

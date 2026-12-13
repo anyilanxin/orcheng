@@ -22,7 +22,7 @@ import org.agrona.DirectBuffer;
  */
 public interface SecretRecordValue extends TenantOwned, RecordValue {
 
-  /** 密钥全局 id（全局资源标识符生成，兼作分发收敛序） */
+  /** 密钥全局 id（全局分片标识符生成，兼作分发收敛序） */
   long getSecretId();
 
   /** 密钥名（租户内唯一） */

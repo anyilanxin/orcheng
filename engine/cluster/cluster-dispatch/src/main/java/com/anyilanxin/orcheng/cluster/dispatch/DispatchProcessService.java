@@ -26,7 +26,7 @@ import com.anyilanxin.orcheng.actor.runtime.future.CompletableActorFuture;
 import com.anyilanxin.orcheng.actor.scheduling.*;
 import com.anyilanxin.orcheng.actor.scheduling.cache.BoundedPendingCommandRegistry;
 import com.anyilanxin.orcheng.broker.client.admin.commandapi.AdminCommandApiHandle;
-import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionResources;
+import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionShards;
 import com.anyilanxin.orcheng.cluster.cluster.ClusterMembershipService;
 import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
 import com.anyilanxin.orcheng.cluster.cluster.messaging.ClusterCommunicationService;
@@ -60,8 +60,8 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.Busine
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionInfoMetaRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.node.NodeOrdinalMetaRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.node.NodeOrdinalRecord;
-import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionResourceMetaRecord;
-import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionResourceRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionShardMetaRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionShardRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.RecordType;
 import com.anyilanxin.orcheng.protocol.admin.record.RecordValueMapper;
 import com.anyilanxin.orcheng.protocol.admin.record.command.admin.AdminClusterMetaLifeCycle;
@@ -72,8 +72,8 @@ import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDis
 import com.anyilanxin.orcheng.protocol.admin.record.command.delayed.DelayedLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.record.command.node.NodeOrdinalLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.record.command.node.NodeOrdinalMetaLifeCycle;
-import com.anyilanxin.orcheng.protocol.admin.record.command.partition.PartitionResourceLifeCycle;
-import com.anyilanxin.orcheng.protocol.admin.record.command.partition.PartitionResourceMetaLifeCycle;
+import com.anyilanxin.orcheng.protocol.admin.record.command.partition.PartitionShardLifeCycle;
+import com.anyilanxin.orcheng.protocol.admin.record.command.partition.PartitionShardMetaLifeCycle;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
 import com.anyilanxin.orcheng.repository.admin.AdminRepository;
 import com.anyilanxin.orcheng.repository.admin.AdminRepositoryAppliers;
@@ -107,7 +107,7 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
   private ImmutablePositionRepository immutableRepositoryPosition;
   private final AdminCommandApiHandle commandApiHandle;
   private final AdminRecordMetadata metadata = new AdminRecordMetadata();
-  private final RaftPartitionResources partitionResources;
+  private final RaftPartitionShards partitionShards;
   private final PartitionId partitionId;
   private ImmutableKeyRepository keyGenerator;
   private MutableKeyRepository mutableKeyGenerator;
@@ -158,7 +158,7 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
       final EventLog logStream,
       final AdminRepositoryFactory repositoryFactory,
       final AdminCommandApiHandle commandApiHandle,
-      final RaftPartitionResources partitionResources,
+      final RaftPartitionShards partitionShards,
       final PartitionId partitionId,
       final MeterRegistry meterRegistry,
       final TimerClock clock,
@@ -171,7 +171,7 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
       final ClusterCommunicationService communicationService) {
     this.communicationService = communicationService;
     this.brokerCfg = brokerCfg;
-    this.partitionResources = partitionResources;
+    this.partitionShards = partitionShards;
     this.partitionId = partitionId;
     this.clusterMetaStore = clusterMetaStore;
     this.dispatchClient = dispatchClient;
@@ -271,7 +271,7 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
             clock,
             repository,
             collectSupplier,
-            partitionResources,
+            partitionShards,
             meterRegistry,
             clusterMetaStore,
             membershipService,
@@ -284,7 +284,7 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
         new ClusterDispatchEngine(
             logEventProcessors,
             repository,
-            partitionResources,
+            partitionShards,
             meterRegistry,
             logEventWriter,
             collectSupplier);
@@ -619,31 +619,31 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
       final AppendEntry nodeOrdinalAppendEntry =
           RecordAppendEntryFactory.of(nodeOrdinalMetadata, nodeOrdinalRecord);
 
-      final AdminRecordMetadata partitionResourceMetaMetadata =
+      final AdminRecordMetadata partitionShardMetaMetadata =
           new AdminRecordMetadata()
               .recordType(RecordType.COMMAND)
               .recordVersion(1)
               .brokerVersion(BROKER_VERSION)
-              .valueLifeCycle(PartitionResourceMetaLifeCycle.CREATING)
-              .valueType(AdminValueType.PARTITION_RESOURCE_META);
-      final PartitionResourceMetaRecord partitionResourceMetaRecord =
-          new PartitionResourceMetaRecord().setMaxPartitionResourceId(INITIAL_PARTITION_SOURCE);
+              .valueLifeCycle(PartitionShardMetaLifeCycle.CREATING)
+              .valueType(AdminValueType.PARTITION_SHARD_META);
+      final PartitionShardMetaRecord partitionShardMetaRecord =
+          new PartitionShardMetaRecord().setMaxPartitionShardId(INITIAL_PARTITION_SHARD);
 
-      final AppendEntry partitionResourceMetaAppendEntry =
-          RecordAppendEntryFactory.of(partitionResourceMetaMetadata, partitionResourceMetaRecord);
+      final AppendEntry partitionShardMetaAppendEntry =
+          RecordAppendEntryFactory.of(partitionShardMetaMetadata, partitionShardMetaRecord);
 
-      final AdminRecordMetadata partitionResourceMetadata =
+      final AdminRecordMetadata partitionShardMetadata =
           new AdminRecordMetadata()
               .recordType(RecordType.COMMAND)
               .recordVersion(1)
               .brokerVersion(BROKER_VERSION)
-              .valueLifeCycle(PartitionResourceLifeCycle.APPLYING)
-              .valueType(AdminValueType.PARTITION_RESOURCE);
-      final PartitionResourceRecord partitionResourceRecord =
-          new PartitionResourceRecord().setPartitionId(1).setPartitionGroup(ADMIN_RAFT_GROUP);
+              .valueLifeCycle(PartitionShardLifeCycle.APPLYING)
+              .valueType(AdminValueType.PARTITION_SHARD);
+      final PartitionShardRecord partitionShardRecord =
+          new PartitionShardRecord().setPartitionId(1).setPartitionGroup(ADMIN_RAFT_GROUP);
 
-      final AppendEntry partitionResourceAppendEntry =
-          RecordAppendEntryFactory.of(partitionResourceMetadata, partitionResourceRecord);
+      final AppendEntry partitionShardAppendEntry =
+          RecordAppendEntryFactory.of(partitionShardMetadata, partitionShardRecord);
 
       // 初始化管理节点调度
       final ManageRaftCfg manage = brokerCfg.getManage();
@@ -708,8 +708,8 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
           List.of(
               nodeOrdinalMetaAppendEntry,
               nodeOrdinalAppendEntry,
-              partitionResourceMetaAppendEntry,
-              partitionResourceAppendEntry,
+              partitionShardMetaAppendEntry,
+              partitionShardAppendEntry,
               adminAppendEntry,
               adminPlanAppendEntry,
               businessAppendEntry));

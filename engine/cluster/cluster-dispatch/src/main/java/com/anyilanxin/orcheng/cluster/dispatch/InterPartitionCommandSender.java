@@ -28,7 +28,7 @@ import java.util.Set;
  */
 public interface InterPartitionCommandSender {
   void sendCommand(
-      final int receiverResourceId,
+      final int receiverShardId,
       final AdminValueLifeCycle lifeCycle,
       final UnifiedRecordValue command);
 
@@ -40,7 +40,7 @@ public interface InterPartitionCommandSender {
    * @param recordKey 写入 command 时使用的 record key。为 null 时忽略。
    */
   void sendCommand(
-      final int receiverResourceId,
+      final int receiverShardId,
       final AdminValueLifeCycle lifeCycle,
       final Long recordKey,
       final UnifiedRecordValue command);
@@ -53,11 +53,11 @@ public interface InterPartitionCommandSender {
    * @param recordKey 写入 command 时使用的 record key。为 null 时忽略。
    */
   void sendCommand(
-      final int receiverResourceId,
+      final int receiverShardId,
       final AdminValueLifeCycle lifeCycle,
       final Long recordKey,
       final Long operationReference,
       final UnifiedRecordValue command);
 
-  Set<Integer> getActivityResourceIds();
+  Set<Integer> getActivityShardIds();
 }

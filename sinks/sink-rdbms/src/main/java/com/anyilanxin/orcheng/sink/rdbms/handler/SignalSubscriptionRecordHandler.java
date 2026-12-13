@@ -63,7 +63,7 @@ public final class SignalSubscriptionRecordHandler implements RecordModelHandler
       model.setDefinitionKey(value.getProcessDefinitionKey());
       model.setActivityKey(value.getActivityDefinitionKey());
       model.setState(record.getValueState().name());
-      model.setResourceId(record.getResourceId());
+      model.setResourceId(record.getShardId());
       buffer.offer(
           RowChange.insert(SIGNAL_SUBSCRIPTION, List.of(value.getSignalSubscriptionId()), model));
       return;

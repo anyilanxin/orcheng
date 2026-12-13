@@ -72,8 +72,8 @@ public class BusinessRaftSnapshotProvider
   /** 在途 recover（分区 transition 链打开业务库的 future）：合并镜像早于库打开到达时等待其完成。 */
   private volatile ActorFuture<KvStore<BusinessRepositoryColumnFamilies>> pendingRecover;
 
-  /** 拆分镜像拍摄参数键：值为资源 id，由拉取方随拍摄命令带给本端（扩容资源拆分，见 cluster-dispatch-design 技能 03 号文档 §5）。 */
-  public static final String RESOURCE_ID_PARAMETER = "resourceId";
+  /** 拆分镜像拍摄参数键：值为分片 id，由拉取方随拍摄命令带给本端（扩容资源拆分，见 cluster-dispatch-design 技能 03 号文档 §5）。 */
+  public static final String SHARD_ID_PARAMETER = "shardId";
 
   /** 业务仓库晚绑定（库由 transition 链 recover 后经工厂创建）：拆分镜像拍摄遍历运行库（冻结窗口内静止）。 */
   private volatile Supplier<BusinessRepository> businessRepositorySupplier;
@@ -334,12 +334,12 @@ public class BusinessRaftSnapshotProvider
   @Override
   public Map<String, Object> takeMergeSnapshot(
       final Path snapshotDirectory, final Map<String, String> parameters) {
-    final String resourceIdText = parameters.get(RESOURCE_ID_PARAMETER);
-    if (resourceIdText != null) {
+    final String shardIdText = parameters.get(SHARD_ID_PARAMETER);
+    if (shardIdText != null) {
       // 拆分镜像：仅写指定资源的数据（访问器遍历运行库；调用点在分区冻结窗口内，库静止——见 03 号文档 §5）
       Objects.requireNonNull(businessRepositorySupplier, "business repository supplier not wired")
           .get()
-          .writeResourceData(Integer.parseInt(resourceIdText), snapshotDirectory);
+          .writeShardData(Integer.parseInt(shardIdText), snapshotDirectory);
       return Map.of();
     }
     snapshotStore

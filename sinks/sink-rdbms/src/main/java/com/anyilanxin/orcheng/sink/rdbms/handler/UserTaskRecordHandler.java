@@ -87,10 +87,10 @@ public final class UserTaskRecordHandler implements RecordModelHandler {
       model.setEndTime(RecordModelHandler.at(value.getEndTime()));
       model.setDuration(value.getDuration() > 0 ? value.getDuration() : null);
       model.setRevision(value.getRev());
-      model.setResourceId(record.getResourceId());
+      model.setResourceId(record.getShardId());
       fillAddSign(model, value);
       buffer.offer(RowChange.insert(USER_TASK, List.of(value.getTaskId()), model));
-      offerCandidates(buffer, value, record.getResourceId());
+      offerCandidates(buffer, value, record.getShardId());
       return;
     }
     final var model = new UserTaskDbModel();
@@ -107,7 +107,7 @@ public final class UserTaskRecordHandler implements RecordModelHandler {
     model.setRevision(value.getRev());
     fillAddSign(model, value);
     buffer.offer(RowChange.update(USER_TASK, List.of(value.getTaskId()), model));
-    offerCandidates(buffer, value, record.getResourceId());
+    offerCandidates(buffer, value, record.getShardId());
   }
 
   /**

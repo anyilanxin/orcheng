@@ -25,13 +25,13 @@ import com.anyilanxin.orcheng.cluster.dispatch.command.business.execution.Abstra
 import com.anyilanxin.orcheng.protocol.admin.impl.eventlog.AdminLogRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.BusinessDispatchPlanExecutionRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.BusinessDispatchPlanRecord;
-import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionLeaveResourceTransferRecord;
-import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionResourceRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionLeaveShardTransferRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionShardRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.command.DispatchExecutionState;
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionExecutionType;
 import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDispatchPlanExecutionLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDispatchPlanLifeCycle;
-import com.anyilanxin.orcheng.protocol.admin.record.command.partition.PartitionResourceLifeCycle;
+import com.anyilanxin.orcheng.protocol.admin.record.command.partition.PartitionShardLifeCycle;
 import com.anyilanxin.orcheng.repository.admin.AdminImmutableRepository;
 import com.anyilanxin.orcheng.repository.admin.modules.business.ImmutableBusinessRepository;
 import com.anyilanxin.orcheng.structpack.value.IntegerValue;
@@ -51,14 +51,14 @@ public class BusinessDispatchExecutionAcknowledgeProcessor
   protected final LogEventWriter writer;
   private final ImmutableBusinessRepository repositoryBusiness;
   public static final Logger LOGGER = ClusterDispatchLoggers.CLUSTER_DISPATCH;
-  private final PartitionLeaveResourceTransferRecord transferRecord;
+  private final PartitionLeaveShardTransferRecord transferRecord;
 
   public BusinessDispatchExecutionAcknowledgeProcessor(final LogEventWriter writer) {
     super(writer);
     this.writer = writer;
     final AdminImmutableRepository repository = writer.getRepository();
     repositoryBusiness = repository.businessRepository();
-    transferRecord = new PartitionLeaveResourceTransferRecord();
+    transferRecord = new PartitionLeaveShardTransferRecord();
   }
 
   @Override
@@ -129,22 +129,22 @@ public class BusinessDispatchExecutionAcknowledgeProcessor
         record.getRequestId(),
         value);
     writer.announceDispatch(DispatchEventBroadcaster.BUSINESS, value.getDispatchPlanId());
-    if (value.getExecutionType() == PartitionExecutionType.LEAVE_SOURCE_TRANSFER) {
+    if (value.getExecutionType() == PartitionExecutionType.LEAVE_SHARD_TRANSFER) {
       // 修改元数据
       final byte[] planData = stored.getPlanData();
       transferRecord.reset();
       decode(planData, transferRecord);
       LOGGER.info("\n\n----->执行元数据迁移<-----\n{}\n", transferRecord);
-      final PartitionResourceRecord resourceRecord = new PartitionResourceRecord();
+      final PartitionShardRecord resourceRecord = new PartitionShardRecord();
       resourceRecord.setPartitionId(transferRecord.getPartitionId());
       resourceRecord.setPartitionGroup(transferRecord.getPartitionGroup());
       resourceRecord.setSourcePartitionGroup(transferRecord.getSourcePartitionGroup());
       resourceRecord.setSourcePartitionId(transferRecord.getSourcePartitionId());
-      for (final IntegerValue proxiedResourceId : transferRecord.proxiedResourceIds()) {
-        resourceRecord.proxiedResourceIds().add().setValue(proxiedResourceId.getValue());
+      for (final IntegerValue proxiedShardId : transferRecord.proxiedShardIds()) {
+        resourceRecord.proxiedShardIds().add().setValue(proxiedShardId.getValue());
       }
       writer.addCommand(
-          -1, PartitionResourceLifeCycle.TRANSFERRING_ADD, record.getRequestId(), resourceRecord);
+          -1, PartitionShardLifeCycle.TRANSFERRING_ADD, record.getRequestId(), resourceRecord);
     }
     final BusinessDispatchPlanExecutionRecord nextDispatchPlanExecution =
         repositoryBusiness.getNextDispatchPlanExecution(value.getDispatchPlanId());

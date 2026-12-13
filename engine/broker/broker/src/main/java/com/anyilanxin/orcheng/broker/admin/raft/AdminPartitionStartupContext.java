@@ -25,7 +25,7 @@ import com.anyilanxin.orcheng.broker.client.admin.commandapi.AdminCommandApiServ
 import com.anyilanxin.orcheng.broker.topology.TopologyManager;
 import com.anyilanxin.orcheng.cluster.business.PartitionStartupContext;
 import com.anyilanxin.orcheng.cluster.business.RaftPartitionFactory;
-import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionResources;
+import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionShards;
 import com.anyilanxin.orcheng.cluster.business.step.transition.PartitionTransition;
 import com.anyilanxin.orcheng.cluster.config.ClusterMetaStore;
 import com.anyilanxin.orcheng.cluster.config.topology.cluster.ClusterTopologyService;
@@ -67,7 +67,7 @@ public class AdminPartitionStartupContext
   private Path partitionDirectory;
   private RaftPartition raftPartition;
   private DefaultClusterLeaderManageService clusterLeaderManageService;
-  private RaftPartitionResources partitionResources;
+  private RaftPartitionShards partitionShards;
 
   public AdminPartitionStartupContext(
       final ClusterMetaStore clusterMetaStore,
@@ -204,12 +204,12 @@ public class AdminPartitionStartupContext
     return brokerTopologyService;
   }
 
-  public void setPartitionResources(final RaftPartitionResources partitionResources) {
-    this.partitionResources = partitionResources;
+  public void setPartitionResources(final RaftPartitionShards partitionShards) {
+    this.partitionShards = partitionShards;
   }
 
-  public RaftPartitionResources getPartitionResources() {
-    return partitionResources;
+  public RaftPartitionShards getPartitionShards() {
+    return partitionShards;
   }
 
   public ClusterTopologyService getClusterTopologyService() {

@@ -23,8 +23,8 @@ import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDis
 import com.anyilanxin.orcheng.protocol.admin.record.command.delayed.DelayedLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.record.command.node.NodeOrdinalLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.record.command.node.NodeOrdinalMetaLifeCycle;
-import com.anyilanxin.orcheng.protocol.admin.record.command.partition.PartitionResourceLifeCycle;
-import com.anyilanxin.orcheng.protocol.admin.record.command.partition.PartitionResourceMetaLifeCycle;
+import com.anyilanxin.orcheng.protocol.admin.record.command.partition.PartitionShardLifeCycle;
+import com.anyilanxin.orcheng.protocol.admin.record.command.partition.PartitionShardMetaLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.record.commandapi.admin.AdminDispatchApiValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.record.commandapi.business.BusinessDispatchApiValueLifeCycle;
 import java.util.Arrays;
@@ -50,8 +50,8 @@ public interface AdminValueLifeCycle {
           DelayedLifeCycle.class,
           NodeOrdinalLifeCycle.class,
           NodeOrdinalMetaLifeCycle.class,
-          PartitionResourceLifeCycle.class,
-          PartitionResourceMetaLifeCycle.class,
+          PartitionShardLifeCycle.class,
+          PartitionShardMetaLifeCycle.class,
           UnknownState.class);
   short NULL_VAL = 255;
   AdminValueLifeCycle UNKNOWN = UnknownState.UNKNOWN;
@@ -85,8 +85,8 @@ public interface AdminValueLifeCycle {
       case DELAYED -> DelayedLifeCycle.from(state);
       case NODE_ORDINAL -> NodeOrdinalLifeCycle.from(state);
       case NODE_ORDINAL_META -> NodeOrdinalMetaLifeCycle.from(state);
-      case PARTITION_RESOURCE -> PartitionResourceLifeCycle.from(state);
-      case PARTITION_RESOURCE_META -> PartitionResourceMetaLifeCycle.from(state);
+      case PARTITION_SHARD -> PartitionShardLifeCycle.from(state);
+      case PARTITION_SHARD_META -> PartitionShardMetaLifeCycle.from(state);
       default -> throw new IllegalStateException("Illegal valueType: " + valueType);
     };
   }

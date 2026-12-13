@@ -30,9 +30,7 @@ import org.agrona.collections.IntHashSet;
  */
 public interface InterPartitionCommandSender {
   void sendCommand(
-      final int receiverResourceId,
-      final ValueLifeCycle lifeCycle,
-      final UnifiedRecordValue command);
+      final int receiverShardId, final ValueLifeCycle lifeCycle, final UnifiedRecordValue command);
 
   /**
    * 写入命令时使用指定的 record key，其余行为与 {@link InterPartitionCommandSender#sendCommand} 一致。适用于 key
@@ -41,7 +39,7 @@ public interface InterPartitionCommandSender {
    * @param recordKey 写入命令使用的 record key，为 null 时忽略
    */
   void sendCommand(
-      final int receiverResourceId,
+      final int receiverShardId,
       final ValueLifeCycle lifeCycle,
       final Long recordKey,
       final UnifiedRecordValue command);
@@ -53,15 +51,15 @@ public interface InterPartitionCommandSender {
    * @param recordKey 写入命令使用的 record key，为 null 时忽略
    */
   void sendCommand(
-      final int receiverResourceId,
+      final int receiverShardId,
       final ValueLifeCycle lifeCycle,
       final Long recordKey,
       final Long operationReference,
       final UnifiedRecordValue command);
 
-  IntHashSet getActivityResourceIds();
+  IntHashSet getActivityShardIds();
 
   IntHashSet getActivityPartitionIds();
 
-  int getPartitionResourceId(final int partitionId);
+  int getPartitionShardId(final int partitionId);
 }

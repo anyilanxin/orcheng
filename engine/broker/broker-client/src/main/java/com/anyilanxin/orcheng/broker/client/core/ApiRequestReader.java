@@ -40,7 +40,7 @@ public interface ApiRequestReader extends BufferReader {
 
   long requestTime();
 
-  int resourceId();
+  int shardId();
 
   boolean hasData();
 

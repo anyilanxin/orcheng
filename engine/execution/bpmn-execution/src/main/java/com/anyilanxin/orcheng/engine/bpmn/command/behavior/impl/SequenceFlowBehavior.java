@@ -118,7 +118,7 @@ public class SequenceFlowBehavior {
     final ActivityInstanceRecord newInstanceRecord = activityContext.copyBase();
     newInstanceRecord.setParentActivityInstanceId(activityContext.getParentActivityInstanceId());
     newInstanceRecord.setActivityInstanceId(
-        writer.nextResourceKey(activityContext.getProcessInstanceId()));
+        writer.nextShardKey(activityContext.getProcessInstanceId()));
     newInstanceRecord.setSequenceCounter(
         processInstanceState.getSequenceCounter(activityContext.getProcessInstanceId()));
 

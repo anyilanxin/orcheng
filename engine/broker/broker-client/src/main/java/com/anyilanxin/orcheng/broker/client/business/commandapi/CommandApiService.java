@@ -17,7 +17,7 @@
 package com.anyilanxin.orcheng.broker.client.business.commandapi;
 
 import com.anyilanxin.orcheng.actor.runtime.future.ActorFuture;
-import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionResources;
+import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionShards;
 import com.anyilanxin.orcheng.eventlog.EventLog;
 import java.util.function.LongSupplier;
 
@@ -34,14 +34,14 @@ public interface CommandApiService {
 
   void onPaused(final int partitionId);
 
-  void onRecoveredResource(final int resourceId);
+  void onRecoveredResource(final int shardId);
 
-  void onPausedResource(final int resourceId);
+  void onPausedResource(final int shardId);
 
   ActorFuture<Void> registerHandlers(
-      final RaftPartitionResources partitionResources, final EventLog logStream);
+      final RaftPartitionShards partitionShards, final EventLog logStream);
 
-  ActorFuture<Void> unregisterHandlers(final RaftPartitionResources partitionResources);
+  ActorFuture<Void> unregisterHandlers(final RaftPartitionShards partitionShards);
 
   /**
    * 绑定分区 sink 最低确认位 supplier（sink 滞后背压闸门信号源，与日志压缩门槛同源）：repository 就绪后由 transition 步骤装配， 未绑定/无

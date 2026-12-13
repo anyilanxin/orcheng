@@ -26,12 +26,12 @@ import com.anyilanxin.orcheng.cluster.dispatch.command.business.dispatch.planner
 import com.anyilanxin.orcheng.cluster.raft.partition.PartitionMetadata;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.BusinessDispatchPlanRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionInfoMetaRecord;
-import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionLeaveResourceDataTransferRecord;
-import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionLeaveResourceTransferRecord;
-import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionResourceRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionLeaveShardDataTransferRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionLeaveShardTransferRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionShardRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDispatchType;
 import com.anyilanxin.orcheng.repository.admin.modules.key.ImmutableKeyRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.partition.ImmutablePartitionResourceRepository;
+import com.anyilanxin.orcheng.repository.admin.modules.partition.ImmutablePartitionShardRepository;
 import java.util.*;
 
 /**
@@ -43,7 +43,7 @@ import java.util.*;
  *   <li>oldMeta 为空：全量初始化计划（与 isInitialize 无关），分区 ID 从 1 起生成整个集群分区， 引导不携带快照镜像（集群无既有数据）；
  *   <li>期望值大于历史值：在现有最大分区 ID 上递增扩容，新增分区按 round-robin 分配成员， 引导携带快照镜像（从既有分区引导数据）；
  *   <li>期望值小于历史值：保留分区 ID 最小的期望数量个分区；双侧（被缩分区与接收分区）非 Leader 成员先经正常 leave
- *       协议离开收敛单副本，接收分区冻结（存活侧仅引擎静止）后逐对"冻结被缩分区（销毁侧引擎+sink 两段排水）→ 数据合并"， 被缩分区 Leader 停止销毁、资源标识符转移至保留分区
+ *       协议离开收敛单副本，接收分区冻结（存活侧仅引擎静止）后逐对"冻结被缩分区（销毁侧引擎+sink 两段排水）→ 数据合并"， 被缩分区 Leader 停止销毁、分片标识符转移至保留分区
  *       Leader，计划末尾接收分区统一 RESUME 并 re-JOIN 恢复期望副本（完整序列见 cluster-dispatch-design 技能 03 号文档）；已是
  *       Leader 单副本的分区（如单副本分区） 无非 Leader 离开步骤，仅冻结、合并、销毁与转移；
  *   <li>期望值等于历史值：生成空计划。
@@ -57,8 +57,8 @@ public class ChangePartitionDispatchPlanGenerator extends AbstractDispatchPlanGe
   public ChangePartitionDispatchPlanGenerator(
       final ImmutableKeyRepository repositoryKey,
       final ClusterTopologyService clusterTopologyService,
-      final ImmutablePartitionResourceRepository partitionResourceRepository) {
-    super(repositoryKey, clusterTopologyService, partitionResourceRepository);
+      final ImmutablePartitionShardRepository partitionShardRepository) {
+    super(repositoryKey, clusterTopologyService, partitionShardRepository);
   }
 
   @Override
@@ -143,7 +143,7 @@ public class ChangePartitionDispatchPlanGenerator extends AbstractDispatchPlanGe
    *   <li>逐对手术（串行交错冻结）——接收分区首次合并前冻结一次（drain=false，存活侧仅引擎静止）， 每个被缩分区冻结（drain=true，销毁侧 引擎+sink
    *       两段排水，销毁前日志完整外发）后合并；交错序使未冻结的被缩分区此间继续服务；
    *   <li>被缩分区 Leader 本地停止销毁（最后一个成员无法走 leave 协议）；
-   *   <li>资源标识符转移至保留分区 Leader（源分区销毁后再转移，避免资源标识符双归属）；
+   *   <li>分片标识符转移至保留分区 Leader（源分区销毁后再转移，避免分片标识符双归属）；
    *   <li>计划末尾统一恢复——接收分区 RESUME 解冻并 re-JOIN 恢复期望副本：接收 N 份来源只在最终 状态上做一次 follower 快照安装，follower
    *       永远看不到手术中间态。
    * </ol>
@@ -179,8 +179,8 @@ public class ChangePartitionDispatchPlanGenerator extends AbstractDispatchPlanGe
     for (final PartitionInfoMetaRecord partition : receivingTargets) {
       addNonLeaderLeaves(dispatchPlan, dispatchPlanId, partition);
     }
-    // 第二阶段：逐对手术（串行交错冻结）；资源标识符转移明细一并预构造，待源分区销毁后（第四阶段）再下发
-    final List<PartitionLeaveResourceTransferRecord> resourceTransfers =
+    // 第二阶段：逐对手术（串行交错冻结）；分片标识符转移明细一并预构造，待源分区销毁后（第四阶段）再下发
+    final List<PartitionLeaveShardTransferRecord> resourceTransfers =
         new ArrayList<>(removedPartitions.size());
     final List<String> resourceTransferMembers = new ArrayList<>(removedPartitions.size());
     final Set<Integer> frozenTargets = new HashSet<>();
@@ -203,31 +203,31 @@ public class ChangePartitionDispatchPlanGenerator extends AbstractDispatchPlanGe
           ExecutionRecordFactory.freeze(
               dispatchPlanId, nextExecutionId(), sourceLeader.id(), partitionIdOf(source), true),
           sourceLeader.id());
-      // 资源标识符随数据一并转移：按计划期快照读取被缩分区的资源信息填充到合并与转移明细， 自身 resourceId
-      // 降格为代理资源并入集合（尚未分配资源时保持空集合）
-      final PartitionResourceRecord partitionResource =
-          partitionResourceRepository.getPartitionResource(
+      // 分片标识符随数据一并转移：按计划期快照读取被缩分区的分片信息填充到合并与转移明细， 自身 shardId
+      // 降格为代理分片并入集合（尚未分配分片时保持空集合）
+      final PartitionShardRecord partitionShard =
+          partitionShardRepository.getPartitionShard(
               source.getPartitionGroup(), source.getPartitionId());
-      final PartitionLeaveResourceDataTransferRecord dataMerge =
+      final PartitionLeaveShardDataTransferRecord dataMerge =
           ExecutionRecordFactory.dataMerge(
               dispatchPlanId,
               nextExecutionId(),
               sourceLeader.id(),
               partitionIdOf(source),
               partitionIdOf(target));
-      final PartitionLeaveResourceTransferRecord resourceTransfer =
+      final PartitionLeaveShardTransferRecord resourceTransfer =
           ExecutionRecordFactory.resourceTransfer(
               dispatchPlanId,
               nextExecutionId(),
               targetLeader.id(),
               partitionIdOf(target),
               partitionIdOf(source));
-      if (partitionResource != null) {
-        dataMerge.proxiedResourceIds().add().setValue(partitionResource.getResourceId());
-        resourceTransfer.proxiedResourceIds().add().setValue(partitionResource.getResourceId());
-        for (final Integer proxiedResourceId : partitionResource.getProxiedResourceIds()) {
-          dataMerge.proxiedResourceIds().add().setValue(proxiedResourceId);
-          resourceTransfer.proxiedResourceIds().add().setValue(proxiedResourceId);
+      if (partitionShard != null) {
+        dataMerge.proxiedShardIds().add().setValue(partitionShard.getShardId());
+        resourceTransfer.proxiedShardIds().add().setValue(partitionShard.getShardId());
+        for (final Integer proxiedShardId : partitionShard.getProxiedShardIds()) {
+          dataMerge.proxiedShardIds().add().setValue(proxiedShardId);
+          resourceTransfer.proxiedShardIds().add().setValue(proxiedShardId);
         }
       }
       addExecution(dispatchPlan, dataMerge, sourceLeader.id());
@@ -243,7 +243,7 @@ public class ChangePartitionDispatchPlanGenerator extends AbstractDispatchPlanGe
               dispatchPlanId, nextExecutionId(), leader.id(), partitionIdOf(partition)),
           leader.id());
     }
-    // 第四阶段：分区资源标识符转移至保留分区 Leader
+    // 第四阶段：分区分片标识符转移至保留分区 Leader
     for (int i = 0; i < resourceTransfers.size(); i++) {
       addExecution(dispatchPlan, resourceTransfers.get(i), resourceTransferMembers.get(i));
     }

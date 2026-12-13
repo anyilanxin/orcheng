@@ -24,7 +24,7 @@ import com.anyilanxin.orcheng.repository.admin.modules.admin.applier.RepositoryA
 import com.anyilanxin.orcheng.repository.admin.modules.business.applier.RepositoryBusinessApplierRegister;
 import com.anyilanxin.orcheng.repository.admin.modules.delayed.applier.RepositoryDelayedApplierRegister;
 import com.anyilanxin.orcheng.repository.admin.modules.node.applier.RepositoryNodeOrdinalApplierRegister;
-import com.anyilanxin.orcheng.repository.admin.modules.partition.applier.RepositoryPartitionResourceApplierRegister;
+import com.anyilanxin.orcheng.repository.admin.modules.partition.applier.RepositoryPartitionShardApplierRegister;
 
 /**
  * RocksDB 管理面应用器集合实现：按 Record 类型分发应用器。
@@ -48,8 +48,7 @@ final class RocksdbAdminRepositoryApplierAdmin implements AdminRegisterRepositor
     RepositoryBusinessApplierRegister.register(this, repository);
     RepositoryDelayedApplierRegister.register(this, repository);
     RepositoryNodeOrdinalApplierRegister.register(this, repository.nodeOrdinalRepository());
-    RepositoryPartitionResourceApplierRegister.register(
-        this, repository.partitionResourceRepository());
+    RepositoryPartitionShardApplierRegister.register(this, repository.partitionShardRepository());
   }
 
   @Override

@@ -19,7 +19,7 @@ package com.anyilanxin.orcheng.repository.business.modules.async;
 import com.anyilanxin.orcheng.protocol.business.ValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.ValueType;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.async.AsyncRequestRecord;
-import com.anyilanxin.orcheng.repository.business.ResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.ShardDataSplit;
 import java.util.Optional;
 
 /**
@@ -28,6 +28,6 @@ import java.util.Optional;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public interface ImmutableAsyncRepository extends ResourceDataSplit {
+public interface ImmutableAsyncRepository extends ShardDataSplit {
   Optional<AsyncRequestRecord> query(long key, ValueType valueType, ValueLifeCycle valueLifeCycle);
 }

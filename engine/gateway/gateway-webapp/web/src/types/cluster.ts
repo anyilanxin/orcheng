@@ -29,8 +29,8 @@ export interface Partition {
   role: PartitionRole;
   health: PartitionHealth;
   term: number;
-  sourceId: number;
-  agentSourceIds: number[];
+  shardId: number;
+  proxiedShardIds: number[];
 }
 
 /** 节点实时状态：注册表权威清单 × membership 可达性（本地扩展字段，verbatim 偏离点见技能） */

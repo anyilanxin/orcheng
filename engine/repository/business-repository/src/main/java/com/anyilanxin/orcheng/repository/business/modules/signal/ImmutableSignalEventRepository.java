@@ -18,7 +18,7 @@ package com.anyilanxin.orcheng.repository.business.modules.signal;
 
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.signal.SignalDistributeCorrelateRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.signal.SignalSubscriptionRecord;
-import com.anyilanxin.orcheng.repository.business.ResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.ShardDataSplit;
 import java.util.List;
 import java.util.Optional;
 
@@ -28,7 +28,7 @@ import java.util.Optional;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public interface ImmutableSignalEventRepository extends ResourceDataSplit {
+public interface ImmutableSignalEventRepository extends ShardDataSplit {
   Optional<SignalSubscriptionRecord> query(long key);
 
   Optional<SignalDistributeCorrelateRecord> queryCorrelate(long key);

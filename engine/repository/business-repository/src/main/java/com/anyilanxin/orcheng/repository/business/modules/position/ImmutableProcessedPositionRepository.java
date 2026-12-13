@@ -16,7 +16,7 @@
  */
 package com.anyilanxin.orcheng.repository.business.modules.position;
 
-import com.anyilanxin.orcheng.repository.business.ResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.ShardDataSplit;
 
 /**
  * 位置域只读仓储接口：业务面已处理位置的查询。
@@ -24,6 +24,6 @@ import com.anyilanxin.orcheng.repository.business.ResourceDataSplit;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public interface ImmutableProcessedPositionRepository extends ResourceDataSplit {
+public interface ImmutableProcessedPositionRepository extends ShardDataSplit {
   long getLastSuccessfulProcessedRecordPosition();
 }

@@ -49,8 +49,8 @@ public enum AdminRepositoryColumnFamilies implements ColumnFamilies {
 
   NODE_ORDINAL_META(DEFAULT_COLUMN_FAMILY, 50),
   NODE_ORDINAL(DEFAULT_COLUMN_FAMILY, 51),
-  PARTITION_RESOURCE_META(DEFAULT_COLUMN_FAMILY, 52),
-  PARTITION_RESOURCE(DEFAULT_COLUMN_FAMILY, 53),
+  PARTITION_SHARD_META(DEFAULT_COLUMN_FAMILY, 52),
+  PARTITION_SHARD(DEFAULT_COLUMN_FAMILY, 53),
   ;
   private final PredefinedColumnFamily family;
   private final int virtualFamily;

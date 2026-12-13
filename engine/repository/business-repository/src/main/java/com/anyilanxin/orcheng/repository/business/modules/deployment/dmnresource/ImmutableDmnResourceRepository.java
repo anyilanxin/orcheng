@@ -19,7 +19,7 @@ package com.anyilanxin.orcheng.repository.business.modules.deployment.dmnresourc
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.DecisionDefinitionRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.DecisionRequirementDefinitionRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.DeploymentRecord;
-import com.anyilanxin.orcheng.repository.business.ResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.ShardDataSplit;
 
 /**
  * DMN 资源域只读仓储接口。
@@ -27,7 +27,7 @@ import com.anyilanxin.orcheng.repository.business.ResourceDataSplit;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public interface ImmutableDmnResourceRepository extends ResourceDataSplit {
+public interface ImmutableDmnResourceRepository extends ShardDataSplit {
   DecisionDefinitionRecord getDecision(long key);
 
   void getDecision(long key, DeploymentRecord record);

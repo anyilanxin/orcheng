@@ -24,7 +24,7 @@ import com.anyilanxin.orcheng.kvstore.types.LongType;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.processinstance.ProcessInstanceRecord;
 import com.anyilanxin.orcheng.repository.business.BusinessRepositoryColumnFamilies;
 import com.anyilanxin.orcheng.repository.business.DataSplitRegister;
-import com.anyilanxin.orcheng.repository.business.RockResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.RockShardDataSplit;
 import com.anyilanxin.orcheng.repository.business.modules.processinstance.record.ProcessInstanceRecordEntity;
 import java.util.function.BiFunction;
 
@@ -35,7 +35,7 @@ import java.util.function.BiFunction;
  * @since 2026.9.0
  */
 public class ProcessInstanceRepository
-    implements MutableProcessInstanceRepository, RockResourceDataSplit {
+    implements MutableProcessInstanceRepository, RockShardDataSplit {
   private final LongType processInstanceIdDbKey;
   private final ColumnFamily<LongType, ProcessInstanceRecordEntity> processInstanceColumnFamily;
   private final ProcessInstanceRecordEntity entityDbValue;
@@ -116,10 +116,10 @@ public class ProcessInstanceRepository
   }
 
   @Override
-  public void splitLocalFamilyData(final int resourceId, final DataVisitor visitor) {
+  public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
     processInstanceColumnFamily.forEach(
         (_, _) -> {
-          if (check(processInstanceIdDbKey.getValue(), resourceId)) {
+          if (check(processInstanceIdDbKey.getValue(), shardId)) {
             visitor.visit(
                 writeKey(processInstanceIdDbKey, BusinessRepositoryColumnFamilies.PROCESS_INSTANCE),
                 writeValue(entityDbValue));

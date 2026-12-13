@@ -34,17 +34,20 @@ public final class Protocol {
   public static final int START_PARTITION_ID = 1;
 
   /**
-   * 分区空间由键空间（keyspace）和 long 的最大值推导而来。
+   * 分片 id 的位宽（业务数据 key 高位编码的发号空间标识）。
    *
-   * <p>partitionSpace = 2^64 - KEYSPACE
+   * <p>shardSpace = 2^64 - KEYSPACE
    */
-  public static final int RESOURCE_BITS = 14;
-
-  /** 集群中可创建的最大分区数，即 2^13，也就是 8192。 */
-  public static final long MAXIMUM_RESOURCES = 1L << RESOURCE_BITS;
+  public static final int SHARD_BITS = 14;
 
   /**
-   * 每个分区定义一个键空间（keyspace）。要确定键空间大小，需要先计算 dispatcher 实现最多可写入的事件数。
+   * 分片 id 的取值上限（2^14 = 16384 个理论值）。正键不变量把可用范围压到 0..8191（8192 个）—— 8192 及以上 的 id 左移后会置符号位产生负 long
+   * 键，运行期不可用，校验侧以 8191 为界。
+   */
+  public static final long MAXIMUM_SHARDS = 1L << SHARD_BITS;
+
+  /**
+   * 每个分片定义一个键空间（keyspace）。要确定键空间大小，需要先计算 dispatcher 实现最多可写入的事件数。
    *
    * <p><b>如果我们变更或替换 dispatcher 实现，应检查当前定义的键空间大小是否仍然有效。</b>
    *
@@ -57,16 +60,16 @@ public final class Protocol {
    */
   public static final int KEY_BITS = 50;
 
-  public static long encodeResourceId(final int resourceId, final long key) {
-    return ((long) resourceId << KEY_BITS) + key;
+  public static long encodeShardId(final int shardId, final long key) {
+    return ((long) shardId << KEY_BITS) + key;
   }
 
-  public static int decodeResourceId(final long key) {
+  public static int decodeShardId(final long key) {
     return (int) (key >> KEY_BITS);
   }
 
   public static long decodeKey(final long key) {
-    // 为了便于理解，计算过程为：key - ((long) partitionId << KEY_BITS);
+    // 为了便于理解，计算过程为：key - ((long) shardId << KEY_BITS);
 
     // 为了效率，实际以位运算实现
     return key & 0x0007FFFFFFFFFFFFL;

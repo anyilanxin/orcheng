@@ -64,12 +64,12 @@ public final class BrokerInfo implements BufferReader, BufferWriter {
     public PartitionRole role = PartitionRole.UNKNOWN;
     public PartitionHealth health = PartitionHealth.UNKNOWN;
     public long term;
-    public int resourceId = -1;
+    public int shardId = -1;
 
     /** 数据手术冻结通告（建议层）：true=冻结中，权威判定在分区 writer 级拒绝 */
     public boolean frozen;
 
-    public List<Integer> proxiedResourceIds = new ArrayList<>();
+    public List<Integer> proxiedShardIds = new ArrayList<>();
   }
 
   public Map<CommPortType, Integer> getPorts() {
@@ -140,13 +140,13 @@ public final class BrokerInfo implements BufferReader, BufferWriter {
       entry.role = partitionsDecoder.role();
       entry.health = partitionsDecoder.health();
       entry.term = partitionsDecoder.term();
-      entry.resourceId = partitionsDecoder.sourceId();
+      entry.shardId = partitionsDecoder.sourceId();
       entry.frozen = partitionsDecoder.frozen() != 0;
       final BrokerInfoDecoder.PartitionsDecoder.AgentSourceIdsDecoder agentDecoder =
           partitionsDecoder.agentSourceIds();
       while (agentDecoder.hasNext()) {
         agentDecoder.next();
-        entry.proxiedResourceIds.add(agentDecoder.sourceId());
+        entry.proxiedShardIds.add(agentDecoder.sourceId());
       }
       entry.groupName = partitionsDecoder.groupName();
       partitions.add(entry);
@@ -165,7 +165,7 @@ public final class BrokerInfo implements BufferReader, BufferWriter {
       length +=
           BrokerInfoEncoder.PartitionsEncoder.sbeBlockLength()
               + BrokerInfoEncoder.PartitionsEncoder.AgentSourceIdsEncoder.HEADER_SIZE
-              + entry.proxiedResourceIds.size()
+              + entry.proxiedShardIds.size()
                   * BrokerInfoEncoder.PartitionsEncoder.AgentSourceIdsEncoder.sbeBlockLength()
               + BrokerInfoEncoder.PartitionsEncoder.groupNameHeaderLength()
               + entry.groupName.getBytes(StandardCharsets.UTF_8).length;
@@ -197,12 +197,12 @@ public final class BrokerInfo implements BufferReader, BufferWriter {
           .role(entry.role)
           .health(entry.health)
           .term(entry.term)
-          .sourceId(entry.resourceId)
+          .sourceId(entry.shardId)
           .frozen(entry.frozen ? (short) 1 : (short) 0);
       final BrokerInfoEncoder.PartitionsEncoder.AgentSourceIdsEncoder agentEncoder =
-          next.agentSourceIdsCount(entry.proxiedResourceIds.size());
-      for (final Integer proxiedResourceId : entry.proxiedResourceIds) {
-        agentEncoder.next().sourceId(proxiedResourceId);
+          next.agentSourceIdsCount(entry.proxiedShardIds.size());
+      for (final Integer proxiedShardId : entry.proxiedShardIds) {
+        agentEncoder.next().sourceId(proxiedShardId);
       }
       final byte[] groupName = entry.groupName.getBytes(StandardCharsets.UTF_8);
       next.putGroupName(groupName, 0, groupName.length);

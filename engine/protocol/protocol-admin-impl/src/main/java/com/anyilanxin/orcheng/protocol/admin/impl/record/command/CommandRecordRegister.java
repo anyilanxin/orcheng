@@ -25,8 +25,8 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.Busine
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.delayed.DelayedRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.node.NodeOrdinalMetaRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.node.NodeOrdinalRecord;
-import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionResourceMetaRecord;
-import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionResourceRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionShardMetaRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionShardRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.RecordValueMapperRegister;
 import com.anyilanxin.orcheng.protocol.admin.record.command.admin.AdminClusterMetaLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.record.command.admin.AdminDispatchPlanExecutionLifeCycle;
@@ -37,8 +37,8 @@ import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDis
 import com.anyilanxin.orcheng.protocol.admin.record.command.delayed.DelayedLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.record.command.node.NodeOrdinalLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.record.command.node.NodeOrdinalMetaLifeCycle;
-import com.anyilanxin.orcheng.protocol.admin.record.command.partition.PartitionResourceLifeCycle;
-import com.anyilanxin.orcheng.protocol.admin.record.command.partition.PartitionResourceMetaLifeCycle;
+import com.anyilanxin.orcheng.protocol.admin.record.command.partition.PartitionShardLifeCycle;
+import com.anyilanxin.orcheng.protocol.admin.record.command.partition.PartitionShardMetaLifeCycle;
 
 /**
  * 管理协议命令 Record 注册器。
@@ -64,7 +64,7 @@ public class CommandRecordRegister {
         .register(DelayedLifeCycle.NULL_VAL, DelayedRecord::new)
         .register(NodeOrdinalLifeCycle.NULL_VAL, NodeOrdinalRecord::new)
         .register(NodeOrdinalMetaLifeCycle.NULL_VAL, NodeOrdinalMetaRecord::new)
-        .register(PartitionResourceLifeCycle.NULL_VAL, PartitionResourceRecord::new)
-        .register(PartitionResourceMetaLifeCycle.NULL_VAL, PartitionResourceMetaRecord::new);
+        .register(PartitionShardLifeCycle.NULL_VAL, PartitionShardRecord::new)
+        .register(PartitionShardMetaLifeCycle.NULL_VAL, PartitionShardMetaRecord::new);
   }
 }

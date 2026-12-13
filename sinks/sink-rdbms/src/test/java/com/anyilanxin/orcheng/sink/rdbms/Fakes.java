@@ -197,7 +197,7 @@ final class Fakes {
       long position,
       long key,
       long timestamp,
-      int resourceId,
+      int shardId,
       ValueType valueType,
       ValueLifeCycle valueState,
       T value)
@@ -219,8 +219,8 @@ final class Fakes {
     }
 
     @Override
-    public int getResourceId() {
-      return resourceId;
+    public int getShardId() {
+      return shardId;
     }
 
     @Override

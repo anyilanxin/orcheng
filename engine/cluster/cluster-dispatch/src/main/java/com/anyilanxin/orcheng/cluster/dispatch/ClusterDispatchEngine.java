@@ -17,7 +17,7 @@
 package com.anyilanxin.orcheng.cluster.dispatch;
 
 import com.anyilanxin.orcheng.actor.scheduling.SchedulerCheckerAware;
-import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionResources;
+import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionShards;
 import com.anyilanxin.orcheng.cluster.dispatch.command.CommandProcessorRegister;
 import com.anyilanxin.orcheng.cluster.dispatch.commandapi.ApiCommandProcessorRegister;
 import com.anyilanxin.orcheng.protocol.admin.AdminValueLifeCycle;
@@ -45,7 +45,7 @@ public class ClusterDispatchEngine {
   public ClusterDispatchEngine(
       final LogEventProcessors processors,
       final AdminRepository repository,
-      final RaftPartitionResources partitionResources,
+      final RaftPartitionShards partitionShards,
       final MeterRegistry meterRegistry,
       final LogEventWriter logEventWriter,
       final ProcessingCollectSupplier collectSupplier) {

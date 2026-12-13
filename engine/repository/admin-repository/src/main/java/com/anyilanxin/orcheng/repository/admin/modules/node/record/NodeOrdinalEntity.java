@@ -37,7 +37,7 @@ import org.agrona.DirectBuffer;
 @AutoDeclareProperties
 public class NodeOrdinalEntity extends UnpackedObject implements StoreValue {
   private final StringProperty memberIdProp = new StringProperty(1, "MEMBER_ID", "");
-  private final IntegerProperty nodeOrdinalProp = new IntegerProperty(2, "SOURCE_ID", -1);
+  private final IntegerProperty nodeOrdinalProp = new IntegerProperty(2, "NODE_ORDINAL", -1);
 
   public NodeOrdinalEntity() {
     super(2);

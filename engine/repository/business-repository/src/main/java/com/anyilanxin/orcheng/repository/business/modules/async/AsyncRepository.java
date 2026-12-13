@@ -25,7 +25,7 @@ import com.anyilanxin.orcheng.protocol.business.ValueType;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.async.AsyncRequestRecord;
 import com.anyilanxin.orcheng.repository.business.BusinessRepositoryColumnFamilies;
 import com.anyilanxin.orcheng.repository.business.DataSplitRegister;
-import com.anyilanxin.orcheng.repository.business.RockResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.RockShardDataSplit;
 import com.anyilanxin.orcheng.repository.business.modules.async.record.AsyncRequestEntity;
 import java.util.Optional;
 
@@ -35,7 +35,7 @@ import java.util.Optional;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public class AsyncRepository implements MutableAsyncRepository, RockResourceDataSplit {
+public class AsyncRepository implements MutableAsyncRepository, RockShardDataSplit {
   private final LongType asyncIdDbKey;
   private final AsyncRequestRecord recordBuffer;
   private final ColumnFamily<LongType, AsyncRequestEntity> asyncColumnFamily;
@@ -64,10 +64,10 @@ public class AsyncRepository implements MutableAsyncRepository, RockResourceData
   }
 
   @Override
-  public void splitLocalFamilyData(final int resourceId, final DataVisitor visitor) {
+  public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
     asyncColumnFamily.forEach(
         (_, _) -> {
-          if (check(asyncIdDbKey.getValue(), resourceId)) {
+          if (check(asyncIdDbKey.getValue(), shardId)) {
             visitor.visit(
                 writeKey(asyncIdDbKey, BusinessRepositoryColumnFamilies.ASYNC_REQUEST),
                 writeValue(entityDbValue));

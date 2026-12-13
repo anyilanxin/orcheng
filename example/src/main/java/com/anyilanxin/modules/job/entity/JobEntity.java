@@ -139,7 +139,7 @@ public class JobEntity implements Serializable {
   @TableField(value = "REVISION")
   private Integer rev;
 
-  /** 资源 id */
+  /** 分片 id */
   @TableField(value = "RESOURCE_ID")
-  private Integer resourceId;
+  private Integer shardId;
 }

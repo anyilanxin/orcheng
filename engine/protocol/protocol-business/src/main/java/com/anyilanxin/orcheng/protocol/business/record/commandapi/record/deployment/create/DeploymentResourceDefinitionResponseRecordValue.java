@@ -20,7 +20,7 @@ import com.anyilanxin.orcheng.protocol.business.record.command.deployment.Resour
  */
 public interface DeploymentResourceDefinitionResponseRecordValue {
 
-  /** 资源 id */
+  /** 分片 id */
   long getResourceDefinitionId();
 
   /** 资源名称 */

@@ -130,7 +130,7 @@ public class CatchEventBehavior {
         correlateMessageRecord
             .setCorrelationKey(correlationKey)
             .setDistributeMessageSubscriptionId(
-                writer.nextResourceKey(activityContext.getProcessInstanceId()))
+                writer.nextShardKey(activityContext.getProcessInstanceId()))
             .setMessageName(messageName)
             .setTenantId(activityContext.getTenantIdBuffer());
         writer.addCommand(
@@ -163,7 +163,7 @@ public class CatchEventBehavior {
       correlateSignalRecord
           .setSignalName(signalName)
           .setDistributeSignalSubscriptionId(
-              writer.nextResourceKey(activityContext.getProcessInstanceId()))
+              writer.nextShardKey(activityContext.getProcessInstanceId()))
           .setTenantId(activityContext.getTenantIdBuffer());
       writer.addCommand(
           correlateSignalRecord.getDistributeSignalSubscriptionId(),
@@ -237,7 +237,7 @@ public class CatchEventBehavior {
           .setActivityDefinitionKey(activityContext.getActivityDefinitionKey())
           .setCorrelationKey(correlationKey)
           .setMessageType(MessageSubscriptionType.ACTIVITY)
-          .setMessageSubscriptionId(writer.nextResourceKey(activityContext.getProcessInstanceId()));
+          .setMessageSubscriptionId(writer.nextShardKey(activityContext.getProcessInstanceId()));
       writer.addEvent(
           messageSubscriptionRecord.getMessageSubscriptionId(),
           MessageSubscriptionLifeCycle.CREATED,
@@ -269,7 +269,7 @@ public class CatchEventBehavior {
           .setActivityInstanceId(activityContext.getActivityInstanceId())
           .setActivityDefinitionKey(activityContext.getActivityDefinitionKey())
           .setSignalType(SignalSubscriptionType.ACTIVITY)
-          .setSignalSubscriptionId(writer.nextResourceKey(activityContext.getProcessInstanceId()));
+          .setSignalSubscriptionId(writer.nextShardKey(activityContext.getProcessInstanceId()));
       writer.addEvent(
           signalSubscriptionRecord.getSignalSubscriptionId(),
           SignalSubscriptionLifeCycle.CREATED,
@@ -388,7 +388,7 @@ public class CatchEventBehavior {
               .setActivityDefinitionKey(boundaryEvent.getId())
               .setMessageType(MessageSubscriptionType.BOUNDARY_EVENT)
               .setMessageSubscriptionId(
-                  writer.nextResourceKey(activityContext.getProcessInstanceId()));
+                  writer.nextShardKey(activityContext.getProcessInstanceId()));
           writer.addEvent(
               messageSubscriptionRecord.getMessageSubscriptionId(),
               MessageSubscriptionLifeCycle.CREATED,
@@ -424,8 +424,7 @@ public class CatchEventBehavior {
               .setActivityInstanceId(activityContext.getActivityInstanceId())
               .setActivityDefinitionKey(boundaryEvent.getId())
               .setSignalType(SignalSubscriptionType.BOUNDARY_EVENT)
-              .setSignalSubscriptionId(
-                  writer.nextResourceKey(activityContext.getProcessInstanceId()));
+              .setSignalSubscriptionId(writer.nextShardKey(activityContext.getProcessInstanceId()));
           writer.addEvent(
               signalSubscriptionRecord.getSignalSubscriptionId(),
               SignalSubscriptionLifeCycle.CREATED,
@@ -464,7 +463,7 @@ public class CatchEventBehavior {
         .setProcessDefinitionKey(processDefinitionKey)
         .setTimerType(timerProperties.getTimerType().name())
         .setActivityDefinitionKey(activityDefinitionKey)
-        .setTimerId(writer.nextResourceKey())
+        .setTimerId(writer.nextShardKey())
         .setTenantId(tenantId);
     writer.addSideEffect(
         () -> {

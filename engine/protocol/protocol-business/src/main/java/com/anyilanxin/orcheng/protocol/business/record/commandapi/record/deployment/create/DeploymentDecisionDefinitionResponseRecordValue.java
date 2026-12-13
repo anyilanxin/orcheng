@@ -53,7 +53,7 @@ public interface DeploymentDecisionDefinitionResponseRecordValue {
   /** 历史生存时间，单位天 */
   int getHistoryTimeToLive();
 
-  /** 资源 id */
+  /** 分片 id */
   long getResourceDefinitionId();
 
   /** 资源名称 */

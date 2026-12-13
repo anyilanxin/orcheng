@@ -72,7 +72,7 @@ public final class AdminPartitionTransitionStep
         partitionManagementService.getMembershipService();
     final AdminTransitionContent transitionContent =
         new AdminTransitionContent(
-            context.getPartitionResources(),
+            context.getPartitionShards(),
             context.getClusterMetaStore(),
             context.getSnapshotProvider(),
             context.getMeterRegistry(),

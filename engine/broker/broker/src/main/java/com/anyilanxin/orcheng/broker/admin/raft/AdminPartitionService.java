@@ -97,10 +97,10 @@ public final class AdminPartitionService extends PartitionService<AdminPartition
       final AdminPartitionStartupContext context) {
     final List<RaftBusinessMetaListener> businessMetaListeners = new CopyOnWriteArrayList<>();
     businessMetaListeners.add(context.getBrokerTopologyService());
-    final AdminRaftPartitionResources partitionResources =
-        new AdminRaftPartitionResources(() -> context.getRaftPartition().id());
-    context.setPartitionResources(partitionResources);
-    businessMetaListeners.add(partitionResources);
+    final AdminRaftPartitionShards partitionShards =
+        new AdminRaftPartitionShards(() -> context.getRaftPartition().id());
+    context.setPartitionResources(partitionShards);
+    businessMetaListeners.add(partitionShards);
     return new AdminBusinessMetaListenerStep(businessMetaListeners);
   }
 }

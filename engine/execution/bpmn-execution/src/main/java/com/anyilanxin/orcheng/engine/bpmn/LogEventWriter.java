@@ -16,7 +16,7 @@
  */
 package com.anyilanxin.orcheng.engine.bpmn;
 
-import static com.anyilanxin.orcheng.protocol.common.ClusterCommonConstant.BUSINESS_RAFT_GLOBAL_SOURCE;
+import static com.anyilanxin.orcheng.protocol.common.ClusterCommonConstant.BUSINESS_RAFT_GLOBAL_SHARD;
 import static com.anyilanxin.orcheng.protocol.common.Protocol.DEPLOYMENT_PARTITION;
 import static com.anyilanxin.orcheng.structpack.util.BufferUtil.bufferAsString;
 
@@ -28,7 +28,7 @@ import com.anyilanxin.orcheng.bpm.parse.bpmn.transformation.BpmnTransformer;
 import com.anyilanxin.orcheng.bpm.parse.dmn.DmnFactory;
 import com.anyilanxin.orcheng.bpm.parse.dmn.DmnValidator;
 import com.anyilanxin.orcheng.bpm.parse.dmn.transformation.DmnTransformer;
-import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionResources;
+import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionShards;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.Behavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.BehaviorImpl;
 import com.anyilanxin.orcheng.engine.bpmn.command.distribute.parallel.DistributeParallelChecker;
@@ -87,7 +87,7 @@ public class LogEventWriter {
   private final BusinessRepository repository;
   private final ProcessingCollectSupplier collectSupplier;
   private final int partitionId;
-  private final RaftPartitionResources partitionResources;
+  private final RaftPartitionShards partitionShards;
   private final BeanFactory beanFactory;
   private final BpmnTransformer bpmnTransformer;
   private final BpmnValidator bpmnValidator;
@@ -112,13 +112,13 @@ public class LogEventWriter {
       final TimerClock clock,
       final BusinessRepository repository,
       final ProcessingCollectSupplier collectSupplier,
-      final RaftPartitionResources partitionResources,
+      final RaftPartitionShards partitionShards,
       final int partitionId,
       final BeanFactory beanFactory,
       final InterPartitionCommandSender commandSender,
       final JobDeliveryPort deliveryPort,
       final MeterRegistry meterRegistry) {
-    this.partitionResources = partitionResources;
+    this.partitionShards = partitionShards;
     this.repository = repository;
     this.deliveryPort = deliveryPort;
     this.meterRegistry = meterRegistry;
@@ -362,8 +362,8 @@ public class LogEventWriter {
     return commandSender;
   }
 
-  public int getResourceId() {
-    return partitionResources.getResourceId();
+  public int getShardId() {
+    return partitionShards.getShardId();
   }
 
   /** 本分区编号（job 可消费广播等按分区寻址的出口使用） */
@@ -371,8 +371,8 @@ public class LogEventWriter {
     return partitionId;
   }
 
-  public IntHashSet getProxiedResourceIds() {
-    return partitionResources.getProxiedResourceIds();
+  public IntHashSet getProxiedShardIds() {
+    return partitionShards.getProxiedShardIds();
   }
 
   public BeanFactory getBeanFactory() {
@@ -399,8 +399,8 @@ public class LogEventWriter {
     return dmnEngine;
   }
 
-  public IntHashSet getActivityResourceIds() {
-    return commandSender.getActivityResourceIds();
+  public IntHashSet getActivityShardIds() {
+    return commandSender.getActivityShardIds();
   }
 
   public IntHashSet getActivityPartitionIds() {
@@ -408,27 +408,27 @@ public class LogEventWriter {
   }
 
   public long nextGlobalKey() {
-    return keyGenerator.nextKey(BUSINESS_RAFT_GLOBAL_SOURCE);
+    return keyGenerator.nextKey(BUSINESS_RAFT_GLOBAL_SHARD);
   }
 
-  public long nextKey(final int resourceId) {
-    return keyGenerator.nextKey(resourceId);
+  public long nextKey(final int shardId) {
+    return keyGenerator.nextKey(shardId);
   }
 
-  public long nextResourceKey() {
-    return keyGenerator.nextKey(getResourceId());
+  public long nextShardKey() {
+    return keyGenerator.nextKey(getShardId());
   }
 
   public boolean isLeaderPartition() {
     return isLeaderPartition;
   }
 
-  public long nextResourceKey(final long key) {
-    final int resourceId = Protocol.decodeResourceId(key);
-    if (resourceId == 1) {
-      return keyGenerator.nextKey(getResourceId());
+  public long nextShardKey(final long key) {
+    final int shardId = Protocol.decodeShardId(key);
+    if (shardId == 1) {
+      return keyGenerator.nextKey(getShardId());
     } else {
-      return keyGenerator.nextKey(resourceId);
+      return keyGenerator.nextKey(shardId);
     }
   }
 

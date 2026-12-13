@@ -17,7 +17,7 @@
 package com.anyilanxin.orcheng.repository.business.modules.timer;
 
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.timer.TimerEventRecord;
-import com.anyilanxin.orcheng.repository.business.ResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.ShardDataSplit;
 
 /**
  * 定时器域只读仓储接口。
@@ -25,7 +25,7 @@ import com.anyilanxin.orcheng.repository.business.ResourceDataSplit;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public interface ImmutableTimerEventRepository extends ResourceDataSplit {
+public interface ImmutableTimerEventRepository extends ShardDataSplit {
   TimerEventRecord query(long key);
 
   Long processTimersWithDueDateBefore(long timestamp, TimerVisitor timerVisitor);

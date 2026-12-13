@@ -17,7 +17,7 @@
 package com.anyilanxin.orcheng.repository.business.modules.variable;
 
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.variable.VariableRecord;
-import com.anyilanxin.orcheng.repository.business.ResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.ShardDataSplit;
 import java.util.Optional;
 
 /**
@@ -26,7 +26,7 @@ import java.util.Optional;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public interface ImmutableVariableRepository extends ResourceDataSplit {
+public interface ImmutableVariableRepository extends ShardDataSplit {
 
   Optional<VariableRecord> getRecord(final long key);
 }

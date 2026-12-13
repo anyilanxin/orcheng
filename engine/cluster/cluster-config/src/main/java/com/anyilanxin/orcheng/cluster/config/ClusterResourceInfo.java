@@ -22,14 +22,14 @@ import java.util.HashSet;
 import java.util.Set;
 
 /**
- * 集群资源视图：面向 gRPC/REST 管理面的成员×分区拓扑投影
+ * 集群分片视图：面向 gRPC/REST 管理面的成员×分区拓扑投影
  *
  * @author zxuanhong
  * @since 2026.9.0
  */
 public record ClusterResourceInfo(Set<MemberInfo> brokers) {
 
-  /** 从拓扑快照投影资源视图 */
+  /** 从拓扑快照投影分片视图 */
   public static ClusterResourceInfo to(final BrokerClusterState topology) {
     final var members = topology.getMemberPartitions();
     final var brokerSet = new HashSet<MemberInfo>(members.size());

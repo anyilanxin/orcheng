@@ -62,8 +62,8 @@ public class BusinessDispatchPlanRecord extends UnifiedRecordValue<BusinessDispa
       new IntegerProperty(11, "OLD_REPLICATION_FACTOR", 0);
   private final ArrayProperty<PartitionInfoMetaRecord> oldMetaProp =
       new ArrayProperty<>(12, "OLD_META", PartitionInfoMetaRecord::new);
-  private final ArrayProperty<IntegerValue> transferResourceIdProp =
-      new ArrayProperty<>(13, "TRANSFER_SOURCE_ID", IntegerValue::new);
+  private final ArrayProperty<IntegerValue> transferShardIdProp =
+      new ArrayProperty<>(13, "TRANSFER_SHARD_ID", IntegerValue::new);
 
   public BusinessDispatchPlanRecord() {
     super(13);
@@ -80,7 +80,7 @@ public class BusinessDispatchPlanRecord extends UnifiedRecordValue<BusinessDispa
       .declareProperty(oldPartitionsCountProp)
       .declareProperty(oldReplicationFactorProp)
       .declareProperty(oldMetaProp)
-      .declareProperty(transferResourceIdProp);
+      .declareProperty(transferShardIdProp);
     // formatting:on
   }
 
@@ -264,27 +264,27 @@ public class BusinessDispatchPlanRecord extends UnifiedRecordValue<BusinessDispa
     return this;
   }
 
-  /** 计划中转移的资源标识符列表 */
+  /** 计划中转移的分片标识符列表 */
   @Override
-  public List<Integer> getTransferResourceId() {
-    final List<Integer> list = new ArrayList<>(transferResourceIdProp.size());
-    for (final IntegerValue resourceId : transferResourceIdProp) {
-      list.add(resourceId.getValue());
+  public List<Integer> getTransferShardId() {
+    final List<Integer> list = new ArrayList<>(transferShardIdProp.size());
+    for (final IntegerValue shardId : transferShardIdProp) {
+      list.add(shardId.getValue());
     }
     return list;
   }
 
-  /** 追加一个转移资源标识符 */
-  public BusinessDispatchPlanRecord addTransferResourceId(final int resourceId) {
-    transferResourceIdProp.add().setValue(resourceId);
+  /** 追加一个转移分片标识符 */
+  public BusinessDispatchPlanRecord addTransferShardId(final int shardId) {
+    transferShardIdProp.add().setValue(shardId);
     return this;
   }
 
-  /** 设置转移资源标识符列表 */
-  public BusinessDispatchPlanRecord setTransferResourceId(final List<Integer> transferResourceIds) {
-    if (transferResourceIds != null) {
-      for (final Integer resourceId : transferResourceIds) {
-        addTransferResourceId(resourceId);
+  /** 设置转移分片标识符列表 */
+  public BusinessDispatchPlanRecord setTransferShardId(final List<Integer> transferShardIds) {
+    if (transferShardIds != null) {
+      for (final Integer shardId : transferShardIds) {
+        addTransferShardId(shardId);
       }
     }
     return this;

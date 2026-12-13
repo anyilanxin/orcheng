@@ -67,7 +67,7 @@ public class SecretDeployProcessor extends LogEventDistributeProcessor<SecretRec
 
   @Override
   public void processRecordDistribute(final BusinessLogRecord<SecretRecord> record) {
-    LOG.debug("Secret deploy distribute source {}", writer.getResourceId());
+    LOG.debug("Secret deploy distribute source {}", writer.getShardId());
     final SecretRecord secretRecord = record.getValue();
     writer.addEvent(
         secretRecord.getSecretId(), SecretLifeCycle.DEPLOYED, record.getRequestId(), secretRecord);
