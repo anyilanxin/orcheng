@@ -171,6 +171,23 @@ constrained by the upstream release cadence.
    `:connector:application:connector-runtime-application` and
    `:connector:application:connector-bundle-application`.
 
+17. **Project paths de-duplicated and fork-era doc debt cleaned (2026-12-13)**: the connector
+   group directories rename to `sdk/`, `commons/` and `runtime/` (module names inside are
+   unchanged - Gradle identifies projects by group+name, so globally unique, self-describing
+   module names are required; collapsing them to bare `core`/`utils` names would collide
+   across groups and self-cycle the task graph), and the two launchers rename to
+   `connector/application/runtime` and `connector/application/bundle`. Related cleanup rides
+   along: the two Spring Boot starters are unified to the
+   `orcheng-connector-spring-boot-starter` / `orcheng-client-spring-boot-starter` coordinates,
+   the runtime application's Dockerfile is adapted to the Gradle build output like the bundle
+   one (Maven `target/`, the `camunda` user, the io.camunda healthcheck class and the
+   sonatype-download comment are gone), and the `example/` directory is rewritten as a
+   self-contained bundling demo on this repo's images. README debt across the tree is fixed:
+   dead links to `apps/`, `pom.xml`, upstream `io/camunda` source paths and upstream sibling
+   connector directories are corrected or removed, Maven commands become Gradle ones, and the
+   Camunda-SaaS-only proxy-mechanism section of the REST connector is dropped (the fork has no
+   proxy mode).
+
 ## Copyright and License Notes
 
 - The upstream project is licensed under Apache 2.0. The license headers now carry the anyilanxin

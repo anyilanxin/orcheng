@@ -5,7 +5,7 @@ version: "3"
 services:
   gateway:
     container_name: gateway
-    image: orcheng:${ORCHENG_VERSION:-2026.11.1-alpha1}
+    image: orcheng:${ORCHENG_VERSION:-2026.12.1-alpha3}
     #restart: always
     environment:
       - ORCHENG_CLUSTER_NODETYPE=gateway
@@ -31,7 +31,7 @@ services:
 
   broker1:
     container_name: broker1
-    image: orcheng:${ORCHENG_VERSION:-2026.11.1-alpha1}
+    image: orcheng:${ORCHENG_VERSION:-2026.12.1-alpha3}
     #restart: always
     environment:
       - START_TYPE=broker
@@ -59,7 +59,7 @@ services:
 
   broker2:
     container_name: broker2
-    image: orcheng:${ORCHENG_VERSION:-2026.11.1-alpha1}
+    image: orcheng:${ORCHENG_VERSION:-2026.12.1-alpha3}
     #restart: always
     environment:
       - START_TYPE=broker
@@ -86,7 +86,7 @@ services:
 
   broker3:
     container_name: broker3
-    image: orcheng:${ORCHENG_VERSION:-2026.11.1-alpha1}
+    image: orcheng:${ORCHENG_VERSION:-2026.12.1-alpha3}
     #restart: always
     environment:
       - START_TYPE=broker

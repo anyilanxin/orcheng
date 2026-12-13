@@ -11,5 +11,5 @@ configure(jarInfo) {
 
 
 dependencies {
-    implementation project(':connector:connector-sdk:core')
+    implementation project(':connector:sdk:core')
 }

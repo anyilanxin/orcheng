@@ -17,7 +17,7 @@ plugins {
 description = "Spring Boot Starter Orcheng Client"
 
 configure(jarInfo) {
-    archiveName = "spring-boot-starter-orcheng-client"
+    archiveName = "orcheng-client-spring-boot-starter"
     licenseType = "mpl"
 }
 

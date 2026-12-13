@@ -28,7 +28,7 @@ dependencies {
     api project(':engine:protocol:protocol-common')
 
     // ActivityInstanceRecordValue 签名引用 BpmnElementType，公共枚举下沉在 bpm-common
-    implementation project(':engine:bpm-model:bpm-common')
+    implementation project(':engine:model:bpm-common')
     implementation project(':engine:utils')
     implementation 'org.agrona:agrona'
     implementation 'com.github.spotbugs:spotbugs-annotations'

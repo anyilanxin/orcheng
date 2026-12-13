@@ -1,10 +1,23 @@
-[English](CHANGELOG.md) | 简体中文
+[English](CH- Gradle 工程路径去掉重复词并保持模块名全局唯一：连接器三个分组更名为 `connector/sdk/`、`connector/commons/`、`connector/runtime/`（组内模块名不变——Gradle 以 group+name 标识工程，跨组重名裸名（如两组各一个 `core`）会被冲突消解统一、任务图自环），两个启动器更名为 `connector/application/runtime` 与 `connector/application/bundle`，引擎的 `engine-query` 更名为 `engine/query`，模型分组 `bpm-model` 更名为 `model`，三个 BOM 更名为 `bom/dependency`、`bom/client-sdk`、`bom/connector-sdk` 并钉死构件 id（`orcheng-dependency-bom` 等，此前两个 SDK BOM 按目录名动态拼接）。两个 Spring Boot starter 统一更名为 `orcheng-spring-boot-starter-client` 与 `orcheng-spring-boot-starter-connectors` 坐标：按旧 starter id 消费的下游构建需同步更新。`settings.gradle` 以一个通用两级发现闭包取代 22 个复制粘贴的 eachDir 块（新增模块与新增分组均免改 settings 即被收录；bom 域改为按工程路径而非 `-bom` 名字后缀豁免 java 插件）。连接器 README 与 Dockerfile 中的 fork 时代死引用一并清理：Maven `pom.xml` 命令改 Gradle，上游 `io/camunda` 源码路径指向迁移后的 `com/anyilanxin` 源码，移除上游兄弟连接器链接与仅 Camunda SaaS 可用的代理机制章节，运行时应用 Dockerfile 按构建产物路径对齐 bundle 的形态
+ANGELOG.md) | 简体中文
 
 # 更新日志
 
 本文件记录项目的所有显著变更。格式遵循 [Keep a Changelog](https://keepachangelog.com/)，条目与仓库提交约定一致（`feat` / `fix` / `refactor` / `perf`）。
 
 ## [Unreleased]
+
+## [2026.12.1-alpha3] - 2026-12-13
+
+### Changed
+- 两个 SDK BOM 不再整包转售引擎 dependency-bom：`orcheng-client-sdk-bom` 与 `orcheng-connector-sdk-bom` 只保留自家模块约束 + 有界的 `io.grpc:grpc-bom` 平台。spring/jackson/mybatis 等版本由消费方自行管理——此前全量转售曾把下游 4.1.2 的 spring 栈静默抬到 4.2.0（mybatis-plus 与 springdoc 跟着漂）；自管平台的对齐型消费方不受其他影响
+
+## [2026.12.1-alpha2] - 2026-12-13
+
+### Changed
+- 两个 Spring Boot starter 坐标改为遵循 Spring Boot 第三方命名规范（`spring-boot-starter-` 前缀为官方 starter 保留，第三方用 `<项目名>-spring-boot-starter` 后缀式）：`orcheng-client-spring-boot-starter` 与 `orcheng-connector-spring-boot-starter`。2026.12.1-alpha1 曾短暂使用中间形态 `orcheng-spring-boot-starter-*`——请勿引用，下游以本版后缀式坐标为准
+
+## [2026.12.1-alpha1] - 2026-12-13
 
 ### 新增
 - 入站连接器所需的流程定义/节点信息查询改由引擎自身经统一只读查询通道提供（不依赖 exporter/外部导出数据）：流程定义分页放开为任意分区可执行（定义经部署分发全分区本地可得——消费方可随机路由分摊读负载；分页游标钉住执行分区），并新增两类查询——流程元素分页（`process-element-page`，遍历 BPMN 解析树，含子流程内嵌套元素与边界事件）与活动实例分页（`activity-instance-page`，新增活动定义索引列族，按流程定义+元素 id 以严格后继游标滚动扫描活跃实例）。消费侧公共组件 `EngineQueryClient` 提供两种路由策略：随机分区（cursor 钉分区）与按拓扑全分区外层循环滚动

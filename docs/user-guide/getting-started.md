@@ -199,7 +199,7 @@ docker run -d --name orcheng \
 A multi-node cluster can be orchestrated with Docker Compose: [docker-compose.yml](docker-compose.yml) in this directory provides a minimal example — one standalone gateway (single client entry point — gRPC `24108` / HTTP `2024` / actuator `9600`) plus three brokers (4 business partitions × replication factor 3, embedded gateway disabled, `broker1` as the seed node). Node settings are provided entirely via environment variables, and data and logs are mounted per node under `./orcheng-cluster/`.
 
 ```bash
-# Image version can be selected via an environment variable (defaults to 2026.11.1-alpha1)
+# Image version can be selected via an environment variable (defaults to 2026.12.1-alpha3)
 ORCHENG_VERSION=<version> docker compose up -d
 ```
 
