@@ -34,6 +34,7 @@ import com.anyilanxin.orcheng.repository.business.modules.key.MutableKeyGenerato
 import com.anyilanxin.orcheng.repository.business.modules.message.MutableMessageEventRepository;
 import com.anyilanxin.orcheng.repository.business.modules.position.MutableProcessedPositionRepository;
 import com.anyilanxin.orcheng.repository.business.modules.processinstance.MutableProcessInstanceRepository;
+import com.anyilanxin.orcheng.repository.business.modules.secret.SecretRepository;
 import com.anyilanxin.orcheng.repository.business.modules.signal.MutableSignalEventRepository;
 import com.anyilanxin.orcheng.repository.business.modules.sink.MutableSinkRepository;
 import com.anyilanxin.orcheng.repository.business.modules.timer.MutableTimerEventRepository;
@@ -55,6 +56,8 @@ public interface MutableBusinessRepository {
   MutableBatchRepository batchRepository();
 
   MutableDelayRepository delayRepository();
+
+  SecretRepository secretRepository();
 
   MutableBpmnResourceRepository bpmnResourceRepository();
 

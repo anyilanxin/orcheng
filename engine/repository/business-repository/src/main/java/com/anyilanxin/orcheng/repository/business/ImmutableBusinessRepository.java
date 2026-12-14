@@ -34,6 +34,7 @@ import com.anyilanxin.orcheng.repository.business.modules.key.ImmutableKeyGenera
 import com.anyilanxin.orcheng.repository.business.modules.message.ImmutableMessageEventRepository;
 import com.anyilanxin.orcheng.repository.business.modules.position.ImmutableProcessedPositionRepository;
 import com.anyilanxin.orcheng.repository.business.modules.processinstance.ImmutableProcessInstanceRepository;
+import com.anyilanxin.orcheng.repository.business.modules.secret.ImmutableSecretRepository;
 import com.anyilanxin.orcheng.repository.business.modules.signal.ImmutableSignalEventRepository;
 import com.anyilanxin.orcheng.repository.business.modules.sink.ImmutableSinkRepository;
 import com.anyilanxin.orcheng.repository.business.modules.timer.ImmutableTimerEventRepository;
@@ -55,6 +56,8 @@ public interface ImmutableBusinessRepository {
   ImmutableBatchRepository batchRepository();
 
   ImmutableDelayRepository delayRepository();
+
+  ImmutableSecretRepository secretRepository();
 
   ImmutableBpmnResourceRepository bpmnResourceRepository();
 

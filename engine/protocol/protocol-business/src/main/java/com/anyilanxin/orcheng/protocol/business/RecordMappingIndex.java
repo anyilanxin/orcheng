@@ -116,8 +116,14 @@ public interface RecordMappingIndex {
   short RECORD_INDEX_96 = 96;
   short RECORD_INDEX_97 = 97;
   short RECORD_INDEX_98 = 98;
+  // 密钥域（2026-12-13 feat/secret-store 申号：API 对 99–102，域内 103）
+  short RECORD_INDEX_99 = 99;
+  short RECORD_INDEX_100 = 100;
+  short RECORD_INDEX_101 = 101;
+  short RECORD_INDEX_102 = 102;
+  short RECORD_INDEX_103 = 103;
 
   static short size() {
-    return RECORD_INDEX_98 + 1;
+    return RECORD_INDEX_103 + 1;
   }
 }

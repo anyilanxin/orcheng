@@ -219,6 +219,36 @@ OrchengClient client =
 
 The client has gateway discovery and load balancing built in: configure one gateway address and it discovers the cluster's other gateways and spreads load dynamically. Full SDK and Spring Boot starter documentation: [clients/client-java](../../clients/client-java) and [clients/spring-boot-starter-client](../../clients/spring-boot-starter-client).
 
+### Secret Management
+
+The engine ships a secret store of its own: a secret is deployed once and distributed to every business partition, and reads are routed to a random partition to spread load. With the engine provider enabled, `secrets.NAME` placeholders in connector task variables resolve to the deployed value automatically.
+
+```java
+// deploy (redeploying the same name rotates it and increments the version)
+client.newDeploySecretCommand("db-password", "s3cret")
+    .tenantId("ACME").send().join();
+
+// fetch (a missing secret is not an error: isFound()=false)
+client.newGetSecretCommand("db-password")
+    .tenantId("ACME").send().join().getSecretValue();
+
+// list (names and metadata only — secret values are never listed)
+client.newListSecretsCommand().tenantId("ACME").send().join().getSecrets();
+```
+
+Enable engine-backed secret resolution in the connector runtime (off by default; the environment provider remains the default escape hatch, and both can coexist on the provider chain):
+
+```yaml
+orcheng:
+  connector:
+    secretprovider:
+      engine:
+        enabled: true          # engine secret provider (via GetSecret; the gateway picks the partition)
+        cache-ttl-seconds: 60  # value TTL cache; a rotated value serves stale for at most one TTL
+```
+
+> **Security notes**: `GetSecret` returns the value in clear text — TLS (`orcheng.*.network.security.enabled`) is a hard prerequisite for production; values are stored unencrypted at rest (encryption is planned for a later version). Deletion is tombstone-based — a deleted value may still be read within the TTL window.
+
 ## 10. Common Configuration
 
 Configuration can be set via `config/application-*.yml`, `-D` system properties, or `--` arguments (Spring relaxed binding). The distribution `config/` directory ships full templates per form.

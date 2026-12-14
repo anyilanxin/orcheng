@@ -42,6 +42,14 @@ import com.anyilanxin.orcheng.client.command.processinstance.SetProcessInstanceD
 import com.anyilanxin.orcheng.client.command.processinstance.SetProcessInstanceDelegateCommandImpl;
 import com.anyilanxin.orcheng.client.command.processinstance.SetProcessInstanceStartUserCommand;
 import com.anyilanxin.orcheng.client.command.processinstance.SetProcessInstanceStartUserCommandImpl;
+import com.anyilanxin.orcheng.client.command.secret.DeleteSecretCommand;
+import com.anyilanxin.orcheng.client.command.secret.DeleteSecretCommandImpl;
+import com.anyilanxin.orcheng.client.command.secret.DeploySecretCommand;
+import com.anyilanxin.orcheng.client.command.secret.DeploySecretCommandImpl;
+import com.anyilanxin.orcheng.client.command.secret.GetSecretCommand;
+import com.anyilanxin.orcheng.client.command.secret.GetSecretCommandImpl;
+import com.anyilanxin.orcheng.client.command.secret.ListSecretsCommand;
+import com.anyilanxin.orcheng.client.command.secret.ListSecretsCommandImpl;
 import com.anyilanxin.orcheng.client.command.signal.correlation.SignalCorrelationCommand;
 import com.anyilanxin.orcheng.client.command.signal.correlation.SignalCorrelationCommandImpl;
 import com.anyilanxin.orcheng.client.command.topology.TopologyCommand;
@@ -98,6 +106,7 @@ public class OrchengClientImpl implements OrchengClient {
   private final ClusterManageServiceGrpc.ClusterManageServiceStub clusterManageService;
   private final VariableServiceGrpc.VariableServiceStub variableService;
   private final ExpressionServiceGrpc.ExpressionServiceStub expressionService;
+  private final SecretServiceGrpc.SecretServiceStub secretService;
   private final OrchengClientConfiguration configuration;
   private final ManagedChannel channel;
   private final JobClient jobClient;
@@ -135,6 +144,7 @@ public class OrchengClientImpl implements OrchengClient {
     clusterManageService = buildClusterManageServiceStub(channel, configuration);
     variableService = buildVariableService(channel, configuration);
     expressionService = buildExpressionService(channel, configuration);
+    secretService = buildSecretService(channel, configuration);
     this.configuration = configuration;
     jsonMapper = configuration.getJsonMapper();
     // 先定凭据提供者（null 落 Noop），再构造重试谓词；谓词内直接解引用未判空的提供者会在调用时空指针
@@ -207,6 +217,18 @@ public class OrchengClientImpl implements OrchengClient {
     final CallCredentials credentials = buildCallCredentials(config);
     final VariableServiceGrpc.VariableServiceStub gatewayStub =
         VariableServiceGrpc.newStub(channel).withCallCredentials(credentials);
+    if (!config.getInterceptors().isEmpty()) {
+      return gatewayStub.withInterceptors(
+          config.getInterceptors().toArray(new ClientInterceptor[] {}));
+    }
+    return gatewayStub;
+  }
+
+  public static SecretServiceGrpc.SecretServiceStub buildSecretService(
+      final ManagedChannel channel, final OrchengClientConfiguration config) {
+    final CallCredentials credentials = buildCallCredentials(config);
+    final SecretServiceGrpc.SecretServiceStub gatewayStub =
+        SecretServiceGrpc.newStub(channel).withCallCredentials(credentials);
     if (!config.getInterceptors().isEmpty()) {
       return gatewayStub.withInterceptors(
           config.getInterceptors().toArray(new ClientInterceptor[] {}));
@@ -440,6 +462,28 @@ public class OrchengClientImpl implements OrchengClient {
   public TopologyCommand newTopologyCommand() {
     return new TopologyCommandImpl(
         clusterManageService, configuration.getDefaultRequestTimeout(), retryPredicate);
+  }
+
+  @Override
+  public DeploySecretCommand newDeploySecretCommand(
+      final String secretName, final String secretValue) {
+    return new DeploySecretCommandImpl(
+        secretName, secretValue, secretService, retryPredicate, configuration);
+  }
+
+  @Override
+  public DeleteSecretCommand newDeleteSecretCommand(final String secretName) {
+    return new DeleteSecretCommandImpl(secretName, secretService, retryPredicate, configuration);
+  }
+
+  @Override
+  public GetSecretCommand newGetSecretCommand(final String secretName) {
+    return new GetSecretCommandImpl(secretName, secretService, retryPredicate, configuration);
+  }
+
+  @Override
+  public ListSecretsCommand newListSecretsCommand() {
+    return new ListSecretsCommandImpl(secretService, retryPredicate, configuration);
   }
 
   @Override

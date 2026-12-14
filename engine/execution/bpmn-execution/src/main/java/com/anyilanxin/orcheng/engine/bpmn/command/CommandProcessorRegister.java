@@ -27,6 +27,7 @@ import com.anyilanxin.orcheng.engine.bpmn.command.incident.IncidentProcessorRegi
 import com.anyilanxin.orcheng.engine.bpmn.command.job.JobProcessorRegister;
 import com.anyilanxin.orcheng.engine.bpmn.command.message.MessageProcessorRegister;
 import com.anyilanxin.orcheng.engine.bpmn.command.processdefinition.ProcessDefinitionProcessorRegister;
+import com.anyilanxin.orcheng.engine.bpmn.command.secret.SecretProcessorRegister;
 import com.anyilanxin.orcheng.engine.bpmn.command.signal.SignalProcessorRegister;
 import com.anyilanxin.orcheng.engine.bpmn.command.timer.TimerProcessorRegister;
 import com.anyilanxin.orcheng.engine.bpmn.command.variable.VariableProcessorRegister;
@@ -52,6 +53,7 @@ public final class CommandProcessorRegister {
     TimerProcessorRegister.registerRepository(processors, writer);
     HistoryCleanupProcessorRegister.registerRepository(processors, writer);
     DeploymentProcessorRegister.registerRepository(processors, writer);
+    SecretProcessorRegister.registerRepository(processors, writer);
     VariableProcessorRegister.registerRepository(processors, writer);
   }
 }

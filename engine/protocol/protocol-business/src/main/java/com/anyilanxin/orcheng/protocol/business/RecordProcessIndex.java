@@ -263,8 +263,17 @@ public interface RecordProcessIndex {
   short PROCESS_INDEX_242 = 242;
   short PROCESS_INDEX_243 = 243;
   short PROCESS_INDEX_244 = 244;
+  // 密钥域（2026-12-13 feat/secret-store 申号：API 对 245/246，域内 247–252）
+  short PROCESS_INDEX_245 = 245;
+  short PROCESS_INDEX_246 = 246;
+  short PROCESS_INDEX_247 = 247;
+  short PROCESS_INDEX_248 = 248;
+  short PROCESS_INDEX_249 = 249;
+  short PROCESS_INDEX_250 = 250;
+  short PROCESS_INDEX_251 = 251;
+  short PROCESS_INDEX_252 = 252;
 
   static short size() {
-    return PROCESS_INDEX_244 + 1;
+    return PROCESS_INDEX_252 + 1;
   }
 }

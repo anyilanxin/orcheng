@@ -72,6 +72,7 @@ public class GatewayGrpcService extends Actor {
       new com.anyilanxin.orcheng.utils.jar.ExternalJarRepository();
   private final MeterRegistry meterRegistry;
   private final BrokerClient brokerClient;
+  private final AtomixCluster atomixCluster;
   private final ClusterTopologyService topologyManager;
   private final GatewayTopologyManager gatewayTopologyManager;
   private final GatewayJobHub jobHub;
@@ -93,6 +94,7 @@ public class GatewayGrpcService extends Actor {
     this.gatewayCfg = gatewayCfg;
     this.meterRegistry = meterRegistry;
     this.brokerClient = brokerClient;
+    this.atomixCluster = atomixCluster;
     this.topologyManager = topologyManager;
     this.gatewayTopologyManager = gatewayTopologyManager;
     this.jobHub = jobHub;
@@ -147,6 +149,7 @@ public class GatewayGrpcService extends Actor {
         new GrpcUserTaskServiceImpl(commands.userTask(), errorHandle),
         new GrpcVariableServiceImpl(commands.variable(), errorHandle),
         new GrpcExpressionServiceImpl(commands.expression(), errorHandle),
+        new GrpcSecretServiceImpl(commands.secret(), errorHandle, atomixCluster, topologyManager),
         new GrpcClusterManageServiceImpl(
             brokerClient,
             errorHandle,

@@ -25,6 +25,7 @@ import com.anyilanxin.orcheng.engine.bpmn.commandapi.job.JobApiProcessorRegister
 import com.anyilanxin.orcheng.engine.bpmn.commandapi.message.MessageCorrelationApiProcessorRegister;
 import com.anyilanxin.orcheng.engine.bpmn.commandapi.processdefinition.ProcessDefinitionApiProcessorRegister;
 import com.anyilanxin.orcheng.engine.bpmn.commandapi.processinstance.ProcessInstanceApiProcessorRegister;
+import com.anyilanxin.orcheng.engine.bpmn.commandapi.secret.SecretApiProcessorRegister;
 import com.anyilanxin.orcheng.engine.bpmn.commandapi.signal.SignalCorrelationApiProcessorRegister;
 import com.anyilanxin.orcheng.engine.bpmn.commandapi.usertask.UserTaskApiProcessorRegister;
 import com.anyilanxin.orcheng.engine.bpmn.commandapi.variable.VariableApiProcessorRegister;
@@ -40,6 +41,7 @@ public final class ApiCommandProcessorRegister {
   public static void registerRepository(
       final LogEventProcessors processors, final LogEventWriter writer) {
     DeploymentApiProcessorRegister.registerRepository(processors, writer);
+    SecretApiProcessorRegister.registerRepository(processors, writer);
     IncidentApiProcessorRegister.registerRepository(processors, writer);
     ProcessDefinitionApiProcessorRegister.registerRepository(processors, writer);
     ProcessInstanceApiProcessorRegister.registerRepository(processors, writer);
