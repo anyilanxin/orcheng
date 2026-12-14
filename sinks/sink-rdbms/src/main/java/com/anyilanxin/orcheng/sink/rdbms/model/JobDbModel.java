@@ -45,5 +45,5 @@ public class JobDbModel {
   private String variablesJson;
   private String localVariablesJson;
   private Integer revision;
-  private Integer resourceId;
+  private Integer shardId;
 }

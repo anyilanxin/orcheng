@@ -32,5 +32,5 @@ public class MessageSubscriptionDbModel {
   private String definitionKey;
   private String activityKey;
   private String state;
-  private Integer resourceId;
+  private Integer shardId;
 }

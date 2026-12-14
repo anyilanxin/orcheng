@@ -22,11 +22,11 @@
     INSERT INTO ${table.process_instance} (
       process_instance_id, parent_process_instance_id, root_process_instance_id, business_key,
       process_definition_id, process_definition_key, process_definition_name, start_user_id, delegate_user_id,
-      state, start_time, end_time, revision, resource_id
+      state, start_time, end_time, revision, shard_id
     ) VALUES (
       #{processInstanceId}, #{parentProcessInstanceId}, #{rootProcessInstanceId}, #{businessKey},
       #{processDefinitionId}, #{definitionKey}, #{definitionName}, #{startUser}, #{delegateUserId},
-      #{state}, #{startTime,jdbcType=TIMESTAMP}, #{endTime,jdbcType=TIMESTAMP}, #{revision}, #{resourceId}
+      #{state}, #{startTime,jdbcType=TIMESTAMP}, #{endTime,jdbcType=TIMESTAMP}, #{revision}, #{shardId}
     )
   </insert>
 
@@ -47,7 +47,7 @@
   </delete>
 
   <delete id="removePartition">
-    DELETE FROM ${table.process_instance} WHERE resource_id = #{resourceId}
+    DELETE FROM ${table.process_instance} WHERE shard_id = #{shardId}
   </delete>
 
   <delete id="clearAll">DELETE FROM ${table.process_instance}</delete>

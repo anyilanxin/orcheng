@@ -36,5 +36,5 @@ public class IncidentDbModel {
   private String state;
   private Timestamp createdTime;
   private Timestamp resolvedTime;
-  private Integer resourceId;
+  private Integer shardId;
 }

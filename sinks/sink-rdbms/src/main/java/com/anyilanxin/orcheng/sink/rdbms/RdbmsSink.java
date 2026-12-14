@@ -160,7 +160,7 @@ public final class RdbmsSink implements RecordSink {
 
   @Override
   public void onPartitionRemoved() {
-    // 本 sink 的行都带 resource_id 列（分片id——存量 DDL 列名保留 resource_id，语义即分片），分区移除时按列清理对应数据
+    // 本 sink 的行都带 shard_id 列（分片 id，分区移除时按列清理对应数据）
     if (partitionId == SinkContext.PARTITION_ID_UNSET) {
       return;
     }

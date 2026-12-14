@@ -85,7 +85,7 @@ public final class ProcessInstanceRecordHandler implements RecordModelHandler {
       model.setState(nameOf(value.getState()));
       model.setStartTime(RecordModelHandler.at(record.getTimestamp()));
       model.setRevision(value.getRev());
-      model.setResourceId(record.getShardId());
+      model.setShardId(record.getShardId());
       buffer.offer(
           RowChange.insert(PROCESS_INSTANCE, List.of(value.getProcessInstanceId()), model));
       return;

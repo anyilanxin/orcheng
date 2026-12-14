@@ -21,10 +21,10 @@
   <insert id="insert" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.VariableDbModel">
     INSERT INTO ${table.variable} (
       scope_id, name, parent_scope_id, process_instance_id, process_definition_id, value_json,
-      revision, resource_id
+      revision, shard_id
     ) VALUES (
       #{scopeId}, #{name}, #{parentScopeId}, #{processInstanceId}, #{processDefinitionId},
-      #{valueJson}, #{revision}, #{resourceId}
+      #{valueJson}, #{revision}, #{shardId}
     )
   </insert>
 
@@ -40,7 +40,7 @@
   </delete>
 
   <delete id="removePartition">
-    DELETE FROM ${table.variable} WHERE resource_id = #{resourceId}
+    DELETE FROM ${table.variable} WHERE shard_id = #{shardId}
   </delete>
 
   <delete id="clearAll">DELETE FROM ${table.variable}</delete>

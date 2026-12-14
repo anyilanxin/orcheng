@@ -87,6 +87,6 @@ public class ProcessInstanceEntity implements Serializable {
   private Integer rev;
 
   /** 分片 id */
-  @TableField(value = "RESOURCE_ID")
+  @TableField(value = "SHARD_ID")
   private Integer shardId;
 }

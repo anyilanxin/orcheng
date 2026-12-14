@@ -43,5 +43,5 @@ public class ActivityInstanceDbModel {
   private Long duration;
   private Integer revision;
   private String addSignState;
-  private Integer resourceId;
+  private Integer shardId;
 }

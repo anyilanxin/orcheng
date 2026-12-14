@@ -22,11 +22,11 @@
     INSERT INTO ${table.signal_subscription} (
       signal_subscription_id, signal_name, signal_type, process_instance_id,
       activity_instance_id, process_definition_id, process_definition_key, activity_definition_key, state,
-      resource_id
+      shard_id
     ) VALUES (
       #{signalSubscriptionId}, #{signalName}, #{signalType}, #{processInstanceId},
       #{activityInstanceId}, #{processDefinitionId}, #{definitionKey}, #{activityKey}, #{state},
-      #{resourceId}
+      #{shardId}
     )
   </insert>
 
@@ -41,7 +41,7 @@
   </delete>
 
   <delete id="removePartition">
-    DELETE FROM ${table.signal_subscription} WHERE resource_id = #{resourceId}
+    DELETE FROM ${table.signal_subscription} WHERE shard_id = #{shardId}
   </delete>
 
   <delete id="clearAll">DELETE FROM ${table.signal_subscription}</delete>

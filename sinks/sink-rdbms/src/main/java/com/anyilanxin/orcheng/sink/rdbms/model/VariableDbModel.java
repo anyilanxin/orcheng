@@ -27,5 +27,5 @@ public class VariableDbModel {
   private long processDefinitionId;
   private String valueJson;
   private Integer revision;
-  private Integer resourceId;
+  private Integer shardId;
 }

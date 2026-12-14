@@ -22,12 +22,12 @@
     INSERT INTO ${table.incident} (
       incident_id, incident_type, incident_message, process_instance_id, activity_instance_id,
       process_definition_id, process_definition_key, activity_definition_key, task_id, job_id, related_value_type,
-      related_lifecycle, state, created_time, resolved_time, resource_id
+      related_lifecycle, state, created_time, resolved_time, shard_id
     ) VALUES (
       #{incidentId}, #{incidentType}, #{incidentMessage}, #{processInstanceId},
       #{activityInstanceId}, #{processDefinitionId}, #{definitionKey}, #{activityKey}, #{taskId},
       #{jobId}, #{relatedValueType}, #{relatedLifecycle}, #{state},
-      #{createdTime,jdbcType=TIMESTAMP}, #{resolvedTime,jdbcType=TIMESTAMP}, #{resourceId}
+      #{createdTime,jdbcType=TIMESTAMP}, #{resolvedTime,jdbcType=TIMESTAMP}, #{shardId}
     )
   </insert>
 
@@ -44,7 +44,7 @@
   </delete>
 
   <delete id="removePartition">
-    DELETE FROM ${table.incident} WHERE resource_id = #{resourceId}
+    DELETE FROM ${table.incident} WHERE shard_id = #{shardId}
   </delete>
 
   <delete id="clearAll">DELETE FROM ${table.incident}</delete>

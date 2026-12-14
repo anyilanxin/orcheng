@@ -24,7 +24,7 @@ public interface SignalSubscriptionMapper {
 
   int cleanupHistory(@Param("processInstanceId") long processInstanceId);
 
-  int removePartition(@Param("resourceId") int resourceId);
+  int removePartition(@Param("shardId") int shardId);
 
   int clearAll();
 }

@@ -20,7 +20,7 @@ public interface ProcessDefinitionMapper {
 
   int insert(ProcessDefinitionDbModel model);
 
-  int removePartition(@Param("resourceId") int resourceId);
+  int removePartition(@Param("shardId") int shardId);
 
   int clearAll();
 }

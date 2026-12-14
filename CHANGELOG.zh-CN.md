@@ -8,7 +8,8 @@ ANGELOG.md) | 简体中文
 ## [Unreleased]
 
 ### Changed
-- 嵌在记录 key 高位的分区发号空间标识统一更名：`resourceId` / `sourceId` 正名为 `shardId`（分片 id），`proxiedResourceIds` / `agentSourceIds` 正名为 `proxiedShardIds`（代理分片 id），覆盖 Java 代码、Web 控制台 REST 字段与控制台标签。wire 协议、Raft 持久元数据字段名、关系库 sink 的 `resource_id` 列均不变；对外可见的变化只有控制台 REST JSON 键（`shardId`、`proxiedShardIds`）及其展示标签（与前端同批原子发布）
+- 嵌在记录 key 高位的分区发号空间标识统一更名：`resourceId` / `sourceId` 正名为 `shardId`（分片 id），`proxiedResourceIds` / `agentSourceIds` 正名为 `proxiedShardIds`（代理分片 id），覆盖 Java 代码、Web 控制台 REST 字段与控制台标签。wire 协议与 Raft 持久元数据字段名不变；对外可见的是控制台 REST JSON 键（`shardId`、`proxiedShardIds`）及其展示标签（与前端同批原子发布）
+- 后续对齐：关系库 sink 的 `resource_id` 列（基线 schema、映射器与行模型）及 example 示例消费方映射统一更名为 `shard_id`；不提供升级变更集，存量 sink 库须按基线 schema 重建
 
 ## [2026.12.1-alpha3] - 2026-12-13
 

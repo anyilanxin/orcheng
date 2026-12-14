@@ -24,7 +24,7 @@
       process_definition_key, task_definition_key, task_definition_name, assignee, owner,
       delegate_user_id, priority, due_date,
       follow_up_date, state, start_time, end_time, duration,
-      revision, resource_id, add_sign_role, root_activity_instance_id, add_sign_phase,
+      revision, shard_id, add_sign_role, root_activity_instance_id, add_sign_phase,
       add_sign_mode, add_sign_count, add_sign_depth, add_sign_allowed, remaining_assignees,
       after_sign_assignees
     ) VALUES (
@@ -33,7 +33,7 @@
       #{owner}, #{delegateUserId}, #{priority}, #{dueTime,jdbcType=TIMESTAMP},
       #{followUpTime,jdbcType=TIMESTAMP},
       #{state}, #{startTime,jdbcType=TIMESTAMP},
-      #{endTime,jdbcType=TIMESTAMP}, #{duration}, #{revision}, #{resourceId},
+      #{endTime,jdbcType=TIMESTAMP}, #{duration}, #{revision}, #{shardId},
       #{addSignRole}, #{rootActivityInstanceId}, #{addSignPhase}, #{addSignMode},
       #{addSignCount}, #{addSignDepth}, #{addSignAllowed}, #{remainingAssignees}, #{afterSignAssignees}
     )
@@ -69,7 +69,7 @@
   </delete>
 
   <delete id="removePartition">
-    DELETE FROM ${table.user_task} WHERE resource_id = #{resourceId}
+    DELETE FROM ${table.user_task} WHERE shard_id = #{shardId}
   </delete>
 
   <delete id="clearAll">DELETE FROM ${table.user_task}</delete>

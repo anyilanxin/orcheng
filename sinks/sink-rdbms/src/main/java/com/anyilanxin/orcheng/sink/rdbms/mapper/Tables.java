@@ -43,7 +43,7 @@ public final class Tables {
               "candidate_starter_groups",
               "candidate_starter_users",
               "resource_content",
-              "resource_id",
+              "shard_id",
               "extended_data"),
           List.of("process_definition_id"));
 
@@ -64,7 +64,7 @@ public final class Tables {
               "start_time",
               "end_time",
               "revision",
-              "resource_id"),
+              "shard_id"),
           List.of("process_instance_id"));
 
   public static final TableSpec ACTIVITY_INSTANCE =
@@ -92,7 +92,7 @@ public final class Tables {
               "end_time",
               "duration",
               "revision",
-              "resource_id"),
+              "shard_id"),
           List.of("activity_instance_id"));
 
   public static final TableSpec VARIABLE =
@@ -106,7 +106,7 @@ public final class Tables {
               "process_definition_id",
               "value_json",
               "revision",
-              "resource_id"),
+              "shard_id"),
           List.of("scope_id", "name"));
 
   public static final TableSpec USER_TASK =
@@ -132,7 +132,7 @@ public final class Tables {
               "end_time",
               "duration",
               "revision",
-              "resource_id",
+              "shard_id",
               "add_sign_role",
               "root_activity_instance_id",
               "add_sign_phase",
@@ -152,7 +152,7 @@ public final class Tables {
       new TableSpec(
           "user_task_candidate",
           List.of(
-              "task_id", "process_instance_id", "candidate_type", "candidate_value", "resource_id"),
+              "task_id", "process_instance_id", "candidate_type", "candidate_value", "shard_id"),
           List.of("task_id", "candidate_type", "candidate_value"));
 
   public static final TableSpec JOB =
@@ -183,7 +183,7 @@ public final class Tables {
               "variables_json",
               "local_variables_json",
               "revision",
-              "resource_id"),
+              "shard_id"),
           List.of("job_id"));
 
   public static final TableSpec INCIDENT =
@@ -205,7 +205,7 @@ public final class Tables {
               "state",
               "created_time",
               "resolved_time",
-              "resource_id"),
+              "shard_id"),
           List.of("incident_id"));
 
   public static final TableSpec TIMER =
@@ -224,7 +224,7 @@ public final class Tables {
               "timer_type",
               "timer_content",
               "state",
-              "resource_id"),
+              "shard_id"),
           List.of("timer_id"));
 
   public static final TableSpec MESSAGE_SUBSCRIPTION =
@@ -243,7 +243,7 @@ public final class Tables {
               "process_definition_key",
               "activity_definition_key",
               "state",
-              "resource_id"),
+              "shard_id"),
           List.of("message_subscription_id"));
 
   public static final TableSpec SIGNAL_SUBSCRIPTION =
@@ -259,7 +259,7 @@ public final class Tables {
               "process_definition_key",
               "activity_definition_key",
               "state",
-              "resource_id"),
+              "shard_id"),
           List.of("signal_subscription_id"));
 
   private Tables() {}

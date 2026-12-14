@@ -23,14 +23,14 @@
       job_id, job_type, job_kind, state, retries, retry_backoff, priority, due_date, lock_owner,
       lock_expire_time, process_instance_id, activity_instance_id, process_definition_id,
       process_definition_key, activity_definition_key, task_id, incident_id, denied_reason, start_time, end_time,
-      duration, variables_json, local_variables_json, revision, resource_id
+      duration, variables_json, local_variables_json, revision, shard_id
     ) VALUES (
       #{jobId}, #{jobType}, #{jobKind}, #{state}, #{retries}, #{retryBackoff}, #{priority},
       #{dueTime,jdbcType=TIMESTAMP}, #{lockOwner}, #{lockExpireTime,jdbcType=TIMESTAMP},
       #{processInstanceId}, #{activityInstanceId}, #{processDefinitionId}, #{definitionKey},
       #{activityKey}, #{taskId}, #{incidentId}, #{deniedReason}, #{startTime,jdbcType=TIMESTAMP},
       #{endTime,jdbcType=TIMESTAMP}, #{duration}, #{variablesJson}, #{localVariablesJson},
-      #{revision}, #{resourceId}
+      #{revision}, #{shardId}
     )
   </insert>
 
@@ -55,7 +55,7 @@
   </update>
 
   <delete id="removePartition">
-    DELETE FROM ${table.job} WHERE resource_id = #{resourceId}
+    DELETE FROM ${table.job} WHERE shard_id = #{shardId}
   </delete>
 
   <delete id="clearAll">DELETE FROM ${table.job}</delete>

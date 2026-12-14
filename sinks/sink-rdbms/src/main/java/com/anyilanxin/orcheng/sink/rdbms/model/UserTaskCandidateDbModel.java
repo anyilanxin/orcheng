@@ -29,5 +29,5 @@ public class UserTaskCandidateDbModel {
   private long processInstanceId;
   private String candidateType;
   private String candidateValue;
-  private Integer resourceId;
+  private Integer shardId;
 }

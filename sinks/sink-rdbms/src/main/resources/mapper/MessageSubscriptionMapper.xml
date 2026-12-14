@@ -23,12 +23,12 @@
       message_subscription_id, message_name, message_type, correlation_key,
       process_instance_id, activity_instance_id, correlation_activity_instance_id,
       correlation_process_instance_id, process_definition_id, process_definition_key, activity_definition_key,
-      state, resource_id
+      state, shard_id
     ) VALUES (
       #{messageSubscriptionId}, #{messageName}, #{messageType}, #{correlationKey},
       #{processInstanceId}, #{activityInstanceId}, #{correlationActivityInstanceId},
       #{correlationProcessInstanceId}, #{processDefinitionId}, #{definitionKey}, #{activityKey},
-      #{state}, #{resourceId}
+      #{state}, #{shardId}
     )
   </insert>
 
@@ -43,7 +43,7 @@
   </delete>
 
   <delete id="removePartition">
-    DELETE FROM ${table.message_subscription} WHERE resource_id = #{resourceId}
+    DELETE FROM ${table.message_subscription} WHERE shard_id = #{shardId}
   </delete>
 
   <delete id="clearAll">DELETE FROM ${table.message_subscription}</delete>

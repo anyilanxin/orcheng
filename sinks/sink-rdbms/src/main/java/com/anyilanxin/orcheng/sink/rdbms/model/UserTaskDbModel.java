@@ -43,7 +43,7 @@ public class UserTaskDbModel {
   private Timestamp endTime;
   private Long duration;
   private Integer revision;
-  private Integer resourceId;
+  private Integer shardId;
   private String addSignRole;
   private Long rootActivityInstanceId;
   private String addSignPhase;

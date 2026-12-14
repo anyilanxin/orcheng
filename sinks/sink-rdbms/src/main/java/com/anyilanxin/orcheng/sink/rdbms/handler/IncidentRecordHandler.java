@@ -67,7 +67,7 @@ public final class IncidentRecordHandler implements RecordModelHandler {
       model.setRelatedLifecycle(relatedLifecycle == null ? null : relatedLifecycle.name());
       model.setState("OPEN");
       model.setCreatedTime(RecordModelHandler.at(record.getTimestamp()));
-      model.setResourceId(record.getShardId());
+      model.setShardId(record.getShardId());
       buffer.offer(RowChange.insert(INCIDENT, List.of(value.getIncidentId()), model));
       return;
     }

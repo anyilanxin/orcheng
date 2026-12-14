@@ -149,20 +149,20 @@ public final class Database implements AutoCloseable {
   }
 
   /** 删除仅属于某个分区（resource）的业务数据（分区从集群移除时）。 */
-  public void removePartitionData(final int resourceId) {
+  public void removePartitionData(final int shardId) {
     try (final var session = openSession()) {
       final var mappers = SinkMappers.from(session);
-      mappers.processDefinition().removePartition(resourceId);
-      mappers.processInstance().removePartition(resourceId);
-      mappers.activityInstance().removePartition(resourceId);
-      mappers.variable().removePartition(resourceId);
-      mappers.userTask().removePartition(resourceId);
-      mappers.job().removePartition(resourceId);
-      mappers.incident().removePartition(resourceId);
-      mappers.timer().removePartition(resourceId);
-      mappers.messageSubscription().removePartition(resourceId);
-      mappers.signalSubscription().removePartition(resourceId);
-      mappers.sinkPosition().removePartition(resourceId);
+      mappers.processDefinition().removePartition(shardId);
+      mappers.processInstance().removePartition(shardId);
+      mappers.activityInstance().removePartition(shardId);
+      mappers.variable().removePartition(shardId);
+      mappers.userTask().removePartition(shardId);
+      mappers.job().removePartition(shardId);
+      mappers.incident().removePartition(shardId);
+      mappers.timer().removePartition(shardId);
+      mappers.messageSubscription().removePartition(shardId);
+      mappers.signalSubscription().removePartition(shardId);
+      mappers.sinkPosition().removePartition(shardId);
       session.commit();
     }
   }

@@ -116,7 +116,7 @@ public final class ActivityInstanceRecordHandler implements RecordModelHandler {
     model.setDuration(positive(value.getDuration()));
     model.setRevision(value.getRev());
     model.setAddSignState(nameOf(value.getAddSignState()));
-    model.setResourceId(record.getShardId());
+    model.setShardId(record.getShardId());
     return model;
   }
 

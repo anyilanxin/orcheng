@@ -74,7 +74,7 @@ public final class VariableRecordHandler implements RecordModelHandler {
         model.setParentScopeId(value.getParentScopId() > 0 ? value.getParentScopId() : null);
         model.setProcessInstanceId(value.getProcessInstanceId());
         model.setProcessDefinitionId(value.getProcessDefinitionId());
-        model.setResourceId(record.getShardId());
+        model.setShardId(record.getShardId());
         buffer.offer(RowChange.insert(VARIABLE, key, model));
       } else {
         buffer.offer(RowChange.update(VARIABLE, key, model));

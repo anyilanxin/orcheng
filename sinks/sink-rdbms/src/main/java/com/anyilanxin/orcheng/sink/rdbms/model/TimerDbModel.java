@@ -33,5 +33,5 @@ public class TimerDbModel {
   private String timerType;
   private String timerContent;
   private String state;
-  private Integer resourceId;
+  private Integer shardId;
 }

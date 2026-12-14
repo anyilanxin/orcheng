@@ -22,7 +22,7 @@ public interface JobMapper {
 
   int update(JobDbModel model);
 
-  int removePartition(@Param("resourceId") int resourceId);
+  int removePartition(@Param("shardId") int shardId);
 
   int clearAll();
 }

@@ -7,7 +7,8 @@ All notable changes to this project are documented in this file. The format foll
 ## [Unreleased]
 
 ### Changed
-- Renamed the per-partition numbering-space identifier embedded in record keys: `resourceId` / `sourceId` are now `shardId` and `proxiedResourceIds` / `agentSourceIds` are now `proxiedShardIds`, across the Java codebase, the web console REST fields and the console labels. Wire protocols, Raft-persisted metadata field names, and the relational sink's `resource_id` column are unchanged; the only externally visible change is the web console REST JSON keys (`shardId`, `proxiedShardIds`) and their display labels, shipped atomically with the console frontend
+- Renamed the per-partition numbering-space identifier embedded in record keys: `resourceId` / `sourceId` are now `shardId` and `proxiedResourceIds` / `agentSourceIds` are now `proxiedShardIds`, across the Java codebase, the web console REST fields and the console labels. Wire protocols and Raft-persisted metadata field names are unchanged; externally visible are the web console REST JSON keys (`shardId`, `proxiedShardIds`) and their display labels, shipped atomically with the console frontend
+- Follow-up alignment: the relational sink's `resource_id` column (baseline schema, mappers and row models) and the example consumer mappers now use `shard_id` to match the new name. No upgrade changesets are provided - existing sink databases must be recreated from the baseline schema
 
 ## [2026.12.1-alpha3] - 2026-12-13
 

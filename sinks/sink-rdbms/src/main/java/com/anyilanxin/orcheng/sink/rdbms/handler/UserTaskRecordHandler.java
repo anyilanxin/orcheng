@@ -87,7 +87,7 @@ public final class UserTaskRecordHandler implements RecordModelHandler {
       model.setEndTime(RecordModelHandler.at(value.getEndTime()));
       model.setDuration(value.getDuration() > 0 ? value.getDuration() : null);
       model.setRevision(value.getRev());
-      model.setResourceId(record.getShardId());
+      model.setShardId(record.getShardId());
       fillAddSign(model, value);
       buffer.offer(RowChange.insert(USER_TASK, List.of(value.getTaskId()), model));
       offerCandidates(buffer, value, record.getShardId());
@@ -115,7 +115,7 @@ public final class UserTaskRecordHandler implements RecordModelHandler {
    * handler 无法差量比对，整刷保证收敛正确。
    */
   private static void offerCandidates(
-      final ChangeBuffer buffer, final UserTaskRecordValue value, final int resourceId) {
+      final ChangeBuffer buffer, final UserTaskRecordValue value, final int shardId) {
     final long taskId = value.getTaskId();
     buffer.offer(RowChange.deleteByColumn(USER_TASK_CANDIDATE, "task_id", taskId));
     final long instanceId = value.getProcessInstanceId();
@@ -128,7 +128,7 @@ public final class UserTaskRecordHandler implements RecordModelHandler {
             RowChange.insert(
                 USER_TASK_CANDIDATE,
                 List.of(taskId, "USER", user),
-                candidateRow(taskId, instanceId, "USER", user, resourceId)));
+                candidateRow(taskId, instanceId, "USER", user, shardId)));
       }
     }
     if (value.getCandidateGroups() != null) {
@@ -140,7 +140,7 @@ public final class UserTaskRecordHandler implements RecordModelHandler {
             RowChange.insert(
                 USER_TASK_CANDIDATE,
                 List.of(taskId, "GROUP", group),
-                candidateRow(taskId, instanceId, "GROUP", group, resourceId)));
+                candidateRow(taskId, instanceId, "GROUP", group, shardId)));
       }
     }
   }
@@ -150,13 +150,13 @@ public final class UserTaskRecordHandler implements RecordModelHandler {
       final long instanceId,
       final String type,
       final String candidateValue,
-      final int resourceId) {
+      final int shardId) {
     final var row = new UserTaskCandidateDbModel();
     row.setTaskId(taskId);
     row.setProcessInstanceId(instanceId);
     row.setCandidateType(type);
     row.setCandidateValue(candidateValue);
-    row.setResourceId(resourceId);
+    row.setShardId(shardId);
     return row;
   }
 

@@ -34,5 +34,5 @@ public class ProcessInstanceDbModel {
   private Timestamp startTime;
   private Timestamp endTime;
   private Integer revision;
-  private Integer resourceId;
+  private Integer shardId;
 }

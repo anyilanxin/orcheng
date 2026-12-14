@@ -22,11 +22,11 @@
     INSERT INTO ${table.timer} (
       timer_id, due_date, repetitions, process_instance_id, activity_instance_id,
       process_definition_id, process_definition_key, activity_definition_key, timer_element_type, timer_type,
-      timer_content, state, resource_id
+      timer_content, state, shard_id
     ) VALUES (
       #{timerId}, #{dueTime,jdbcType=TIMESTAMP}, #{repetitions}, #{processInstanceId},
       #{activityInstanceId}, #{processDefinitionId}, #{definitionKey}, #{activityKey},
-      #{timerElementType}, #{timerType}, #{timerContent}, #{state}, #{resourceId}
+      #{timerElementType}, #{timerType}, #{timerContent}, #{state}, #{shardId}
     )
   </insert>
 
@@ -43,7 +43,7 @@
   </delete>
 
   <delete id="removePartition">
-    DELETE FROM ${table.timer} WHERE resource_id = #{resourceId}
+    DELETE FROM ${table.timer} WHERE shard_id = #{shardId}
   </delete>
 
   <delete id="clearAll">DELETE FROM ${table.timer}</delete>

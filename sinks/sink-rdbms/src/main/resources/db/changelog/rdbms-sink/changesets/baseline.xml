@@ -49,7 +49,7 @@
       <column name="resource_content" type="${large.type}"/>
       <!-- 业务扩展数据：部署资源级扩展信息（随 DeployResource 命令携带、引擎原样透传），JSON 文本列 -->
       <column name="extended_data" type="${text.type}"/>
-      <column name="resource_id" type="INT"/>
+      <column name="shard_id" type="INT"/>
     </createTable>
     <createIndex tableName="${table.process_definition}" indexName="${table.idx_pd_key}">
       <column name="process_definition_key"/>
@@ -81,7 +81,7 @@
       <column name="start_time" type="${ts.type}"/>
       <column name="end_time" type="${ts.type}"/>
       <column name="revision" type="INT"/>
-      <column name="resource_id" type="INT"/>
+      <column name="shard_id" type="INT"/>
     </createTable>
     <createIndex tableName="${table.process_instance}" indexName="${table.idx_pi_definition}">
       <column name="process_definition_id"/>
@@ -133,7 +133,7 @@
       <column name="end_time" type="${ts.type}"/>
       <column name="duration" type="BIGINT"/>
       <column name="revision" type="INT"/>
-      <column name="resource_id" type="INT"/>
+      <column name="shard_id" type="INT"/>
     </createTable>
     <createIndex tableName="${table.activity_instance}" indexName="${table.idx_ai_instance}">
       <column name="process_instance_id"/>
@@ -160,7 +160,7 @@
       </column>
       <column name="value_json" type="${text.type}"/>
       <column name="revision" type="INT"/>
-      <column name="resource_id" type="INT"/>
+      <column name="shard_id" type="INT"/>
     </createTable>
     <createIndex tableName="${table.variable}" indexName="${table.idx_var_instance}">
       <column name="process_instance_id"/>
@@ -199,7 +199,7 @@
       <column name="end_time" type="${ts.type}"/>
       <column name="duration" type="BIGINT"/>
       <column name="revision" type="INT"/>
-      <column name="resource_id" type="INT"/>
+      <column name="shard_id" type="INT"/>
       <!-- 加签:主从引用/计数/名单 -->
       <column name="add_sign_role" type="VARCHAR(16)"/>
       <!-- 加签根活动实例 E0(全层级级联共用同一根) -->
@@ -257,7 +257,7 @@
       <column name="variables_json" type="${text.type}"/>
       <column name="local_variables_json" type="${text.type}"/>
       <column name="revision" type="INT"/>
-      <column name="resource_id" type="INT"/>
+      <column name="shard_id" type="INT"/>
     </createTable>
     <createIndex tableName="${table.job}" indexName="${table.idx_job_instance}">
       <column name="process_instance_id"/>
@@ -291,7 +291,7 @@
       </column>
       <column name="created_time" type="${ts.type}"/>
       <column name="resolved_time" type="${ts.type}"/>
-      <column name="resource_id" type="INT"/>
+      <column name="shard_id" type="INT"/>
     </createTable>
     <createIndex tableName="${table.incident}" indexName="${table.idx_inc_instance}">
       <column name="process_instance_id"/>
@@ -314,7 +314,7 @@
       <column name="timer_type" type="VARCHAR(64)"/>
       <column name="timer_content" type="VARCHAR(1024)"/>
       <column name="state" type="VARCHAR(32)"/>
-      <column name="resource_id" type="INT"/>
+      <column name="shard_id" type="INT"/>
     </createTable>
     <createIndex tableName="${table.timer}" indexName="${table.idx_timer_due}">
       <column name="state"/>
@@ -343,7 +343,7 @@
       <column name="process_definition_key" type="VARCHAR(255)"/>
       <column name="activity_definition_key" type="VARCHAR(255)"/>
       <column name="state" type="VARCHAR(32)"/>
-      <column name="resource_id" type="INT"/>
+      <column name="shard_id" type="INT"/>
     </createTable>
     <createIndex tableName="${table.message_subscription}" indexName="${table.idx_ms_instance}">
       <column name="process_instance_id"/>
@@ -369,7 +369,7 @@
       <column name="process_definition_key" type="VARCHAR(255)"/>
       <column name="activity_definition_key" type="VARCHAR(255)"/>
       <column name="state" type="VARCHAR(32)"/>
-      <column name="resource_id" type="INT"/>
+      <column name="shard_id" type="INT"/>
     </createTable>
     <createIndex tableName="${table.signal_subscription}" indexName="${table.idx_ss_name}">
       <column name="signal_name"/>
@@ -393,7 +393,7 @@
       <column name="candidate_value" type="VARCHAR(255)">
         <constraints primaryKey="true" nullable="false"/>
       </column>
-      <column name="resource_id" type="INT"/>
+      <column name="shard_id" type="INT"/>
     </createTable>
     <!-- 反查索引:按人/组找任务(可见性 EXISTS 匹配) -->
     <createIndex tableName="${table.user_task_candidate}" indexName="${table.idx_uct_value}">

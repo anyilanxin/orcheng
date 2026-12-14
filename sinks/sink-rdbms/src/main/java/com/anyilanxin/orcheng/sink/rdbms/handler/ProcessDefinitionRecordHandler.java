@@ -68,7 +68,7 @@ public final class ProcessDefinitionRecordHandler implements RecordModelHandler 
             ? null
             : new String(value.getResource(), StandardCharsets.UTF_8));
     model.setExtendedData(JsonValues.toJson(value.getExtendedData()));
-    model.setResourceId(record.getShardId());
+    model.setShardId(record.getShardId());
     buffer.offer(
         RowChange.insert(PROCESS_DEFINITION, List.of(value.getProcessDefinitionId()), model));
   }

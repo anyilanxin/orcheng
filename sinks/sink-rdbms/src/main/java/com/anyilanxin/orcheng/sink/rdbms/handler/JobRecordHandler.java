@@ -81,7 +81,7 @@ public final class JobRecordHandler implements RecordModelHandler {
       model.setVariablesJson(JsonValues.toJson(value.getVariables()));
       model.setLocalVariablesJson(JsonValues.toJson(value.getLocalVariables()));
       model.setRevision(value.getRev());
-      model.setResourceId(record.getShardId());
+      model.setShardId(record.getShardId());
       buffer.offer(RowChange.insert(JOB, List.of(value.getJobId()), model));
       return;
     }

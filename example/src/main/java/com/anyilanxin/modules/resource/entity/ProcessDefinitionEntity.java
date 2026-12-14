@@ -85,6 +85,6 @@ public class ProcessDefinitionEntity implements Serializable {
   private String bpmnXml;
 
   /** 分片 id */
-  @TableField(value = "RESOURCE_ID")
+  @TableField(value = "SHARD_ID")
   private Integer shardId;
 }
