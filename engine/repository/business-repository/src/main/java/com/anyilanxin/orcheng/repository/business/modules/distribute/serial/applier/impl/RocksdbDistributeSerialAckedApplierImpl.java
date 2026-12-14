@@ -38,7 +38,7 @@ public class RocksdbDistributeSerialAckedApplierImpl
 
   @Override
   public void applyState(final long key, final DistributeSerialRecord recordValue) {
-    distribute.ackDistribute(key, recordValue.getCurrentDistributeResourceId());
+    distribute.ackDistribute(key, recordValue.getCurrentDistributeShardId());
   }
 
   @Override

@@ -29,36 +29,36 @@ import java.util.Set;
  */
 public class PartitionInfoMetadata {
   private final PartitionMetadata metadata;
-  private final Set<Integer> proxiedResourceIds;
-  private final int resourceId;
+  private final Set<Integer> proxiedShardIds;
+  private final int shardId;
 
-  public PartitionInfoMetadata(final PartitionMetadata metadata, final int resourceId) {
+  public PartitionInfoMetadata(final PartitionMetadata metadata, final int shardId) {
     this.metadata = metadata;
-    this.resourceId = resourceId;
-    proxiedResourceIds = new HashSet<>();
+    this.shardId = shardId;
+    proxiedShardIds = new HashSet<>();
   }
 
   public PartitionMetadata getMetadata() {
     return metadata;
   }
 
-  public Set<Integer> getProxiedResourceIds() {
-    return proxiedResourceIds;
+  public Set<Integer> getProxiedShardIds() {
+    return proxiedShardIds;
   }
 
-  public int getResourceId() {
-    return resourceId;
+  public int getShardId() {
+    return shardId;
   }
 
-  public PartitionInfoMetadata addProxiedResourceId(final int proxiedResourceId) {
-    proxiedResourceIds.add(proxiedResourceId);
+  public PartitionInfoMetadata addProxiedShardId(final int proxiedShardId) {
+    proxiedShardIds.add(proxiedShardId);
     return this;
   }
 
-  public PartitionInfoMetadata addProxiedResourceIds(final Set<Integer> proxiedResourceIds) {
-    this.proxiedResourceIds.clear();
-    if (proxiedResourceIds != null && !proxiedResourceIds.isEmpty()) {
-      this.proxiedResourceIds.addAll(proxiedResourceIds);
+  public PartitionInfoMetadata addProxiedShardIds(final Set<Integer> proxiedShardIds) {
+    this.proxiedShardIds.clear();
+    if (proxiedShardIds != null && !proxiedShardIds.isEmpty()) {
+      this.proxiedShardIds.addAll(proxiedShardIds);
     }
     return this;
   }

@@ -37,7 +37,7 @@ public class ApiRequestReaderImpl implements ApiRequestReader {
   private int requestType = -1;
   private int valueType = -1;
   private int lifeCycle = -1;
-  private int resourceId = -1;
+  private int shardId = -1;
   private long requestTime = -1;
   private boolean hasData;
   private DirectBuffer data;
@@ -50,7 +50,7 @@ public class ApiRequestReaderImpl implements ApiRequestReader {
     requestType = -1;
     valueType = -1;
     lifeCycle = -1;
-    resourceId = -1;
+    shardId = -1;
     hasData = false;
     data = null;
     authorizationMetadata = null;
@@ -78,8 +78,8 @@ public class ApiRequestReaderImpl implements ApiRequestReader {
   }
 
   @Override
-  public int resourceId() {
-    return resourceId;
+  public int shardId() {
+    return shardId;
   }
 
   @Override
@@ -109,7 +109,7 @@ public class ApiRequestReaderImpl implements ApiRequestReader {
     requestType = decoder.requestType().value();
     valueType = decoder.valueType();
     lifeCycle = decoder.lifeCycle();
-    resourceId = decoder.resourceId();
+    shardId = decoder.resourceId();
     requestTime = decoder.requestTime();
     hasData = to(decoder.hasData());
     // 旧协议版本帧（actingVersion < 3）读取回 uint8 nullValue=255 → UNSET

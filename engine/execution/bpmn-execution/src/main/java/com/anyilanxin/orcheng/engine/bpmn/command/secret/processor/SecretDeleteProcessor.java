@@ -62,7 +62,7 @@ public class SecretDeleteProcessor extends LogEventDistributeProcessor<SecretRec
 
   @Override
   public void processRecordDistribute(final BusinessLogRecord<SecretRecord> record) {
-    LOG.debug("Secret delete distribute source {}", writer.getResourceId());
+    LOG.debug("Secret delete distribute source {}", writer.getShardId());
     final SecretRecord secretRecord = record.getValue();
     writer.addEvent(
         secretRecord.getSecretId(), SecretLifeCycle.DELETED, record.getRequestId(), secretRecord);

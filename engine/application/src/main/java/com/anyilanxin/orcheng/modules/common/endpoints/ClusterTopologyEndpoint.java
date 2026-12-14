@@ -96,8 +96,8 @@ public class ClusterTopologyEndpoint {
       String role,
       String health,
       long term,
-      int resourceId,
-      List<Integer> proxiedResourceIds) {
+      int shardId,
+      List<Integer> proxiedShardIds) {
 
     static List<PartitionState> of(final List<PartitionMemberInfo> infos) {
       final List<PartitionState> states = new ArrayList<>(infos.size());
@@ -109,10 +109,10 @@ public class ClusterTopologyEndpoint {
                 info.getRole().name(),
                 info.getHealth().name(),
                 info.getTerm(),
-                info.getResourceId(),
-                info.getProxiedResourceIds() == null
+                info.getShardId(),
+                info.getProxiedShardIds() == null
                     ? List.of()
-                    : List.copyOf(info.getProxiedResourceIds())));
+                    : List.copyOf(info.getProxiedShardIds())));
       }
       states.sort(Comparator.comparing(PartitionState::group).thenComparingInt(PartitionState::id));
       return states;

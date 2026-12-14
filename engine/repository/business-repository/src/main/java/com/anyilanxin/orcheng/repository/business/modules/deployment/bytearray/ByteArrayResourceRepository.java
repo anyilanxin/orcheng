@@ -103,5 +103,5 @@ public final class ByteArrayResourceRepository implements MutableByteArrayResour
   }
 
   @Override
-  public void splitLocalFamilyData(final int resourceId, final DataVisitor visitor) {}
+  public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {}
 }

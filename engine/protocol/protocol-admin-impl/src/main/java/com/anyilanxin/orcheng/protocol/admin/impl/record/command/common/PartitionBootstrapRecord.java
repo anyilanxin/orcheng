@@ -57,7 +57,7 @@ public class PartitionBootstrapRecord extends UnifiedRecordValue<PartitionBootst
       new BooleanProperty(7, "BOOTSTRAP_SNAPSHOT", false);
   private final ObjectProperty<PartitionInfoMetaRecord> targetMetaProp =
       new ObjectProperty<>(8, "TARGET_META", new PartitionInfoMetaRecord());
-  private final IntegerProperty resourceIdProp = new IntegerProperty(9, "SOURCE_ID", -1);
+  private final IntegerProperty shardIdProp = new IntegerProperty(9, "SHARD_ID", -1);
 
   public PartitionBootstrapRecord() {
     super(9);
@@ -70,7 +70,7 @@ public class PartitionBootstrapRecord extends UnifiedRecordValue<PartitionBootst
       .declareProperty(dispatchPlanExecutionIdProp)
       .declareProperty(bootstrapSnapshotProp)
       .declareProperty(targetMetaProp)
-      .declareProperty(resourceIdProp);
+      .declareProperty(shardIdProp);
     // formatting:on
   }
 
@@ -161,14 +161,14 @@ public class PartitionBootstrapRecord extends UnifiedRecordValue<PartitionBootst
     return this;
   }
 
-  /** 资源标识符 */
+  /** 分片标识符 */
   @Override
-  public int getResourceId() {
-    return resourceIdProp.getValue();
+  public int getShardId() {
+    return shardIdProp.getValue();
   }
 
-  public PartitionBootstrapRecord setResourceId(final int resourceId) {
-    resourceIdProp.setValue(resourceId);
+  public PartitionBootstrapRecord setShardId(final int shardId) {
+    shardIdProp.setValue(shardId);
     return this;
   }
 

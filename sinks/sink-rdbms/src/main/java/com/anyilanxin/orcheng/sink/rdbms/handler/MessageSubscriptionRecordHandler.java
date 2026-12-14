@@ -72,7 +72,7 @@ public final class MessageSubscriptionRecordHandler implements RecordModelHandle
       model.setDefinitionKey(value.getProcessDefinitionKey());
       model.setActivityKey(value.getActivityDefinitionKey());
       model.setState(record.getValueState().name());
-      model.setResourceId(record.getResourceId());
+      model.setResourceId(record.getShardId());
       buffer.offer(
           RowChange.insert(MESSAGE_SUBSCRIPTION, List.of(value.getMessageSubscriptionId()), model));
       return;

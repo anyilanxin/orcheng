@@ -18,7 +18,7 @@ package com.anyilanxin.orcheng.repository.business.modules.deployment.bytearray;
 
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.DeploymentRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.ResourceDefinitionRecord;
-import com.anyilanxin.orcheng.repository.business.ResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.ShardDataSplit;
 
 /**
  * 字节资源域只读仓储接口。
@@ -26,7 +26,7 @@ import com.anyilanxin.orcheng.repository.business.ResourceDataSplit;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public interface ImmutableByteArrayResourceRepository extends ResourceDataSplit {
+public interface ImmutableByteArrayResourceRepository extends ShardDataSplit {
   ResourceDefinitionRecord get(long key);
 
   void get(long key, DeploymentRecord record);

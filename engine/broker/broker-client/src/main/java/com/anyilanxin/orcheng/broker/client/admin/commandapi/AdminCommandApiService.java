@@ -31,9 +31,9 @@ public interface AdminCommandApiService {
 
   void onPaused(final int partitionId);
 
-  void onRecoveredResource(final int resourceId);
+  void onRecoveredResource(final int shardId);
 
-  void onPausedResource(final int resourceId);
+  void onPausedResource(final int shardId);
 
   ActorFuture<Void> registerHandlers(final EventLog logStream);
 

@@ -24,7 +24,7 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.command.distribute.s
 import com.anyilanxin.orcheng.protocol.business.record.command.distribute.serial.DistributeSerialLifeCycle;
 import com.anyilanxin.orcheng.repository.business.BusinessRepositoryColumnFamilies;
 import com.anyilanxin.orcheng.repository.business.DataSplitRegister;
-import com.anyilanxin.orcheng.repository.business.RockResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.RockShardDataSplit;
 import com.anyilanxin.orcheng.repository.business.modules.distribute.serial.record.DistributeSerialIndexRecordEntity;
 import com.anyilanxin.orcheng.repository.business.modules.distribute.serial.record.DistributeSerialRecordEntity;
 import java.util.List;
@@ -37,7 +37,7 @@ import java.util.Optional;
  * @since 2026.9.0
  */
 public class DistributeSerialRepository
-    implements MutableDistributeSerialRepository, RockResourceDataSplit {
+    implements MutableDistributeSerialRepository, RockShardDataSplit {
   private final LongType distributeIdDbKey;
   private final DistributeSerialRecordEntity distributeRecordEntityDbValue;
   private final ColumnFamily<LongType, DistributeSerialRecordEntity> distributeColumnFamily;
@@ -75,16 +75,16 @@ public class DistributeSerialRepository
     distributeIdDbKey.wrapLong(key);
     distributeRecordEntityDbValue.wrap(record);
     distributeColumnFamily.put(distributeIdDbKey, distributeRecordEntityDbValue);
-    distributeIndexRecordEntityDbValue.setDistributeIndex(record.getDistributeResourceId());
+    distributeIndexRecordEntityDbValue.setDistributeIndex(record.getDistributeShardId());
     distributeIndexRecordEntityDbValue.setDistributeId(key);
     distributeIndexColumnFamily.put(distributeIdDbKey, distributeIndexRecordEntityDbValue);
   }
 
   @Override
-  public void splitLocalFamilyData(final int resourceId, final DataVisitor visitor) {
+  public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
     distributeColumnFamily.forEach(
         (_, _) -> {
-          if (check(distributeIdDbKey.getValue(), resourceId)) {
+          if (check(distributeIdDbKey.getValue(), shardId)) {
             visitor.visit(
                 writeKey(distributeIdDbKey, BusinessRepositoryColumnFamilies.DISTRIBUTE_SERIAL),
                 writeValue(distributeRecordEntityDbValue));
@@ -165,7 +165,7 @@ public class DistributeSerialRepository
           distributeIdDbKey.wrapLong(distributeIndexRecordEntity.getDistributeId());
           distributeRecordEntityDbValue.reset();
           distributeColumnFamily.get(distributeIdDbKey);
-          distributeRecordEntityDbValue.setCurrentDistributeResourceId(first);
+          distributeRecordEntityDbValue.setCurrentDistributeShardId(first);
           visitor.visit(
               distributeIndexRecordEntity.getDistributeId(),
               distributeRecordEntityDbValue.unwrap(recordBuffer));

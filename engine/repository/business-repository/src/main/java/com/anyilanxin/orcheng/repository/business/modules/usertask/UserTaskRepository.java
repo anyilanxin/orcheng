@@ -26,7 +26,7 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.command.usertask.Use
 import com.anyilanxin.orcheng.protocol.business.record.command.usertask.AddSignRole;
 import com.anyilanxin.orcheng.repository.business.BusinessRepositoryColumnFamilies;
 import com.anyilanxin.orcheng.repository.business.DataSplitRegister;
-import com.anyilanxin.orcheng.repository.business.RockResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.RockShardDataSplit;
 import com.anyilanxin.orcheng.repository.business.modules.usertask.record.UserTaskRecordEntity;
 import java.util.ArrayList;
 import java.util.List;
@@ -38,7 +38,7 @@ import java.util.function.BiFunction;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public class UserTaskRepository implements MutableUserTaskRepository, RockResourceDataSplit {
+public class UserTaskRepository implements MutableUserTaskRepository, RockShardDataSplit {
   private final LongType taskIdDbKey;
   private final UserTaskRecordEntity entityDbValue;
   private final UserTaskRecord recordBuffer;
@@ -120,10 +120,10 @@ public class UserTaskRepository implements MutableUserTaskRepository, RockResour
   }
 
   @Override
-  public void splitLocalFamilyData(final int resourceId, final DataVisitor visitor) {
+  public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
     userTaskColumnFamily.forEach(
         (_, _) -> {
-          if (check(taskIdDbKey.getValue(), resourceId)) {
+          if (check(taskIdDbKey.getValue(), shardId)) {
             visitor.visit(
                 writeKey(taskIdDbKey, BusinessRepositoryColumnFamilies.USER_TASK),
                 writeValue(entityDbValue));

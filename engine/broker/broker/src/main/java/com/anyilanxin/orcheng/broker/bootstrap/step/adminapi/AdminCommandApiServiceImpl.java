@@ -45,10 +45,10 @@ public class AdminCommandApiServiceImpl extends Actor implements AdminCommandApi
   public void onPaused(final int partitionId) {}
 
   @Override
-  public void onRecoveredResource(final int resourceId) {}
+  public void onRecoveredResource(final int shardId) {}
 
   @Override
-  public void onPausedResource(final int resourceId) {}
+  public void onPausedResource(final int shardId) {}
 
   @Override
   public AdminCommandApiHandle gettCommandApiHandle() {

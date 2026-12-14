@@ -17,7 +17,7 @@
 package com.anyilanxin.orcheng.repository.business.modules.activityinstance;
 
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinstance.ActivityInstanceRecord;
-import com.anyilanxin.orcheng.repository.business.ResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.ShardDataSplit;
 import java.util.List;
 import java.util.function.BiFunction;
 import java.util.function.Predicate;
@@ -28,7 +28,7 @@ import java.util.function.Predicate;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public interface ImmutableActivityInstanceRepository extends ResourceDataSplit {
+public interface ImmutableActivityInstanceRepository extends ShardDataSplit {
   ActivityInstanceRecord getRecord(final long key);
 
   List<Long> getChildRecord(

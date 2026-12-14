@@ -92,14 +92,10 @@ public final class InterPartitionCommandSenderService extends Actor
 
   /** 一条等待目标分区确认的命令：各次重发共用同一份编码结果与截止预算，只有重发序号在变。 */
   private record PendingCommand(
-      int receiverResourceId,
-      ValueLifeCycle lifeCycle,
-      byte[] message,
-      long deadlineNs,
-      int attempt) {
+      int receiverShardId, ValueLifeCycle lifeCycle, byte[] message, long deadlineNs, int attempt) {
 
     PendingCommand nextAttempt() {
-      return new PendingCommand(receiverResourceId, lifeCycle, message, deadlineNs, attempt + 1);
+      return new PendingCommand(receiverShardId, lifeCycle, message, deadlineNs, attempt + 1);
     }
   }
 
@@ -122,17 +118,17 @@ public final class InterPartitionCommandSenderService extends Actor
 
   @Override
   public void sendCommand(
-      final int receiverResourceId,
+      final int receiverShardId,
       final ValueLifeCycle lifeCycle,
       final Long recordKey,
       final Long operationReference,
       final UnifiedRecordValue command) {
-    submit(receiverResourceId, lifeCycle, recordKey, operationReference, command);
+    submit(receiverShardId, lifeCycle, recordKey, operationReference, command);
   }
 
   /** 命令在 actor 线程上编码（编码缓冲区不是线程安全的）；等待数已满的命令直接丢弃，留给上层的分发协议重发。 */
   private void submit(
-      final int receiverResourceId,
+      final int receiverShardId,
       final ValueLifeCycle lifeCycle,
       final Long recordKey,
       final Long operationReference,
@@ -144,16 +140,16 @@ public final class InterPartitionCommandSenderService extends Actor
                 "Dropping command {} {} to partition of source {}: {} commands are already awaiting acknowledgement",
                 lifeCycle.getValueType(),
                 lifeCycle,
-                receiverResourceId,
+                receiverShardId,
                 pendingCommandCount);
             return;
           }
           pendingCommandCount++;
           deliver(
               new PendingCommand(
-                  receiverResourceId,
+                  receiverShardId,
                   lifeCycle,
-                  encode(receiverResourceId, lifeCycle, recordKey, operationReference, command),
+                  encode(receiverShardId, lifeCycle, recordKey, operationReference, command),
                   System.nanoTime() + DELIVERY_BUDGET.toNanos(),
                   0));
         });
@@ -162,7 +158,7 @@ public final class InterPartitionCommandSenderService extends Actor
   /** 向目标分区当前的 leader 发出一次交付；每次重发都重新寻址（leader 可能已经切换）。 */
   private void deliver(final PendingCommand pending) {
     final PartitionId partitionId =
-        topologyService.getPartitionByResourceId(pending.receiverResourceId());
+        topologyService.getPartitionByShardId(pending.receiverShardId());
     final MemberId leader =
         partitionId == null ? null : topologyService.getPartitionLeader(partitionId);
     if (leader == null) {
@@ -211,7 +207,7 @@ public final class InterPartitionCommandSenderService extends Actor
         "Not resending command {} {} to partition of source {}: {}",
         pending.lifeCycle().getValueType(),
         pending.lifeCycle(),
-        pending.receiverResourceId(),
+        pending.receiverShardId(),
         error);
   }
 
@@ -225,7 +221,7 @@ public final class InterPartitionCommandSenderService extends Actor
           "Giving up command {} {} to partition of source {} after {} attempt(s): {}",
           next.lifeCycle().getValueType(),
           next.lifeCycle(),
-          next.receiverResourceId(),
+          next.receiverShardId(),
           next.attempt(),
           failure);
       return;
@@ -235,7 +231,7 @@ public final class InterPartitionCommandSenderService extends Actor
           "Command {} {} to partition of source {} was not appended ({}), resending",
           pending.lifeCycle().getValueType(),
           pending.lifeCycle(),
-          pending.receiverResourceId(),
+          pending.receiverShardId(),
           failure);
     }
     actor.schedule(delay, () -> deliver(next));
@@ -250,8 +246,8 @@ public final class InterPartitionCommandSenderService extends Actor
   }
 
   @Override
-  public IntHashSet getActivityResourceIds() {
-    return topologyService.getActivityResourceIds();
+  public IntHashSet getActivityShardIds() {
+    return topologyService.getActivityShardIds();
   }
 
   @Override
@@ -260,21 +256,20 @@ public final class InterPartitionCommandSenderService extends Actor
   }
 
   @Override
-  public int getPartitionResourceId(final int partitionId) {
-    return topologyService.getPartitionResourceId(
-        PartitionId.from(BUSINESS_RAFT_GROUP, partitionId));
+  public int getPartitionShardId(final int partitionId) {
+    return topologyService.getPartitionShardId(PartitionId.from(BUSINESS_RAFT_GROUP, partitionId));
   }
 
   /** 命令值在此拷贝进消息，编码结果可以在重发之间复用。 */
   private byte[] encode(
-      final int receiverResourceId,
+      final int receiverShardId,
       final ValueLifeCycle lifeCycle,
       final Long recordKey,
       final Long operationReference,
       final UnifiedRecordValue command) {
     return encode(
         operationReference == null ? -1 : operationReference,
-        receiverResourceId,
+        receiverShardId,
         lifeCycle.getValueType(),
         lifeCycle,
         recordKey,

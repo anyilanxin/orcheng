@@ -77,7 +77,7 @@ public final class BusinessPartitionTransitionStep
             partitionManagementService.getMembershipService().getLocalMember().id());
     final BusinessTransitionContent transitionContent =
         new BusinessTransitionContent(
-            context.getPartitionResources(),
+            context.getPartitionShards(),
             partitionMessagingService,
             context.getSnapshotProvider(),
             context.getMeterRegistry(),

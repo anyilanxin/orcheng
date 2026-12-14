@@ -22,7 +22,7 @@ import com.anyilanxin.orcheng.kvstore.TransactionContext;
 import com.anyilanxin.orcheng.kvstore.types.StringType;
 import com.anyilanxin.orcheng.repository.business.BusinessRepositoryColumnFamilies;
 import com.anyilanxin.orcheng.repository.business.DataSplitRegister;
-import com.anyilanxin.orcheng.repository.business.RockResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.RockShardDataSplit;
 import com.anyilanxin.orcheng.repository.business.modules.position.record.LastProcessedPosition;
 
 /**
@@ -32,7 +32,7 @@ import com.anyilanxin.orcheng.repository.business.modules.position.record.LastPr
  * @since 2026.9.0
  */
 public class ProcessedPositionRepository
-    implements MutableProcessedPositionRepository, RockResourceDataSplit {
+    implements MutableProcessedPositionRepository, RockShardDataSplit {
   private static final String LAST_PROCESSED_EVENT_KEY = "1";
   private static final long NO_EVENTS_PROCESSED = -1L;
 
@@ -62,7 +62,7 @@ public class ProcessedPositionRepository
   }
 
   @Override
-  public void splitLocalFamilyData(final int resourceId, final DataVisitor visitor) {}
+  public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {}
 
   @Override
   public void markAsProcessed(final long position) {

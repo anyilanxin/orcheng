@@ -16,7 +16,7 @@
  */
 package com.anyilanxin.orcheng.repository.business.modules.sink;
 
-import com.anyilanxin.orcheng.repository.business.ResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.ShardDataSplit;
 import com.anyilanxin.orcheng.repository.business.modules.sink.record.SinkStateEntry;
 import java.util.function.BiConsumer;
 import org.agrona.DirectBuffer;
@@ -27,7 +27,7 @@ import org.agrona.DirectBuffer;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public interface ImmutableSinkRepository extends ResourceDataSplit {
+public interface ImmutableSinkRepository extends ShardDataSplit {
   long VALUE_NOT_FOUND = -1;
 
   long getSinkPosition(String sinkId);

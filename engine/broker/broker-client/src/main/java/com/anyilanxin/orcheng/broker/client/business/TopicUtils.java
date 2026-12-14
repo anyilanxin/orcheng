@@ -19,7 +19,7 @@ package com.anyilanxin.orcheng.broker.client.business;
 import com.anyilanxin.orcheng.broker.client.core.protocol.RecordType;
 
 /**
- * 业务面主题工具：构造 broker 间通信的主题字符串（请求类别编号 + 分区资源）。
+ * 业务面主题工具：构造 broker 间通信的主题字符串（请求类别编号 + 分区分片）。
  *
  * @author zxuanhong
  * @since 2026.9.0
@@ -27,11 +27,11 @@ import com.anyilanxin.orcheng.broker.client.core.protocol.RecordType;
 public class TopicUtils {
   private static final String API_TOPIC_PREFIX = "-api-";
 
-  public static String getTopicName(final int requestType, final String requestTypeResourceId) {
-    return requestType + API_TOPIC_PREFIX + requestTypeResourceId;
+  public static String getTopicName(final int requestType, final String requestTypeShardId) {
+    return requestType + API_TOPIC_PREFIX + requestTypeShardId;
   }
 
-  public static String getTopicName(final RecordType requestType, final Integer resourceId) {
-    return getTopicName(requestType.value(), String.valueOf(resourceId));
+  public static String getTopicName(final RecordType requestType, final Integer shardId) {
+    return getTopicName(requestType.value(), String.valueOf(shardId));
   }
 }

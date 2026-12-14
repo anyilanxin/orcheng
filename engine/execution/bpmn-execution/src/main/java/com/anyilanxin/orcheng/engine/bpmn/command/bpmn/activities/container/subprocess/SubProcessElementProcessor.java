@@ -101,7 +101,7 @@ public class SubProcessElementProcessor
     final ActivityInstanceRecord newInstanceRecord = activityContext.copyBase();
     newInstanceRecord.setParentActivityInstanceId(activityContext.getActivityInstanceId());
     newInstanceRecord.setActivityInstanceId(
-        writer.nextResourceKey(activityContext.getProcessInstanceId()));
+        writer.nextShardKey(activityContext.getProcessInstanceId()));
     newInstanceRecord.setSequenceCounter(
         processInstanceState.getSequenceCounter(activityContext.getProcessInstanceId()));
     newInstanceRecord.setLifeCycle(ActivityInstanceLifeCycle.ACTIVATING);

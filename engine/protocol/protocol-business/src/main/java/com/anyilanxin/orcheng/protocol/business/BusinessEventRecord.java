@@ -65,7 +65,7 @@ public interface BusinessEventRecord<T extends RecordValue> extends JsonSerializ
   /**
    * @return 记录发布到的分区 ID
    */
-  int getResourceId();
+  int getShardId();
 
   String getRejectionType();
 

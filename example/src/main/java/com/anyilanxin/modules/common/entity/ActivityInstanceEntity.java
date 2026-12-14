@@ -123,7 +123,7 @@ public class ActivityInstanceEntity implements Serializable {
   @TableField(value = "ADD_SIGN_STATE")
   private String addSignState;
 
-  /** 资源 id */
+  /** 分片 id */
   @TableField(value = "RESOURCE_ID")
-  private Integer resourceId;
+  private Integer shardId;
 }

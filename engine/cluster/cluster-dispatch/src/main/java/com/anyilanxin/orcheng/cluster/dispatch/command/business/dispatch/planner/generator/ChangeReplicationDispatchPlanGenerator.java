@@ -24,7 +24,7 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.Busine
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionInfoMetaRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDispatchType;
 import com.anyilanxin.orcheng.repository.admin.modules.key.ImmutableKeyRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.partition.ImmutablePartitionResourceRepository;
+import com.anyilanxin.orcheng.repository.admin.modules.partition.ImmutablePartitionShardRepository;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -45,8 +45,8 @@ public class ChangeReplicationDispatchPlanGenerator extends AbstractDispatchPlan
   public ChangeReplicationDispatchPlanGenerator(
       final ImmutableKeyRepository repositoryKey,
       final ClusterTopologyService clusterTopologyService,
-      final ImmutablePartitionResourceRepository partitionResourceRepository) {
-    super(repositoryKey, clusterTopologyService, partitionResourceRepository);
+      final ImmutablePartitionShardRepository partitionShardRepository) {
+    super(repositoryKey, clusterTopologyService, partitionShardRepository);
   }
 
   @Override

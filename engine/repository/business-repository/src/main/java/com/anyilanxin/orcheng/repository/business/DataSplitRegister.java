@@ -26,13 +26,13 @@ import java.util.List;
  * @since 2026.9.0
  */
 public class DataSplitRegister {
-  private final List<ResourceDataSplit> dataSplits = new ArrayList<>();
+  private final List<ShardDataSplit> dataSplits = new ArrayList<>();
 
-  public void register(ResourceDataSplit dataSplit) {
+  public void register(ShardDataSplit dataSplit) {
     dataSplits.add(dataSplit);
   }
 
-  public List<ResourceDataSplit> getDataSplits() {
+  public List<ShardDataSplit> getDataSplits() {
     return dataSplits;
   }
 }

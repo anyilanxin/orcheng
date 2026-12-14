@@ -24,7 +24,7 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.command.distribute.p
 import com.anyilanxin.orcheng.protocol.business.record.command.distribute.parallel.DistributeParallelLifeCycle;
 import com.anyilanxin.orcheng.repository.business.BusinessRepositoryColumnFamilies;
 import com.anyilanxin.orcheng.repository.business.DataSplitRegister;
-import com.anyilanxin.orcheng.repository.business.RockResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.RockShardDataSplit;
 import com.anyilanxin.orcheng.repository.business.modules.distribute.parallel.record.DistributeParallelIndexRecordEntity;
 import com.anyilanxin.orcheng.repository.business.modules.distribute.parallel.record.DistributeParallelRecordEntity;
 import java.util.List;
@@ -37,7 +37,7 @@ import java.util.Optional;
  * @since 2026.9.0
  */
 public class DistributeParallelRepository
-    implements MutableDistributeParallelRepository, RockResourceDataSplit {
+    implements MutableDistributeParallelRepository, RockShardDataSplit {
   private final LongType distributeIdDbKey;
   private final DistributeParallelRecordEntity distributeRecordEntityDbValue;
   private final ColumnFamily<LongType, DistributeParallelRecordEntity> distributeColumnFamily;
@@ -89,7 +89,7 @@ public class DistributeParallelRepository
   }
 
   @Override
-  public void splitLocalFamilyData(final int resourceId, final DataVisitor visitor) {
+  public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
     // DISTRIBUTE_PARALLEL(_INDEX) 声明为 DEFAULT_COLUMN_FAMILY(本地数据, 集群变更不迁移), 无可拆分行
   }
 

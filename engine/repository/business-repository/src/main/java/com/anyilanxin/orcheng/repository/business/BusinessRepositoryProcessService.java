@@ -17,7 +17,7 @@
 package com.anyilanxin.orcheng.repository.business;
 
 import com.anyilanxin.orcheng.actor.runtime.Actor;
-import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionResources;
+import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionShards;
 import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
 import com.anyilanxin.orcheng.eventlog.BatchEntryReader;
 import com.anyilanxin.orcheng.eventlog.EventLog;
@@ -54,7 +54,7 @@ public class BusinessRepositoryProcessService extends Actor implements RecordAva
   private MutableKeyGeneratorRepository repositoryKey;
   private final RecordMetadata metadata = new RecordMetadata();
   private RepositoryTransaction currentTransaction;
-  private final RaftPartitionResources partitionResources;
+  private final RaftPartitionShards partitionShards;
   private final PartitionId partitionId;
   private final BusinessRepositoryAppliers applier;
   private final BusinessRepository repository;
@@ -65,7 +65,7 @@ public class BusinessRepositoryProcessService extends Actor implements RecordAva
   public BusinessRepositoryProcessService(
       final EventLog logStream,
       final BusinessRepository repository,
-      final RaftPartitionResources partitionResources,
+      final RaftPartitionShards partitionShards,
       final MeterRegistry meterRegistry) {
     this.meterRegistry = meterRegistry;
     applier = repository.getAppliers();
@@ -73,8 +73,8 @@ public class BusinessRepositoryProcessService extends Actor implements RecordAva
     this.logStream = logStream;
     this.repository = repository;
     context = repository.getContext();
-    this.partitionResources = partitionResources;
-    partitionId = partitionResources.getPartitionId();
+    this.partitionShards = partitionShards;
+    partitionId = partitionShards.getPartitionId();
   }
 
   @Override

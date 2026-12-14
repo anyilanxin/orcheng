@@ -18,8 +18,8 @@ package com.anyilanxin.orcheng.cluster.dispatch.command.business.dispatch.planne
 
 import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.*;
-import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionLeaveResourceDataTransferRecord;
-import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionLeaveResourceTransferRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionLeaveShardDataTransferRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionLeaveShardTransferRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionExecutionType;
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionType;
 
@@ -156,17 +156,17 @@ public final class ExecutionRecordFactory {
   }
 
   /** 分区数据合并记录（source 分区数据合并至 target 分区） */
-  public static PartitionLeaveResourceDataTransferRecord dataMerge(
+  public static PartitionLeaveShardDataTransferRecord dataMerge(
       final long dispatchPlanId,
       final long dispatchPlanExecutionId,
       final String executionMemberId,
       final PartitionId source,
       final PartitionId target) {
-    return new PartitionLeaveResourceDataTransferRecord()
+    return new PartitionLeaveShardDataTransferRecord()
         .fromPartitionId(source)
         .setTargetPartitionGroup(target.group())
         .setTargetPartitionId(target.id())
-        .setExecutionType(PartitionExecutionType.LEAVE_SOURCE_DATA_TRANSFER)
+        .setExecutionType(PartitionExecutionType.LEAVE_SHARD_DATA_TRANSFER)
         .setPartitionType(PartitionType.BUSINESS)
         .setDispatchPlanId(dispatchPlanId)
         .setDispatchPlanExecutionId(dispatchPlanExecutionId)
@@ -174,19 +174,19 @@ public final class ExecutionRecordFactory {
   }
 
   /**
-   * 分区资源标识转移记录（source 分区资源标识符转移至 target 分区），分区移除时在数据合并明细之后追加， 执行端据此将 source 分区的资源标识符（resourceId
-   * 与代理资源集合）转移登记到 target 分区名下。
+   * 分区分片标识转移记录（source 分区分片标识符转移至 target 分区），分区移除时在数据合并明细之后追加， 执行端据此将 source 分区的分片标识符（shardId
+   * 与代理分片集合）转移登记到 target 分区名下。
    */
-  public static PartitionLeaveResourceTransferRecord resourceTransfer(
+  public static PartitionLeaveShardTransferRecord resourceTransfer(
       final long dispatchPlanId,
       final long dispatchPlanExecutionId,
       final String executionMemberId,
       final PartitionId target,
       final PartitionId source) {
-    return new PartitionLeaveResourceTransferRecord()
+    return new PartitionLeaveShardTransferRecord()
         .fromPartitionId(target)
         .setSourceFromPartitionId(source)
-        .setExecutionType(PartitionExecutionType.LEAVE_SOURCE_TRANSFER)
+        .setExecutionType(PartitionExecutionType.LEAVE_SHARD_TRANSFER)
         .setPartitionType(PartitionType.BUSINESS)
         .setDispatchPlanId(dispatchPlanId)
         .setDispatchPlanExecutionId(dispatchPlanExecutionId)

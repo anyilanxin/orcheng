@@ -16,7 +16,7 @@
  */
 package com.anyilanxin.orcheng.repository.business.modules.signal;
 
-import static com.anyilanxin.orcheng.protocol.common.ClusterCommonConstant.BUSINESS_RAFT_GLOBAL_SOURCE;
+import static com.anyilanxin.orcheng.protocol.common.ClusterCommonConstant.BUSINESS_RAFT_GLOBAL_SHARD;
 
 import com.anyilanxin.orcheng.kvstore.ColumnFamily;
 import com.anyilanxin.orcheng.kvstore.KvStore;
@@ -28,7 +28,7 @@ import com.anyilanxin.orcheng.protocol.business.record.command.signal.SignalSubs
 import com.anyilanxin.orcheng.protocol.common.Protocol;
 import com.anyilanxin.orcheng.repository.business.BusinessRepositoryColumnFamilies;
 import com.anyilanxin.orcheng.repository.business.DataSplitRegister;
-import com.anyilanxin.orcheng.repository.business.RockResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.RockShardDataSplit;
 import com.anyilanxin.orcheng.repository.business.modules.signal.record.SignalDistributeCorrelateEntity;
 import com.anyilanxin.orcheng.repository.business.modules.signal.record.SignalSubscriptionEntity;
 import java.util.ArrayList;
@@ -42,7 +42,7 @@ import org.agrona.collections.MutableReference;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public class SignalEventRepository implements MutableSignalEventRepository, RockResourceDataSplit {
+public class SignalEventRepository implements MutableSignalEventRepository, RockShardDataSplit {
   private final LongType signalIdDbKey;
   private final SignalSubscriptionRecord recordBuffer;
   private final ColumnFamily<LongType, SignalSubscriptionEntity> signColumnFamily;
@@ -208,7 +208,7 @@ public class SignalEventRepository implements MutableSignalEventRepository, Rock
   public void delete(final long key) {
     signalIdDbKey.wrapLong(key);
     entityDbValue.reset();
-    if (Protocol.decodeResourceId(key) == BUSINESS_RAFT_GLOBAL_SOURCE) {
+    if (Protocol.decodeShardId(key) == BUSINESS_RAFT_GLOBAL_SHARD) {
       if (startEventSignColumnFamily.get(signalIdDbKey) != null) {
         processDefinitionKeyDbKey.wrapString(entityDbValue.getProcessDefinitionKey());
         tenantIdDbKey.wrapString(entityDbValue.getTenantId());
@@ -257,11 +257,11 @@ public class SignalEventRepository implements MutableSignalEventRepository, Rock
   }
 
   @Override
-  public void splitLocalFamilyData(final int resourceId, final DataVisitor visitor) {
+  public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
     // activity 订阅: 主行 + save() 写入的两个关联索引
     signColumnFamily.forEach(
         (_, _) -> {
-          if (check(signalIdDbKey.getValue(), resourceId)) {
+          if (check(signalIdDbKey.getValue(), shardId)) {
             visitor.visit(
                 writeKey(signalIdDbKey, BusinessRepositoryColumnFamilies.SIGNAL_SUBSCRIPTION),
                 writeValue(entityDbValue));
@@ -288,7 +288,7 @@ public class SignalEventRepository implements MutableSignalEventRepository, Rock
     // 分布式关联(saveCorrelate): 主键即资源可判定 id, 直接迭代
     signalDistributeCorrelateColumnFamily.forEach(
         (_, _) -> {
-          if (check(distributeSignalSubscriptionIdDbKey.getValue(), resourceId)) {
+          if (check(distributeSignalSubscriptionIdDbKey.getValue(), shardId)) {
             visitor.visit(
                 writeKey(
                     distributeSignalSubscriptionIdDbKey,
@@ -302,7 +302,7 @@ public class SignalEventRepository implements MutableSignalEventRepository, Rock
         (_, _) -> {
           if (check(
               distributeSignalSubscriptionIdSignalIdDbCompositeKey.getFirst().getValue(),
-              resourceId)) {
+              shardId)) {
             visitor.visit(
                 writeKey(
                     distributeSignalSubscriptionIdSignalIdDbCompositeKey,
@@ -322,7 +322,7 @@ public class SignalEventRepository implements MutableSignalEventRepository, Rock
   public Optional<SignalSubscriptionRecord> query(final long key) {
     signalIdDbKey.wrapLong(key);
     entityDbValue.reset();
-    if (Protocol.decodeResourceId(key) == BUSINESS_RAFT_GLOBAL_SOURCE) {
+    if (Protocol.decodeShardId(key) == BUSINESS_RAFT_GLOBAL_SHARD) {
       return Optional.ofNullable(startEventSignColumnFamily.get(signalIdDbKey))
           .map(v -> v.unwrap(recordBuffer));
     } else {

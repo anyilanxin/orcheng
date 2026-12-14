@@ -16,14 +16,14 @@
  */
 package com.anyilanxin.orcheng.broker.topology;
 
-import static com.anyilanxin.orcheng.cluster.config.BusinessResourceMetaUtils.getResourceMeta;
+import static com.anyilanxin.orcheng.cluster.config.BusinessShardMetaUtils.getShardMeta;
 
 import com.anyilanxin.orcheng.actor.runtime.Actor;
 import com.anyilanxin.orcheng.cluster.cluster.ClusterMembershipService;
 import com.anyilanxin.orcheng.cluster.cluster.Member;
 import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
 import com.anyilanxin.orcheng.cluster.config.ClusterConfigLoggers;
-import com.anyilanxin.orcheng.cluster.config.PartitionResourceMeta;
+import com.anyilanxin.orcheng.cluster.config.PartitionShardMeta;
 import com.anyilanxin.orcheng.cluster.config.topology.PartitionHealth;
 import com.anyilanxin.orcheng.cluster.config.topology.PartitionMemberInfo;
 import com.anyilanxin.orcheng.cluster.config.topology.PartitionRole;
@@ -63,7 +63,7 @@ public final class TopologyManagerImpl extends Actor implements TopologyManager 
   private final SwimPartitionMemberInfo swimPartitionMemberInfo = new SwimPartitionMemberInfo();
 
   /** 各分区最新资源元数据（busimeta 安装后写入；写入与读取均经 actor 线程） */
-  private final Map<PartitionId, PartitionResourceMeta> partitionResourceMetas =
+  private final Map<PartitionId, PartitionShardMeta> partitionShardMetas =
       new ConcurrentHashMap<>();
 
   /** 冻结起始时刻（数据手术时长 gauge 的事实源）：标记时写入、恢复时移除；gauge 轮询并发读 */
@@ -178,7 +178,7 @@ public final class TopologyManagerImpl extends Actor implements TopologyManager 
     actor.submit(this::publishBroadcastInternal);
   }
 
-  /** 刷新本成员各分区资源信息后，把视图重建为实体分区条目并写入 member property（端口等字段留在实例上不动） */
+  /** 刷新本成员各分区分片信息后，把视图重建为实体分区条目并写入 member property（端口等字段留在实例上不动） */
   private void publishBroadcastInternal() {
     refreshPartitionResourceInfo();
     localBroker.getPartitions().clear();
@@ -196,11 +196,10 @@ public final class TopologyManagerImpl extends Actor implements TopologyManager 
     entry.role = roleToWire(info.getRole());
     entry.health = healthToWire(info.getHealth());
     entry.term = info.getTerm();
-    entry.resourceId = info.getResourceId();
+    entry.shardId = info.getShardId();
     entry.frozen = info.isFrozen();
-    entry.proxiedResourceIds =
-        List.copyOf(
-            info.getProxiedResourceIds() == null ? List.of() : info.getProxiedResourceIds());
+    entry.proxiedShardIds =
+        List.copyOf(info.getProxiedShardIds() == null ? List.of() : info.getProxiedShardIds());
     return entry;
   }
 
@@ -216,15 +215,15 @@ public final class TopologyManagerImpl extends Actor implements TopologyManager 
     return com.anyilanxin.orcheng.protocol.common.member.PartitionHealth.valueOf(health.name());
   }
 
-  /** 从 busimeta 缓存读取本成员各分区的 resourceId 与 proxiedResourceIds；未安装元数据的分区保留现值 */
+  /** 从 busimeta 缓存读取本成员各分区的 shardId 与 proxiedShardIds；未安装元数据的分区保留现值 */
   private void refreshPartitionResourceInfo() {
     for (final PartitionMemberInfo info : swimPartitionMemberInfo.getInfos()) {
-      final PartitionResourceMeta resourceMeta = partitionResourceMetas.get(info.getPartitionId());
+      final PartitionShardMeta resourceMeta = partitionShardMetas.get(info.getPartitionId());
       if (resourceMeta == null) {
         continue;
       }
-      info.setResourceId(resourceMeta.resourceId());
-      info.setProxiedResourceIds(Set.copyOf(resourceMeta.proxiedResourceIds()));
+      info.setShardId(resourceMeta.shardId());
+      info.setProxiedShardIds(Set.copyOf(resourceMeta.proxiedShardIds()));
     }
   }
 
@@ -237,11 +236,11 @@ public final class TopologyManagerImpl extends Actor implements TopologyManager 
     actor.submit(
         () -> {
           // 旧元数据即将失效：注销该分区在广播中的资源信息
-          partitionResourceMetas.remove(partitionId);
+          partitionShardMetas.remove(partitionId);
           final PartitionMemberInfo info = swimPartitionMemberInfo.getInfoMap().get(partitionId);
           if (info != null) {
-            info.setResourceId(-1);
-            info.setProxiedResourceIds(Set.of());
+            info.setShardId(-1);
+            info.setProxiedShardIds(Set.of());
           }
         });
   }
@@ -255,7 +254,7 @@ public final class TopologyManagerImpl extends Actor implements TopologyManager 
     actor.submit(
         () -> {
           // 读取最新资源元数据并写入实体属性
-          partitionResourceMetas.put(partitionId, getResourceMeta(entries));
+          partitionShardMetas.put(partitionId, getShardMeta(entries));
           publishBroadcastInternal();
         });
   }

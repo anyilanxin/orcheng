@@ -92,7 +92,7 @@ public class SequenceFlowElementProcessor
     final ActivityInstanceRecord nextInstanceRecord = activityContext.copyBase();
     nextInstanceRecord.setParentActivityInstanceId(activityContext.getParentActivityInstanceId());
     nextInstanceRecord.setActivityInstanceId(
-        writer.nextResourceKey(activityContext.getProcessInstanceId()));
+        writer.nextShardKey(activityContext.getProcessInstanceId()));
     // 添加TAKEN事件
     final ActivityInstanceRecord newInstanceRecord = activityContext.copy();
     newInstanceRecord.setState(ActivityInstanceState.TAKEN);

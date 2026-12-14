@@ -29,7 +29,7 @@ import static org.mockito.Mockito.when;
 
 import com.anyilanxin.orcheng.broker.client.business.commandapi.CommandApiHandle;
 import com.anyilanxin.orcheng.broker.client.core.BrokerResponseWriter;
-import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionResources;
+import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionShards;
 import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
 import com.anyilanxin.orcheng.configuration.broker.rocksdb.RocksdbConfiguration;
 import com.anyilanxin.orcheng.actor.scheduling.PendingCommandRegistry;
@@ -154,11 +154,11 @@ class EngineProcessServicePendingCommandTest {
     when(logStream.newBatchReader()).thenReturn(mock(BatchEntryReader.class));
     when(logStream.newWriter()).thenReturn(mock(EventLogWriter.class));
     when(logStream.getFlowControl()).thenReturn(mock(LogFlowControl.class));
-    final var partitionResources = mock(RaftPartitionResources.class);
-    when(partitionResources.getPartitionId()).thenReturn(PartitionId.from("business-raft", 1));
+    final var partitionShards = mock(RaftPartitionShards.class);
+    when(partitionShards.getPartitionId()).thenReturn(PartitionId.from("business-raft", 1));
     final var repositoryFactory =
         new RocksdbBusinessRepositoryFactory(
-            db, partitionResources, null, new SimpleMeterRegistry());
+            db, partitionShards, null, new SimpleMeterRegistry());
     final var commandApiHandle = mock(CommandApiHandle.class);
     doReturn(mock(BrokerResponseWriter.class))
         .when(commandApiHandle)
@@ -170,7 +170,7 @@ class EngineProcessServicePendingCommandTest {
             logStream,
             repositoryFactory,
             commandApiHandle,
-            partitionResources,
+            partitionShards,
             mock(InterPartitionCommandSender.class),
             new SimpleMeterRegistry(),
             TimerClock.passthrough(InstantSource.system()),

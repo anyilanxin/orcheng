@@ -38,8 +38,8 @@ public enum AdminValueType {
 
   NODE_ORDINAL_META((short) 9),
   NODE_ORDINAL((short) 10),
-  PARTITION_RESOURCE_META((short) 11),
-  PARTITION_RESOURCE((short) 12),
+  PARTITION_SHARD_META((short) 11),
+  PARTITION_SHARD((short) 12),
   ;
 
   private final short value;

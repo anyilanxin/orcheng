@@ -266,7 +266,7 @@ export default function PartitionMatrixPage({ group, eyebrow, titleKey, descript
                       key={partition.id}
                       className={`node-partition-chip node-partition-chip--${partition.role.toLowerCase()} ${partition.health !== 'HEALTHY' ? 'node-partition-chip--unhealthy' : ''}`}
                       onClick={() => setSelected({ ...partition, broker })}
-                      title={`${partition.group}-${partition.id} · ${partition.role} · ${partition.health} · ${t('app.partitions.labelResourceId')} #${partition.sourceId}`}
+                      title={`${partition.group}-${partition.id} · ${partition.role} · ${partition.health} · ${t('app.partitions.labelShardId')} #${partition.shardId}`}
                     >
                       <b>{partition.id}</b>
                       <span>{partition.role.charAt(0) + partition.role.slice(1).toLowerCase()}</span>
@@ -300,9 +300,9 @@ export default function PartitionMatrixPage({ group, eyebrow, titleKey, descript
               { key: 'group', label: t('app.partitions.labelGroup'), children: selected.group, span: 2 },
               { key: 'id', label: t('app.partitions.labelPartitionId'), children: selected.id },
               { key: 'term', label: t('app.partitions.labelTerm'), children: <Tag color="blue">Term {selected.term}</Tag> },
-              { key: 'resource', label: t('app.partitions.labelResourceId'), children: selected.sourceId },
+              { key: 'resource', label: t('app.partitions.labelShardId'), children: selected.shardId },
               { key: 'nodeOrdinal', label: t('app.partitions.labelNodeOrdinal'), children: selected.broker.nodeSourceId },
-              { key: 'agents', label: t('app.partitions.labelAgents'), children: selected.agentSourceIds.length ? selected.agentSourceIds.map((id) => <Tag key={id}>#{id}</Tag>) : '—', span: 2 },
+              { key: 'agents', label: t('app.partitions.labelAgents'), children: selected.proxiedShardIds.length ? selected.proxiedShardIds.map((id) => <Tag key={id}>#{id}</Tag>) : '—', span: 2 },
             ]} />
             <div className="drawer-section-title"><strong>{t('app.partitions.copySection')}</strong><span>Term {selected.term}</span></div>
             <div className="replication-flow">

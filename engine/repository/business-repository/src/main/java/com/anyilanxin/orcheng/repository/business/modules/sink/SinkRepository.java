@@ -22,7 +22,7 @@ import com.anyilanxin.orcheng.kvstore.TransactionContext;
 import com.anyilanxin.orcheng.kvstore.types.StringType;
 import com.anyilanxin.orcheng.repository.business.BusinessRepositoryColumnFamilies;
 import com.anyilanxin.orcheng.repository.business.DataSplitRegister;
-import com.anyilanxin.orcheng.repository.business.RockResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.RockShardDataSplit;
 import com.anyilanxin.orcheng.repository.business.modules.sink.record.SinkStateEntry;
 import java.util.Optional;
 import java.util.function.BiConsumer;
@@ -36,7 +36,7 @@ import org.agrona.concurrent.UnsafeBuffer;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public class SinkRepository implements MutableSinkRepository, RockResourceDataSplit {
+public class SinkRepository implements MutableSinkRepository, RockShardDataSplit {
   private final StringType sinkIdDbKey;
   private final ColumnFamily<StringType, SinkStateEntry> sinkColumnFamily;
   private static final UnsafeBuffer METADATA_NOT_FOUND = new UnsafeBuffer();
@@ -84,7 +84,7 @@ public class SinkRepository implements MutableSinkRepository, RockResourceDataSp
   }
 
   @Override
-  public void splitLocalFamilyData(final int resourceId, final DataVisitor visitor) {}
+  public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {}
 
   @Override
   public long getMetadataVersion(final String sinkId) {

@@ -16,7 +16,7 @@
  */
 package com.anyilanxin.orcheng.repository.business;
 
-import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionResources;
+import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionShards;
 import com.anyilanxin.orcheng.kvstore.KvStore;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.BeanFactory;
@@ -29,23 +29,23 @@ import org.springframework.beans.factory.BeanFactory;
  */
 public final class RocksdbBusinessRepositoryFactory implements BusinessRepositoryFactory {
   private final KvStore<BusinessRepositoryColumnFamilies> db;
-  private final RaftPartitionResources partitionResources;
+  private final RaftPartitionShards partitionShards;
   private final BeanFactory beanFactory;
   private final MeterRegistry meterRegistry;
 
   public RocksdbBusinessRepositoryFactory(
       final KvStore<BusinessRepositoryColumnFamilies> db,
-      final RaftPartitionResources partitionResources,
+      final RaftPartitionShards partitionShards,
       final BeanFactory beanFactory,
       final MeterRegistry meterRegistry) {
     this.db = db;
-    this.partitionResources = partitionResources;
+    this.partitionShards = partitionShards;
     this.beanFactory = beanFactory;
     this.meterRegistry = meterRegistry;
   }
 
   @Override
   public BusinessRepository create() {
-    return new RocksdbBusinessRepository(partitionResources, db, beanFactory, meterRegistry);
+    return new RocksdbBusinessRepository(partitionShards, db, beanFactory, meterRegistry);
   }
 }

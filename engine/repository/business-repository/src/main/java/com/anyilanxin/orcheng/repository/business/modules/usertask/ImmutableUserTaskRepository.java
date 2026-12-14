@@ -17,7 +17,7 @@
 package com.anyilanxin.orcheng.repository.business.modules.usertask;
 
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.usertask.UserTaskRecord;
-import com.anyilanxin.orcheng.repository.business.ResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.ShardDataSplit;
 import java.util.List;
 import java.util.function.BiFunction;
 
@@ -27,7 +27,7 @@ import java.util.function.BiFunction;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public interface ImmutableUserTaskRepository extends ResourceDataSplit {
+public interface ImmutableUserTaskRepository extends ShardDataSplit {
 
   UserTaskRecord getRecord(final long taskId);
 

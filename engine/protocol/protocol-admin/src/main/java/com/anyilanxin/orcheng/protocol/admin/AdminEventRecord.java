@@ -65,7 +65,7 @@ public interface AdminEventRecord<T extends RecordValue> extends JsonSerializabl
   /**
    * @return 记录发布到的分区 ID
    */
-  int getResourceId();
+  int getShardId();
 
   String getRejectionType();
 

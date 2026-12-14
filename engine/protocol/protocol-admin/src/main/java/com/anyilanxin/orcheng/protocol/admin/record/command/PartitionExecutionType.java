@@ -21,26 +21,26 @@ package com.anyilanxin.orcheng.protocol.admin.record.command;
 public enum PartitionExecutionType {
   /** 引导分区 */
   BOOTSTRAP(0),
-  /** 引导分区资源数据转移 */
-  BOOTSTRAP_SOURCE_DATA_TRANSFER(1),
-  /** 引导分区资源标识转移 */
-  BOOTSTRAP_SOURCE_TRANSFER(2),
+  /** 引导分区分片数据转移 */
+  BOOTSTRAP_SHARD_DATA_TRANSFER(1),
+  /** 引导分区分片标识转移 */
+  BOOTSTRAP_SHARD_TRANSFER(2),
   /** 加入分区 */
   JOIN(3),
   /** 离开分区 */
   LEAVE(4),
-  /** 离开分区资源数据转移 */
-  LEAVE_SOURCE_DATA_TRANSFER(5),
-  /** 离开分区资源标识转移 */
-  LEAVE_SOURCE_TRANSFER(6),
+  /** 离开分区分片数据转移 */
+  LEAVE_SHARD_DATA_TRANSFER(5),
+  /** 离开分区分片标识转移 */
+  LEAVE_SHARD_TRANSFER(6),
   /** 停止分区（分区最后一个成员本地停止并销毁分区，不走 leave 协议） */
   STOP(7),
   /** 修改分区配置 */
   CONFIG_CHANGE(8),
-  /** 分区资源数据转移 */
-  SOURCE_DATA_TRANSFER(9),
-  /** 分区资源标识转移 */
-  SOURCE_TRANSFER(10),
+  /** 分区分片数据转移 */
+  SHARD_DATA_TRANSFER(9),
+  /** 分区分片标识转移 */
+  SHARD_TRANSFER(10),
   /** 临时冻结分区（数据手术前置：关写入入口、停内部触发、两段位点排水，见 cluster-dispatch-design 03 号文档） */
   FREEZE(11),
   /** 解冻分区（数据手术收尾：重扫补触发、开写入入口、清除不可用通告） */

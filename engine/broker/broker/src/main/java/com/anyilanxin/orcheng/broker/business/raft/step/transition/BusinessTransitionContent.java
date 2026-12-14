@@ -25,7 +25,7 @@ import com.anyilanxin.orcheng.broker.business.raft.step.transition.apipartition.
 import com.anyilanxin.orcheng.broker.business.raft.step.transition.logstorage.BusinessRaftEventStore;
 import com.anyilanxin.orcheng.broker.commandapi.CommandApiServiceImpl;
 import com.anyilanxin.orcheng.broker.jobstream.JobStreamDispatcher;
-import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionResources;
+import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionShards;
 import com.anyilanxin.orcheng.cluster.business.step.transition.TransitionContent;
 import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
 import com.anyilanxin.orcheng.cluster.cluster.messaging.ClusterCommunicationService;
@@ -68,7 +68,7 @@ public class BusinessTransitionContent implements TransitionContent {
   private final ClusterCommunicationService communicationService;
   private final ClusterTopologyService topologyService;
   private final PartitionMessagingService partitionCommunicationService;
-  private final RaftPartitionResources partitionResources;
+  private final RaftPartitionShards partitionShards;
 
   // 分区级有状态组件（transition 过程中构建/关闭，引擎与分区命令服务持有）
   private InterPartitionCommandSenderService partitionCommandSender;
@@ -86,7 +86,7 @@ public class BusinessTransitionContent implements TransitionContent {
   private SinkService sinkService;
 
   public BusinessTransitionContent(
-      final RaftPartitionResources partitionResources,
+      final RaftPartitionShards partitionShards,
       final PartitionMessagingService partitionCommunicationService,
       final BusinessRaftSnapshotProvider snapshotProvider,
       final MeterRegistry meterRegistry,
@@ -101,7 +101,7 @@ public class BusinessTransitionContent implements TransitionContent {
       final CommandApiServiceImpl commandApiService,
       final ClusterCommunicationService communicationService,
       final ClusterTopologyService topologyService) {
-    this.partitionResources = partitionResources;
+    this.partitionShards = partitionShards;
     this.partitionCommunicationService = partitionCommunicationService;
     this.clock = clock;
     this.sinksConfig = sinksConfig;
@@ -271,8 +271,8 @@ public class BusinessTransitionContent implements TransitionContent {
     return sinkService;
   }
 
-  public RaftPartitionResources getRaftPartitionResources() {
-    return partitionResources;
+  public RaftPartitionShards getRaftPartitionShards() {
+    return partitionShards;
   }
 
   public void setSinkService(final SinkService sinkService) {

@@ -21,7 +21,7 @@ import java.util.Map;
  * @since 2026.9.0
  */
 public interface ResourceDefinitionValue extends TenantOwned, RecordValue {
-  /** 资源 id */
+  /** 分片 id */
   long getResourceDefinitionId();
 
   /** 资源名称 */

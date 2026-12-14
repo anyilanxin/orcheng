@@ -16,7 +16,7 @@
  */
 package com.anyilanxin.orcheng.repository.business.modules.message;
 
-import static com.anyilanxin.orcheng.protocol.common.ClusterCommonConstant.BUSINESS_RAFT_GLOBAL_SOURCE;
+import static com.anyilanxin.orcheng.protocol.common.ClusterCommonConstant.BUSINESS_RAFT_GLOBAL_SHARD;
 
 import com.anyilanxin.orcheng.kvstore.ColumnFamily;
 import com.anyilanxin.orcheng.kvstore.KvStore;
@@ -28,7 +28,7 @@ import com.anyilanxin.orcheng.protocol.business.record.command.message.MessageSu
 import com.anyilanxin.orcheng.protocol.common.Protocol;
 import com.anyilanxin.orcheng.repository.business.BusinessRepositoryColumnFamilies;
 import com.anyilanxin.orcheng.repository.business.DataSplitRegister;
-import com.anyilanxin.orcheng.repository.business.RockResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.RockShardDataSplit;
 import com.anyilanxin.orcheng.repository.business.modules.message.record.MessageDistributeCorrelateEntity;
 import com.anyilanxin.orcheng.repository.business.modules.message.record.MessageSubscriptionEntity;
 import java.util.Optional;
@@ -40,8 +40,7 @@ import org.agrona.collections.MutableReference;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public class MessageEventRepository
-    implements MutableMessageEventRepository, RockResourceDataSplit {
+public class MessageEventRepository implements MutableMessageEventRepository, RockShardDataSplit {
   private final LongType messageSubscriptionIdDbKey;
   private final MessageSubscriptionEntity entityDbValue;
   private final ColumnFamily<LongType, MessageSubscriptionEntity> messageSubscriptionColumnFamily;
@@ -215,7 +214,7 @@ public class MessageEventRepository
   public void delete(final long key) {
     messageSubscriptionIdDbKey.wrapLong(key);
     entityDbValue.reset();
-    if (Protocol.decodeResourceId(key) == BUSINESS_RAFT_GLOBAL_SOURCE) {
+    if (Protocol.decodeShardId(key) == BUSINESS_RAFT_GLOBAL_SHARD) {
       if (startEventSessageSubscriptionColumnFamily.get(messageSubscriptionIdDbKey) != null) {
         processDefinitionKeyDbKey.wrapString(entityDbValue.getProcessDefinitionKey());
         startEventSessageSubscriptionColumnFamily.delete(messageSubscriptionIdDbKey);
@@ -261,11 +260,11 @@ public class MessageEventRepository
   }
 
   @Override
-  public void splitLocalFamilyData(final int resourceId, final DataVisitor visitor) {
+  public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
     // activity 订阅: 主行 + save() 写入的两个关联索引
     messageSubscriptionColumnFamily.forEach(
         (_, _) -> {
-          if (check(messageSubscriptionIdDbKey.getValue(), resourceId)) {
+          if (check(messageSubscriptionIdDbKey.getValue(), shardId)) {
             visitor.visit(
                 writeKey(
                     messageSubscriptionIdDbKey,
@@ -295,7 +294,7 @@ public class MessageEventRepository
     // 分布式关联(saveCorrelate): 主键即资源可判定 id, 直接迭代
     messagedistributeCorrelateColumnFamily.forEach(
         (_, _) -> {
-          if (check(distributeMessageSubscriptionIdDbKey.getValue(), resourceId)) {
+          if (check(distributeMessageSubscriptionIdDbKey.getValue(), shardId)) {
             visitor.visit(
                 writeKey(
                     distributeMessageSubscriptionIdDbKey,
@@ -314,7 +313,7 @@ public class MessageEventRepository
   public Optional<MessageSubscriptionRecord> query(final long key) {
     messageSubscriptionIdDbKey.wrapLong(key);
     entityDbValue.reset();
-    if (Protocol.decodeResourceId(key) == BUSINESS_RAFT_GLOBAL_SOURCE) {
+    if (Protocol.decodeShardId(key) == BUSINESS_RAFT_GLOBAL_SHARD) {
       return Optional.ofNullable(
               startEventSessageSubscriptionColumnFamily.get(messageSubscriptionIdDbKey))
           .map(v -> v.unwrap(recordBuffer));

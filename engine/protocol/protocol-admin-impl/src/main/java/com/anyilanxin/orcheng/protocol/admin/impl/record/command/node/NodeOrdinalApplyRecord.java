@@ -37,7 +37,7 @@ import org.agrona.DirectBuffer;
 public class NodeOrdinalApplyRecord extends UnifiedRecordValue<NodeOrdinalApplyRecord>
     implements NodeOrdinalApplyRecordValue {
   private final StringProperty memberIdProp = new StringProperty(1, "MEMBER_ID");
-  private final IntegerProperty nodeOrdinalProp = new IntegerProperty(2, "SOURCE_ID", -1);
+  private final IntegerProperty nodeOrdinalProp = new IntegerProperty(2, "NODE_ORDINAL", -1);
 
   public NodeOrdinalApplyRecord() {
     super(2);

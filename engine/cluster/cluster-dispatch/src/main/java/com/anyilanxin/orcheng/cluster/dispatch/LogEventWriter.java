@@ -18,7 +18,7 @@ package com.anyilanxin.orcheng.cluster.dispatch;
 
 import com.anyilanxin.orcheng.actor.scheduling.SchedulerCheckerAware;
 import com.anyilanxin.orcheng.actor.scheduling.TimerClock;
-import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionResources;
+import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionShards;
 import com.anyilanxin.orcheng.cluster.cluster.ClusterMembershipService;
 import com.anyilanxin.orcheng.cluster.config.ClusterMetaStore;
 import com.anyilanxin.orcheng.cluster.config.topology.cluster.ClusterTopologyService;
@@ -60,7 +60,7 @@ public class LogEventWriter {
   public static final VersionInfo BROKER_VERSION = VersionInfo.parse(VersionUtil.getVersion());
   private final AdminRepository repository;
   private final ProcessingCollectSupplier collectSupplier;
-  private final RaftPartitionResources partitionResources;
+  private final RaftPartitionShards partitionShards;
   private final ImmutableKeyRepository repositoryKey;
   private final MeterRegistry meterRegistry;
   private final RecordValueMapper valueMapper = DefaultRecordValueMapper.getInstance();
@@ -80,7 +80,7 @@ public class LogEventWriter {
       final TimerClock clock,
       final AdminRepository repository,
       final ProcessingCollectSupplier collectSupplier,
-      final RaftPartitionResources partitionResources,
+      final RaftPartitionShards partitionShards,
       final MeterRegistry meterRegistry,
       final ClusterMetaStore clusterMetaStore,
       final ClusterMembershipService membershipService,
@@ -99,7 +99,7 @@ public class LogEventWriter {
     this.repositoryFactory = repositoryFactory;
     this.clock = clock;
     this.collectSupplier = collectSupplier;
-    this.partitionResources = partitionResources;
+    this.partitionShards = partitionShards;
 
     initCheckerAware(repositoryFactory);
     repositoryKey = repository.keyRepository();

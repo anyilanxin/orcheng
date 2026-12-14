@@ -60,7 +60,7 @@ public interface ProcessDefinitionRecordValue extends TenantOwned, RecordValue {
   /** 部署id */
   long getDeploymentId();
 
-  /** 资源 id */
+  /** 分片 id */
   long getResourceDefinitionId();
 
   /** 资源名称 */

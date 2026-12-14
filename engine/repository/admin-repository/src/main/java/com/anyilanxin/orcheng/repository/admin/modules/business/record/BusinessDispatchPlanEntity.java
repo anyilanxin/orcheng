@@ -60,8 +60,8 @@ public class BusinessDispatchPlanEntity extends UnpackedObject implements StoreV
       new IntegerProperty(11, "OLD_REPLICATION_FACTOR", 0);
   private final ArrayProperty<PartitionInfoMetaRecord> oldMetaProp =
       new ArrayProperty<>(12, "OLD_META", PartitionInfoMetaRecord::new);
-  private final ArrayProperty<IntegerValue> transferResourceIdProp =
-      new ArrayProperty<>(13, "TRANSFER_SOURCE_ID", IntegerValue::new);
+  private final ArrayProperty<IntegerValue> transferShardIdProp =
+      new ArrayProperty<>(13, "TRANSFER_SHARD_ID", IntegerValue::new);
 
   public BusinessDispatchPlanEntity() {
     super(12);
@@ -77,7 +77,7 @@ public class BusinessDispatchPlanEntity extends UnpackedObject implements StoreV
       .declareProperty(oldPartitionsCountProp)
       .declareProperty(oldReplicationFactorProp)
       .declareProperty(oldMetaProp)
-      .declareProperty(transferResourceIdProp);
+      .declareProperty(transferShardIdProp);
     // formatting:on
   }
 
@@ -92,7 +92,7 @@ public class BusinessDispatchPlanEntity extends UnpackedObject implements StoreV
         .setExpectReplicationFactor(record.getExpectReplicationFactor())
         .setOldPartitionsCount(record.getOldPartitionsCount())
         .setOldReplicationFactor(record.getOldReplicationFactor())
-        .setTransferResourceId(record.getTransferResourceId());
+        .setTransferShardId(record.getTransferShardId());
     for (final PartitionInfoMetaRecord meta : record.meta()) {
       final UnsafeBuffer buffer = new UnsafeBuffer(new byte[meta.getLength()]);
       meta.write(buffer, 0);
@@ -119,7 +119,7 @@ public class BusinessDispatchPlanEntity extends UnpackedObject implements StoreV
         .setOldReplicationFactor(getOldReplicationFactor())
         .setMeta(getMeta())
         .setOldMeta(getOldMeta())
-        .setTransferResourceId(getTransferResourceId());
+        .setTransferShardId(getTransferShardId());
     return record;
   }
 
@@ -231,19 +231,19 @@ public class BusinessDispatchPlanEntity extends UnpackedObject implements StoreV
     return list;
   }
 
-  /** 计划中转移的资源标识符列表 */
-  public List<Integer> getTransferResourceId() {
-    final List<Integer> list = new ArrayList<>(transferResourceIdProp.size());
-    for (final IntegerValue resourceId : transferResourceIdProp) {
-      list.add(resourceId.getValue());
+  /** 计划中转移的分片标识符列表 */
+  public List<Integer> getTransferShardId() {
+    final List<Integer> list = new ArrayList<>(transferShardIdProp.size());
+    for (final IntegerValue shardId : transferShardIdProp) {
+      list.add(shardId.getValue());
     }
     return list;
   }
 
-  public BusinessDispatchPlanEntity setTransferResourceId(final List<Integer> transferResourceIds) {
-    if (transferResourceIds != null) {
-      for (final Integer resourceId : transferResourceIds) {
-        transferResourceIdProp.add().setValue(resourceId);
+  public BusinessDispatchPlanEntity setTransferShardId(final List<Integer> transferShardIds) {
+    if (transferShardIds != null) {
+      for (final Integer shardId : transferShardIds) {
+        transferShardIdProp.add().setValue(shardId);
       }
     }
     return this;

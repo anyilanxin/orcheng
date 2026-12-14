@@ -41,12 +41,12 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.Partitio
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionLeaveRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionResumeRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionStopRecord;
-import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionBootstrapResourceDataTransferRecord;
-import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionBootstrapResourceTransferRecord;
-import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionLeaveResourceDataTransferRecord;
-import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionLeaveResourceTransferRecord;
-import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionResourceDataTransferRecord;
-import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionResourceTransferRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionBootstrapShardDataTransferRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionBootstrapShardTransferRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionLeaveShardDataTransferRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionLeaveShardTransferRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionShardDataTransferRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionShardTransferRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.commandapi.admin.query.AdminDispatchQueryResponseRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.commandapi.business.dispatch.BusinessChangeResponseRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.commandapi.business.query.BusinessDispatchQueryResponseRecord;
@@ -77,7 +77,7 @@ import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
 
 /**
- * 控制台数据聚合服务：拓扑/分区（含 resourceId 实时视图）/job 流/网关/调度查询读本进程运行时视图与既有管理面查询链路； 调度操作（重新负载/改副本/改分区）走既有
+ * 控制台数据聚合服务：拓扑/分区（含 shardId 实时视图）/job 流/网关/调度查询读本进程运行时视图与既有管理面查询链路； 调度操作（重新负载/改副本/改分区）走既有
  * BusinessDispatchClient 管理面链路。
  *
  * @author zxuanhong
@@ -264,10 +264,8 @@ public class WebappConsoleService {
         info.getRole().name(),
         reachable ? info.getHealth().name() : "UNHEALTHY",
         info.getTerm(),
-        info.getResourceId(),
-        info.getProxiedResourceIds() == null
-            ? List.of()
-            : List.copyOf(info.getProxiedResourceIds()));
+        info.getShardId(),
+        info.getProxiedShardIds() == null ? List.of() : List.copyOf(info.getProxiedShardIds()));
   }
 
   /** 集群事件流（membership 增删/可达性变化），SSE 推送用 */
@@ -342,7 +340,7 @@ public class WebappConsoleService {
         frozen);
   }
 
-  /** 拓扑矩阵：broker 维度 + 分区维度（含 raft 成员、leader、resourceId） */
+  /** 拓扑矩阵：broker 维度 + 分区维度（含 raft 成员、leader、shardId） */
   public TopologyVo topology() {
     final Map<String, List<BrokerPartitionRef>> brokers = new TreeMap<>();
     for (final var entry : topologyService.getMemberPartitions().entrySet()) {
@@ -371,7 +369,7 @@ public class WebappConsoleService {
         partitions);
   }
 
-  /** 分区详情：raft 成员/leader/业务地址/resourceId/proxiedResourceIds/冻结态/任期 */
+  /** 分区详情：raft 成员/leader/业务地址/shardId/proxiedShardIds/冻结态/任期 */
   public PartitionVo partition(final String group, final int id) {
     return partitionDetail(PartitionId.from(group, id));
   }
@@ -533,10 +531,10 @@ public class WebappConsoleService {
                         info.getRole().name(),
                         info.getHealth().name(),
                         info.getTerm(),
-                        info.getResourceId(),
-                        info.getProxiedResourceIds() == null
+                        info.getShardId(),
+                        info.getProxiedShardIds() == null
                             ? List.of()
-                            : List.copyOf(info.getProxiedResourceIds())))
+                            : List.copyOf(info.getProxiedShardIds())))
             .sorted(Comparator.comparing(PartitionMemberVo::memberId))
             .toList();
     final var leader = topologyService.getPartitionLeader(id);
@@ -546,7 +544,7 @@ public class WebappConsoleService {
         id.id(),
         leader == null ? null : leader.id(),
         members,
-        topologyService.getPartitionResourceId(id),
+        topologyService.getPartitionShardId(id),
         topologyService.getActivityPartitionIds().contains(id.id()),
         topologyService.isPartitionFrozen(id),
         address == null ? null : address.toString());
@@ -584,8 +582,8 @@ public class WebappConsoleService {
       String role,
       String health,
       long term,
-      @JsonProperty("sourceId") int resourceId,
-      @JsonProperty("agentSourceIds") List<Integer> proxiedResourceIds) {}
+      @JsonProperty("shardId") int shardId,
+      @JsonProperty("proxiedShardIds") List<Integer> proxiedShardIds) {}
 
   /** 前端 Worker 页快照：网关与其订阅镜像 */
   public record JobWorkerSnapshotVo(
@@ -641,19 +639,19 @@ public class WebappConsoleService {
       int partitionId,
       String leader,
       List<PartitionMemberVo> members,
-      @JsonProperty("sourceId") int resourceId,
+      @JsonProperty("shardId") int shardId,
       boolean active,
       boolean frozen,
       String businessAddress) {}
 
-  /** 分区 raft 成员明细（含成员侧 resourceId/proxiedResourceIds 视角） */
+  /** 分区 raft 成员明细（含成员侧 shardId/proxiedShardIds 视角） */
   public record PartitionMemberVo(
       String memberId,
       String role,
       String health,
       long term,
-      @JsonProperty("sourceId") int resourceId,
-      @JsonProperty("agentSourceIds") List<Integer> proxiedResourceIds) {}
+      @JsonProperty("shardId") int shardId,
+      @JsonProperty("proxiedShardIds") List<Integer> proxiedShardIds) {}
 
   /** 网关接入信息 */
   public record GatewayVo(
@@ -766,7 +764,7 @@ public class WebappConsoleService {
       List<DispatchExecutionVo> executionPlan,
       List<PartitionInfoMetaVo> meta,
       List<PartitionInfoMetaVo> oldMeta,
-      @JsonProperty("transferSourceId") List<Integer> transferResourceId) {
+      @JsonProperty("transferSourceId") List<Integer> transferShardId) {
     static DispatchPlanVo of(final BusinessDispatchPlanRecord record) {
       return new DispatchPlanVo(
           record.getDispatchPlanId(),
@@ -781,7 +779,7 @@ public class WebappConsoleService {
           record.executionPlan().stream().map(DispatchExecutionVo::of).toList(),
           record.meta().stream().map(PartitionInfoMetaVo::of).toList(),
           record.getOldMeta().stream().map(PartitionInfoMetaVo::of).toList(),
-          record.getTransferResourceId());
+          record.getTransferShardId());
     }
   }
 
@@ -863,7 +861,7 @@ public class WebappConsoleService {
   }
 
   /**
-   * 执行负载携带的分区号：引导/加入负载取自其分区拓扑，其余类型为记录自身的分区 id 字段（资源标识转移类为资源落点分区）。 执行明细簿记本身不带分区身份，分区号只存在于 PLAN_DATA
+   * 执行负载携带的分区号：引导/加入负载取自其分区拓扑，其余类型为记录自身的分区 id 字段（分片标识转移类为资源落点分区）。 执行明细簿记本身不带分区身份，分区号只存在于 PLAN_DATA
    * 负载内。
    */
   private static int executionPartitionId(
@@ -877,16 +875,16 @@ public class WebappConsoleService {
       case PartitionConfigChangeRecord configChange -> configChange.getPartitionId();
       case PartitionFreezeRecord freeze -> freeze.getPartitionId();
       case PartitionResumeRecord resume -> resume.getPartitionId();
-      case PartitionLeaveResourceDataTransferRecord leaveDataTransfer ->
+      case PartitionLeaveShardDataTransferRecord leaveDataTransfer ->
           leaveDataTransfer.getPartitionId();
-      case PartitionLeaveResourceTransferRecord leaveTransfer -> leaveTransfer.getPartitionId();
-      case PartitionBootstrapResourceDataTransferRecord bootstrapDataTransfer ->
+      case PartitionLeaveShardTransferRecord leaveTransfer -> leaveTransfer.getPartitionId();
+      case PartitionBootstrapShardDataTransferRecord bootstrapDataTransfer ->
           bootstrapDataTransfer.getPartitionId();
-      case PartitionBootstrapResourceTransferRecord bootstrapTransfer ->
+      case PartitionBootstrapShardTransferRecord bootstrapTransfer ->
           bootstrapTransfer.getPartitionId();
-      case PartitionResourceDataTransferRecord resourceDataTransfer ->
+      case PartitionShardDataTransferRecord resourceDataTransfer ->
           resourceDataTransfer.getPartitionId();
-      case PartitionResourceTransferRecord resourceTransfer -> resourceTransfer.getPartitionId();
+      case PartitionShardTransferRecord resourceTransfer -> resourceTransfer.getPartitionId();
       default -> throw new IllegalStateException("unsupported plan payload: " + payload.getClass());
     };
   }

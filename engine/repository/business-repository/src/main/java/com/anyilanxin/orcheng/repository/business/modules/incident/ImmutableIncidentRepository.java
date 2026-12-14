@@ -17,7 +17,7 @@
 package com.anyilanxin.orcheng.repository.business.modules.incident;
 
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.incodent.IncidentRecord;
-import com.anyilanxin.orcheng.repository.business.ResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.ShardDataSplit;
 
 /**
  * 事件域只读仓储接口。
@@ -25,7 +25,7 @@ import com.anyilanxin.orcheng.repository.business.ResourceDataSplit;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public interface ImmutableIncidentRepository extends ResourceDataSplit {
+public interface ImmutableIncidentRepository extends ShardDataSplit {
 
   IncidentRecord getRecord(final long key);
 

@@ -25,7 +25,7 @@ import com.anyilanxin.orcheng.kvstore.types.NilType;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.historycleanup.HistoryCleanupRecord;
 import com.anyilanxin.orcheng.repository.business.BusinessRepositoryColumnFamilies;
 import com.anyilanxin.orcheng.repository.business.DataSplitRegister;
-import com.anyilanxin.orcheng.repository.business.RockResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.RockShardDataSplit;
 import com.anyilanxin.orcheng.repository.business.modules.historycleanup.record.HistoryCleanupEntity;
 import java.util.Optional;
 import org.agrona.collections.MutableBoolean;
@@ -37,7 +37,7 @@ import org.agrona.collections.MutableBoolean;
  * @since 2026.9.0
  */
 public class HistoryCleanupRepository
-    implements MutableHistoryCleanupRepository, RockResourceDataSplit {
+    implements MutableHistoryCleanupRepository, RockShardDataSplit {
   private final LongType historyCleanupIdDbKey;
   private final HistoryCleanupEntity entityDbValue;
   private final ColumnFamily<LongType, HistoryCleanupEntity> historyCleanupColumnFamily;
@@ -76,10 +76,10 @@ public class HistoryCleanupRepository
   }
 
   @Override
-  public void splitLocalFamilyData(final int resourceId, final DataVisitor visitor) {
+  public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
     historyCleanupColumnFamily.forEach(
         (_, _) -> {
-          if (check(historyCleanupIdDbKey.getValue(), resourceId)) {
+          if (check(historyCleanupIdDbKey.getValue(), shardId)) {
             visitor.visit(
                 writeKey(historyCleanupIdDbKey, BusinessRepositoryColumnFamilies.HISTORY_CLEANUP),
                 writeValue(entityDbValue));

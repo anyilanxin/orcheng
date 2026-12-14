@@ -23,7 +23,7 @@ import com.anyilanxin.orcheng.kvstore.types.IntType;
 import com.anyilanxin.orcheng.protocol.common.Protocol;
 import com.anyilanxin.orcheng.repository.business.BusinessRepositoryColumnFamilies;
 import com.anyilanxin.orcheng.repository.business.DataSplitRegister;
-import com.anyilanxin.orcheng.repository.business.RockResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.RockShardDataSplit;
 import com.anyilanxin.orcheng.repository.business.modules.key.record.NextValue;
 
 /**
@@ -33,7 +33,7 @@ import com.anyilanxin.orcheng.repository.business.modules.key.record.NextValue;
  * @since 2026.9.0
  */
 public final class KeyGeneratorRepository
-    implements MutableKeyGeneratorRepository, RockResourceDataSplit {
+    implements MutableKeyGeneratorRepository, RockShardDataSplit {
   private static final long INITIAL_VALUE = 0;
   private final ColumnFamily<IntType, NextValue> nextValueColumnFamily;
   private final IntType nextValueDbKey;
@@ -51,9 +51,9 @@ public final class KeyGeneratorRepository
   }
 
   @Override
-  public long nextKey(final int resourceId) {
-    nextValueDbKey.wrapInt(resourceId);
-    final long previousKey = getCurrentValue(resourceId);
+  public long nextKey(final int shardId) {
+    nextValueDbKey.wrapInt(shardId);
+    final long previousKey = getCurrentValue(shardId);
     final long nextKey = previousKey + 1;
     nextValue.set(nextKey);
     nextValueColumnFamily.put(nextValueDbKey, nextValue);
@@ -61,11 +61,11 @@ public final class KeyGeneratorRepository
   }
 
   @Override
-  public void splitLocalFamilyData(final int resourceId, final DataVisitor visitor) {
-    // key 即资源 id 的直映射列族: nextKey()/setKeyIfHigher() 写入
+  public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
+    // key 即分片 id 的直映射列族: nextKey()/setKeyIfHigher() 写入
     nextValueColumnFamily.forEach(
         (_, _) -> {
-          if (nextValueDbKey.getValue() == resourceId) {
+          if (nextValueDbKey.getValue() == shardId) {
             visitor.visit(
                 writeKey(nextValueDbKey, BusinessRepositoryColumnFamilies.KEY),
                 writeValue(nextValue));
@@ -73,9 +73,9 @@ public final class KeyGeneratorRepository
         });
   }
 
-  private long getCurrentValue(final int resourceId) {
+  private long getCurrentValue(final int shardId) {
     final NextValue readValue = nextValueColumnFamily.get(nextValueDbKey);
-    long currentValue = Protocol.encodeResourceId(resourceId, INITIAL_VALUE);
+    long currentValue = Protocol.encodeShardId(shardId, INITIAL_VALUE);
     if (readValue != null) {
       currentValue = readValue.get();
     }
@@ -84,14 +84,14 @@ public final class KeyGeneratorRepository
 
   @Override
   public void setKeyIfHigher(final long key) {
-    final int resourceId = Protocol.decodeResourceId(key);
-    nextValueDbKey.wrapInt(resourceId);
-    final var currentKey = getCurrentValue(resourceId);
+    final int shardId = Protocol.decodeShardId(key);
+    nextValueDbKey.wrapInt(shardId);
+    final var currentKey = getCurrentValue(shardId);
     if (key > currentKey) {
-      nextValueDbKey.wrapInt(resourceId);
+      nextValueDbKey.wrapInt(shardId);
       nextValue.set(currentKey);
       nextValueColumnFamily.put(nextValueDbKey, nextValue);
-      nextValueDbKey.wrapInt(resourceId);
+      nextValueDbKey.wrapInt(shardId);
       nextValue.set(key);
       nextValueColumnFamily.put(nextValueDbKey, nextValue);
     }

@@ -18,7 +18,7 @@ package com.anyilanxin.orcheng.repository.business.modules.deployment.bpmnresour
 
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.DeploymentRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.ProcessDefinitionRecord;
-import com.anyilanxin.orcheng.repository.business.ResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.ShardDataSplit;
 import com.anyilanxin.orcheng.repository.business.modules.deployment.bpmnresource.record.ProcessDefinitionRuntime;
 import java.util.function.BiFunction;
 
@@ -28,7 +28,7 @@ import java.util.function.BiFunction;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public interface ImmutableBpmnResourceRepository extends ResourceDataSplit {
+public interface ImmutableBpmnResourceRepository extends ShardDataSplit {
   ProcessDefinitionRecord get(final long key);
 
   void get(final long key, DeploymentRecord record);

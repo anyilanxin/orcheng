@@ -27,7 +27,7 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.Busine
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.delayed.DelayedRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.node.NodeOrdinalMetaRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.node.NodeOrdinalRecord;
-import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionResourceRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionShardRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.command.DispatchExecutionState;
 import com.anyilanxin.orcheng.protocol.admin.record.command.DispatchPlanState;
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionType;
@@ -35,7 +35,7 @@ import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDis
 import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDispatchPlanLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDispatchType;
 import com.anyilanxin.orcheng.protocol.admin.record.command.delayed.DelayedType;
-import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionResources;
+import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionShards;
 import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
 import com.anyilanxin.orcheng.structpack.util.BufferUtil;
 import org.agrona.collections.IntHashSet;
@@ -56,19 +56,19 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class RocksdbAdminRepositoryTest {
 
-  /** 测试用单分区资源视图：resourceId=1、代理资源集合 {1} */
-  private static RaftPartitionResources raftResources() {
-    return new RaftPartitionResources() {
+  /** 测试用单分区分片视图：shardId=1、代理分片集合 {1} */
+  private static RaftPartitionShards raftResources() {
+    return new RaftPartitionShards() {
       @Override
-      public int getResourceId() {
+      public int getShardId() {
         return 1;
       }
 
       @Override
-      public IntHashSet getProxiedResourceIds() {
-        final var resourceIds = new IntHashSet();
-        resourceIds.add(1);
-        return resourceIds;
+      public IntHashSet getProxiedShardIds() {
+        final var shardIds = new IntHashSet();
+        shardIds.add(1);
+        return shardIds;
       }
 
       @Override
@@ -274,7 +274,7 @@ class RocksdbAdminRepositoryTest {
     assertThat(repository.keyRepository()).isNotNull();
     assertThat(repository.positionRepository()).isNotNull();
     assertThat(repository.nodeOrdinalRepository()).isNotNull();
-    assertThat(repository.partitionResourceRepository()).isNotNull();
+    assertThat(repository.partitionShardRepository()).isNotNull();
   }
 
   @Test
@@ -301,29 +301,29 @@ class RocksdbAdminRepositoryTest {
 
   @Test
   void shouldListPartitionResources() {
-    final var partitionResource = repository.partitionResourceRepository();
-    assertThat(partitionResource.getPartitionResources()).isEmpty();
+    final var partitionShard = repository.partitionShardRepository();
+    assertThat(partitionShard.getPartitionShards()).isEmpty();
 
-    // 通过 applier 通道写入一条分区资源记录（APPLIED 生命周期，value=2）
+    // 通过 applier 通道写入一条分区分片记录（APPLIED 生命周期，value=2）
     final var record =
-        new PartitionResourceRecord()
+        new PartitionShardRecord()
             .setPartitionGroup("test-group")
             .setPartitionId(1)
-            .setResourceId(7);
+            .setShardId(7);
     repository
         .getAppliers()
         .applyState(
             1L,
-            com.anyilanxin.orcheng.protocol.admin.AdminValueType.PARTITION_RESOURCE,
+            com.anyilanxin.orcheng.protocol.admin.AdminValueType.PARTITION_SHARD,
             com.anyilanxin.orcheng.protocol.admin.AdminValueLifeCycle.fromProtocolValue(
-                com.anyilanxin.orcheng.protocol.admin.AdminValueType.PARTITION_RESOURCE, (short) 2),
+                com.anyilanxin.orcheng.protocol.admin.AdminValueType.PARTITION_SHARD, (short) 2),
             record);
 
-    final List<PartitionResourceRecord> resources = partitionResource.getPartitionResources();
-    assertThat(resources).hasSize(1);
-    assertThat(resources.get(0).getPartitionGroup()).isEqualTo("test-group");
-    assertThat(resources.get(0).getPartitionId()).isEqualTo(1);
-    assertThat(partitionResource.getPartitionResource("test-group", 1)).isNotNull();
+    final List<PartitionShardRecord> shards = partitionShard.getPartitionShards();
+    assertThat(shards).hasSize(1);
+    assertThat(shards.get(0).getPartitionGroup()).isEqualTo("test-group");
+    assertThat(shards.get(0).getPartitionId()).isEqualTo(1);
+    assertThat(partitionShard.getPartitionShard("test-group", 1)).isNotNull();
   }
 
   /** 业务计划全生命周期（PLAN_CREATED → EXECUTED → 终态）经 applier 通道落库，终态选 COMPLETED/FAILED */

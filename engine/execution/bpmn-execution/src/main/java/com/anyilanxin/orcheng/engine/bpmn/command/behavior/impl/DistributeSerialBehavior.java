@@ -84,7 +84,7 @@ public class DistributeSerialBehavior {
       final LogEventDistributeSerialProcessor processor,
       final BusinessLogRecord<T> record,
       final UnifiedRecordValue recordValue) {
-    final int resourceId = Protocol.decodeResourceId(record.getOperationReferenceKey());
+    final int shardId = Protocol.decodeShardId(record.getOperationReferenceKey());
     final DistributeSerialRecord distributeRecord = new DistributeSerialRecord();
     distributeRecord.setDistributeRecordValueType(
         processor.processRecordDistributeLifeCycle().getValueType());
@@ -95,13 +95,13 @@ public class DistributeSerialBehavior {
         processor.processRecordDistributeCompleteConfirmLifeCycle());
     distributeRecord.setDistributeRecordId(record.getKey());
     distributeRecord.setDistributeId(record.getOperationReferenceKey());
-    // 摘除编号与索引列族的计账体系一致：目标列表存分区 id，ACK 必须回填分区 id（ getResourceId 是
+    // 摘除编号与索引列族的计账体系一致：目标列表存分区 id，ACK 必须回填分区 id（ getShardId 是
     // resource 编号，两个体系错位会让 ackDistribute 永远摘不掉目标）
-    distributeRecord.setCurrentDistributeResourceId(writer.getPartitionId());
+    distributeRecord.setCurrentDistributeShardId(writer.getPartitionId());
     distributeRecord.setDistributeAckRecord(recordValue);
     distributeRecord.setDistributeAckSuccess(true);
     commandSender.sendCommand(
-        resourceId,
+        shardId,
         DistributeSerialLifeCycle.DISTRIBUTE_ACK,
         record.getOperationReferenceKey(),
         distributeRecord);
@@ -109,7 +109,7 @@ public class DistributeSerialBehavior {
 
   public <T extends UnifiedRecordValue> void distributeSerialFailAck(
       final LogEventDistributeSerialProcessor processor, final BusinessLogRecord<T> record) {
-    final int resourceId = Protocol.decodeResourceId(record.getOperationReferenceKey());
+    final int shardId = Protocol.decodeShardId(record.getOperationReferenceKey());
     final DistributeSerialRecord distributeRecord = new DistributeSerialRecord();
     distributeRecord.setDistributeRecordValueType(
         processor.processRecordDistributeLifeCycle().getValueType());
@@ -121,19 +121,19 @@ public class DistributeSerialBehavior {
     distributeRecord.setDistributeRecordId(record.getKey());
     distributeRecord.setDistributeId(record.getOperationReferenceKey());
     // 同 distributeSerialOkAck：摘除编号与计账体系（分区 id）保持一致
-    distributeRecord.setCurrentDistributeResourceId(writer.getPartitionId());
+    distributeRecord.setCurrentDistributeShardId(writer.getPartitionId());
     distributeRecord.setDistributeAckSuccess(false);
     commandSender.sendCommand(
-        resourceId,
+        shardId,
         DistributeSerialLifeCycle.DISTRIBUTE_ACK,
         record.getOperationReferenceKey(),
         distributeRecord);
   }
 
   public void distributeSerial(final DistributeSerialRecord record, final int partitionId) {
-    final int partitionResourceId = commandSender.getPartitionResourceId(partitionId);
+    final int partitionShardId = commandSender.getPartitionShardId(partitionId);
     commandSender.sendCommand(
-        partitionResourceId,
+        partitionShardId,
         record.getDistributeRecordLifeCycle(),
         record.getDistributeRecordId(),
         record.getDistributeId(),

@@ -23,8 +23,8 @@ import com.anyilanxin.orcheng.cluster.dispatch.command.business.BusinessProcesso
 import com.anyilanxin.orcheng.cluster.dispatch.command.delayed.DelayedProcessorRegister;
 import com.anyilanxin.orcheng.cluster.dispatch.command.node.NodeOrdinalProcessorRegister;
 import com.anyilanxin.orcheng.cluster.dispatch.command.node.meta.NodeOrdinalMetaProcessorRegister;
-import com.anyilanxin.orcheng.cluster.dispatch.command.partition.PartitionResourceProcessorRegister;
-import com.anyilanxin.orcheng.cluster.dispatch.command.partition.meta.PartitionResourceMetaProcessorRegister;
+import com.anyilanxin.orcheng.cluster.dispatch.command.partition.PartitionShardProcessorRegister;
+import com.anyilanxin.orcheng.cluster.dispatch.command.partition.meta.PartitionShardMetaProcessorRegister;
 
 /**
  * 调度命令处理器总注册器：登记全部调度子系统命令处理器。
@@ -41,7 +41,7 @@ public final class CommandProcessorRegister {
     DelayedProcessorRegister.registerRepository(processors, writer);
     NodeOrdinalProcessorRegister.registerRepository(processors, writer);
     NodeOrdinalMetaProcessorRegister.registerRepository(processors, writer);
-    PartitionResourceProcessorRegister.registerRepository(processors, writer);
-    PartitionResourceMetaProcessorRegister.registerRepository(processors, writer);
+    PartitionShardProcessorRegister.registerRepository(processors, writer);
+    PartitionShardMetaProcessorRegister.registerRepository(processors, writer);
   }
 }

@@ -17,7 +17,7 @@
 package com.anyilanxin.orcheng.repository.admin;
 
 import com.anyilanxin.orcheng.actor.runtime.Actor;
-import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionResources;
+import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionShards;
 import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
 import com.anyilanxin.orcheng.eventlog.BatchEntryReader;
 import com.anyilanxin.orcheng.eventlog.EventLog;
@@ -54,7 +54,7 @@ public class AdminRepositoryProcessService extends Actor implements RecordAvaila
   private MutableKeyRepository repositoryKey;
   private final AdminRecordMetadata metadata = new AdminRecordMetadata();
   private RepositoryTransaction currentTransaction;
-  private final RaftPartitionResources partitionResources;
+  private final RaftPartitionShards partitionShards;
   private final PartitionId partitionId;
   private final AdminRepositoryAppliers applier;
   private final AdminRepository repository;
@@ -66,7 +66,7 @@ public class AdminRepositoryProcessService extends Actor implements RecordAvaila
       final EventLog logStream,
       final AdminRepository repository,
       final PartitionId partitionId,
-      final RaftPartitionResources partitionResources,
+      final RaftPartitionShards partitionShards,
       final MeterRegistry meterRegistry) {
     this.meterRegistry = meterRegistry;
     applier = repository.getAppliers();
@@ -75,7 +75,7 @@ public class AdminRepositoryProcessService extends Actor implements RecordAvaila
     this.repository = repository;
     context = repository.getContext();
     this.partitionId = partitionId;
-    this.partitionResources = partitionResources;
+    this.partitionShards = partitionShards;
   }
 
   @Override

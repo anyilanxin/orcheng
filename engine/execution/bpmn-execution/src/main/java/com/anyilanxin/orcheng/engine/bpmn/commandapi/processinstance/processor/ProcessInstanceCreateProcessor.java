@@ -52,7 +52,7 @@ public class ProcessInstanceCreateProcessor
   final LogEventWriter writer;
   private final BpmnTransformer bpmnTransformer;
   private final ImmutableKeyGeneratorRepository keyGenerator;
-  private final int resourceId;
+  private final int shardId;
   private final VariableBehavior variableBehavior;
   private final ImmutableAsyncRepository async;
 
@@ -61,7 +61,7 @@ public class ProcessInstanceCreateProcessor
     this.writer = writer;
     keyGenerator = writer.getRepository().keyGeneratorRepository();
     bpmnTransformer = writer.getBpmnTransformer();
-    resourceId = writer.getResourceId();
+    shardId = writer.getShardId();
     variableBehavior = writer.behavior().variableBehavior();
     async = writer.getRepository().asyncRepository();
   }
@@ -87,7 +87,7 @@ public class ProcessInstanceCreateProcessor
       writer.adErrorResponse(requestId, -1, "无有效的启动节点");
       return;
     }
-    final long processInstanceId = writer.nextResourceKey();
+    final long processInstanceId = writer.nextShardKey();
     final ProcessInstanceRecord record =
         new ProcessInstanceRecord()
             .setProcessInstanceId(processInstanceId)

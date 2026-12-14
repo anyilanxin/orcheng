@@ -100,7 +100,7 @@ public class BpmnProcessElementActivatedProcessor extends BpmnProcessElementAbst
       final ActivityInstanceState state,
       final long requestId) {
     final ActivityInstanceRecord newInstanceRecord = new ActivityInstanceRecord();
-    newInstanceRecord.setActivityInstanceId(writer.nextResourceKey(record.getProcessInstanceId()));
+    newInstanceRecord.setActivityInstanceId(writer.nextShardKey(record.getProcessInstanceId()));
     newInstanceRecord.setSequenceCounter(
         processInstance.getSequenceCounter(record.getProcessInstanceId()));
     newInstanceRecord.setActivityDefinitionKey(flowNode.getId());

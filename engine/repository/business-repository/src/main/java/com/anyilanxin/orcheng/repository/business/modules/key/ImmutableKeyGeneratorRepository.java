@@ -16,7 +16,7 @@
  */
 package com.anyilanxin.orcheng.repository.business.modules.key;
 
-import com.anyilanxin.orcheng.repository.business.ResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.ShardDataSplit;
 
 /**
  * key 生成域只读仓储接口。
@@ -24,6 +24,6 @@ import com.anyilanxin.orcheng.repository.business.ResourceDataSplit;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public interface ImmutableKeyGeneratorRepository extends ResourceDataSplit {
-  long nextKey(int resourceId);
+public interface ImmutableKeyGeneratorRepository extends ShardDataSplit {
+  long nextKey(int shardId);
 }

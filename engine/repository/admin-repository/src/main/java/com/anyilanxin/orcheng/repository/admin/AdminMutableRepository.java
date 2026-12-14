@@ -21,7 +21,7 @@ import com.anyilanxin.orcheng.repository.admin.modules.business.MutableBusinessR
 import com.anyilanxin.orcheng.repository.admin.modules.delayed.MutableDelayedRepository;
 import com.anyilanxin.orcheng.repository.admin.modules.key.MutableKeyRepository;
 import com.anyilanxin.orcheng.repository.admin.modules.node.MutableNodeOrdinalRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.partition.MutablePartitionResourceRepository;
+import com.anyilanxin.orcheng.repository.admin.modules.partition.MutablePartitionShardRepository;
 import com.anyilanxin.orcheng.repository.admin.modules.position.MutablePositionRepository;
 
 /**
@@ -44,5 +44,5 @@ public interface AdminMutableRepository {
 
   MutableNodeOrdinalRepository nodeOrdinalRepository();
 
-  MutablePartitionResourceRepository partitionResourceRepository();
+  MutablePartitionShardRepository partitionShardRepository();
 }

@@ -31,8 +31,8 @@ export interface PartitionMemberVo {
   role: string;
   health: string;
   term: number;
-  sourceId: number;
-  agentSourceIds: number[];
+  shardId: number;
+  proxiedShardIds: number[];
 }
 
 export interface PartitionVo {
@@ -40,7 +40,7 @@ export interface PartitionVo {
   partitionId: number;
   leader: string | null;
   members: PartitionMemberVo[];
-  sourceId: number;
+  shardId: number;
   active: boolean;
   frozen: boolean;
   businessAddress: string | null;

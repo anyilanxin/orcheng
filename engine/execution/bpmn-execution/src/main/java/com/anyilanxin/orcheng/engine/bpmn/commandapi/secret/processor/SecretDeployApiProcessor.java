@@ -25,7 +25,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * 密钥部署 API 处理器：门户校验（名/值非空）→ 全局资源 id 发号 + 版本推导 → 写 DEPLOY 域命令。
+ * 密钥部署 API 处理器：门户校验（名/值非空）→ 全局分片 id 发号 + 版本推导 → 写 DEPLOY 域命令。
  *
  * <p>版本取原始行（含墓碑）version+1——墓碑后的重新部署是新版本覆盖墓碑，语义为重建。
  *

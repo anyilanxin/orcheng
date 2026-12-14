@@ -22,7 +22,7 @@ import com.anyilanxin.orcheng.kvstore.TransactionContext;
 import com.anyilanxin.orcheng.kvstore.types.StringType;
 import com.anyilanxin.orcheng.repository.business.BusinessRepositoryColumnFamilies;
 import com.anyilanxin.orcheng.repository.business.DataSplitRegister;
-import com.anyilanxin.orcheng.repository.business.RockResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.RockShardDataSplit;
 import com.anyilanxin.orcheng.repository.business.modules.state.record.PartitionFrozenState;
 
 /**
@@ -31,7 +31,7 @@ import com.anyilanxin.orcheng.repository.business.modules.state.record.Partition
  * @author zxuanhong
  * @since 2026.9.0
  */
-public class FrozenStateRepository implements RockResourceDataSplit {
+public class FrozenStateRepository implements RockShardDataSplit {
   private static final String FROZEN_STATE_KEY = "1";
 
   private final TransactionContext transaction;
@@ -75,5 +75,5 @@ public class FrozenStateRepository implements RockResourceDataSplit {
   }
 
   @Override
-  public void splitLocalFamilyData(final int resourceId, final DataVisitor visitor) {}
+  public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {}
 }

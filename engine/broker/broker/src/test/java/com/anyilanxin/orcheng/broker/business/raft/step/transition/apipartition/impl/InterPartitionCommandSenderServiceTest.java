@@ -94,7 +94,7 @@ class InterPartitionCommandSenderServiceTest {
 
   @BeforeEach
   void setUp() throws Exception {
-    when(topologyService.getPartitionByResourceId(RESOURCE_ID)).thenReturn(PARTITION);
+    when(topologyService.getPartitionByShardId(RESOURCE_ID)).thenReturn(PARTITION);
     when(topologyService.getPartitionLeader(PARTITION)).thenReturn(LEADER);
     scheduler = ActorScheduler.newDefaultActorScheduler();
     scheduler.start();
@@ -333,6 +333,6 @@ class InterPartitionCommandSenderServiceTest {
     return new DistributeSerialRecord()
         .setDistributeId(42L)
         .setDistributeRecordId(43L)
-        .setCurrentDistributeResourceId(1);
+        .setCurrentDistributeShardId(1);
   }
 }

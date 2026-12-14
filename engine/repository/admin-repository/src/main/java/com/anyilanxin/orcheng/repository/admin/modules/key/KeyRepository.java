@@ -16,7 +16,7 @@
  */
 package com.anyilanxin.orcheng.repository.admin.modules.key;
 
-import static com.anyilanxin.orcheng.protocol.common.ClusterCommonConstant.ADMIN_PARTITION_SOURCE;
+import static com.anyilanxin.orcheng.protocol.common.ClusterCommonConstant.ADMIN_PARTITION_SHARD;
 
 import com.anyilanxin.orcheng.kvstore.ColumnFamily;
 import com.anyilanxin.orcheng.kvstore.KvStore;
@@ -48,7 +48,7 @@ public final class KeyRepository implements MutableKeyRepository {
 
   @Override
   public long nextKey() {
-    nextValueDbKey.wrapInt(ADMIN_PARTITION_SOURCE);
+    nextValueDbKey.wrapInt(ADMIN_PARTITION_SHARD);
     final long previousKey = getCurrentValue();
     final long nextKey = previousKey + 1;
     nextValue.set(nextKey);
@@ -58,7 +58,7 @@ public final class KeyRepository implements MutableKeyRepository {
 
   private long getCurrentValue() {
     final NextIdEntity readValue = nextValueColumnFamily.get(nextValueDbKey);
-    long currentValue = Protocol.encodeResourceId(ADMIN_PARTITION_SOURCE, INITIAL_VALUE);
+    long currentValue = Protocol.encodeShardId(ADMIN_PARTITION_SHARD, INITIAL_VALUE);
     if (readValue != null) {
       currentValue = readValue.get();
     }
@@ -67,13 +67,13 @@ public final class KeyRepository implements MutableKeyRepository {
 
   @Override
   public void setKeyIfHigher(final long key) {
-    nextValueDbKey.wrapInt(ADMIN_PARTITION_SOURCE);
+    nextValueDbKey.wrapInt(ADMIN_PARTITION_SHARD);
     final var currentKey = getCurrentValue();
     if (key > currentKey) {
-      nextValueDbKey.wrapInt(ADMIN_PARTITION_SOURCE);
+      nextValueDbKey.wrapInt(ADMIN_PARTITION_SHARD);
       nextValue.set(currentKey);
       nextValueColumnFamily.put(nextValueDbKey, nextValue);
-      nextValueDbKey.wrapInt(ADMIN_PARTITION_SOURCE);
+      nextValueDbKey.wrapInt(ADMIN_PARTITION_SHARD);
       nextValue.set(key);
       nextValueColumnFamily.put(nextValueDbKey, nextValue);
     }

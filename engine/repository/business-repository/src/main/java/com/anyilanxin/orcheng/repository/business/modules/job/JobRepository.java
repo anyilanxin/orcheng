@@ -25,7 +25,7 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.command.job.JobRecor
 import com.anyilanxin.orcheng.protocol.business.record.command.job.JobKindType;
 import com.anyilanxin.orcheng.repository.business.BusinessRepositoryColumnFamilies;
 import com.anyilanxin.orcheng.repository.business.DataSplitRegister;
-import com.anyilanxin.orcheng.repository.business.RockResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.RockShardDataSplit;
 import com.anyilanxin.orcheng.repository.business.modules.job.record.DeadlineIndex;
 import com.anyilanxin.orcheng.repository.business.modules.job.record.JobEntity;
 import java.util.HashSet;
@@ -43,7 +43,7 @@ import org.agrona.collections.MutableReference;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public class JobRepository implements MutableJobRepository, RockResourceDataSplit {
+public class JobRepository implements MutableJobRepository, RockShardDataSplit {
   private final LongType jobIdDbKey;
   private final ColumnFamily<LongType, JobEntity> jobColumnFamily;
   private final JobEntity entityDbValue;
@@ -176,10 +176,10 @@ public class JobRepository implements MutableJobRepository, RockResourceDataSpli
   }
 
   @Override
-  public void splitLocalFamilyData(final int resourceId, final DataVisitor visitor) {
+  public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
     jobColumnFamily.forEach(
         (_, _) -> {
-          if (check(jobIdDbKey.getValue(), resourceId)) {
+          if (check(jobIdDbKey.getValue(), shardId)) {
             visitor.visit(
                 writeKey(jobIdDbKey, BusinessRepositoryColumnFamilies.JOB),
                 writeValue(entityDbValue));

@@ -17,7 +17,7 @@
 package com.anyilanxin.orcheng.repository.business.modules.processinstance;
 
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.processinstance.ProcessInstanceRecord;
-import com.anyilanxin.orcheng.repository.business.ResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.ShardDataSplit;
 import java.util.function.BiFunction;
 
 /**
@@ -26,7 +26,7 @@ import java.util.function.BiFunction;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public interface ImmutableProcessInstanceRepository extends ResourceDataSplit {
+public interface ImmutableProcessInstanceRepository extends ShardDataSplit {
 
   ProcessInstanceRecord getRecord(final long key);
 

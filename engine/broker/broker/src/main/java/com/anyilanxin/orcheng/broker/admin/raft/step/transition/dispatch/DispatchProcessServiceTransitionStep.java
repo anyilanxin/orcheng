@@ -98,7 +98,7 @@ public final class DispatchProcessServiceTransitionStep
                   context.getEventLog(),
                   context.getRepositoryFactory(),
                   commandApiHandle,
-                  context.getPartitionResources(),
+                  context.getPartitionShards(),
                   context.getRaftPartitionId(),
                   context.getMeterRegistry(),
                   context.getStreamClock(),

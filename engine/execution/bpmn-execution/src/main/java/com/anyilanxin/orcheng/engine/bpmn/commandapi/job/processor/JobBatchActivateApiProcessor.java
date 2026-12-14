@@ -53,7 +53,7 @@ public class JobBatchActivateApiProcessor
   public void processRecord(final BusinessLogRecord<JobBatchActivateRequestRecord> record) {
     final JobBatchActivateRequestRecord value = record.getValue();
     jobBatchRecord.reset();
-    jobBatchRecord.setBatchJobId(writer.nextResourceKey());
+    jobBatchRecord.setBatchJobId(writer.nextShardKey());
     jobBatchRecord.setMaxJobsActivate(value.getMaxJobsActivate());
     jobBatchRecord.setDeadline(clock.millis() + value.getTimeout());
     jobBatchRecord.setWorker(value.getWorker());

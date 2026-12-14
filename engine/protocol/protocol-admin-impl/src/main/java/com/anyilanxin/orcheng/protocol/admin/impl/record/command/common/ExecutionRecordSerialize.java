@@ -20,12 +20,12 @@ import static com.anyilanxin.orcheng.structpack.util.BufferUtil.fromBytes;
 import static com.anyilanxin.orcheng.structpack.util.BufferUtil.toBytes;
 
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.node.NodeOrdinalApplyRecord;
-import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionBootstrapResourceDataTransferRecord;
-import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionBootstrapResourceTransferRecord;
-import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionLeaveResourceDataTransferRecord;
-import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionLeaveResourceTransferRecord;
-import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionResourceDataTransferRecord;
-import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionResourceTransferRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionBootstrapShardDataTransferRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionBootstrapShardTransferRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionLeaveShardDataTransferRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionLeaveShardTransferRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionShardDataTransferRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionShardTransferRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionExecutionType;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
 import java.util.function.Supplier;
@@ -48,18 +48,18 @@ public class ExecutionRecordSerialize {
     recordValues[PartitionExecutionType.STOP.getValue()] = PartitionStopRecord::new;
     recordValues[PartitionExecutionType.CONFIG_CHANGE.getValue()] =
         PartitionConfigChangeRecord::new;
-    recordValues[PartitionExecutionType.LEAVE_SOURCE_DATA_TRANSFER.getValue()] =
-        PartitionLeaveResourceDataTransferRecord::new;
-    recordValues[PartitionExecutionType.LEAVE_SOURCE_TRANSFER.getValue()] =
-        PartitionLeaveResourceTransferRecord::new;
-    recordValues[PartitionExecutionType.BOOTSTRAP_SOURCE_DATA_TRANSFER.getValue()] =
-        PartitionBootstrapResourceDataTransferRecord::new;
-    recordValues[PartitionExecutionType.BOOTSTRAP_SOURCE_TRANSFER.getValue()] =
-        PartitionBootstrapResourceTransferRecord::new;
-    recordValues[PartitionExecutionType.SOURCE_DATA_TRANSFER.getValue()] =
-        PartitionResourceDataTransferRecord::new;
-    recordValues[PartitionExecutionType.SOURCE_TRANSFER.getValue()] =
-        PartitionResourceTransferRecord::new;
+    recordValues[PartitionExecutionType.LEAVE_SHARD_DATA_TRANSFER.getValue()] =
+        PartitionLeaveShardDataTransferRecord::new;
+    recordValues[PartitionExecutionType.LEAVE_SHARD_TRANSFER.getValue()] =
+        PartitionLeaveShardTransferRecord::new;
+    recordValues[PartitionExecutionType.BOOTSTRAP_SHARD_DATA_TRANSFER.getValue()] =
+        PartitionBootstrapShardDataTransferRecord::new;
+    recordValues[PartitionExecutionType.BOOTSTRAP_SHARD_TRANSFER.getValue()] =
+        PartitionBootstrapShardTransferRecord::new;
+    recordValues[PartitionExecutionType.SHARD_DATA_TRANSFER.getValue()] =
+        PartitionShardDataTransferRecord::new;
+    recordValues[PartitionExecutionType.SHARD_TRANSFER.getValue()] =
+        PartitionShardTransferRecord::new;
     recordValues[PartitionExecutionType.FREEZE.getValue()] = PartitionFreezeRecord::new;
     recordValues[PartitionExecutionType.RESUME.getValue()] = PartitionResumeRecord::new;
   }

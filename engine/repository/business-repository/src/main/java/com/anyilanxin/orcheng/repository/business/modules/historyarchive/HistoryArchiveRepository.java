@@ -30,8 +30,8 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.command.variable.Var
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
 import com.anyilanxin.orcheng.repository.business.BusinessRepositoryColumnFamilies;
 import com.anyilanxin.orcheng.repository.business.DataSplitRegister;
-import com.anyilanxin.orcheng.repository.business.ResourceDataSplit.DataVisitor;
-import com.anyilanxin.orcheng.repository.business.RockResourceDataSplit;
+import com.anyilanxin.orcheng.repository.business.RockShardDataSplit;
+import com.anyilanxin.orcheng.repository.business.ShardDataSplit.DataVisitor;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiConsumer;
@@ -50,7 +50,7 @@ import org.agrona.ExpandableArrayBuffer;
  * @since 2026.9.0
  */
 public class HistoryArchiveRepository
-    implements MutableHistoryArchiveRepository, RockResourceDataSplit {
+    implements MutableHistoryArchiveRepository, RockShardDataSplit {
   /** 摘要行存储键：实例 id 按位取反 */
   private final LongType indexDbKey;
 
@@ -231,11 +231,11 @@ public class HistoryArchiveRepository
   }
 
   @Override
-  public void splitLocalFamilyData(final int resourceId, final DataVisitor visitor) {
-    // 摘要行存储键为实例 id 取反，还原后按高位资源 id 过滤；明细行实例 id 段为原值直接过滤
+  public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
+    // 摘要行存储键为实例 id 取反，还原后按高位分片 id 过滤；明细行实例 id 段为原值直接过滤
     indexColumnFamily.forEach(
         (key, value) -> {
-          if (check(~key.getValue(), resourceId)) {
+          if (check(~key.getValue(), shardId)) {
             visitor.visit(
                 writeKey(key, BusinessRepositoryColumnFamilies.HISTORY_ARCHIVE_INDEX),
                 writeValue(value));
@@ -243,7 +243,7 @@ public class HistoryArchiveRepository
         });
     detailColumnFamily.forEach(
         (key, value) -> {
-          if (check(key.getFirst().getFirst().getValue(), resourceId)) {
+          if (check(key.getFirst().getFirst().getValue(), shardId)) {
             visitor.visit(
                 writeKey(key, BusinessRepositoryColumnFamilies.HISTORY_ARCHIVE_DETAIL),
                 writeValue(value));
