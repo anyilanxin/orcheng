@@ -281,7 +281,6 @@ export default function DispatchGraphPage() {
 
   /** 当前执行（第一条在途）：分支粒子与跟随目标 */
   const currentExec = execViews.find((v) => v.live)?.exec;
-  const currentPid = currentExec ? (currentExec.partitionId ?? -1) : -1;
 
   /** 节点行聚合：三态 = 调度中(有在途执行) / 已调度(副本落位 或 名下执行已完结) / 未调度 */
   const nodeRows = useMemo(() => model.nodes.map((member) => {
@@ -748,7 +747,6 @@ export default function DispatchGraphPage() {
                   <g>
                     <circle className="dg-particle__glow" r={6.5} />
                     <circle className="dg-particle__core" r={4} />
-                    {currentPid >= 0 && <text className="dg-particle__text" textAnchor="middle" y={-8}>{`P${currentPid}`}</text>}
                     <animateMotion dur="2.6s" repeatCount="indefinite" calcMode="linear" path={links.find((l) => l.member === currentExec.memberId)!.d} />
                   </g>
                 )}

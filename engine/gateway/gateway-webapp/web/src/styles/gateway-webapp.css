@@ -2213,20 +2213,13 @@ html[data-theme='dark'] .dg-page {
 .dg-branch { fill: none; stroke-width: 1.6; }
 .dg-branch--gray { stroke: var(--line-2); stroke-dasharray: 4 6; }
 .dg-branch--done { stroke: var(--primary); opacity: 0.5; }
-.dg-branch--live { stroke: var(--primary); stroke-width: 2.2; stroke-dasharray: 8 7; animation: dg-flow 1s linear infinite; }
+.dg-branch--live { stroke: var(--primary); stroke-width: 2.2; stroke-dasharray: 8 7; animation: dg-flow 1.8s linear infinite; }
 
 @keyframes dg-flow { to { stroke-dashoffset: -30; } }
 
-/* 当前调度粒子（小光点，分区号悬于上方随行） */
+/* 当前调度粒子（小光点） */
 .dg-particle__glow { fill: var(--primary); opacity: 0.22; animation: dg-particle-pulse 0.9s ease-in-out infinite; }
 .dg-particle__core { fill: var(--primary); }
-.dg-particle__text {
-  fill: #fff;
-  font: 700 7px ui-monospace, Menlo, monospace;
-  paint-order: stroke;
-  stroke: rgba(13, 22, 36, 0.6);
-  stroke-width: 2.5px;
-}
 
 @keyframes dg-particle-pulse { 0%, 100% { opacity: 0.14; } 50% { opacity: 0.32; } }
 
