@@ -26,8 +26,8 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.command.admin.AdminDisp
 import com.anyilanxin.orcheng.protocol.admin.record.command.DispatchPlanState;
 import com.anyilanxin.orcheng.protocol.admin.record.command.admin.AdminDispatchPlanExecutionLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.record.command.admin.AdminDispatchPlanLifeCycle;
-import com.anyilanxin.orcheng.repository.admin.AdminImmutableRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.admin.ImmutableAdminRepository;
+import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
+import com.anyilanxin.orcheng.store.admin.modules.admin.AdminDomainStore;
 import org.slf4j.Logger;
 
 /**
@@ -38,13 +38,13 @@ import org.slf4j.Logger;
  */
 public class AdminDispatchClusterExecutingProcessor extends AbstractAdminDispatchProcessor {
   protected final LogEventWriter writer;
-  private final ImmutableAdminRepository repositoryAdmin;
+  private final AdminDomainStore repositoryAdmin;
   public static final Logger LOGGER = ClusterDispatchLoggers.CLUSTER_DISPATCH;
 
   public AdminDispatchClusterExecutingProcessor(final LogEventWriter writer) {
     super(writer);
     this.writer = writer;
-    final AdminImmutableRepository repository = writer.getRepository();
+    final SqliteAdminStore repository = writer.getRepository();
     repositoryAdmin = repository.adminRepository();
   }
 

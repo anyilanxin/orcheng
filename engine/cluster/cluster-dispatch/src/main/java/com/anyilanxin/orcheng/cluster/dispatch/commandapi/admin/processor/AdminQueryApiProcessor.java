@@ -28,9 +28,9 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.command.node.NodeOrdina
 import com.anyilanxin.orcheng.protocol.admin.impl.record.commandapi.admin.query.AdminDispatchQueryRequestRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.commandapi.admin.query.AdminDispatchQueryResponseRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.commandapi.admin.AdminDispatchApiValueLifeCycle;
-import com.anyilanxin.orcheng.repository.admin.AdminImmutableRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.admin.ImmutableAdminRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.node.ImmutableNodeOrdinalRepository;
+import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
+import com.anyilanxin.orcheng.store.admin.modules.admin.AdminDomainStore;
+import com.anyilanxin.orcheng.store.admin.modules.node.NodeOrdinalStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -45,13 +45,13 @@ public class AdminQueryApiProcessor
   private static final Logger LOG = LoggerFactory.getLogger(AdminQueryApiProcessor.class);
   private final AdminDispatchQueryResponseRecord response;
   private final LogEventWriter writer;
-  private final ImmutableAdminRepository repositoryAdmin;
-  private final ImmutableNodeOrdinalRepository nodeOrdinalRepository;
+  private final AdminDomainStore repositoryAdmin;
+  private final NodeOrdinalStore nodeOrdinalRepository;
 
   public AdminQueryApiProcessor(final LogEventWriter writer) {
     this.writer = writer;
     response = new AdminDispatchQueryResponseRecord();
-    final AdminImmutableRepository repository = writer.getRepository();
+    final SqliteAdminStore repository = writer.getRepository();
     repositoryAdmin = repository.adminRepository();
     nodeOrdinalRepository = repository.nodeOrdinalRepository();
   }

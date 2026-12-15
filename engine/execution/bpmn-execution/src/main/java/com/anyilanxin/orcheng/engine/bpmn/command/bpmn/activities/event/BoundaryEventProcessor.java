@@ -30,8 +30,8 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinst
 import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceListenerType;
 import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceState;
-import com.anyilanxin.orcheng.repository.business.ImmutableBusinessRepository;
-import com.anyilanxin.orcheng.repository.business.modules.activityinstance.ImmutableActivityInstanceRepository;
+import com.anyilanxin.orcheng.store.business.ImmutableBusinessRepository;
+import com.anyilanxin.orcheng.store.business.modules.activityinstance.ImmutableActivityInstanceRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

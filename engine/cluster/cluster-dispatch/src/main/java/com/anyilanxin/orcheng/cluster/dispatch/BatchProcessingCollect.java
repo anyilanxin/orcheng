@@ -27,7 +27,7 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.DefaultRecordValueMappe
 import com.anyilanxin.orcheng.protocol.admin.record.CommandApiValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.record.RecordValueMapper;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
-import com.anyilanxin.orcheng.repository.admin.AdminRepositoryAppliers;
+import com.anyilanxin.orcheng.store.admin.AdminStoreAppliers;
 import com.anyilanxin.orcheng.utils.CloseableSilently;
 import java.util.*;
 
@@ -42,7 +42,7 @@ public class BatchProcessingCollect implements CloseableSilently {
   private final List<AppendEntry> toWrite = new ArrayList<>();
   private final AdminCommandApiHandle commandApiHandle;
   private Optional<BrokerResponseWriter<UnifiedRecordValue>> responseWriter = Optional.empty();
-  private final AdminRepositoryAppliers applier;
+  private final AdminStoreAppliers applier;
   private final int partitionId;
   private int processSize = 0;
   private int stateSize = 0;
@@ -52,7 +52,7 @@ public class BatchProcessingCollect implements CloseableSilently {
 
   public BatchProcessingCollect(
       final AdminCommandApiHandle commandApiHandle,
-      final AdminRepositoryAppliers applier,
+      final AdminStoreAppliers applier,
       final int partitionId) {
     this.commandApiHandle = commandApiHandle;
     this.applier = applier;

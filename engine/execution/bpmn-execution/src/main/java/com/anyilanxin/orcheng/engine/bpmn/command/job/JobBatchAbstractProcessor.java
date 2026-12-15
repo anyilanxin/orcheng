@@ -21,11 +21,11 @@ import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.protocol.business.ValueType;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.job.JobBatchRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.job.JobBatchLifeCycle;
-import com.anyilanxin.orcheng.repository.business.ImmutableBusinessRepository;
-import com.anyilanxin.orcheng.repository.business.modules.activityinstance.ImmutableActivityInstanceRepository;
-import com.anyilanxin.orcheng.repository.business.modules.job.ImmutableJobRepository;
-import com.anyilanxin.orcheng.repository.business.modules.processinstance.ImmutableProcessInstanceRepository;
-import com.anyilanxin.orcheng.repository.business.modules.usertask.ImmutableUserTaskRepository;
+import com.anyilanxin.orcheng.store.business.ImmutableBusinessRepository;
+import com.anyilanxin.orcheng.store.business.modules.activityinstance.ImmutableActivityInstanceRepository;
+import com.anyilanxin.orcheng.store.business.modules.job.ImmutableJobRepository;
+import com.anyilanxin.orcheng.store.business.modules.processinstance.ImmutableProcessInstanceRepository;
+import com.anyilanxin.orcheng.store.business.modules.usertask.ImmutableUserTaskRepository;
 
 /**
  * job 批量命令处理器抽象基类。

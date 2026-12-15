@@ -135,7 +135,7 @@ public class DefaultPartitionTransitionService<CONTENT extends TransitionContent
       return;
     }
     // 所有切换过程共享同一批 TransitionStep 实例，并行执行会导致步骤实例状态错乱
-    // （例如 RocksdbPartitionTransitionStep 中 getRocksdb() == null 判断失效、重复 recover）。
+    // （例如 AdminStorePartitionTransitionStep 中 getStore() == null 判断失效、重复 recover）。
     // 因此下一次切换必须等上一次切换完全结束后才能开始，任何情况下都不并行、不抢占。
     currentTransitionFuture.onComplete(
         (nothing, error) -> nextTransition.start(nextTransitionFuture));

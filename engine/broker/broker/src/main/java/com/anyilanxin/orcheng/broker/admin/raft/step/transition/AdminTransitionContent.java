@@ -19,11 +19,9 @@ package com.anyilanxin.orcheng.broker.admin.raft.step.transition;
 import com.anyilanxin.orcheng.actor.runtime.ActorSchedulingService;
 import com.anyilanxin.orcheng.actor.runtime.ConcurrencyControl;
 import com.anyilanxin.orcheng.actor.scheduling.TimerClock;
-import com.anyilanxin.orcheng.broker.admin.raft.AdminRaftSnapshotProvider;
 import com.anyilanxin.orcheng.broker.admin.raft.step.transition.logstorage.AdminRaftEventStore;
 import com.anyilanxin.orcheng.broker.client.admin.commandapi.AdminCommandApiService;
 import com.anyilanxin.orcheng.broker.leaderbalance.LeaderBalanceService;
-import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionShards;
 import com.anyilanxin.orcheng.cluster.business.step.transition.TransitionContent;
 import com.anyilanxin.orcheng.cluster.cluster.ClusterMembershipService;
 import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
@@ -35,12 +33,12 @@ import com.anyilanxin.orcheng.cluster.dispatch.DispatchProcessService;
 import com.anyilanxin.orcheng.cluster.dispatch.api.ClusterDispatchClient;
 import com.anyilanxin.orcheng.cluster.raft.RaftServer;
 import com.anyilanxin.orcheng.cluster.raft.partition.RaftPartition;
+import com.anyilanxin.orcheng.cluster.raft.partition.RaftPartitionShards;
 import com.anyilanxin.orcheng.configuration.broker.BrokerCfg;
 import com.anyilanxin.orcheng.eventlog.EventLog;
-import com.anyilanxin.orcheng.kvstore.KvStore;
-import com.anyilanxin.orcheng.repository.admin.AdminRepositoryColumnFamilies;
-import com.anyilanxin.orcheng.repository.admin.AdminRepositoryProcessService;
-import com.anyilanxin.orcheng.repository.admin.RocksdbAdminRepositoryFactory;
+import com.anyilanxin.orcheng.store.admin.AdminStoreProcessService;
+import com.anyilanxin.orcheng.store.admin.SqliteAdminSnapshotProvider;
+import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
 import io.micrometer.core.instrument.MeterRegistry;
 
 /**
@@ -50,7 +48,7 @@ import io.micrometer.core.instrument.MeterRegistry;
  * @since 2026.9.0
  */
 public class AdminTransitionContent implements TransitionContent {
-  private final AdminRaftSnapshotProvider snapshotProvider;
+  private final SqliteAdminSnapshotProvider snapshotProvider;
   private final MeterRegistry meterRegistry;
   private final RaftPartition raftPartition;
   private final BrokerCfg brokerCfg;
@@ -68,11 +66,10 @@ public class AdminTransitionContent implements TransitionContent {
 
   private long currentTerm;
   private RaftServer.Role currentRole;
-  private KvStore<AdminRepositoryColumnFamilies> rocksdb;
-  private RocksdbAdminRepositoryFactory rocksdbRepositoryFactory;
+  private SqliteAdminStore store;
   private EventLog eventLog;
   private AdminRaftEventStore logStorage;
-  private AdminRepositoryProcessService applierService;
+  private AdminStoreProcessService applierService;
   private DispatchProcessService dispatchProcessService;
   private LeaderBalanceService leaderBalanceService;
   private ConcurrencyControl concurrencyControl;
@@ -80,7 +77,7 @@ public class AdminTransitionContent implements TransitionContent {
   public AdminTransitionContent(
       final RaftPartitionShards partitionShards,
       final ClusterMetaStore clusterMetaStore,
-      final AdminRaftSnapshotProvider snapshotProvider,
+      final SqliteAdminSnapshotProvider snapshotProvider,
       final MeterRegistry meterRegistry,
       final RaftPartition raftPartition,
       final BrokerCfg brokerCfg,
@@ -119,7 +116,7 @@ public class AdminTransitionContent implements TransitionContent {
     this.concurrencyControl = concurrencyControl;
   }
 
-  public AdminRaftSnapshotProvider getSnapshotProvider() {
+  public SqliteAdminSnapshotProvider getSnapshotProvider() {
     return snapshotProvider;
   }
 
@@ -147,20 +144,12 @@ public class AdminTransitionContent implements TransitionContent {
     return meterRegistry;
   }
 
-  public void setRocksdb(final KvStore<AdminRepositoryColumnFamilies> rocksdb) {
-    this.rocksdb = rocksdb;
+  public void setStore(final SqliteAdminStore store) {
+    this.store = store;
   }
 
-  public KvStore<AdminRepositoryColumnFamilies> getRocksdb() {
-    return rocksdb;
-  }
-
-  public void setRepositoryFactory(final RocksdbAdminRepositoryFactory rocksdbRepositoryFactory) {
-    this.rocksdbRepositoryFactory = rocksdbRepositoryFactory;
-  }
-
-  public RocksdbAdminRepositoryFactory getRepositoryFactory() {
-    return rocksdbRepositoryFactory;
+  public SqliteAdminStore getStore() {
+    return store;
   }
 
   public void setEventLog(final EventLog eventLog) {
@@ -199,11 +188,11 @@ public class AdminTransitionContent implements TransitionContent {
     return schedulingService;
   }
 
-  public void setRepositoryProcessService(final AdminRepositoryProcessService applierService) {
+  public void setRepositoryProcessService(final AdminStoreProcessService applierService) {
     this.applierService = applierService;
   }
 
-  public AdminRepositoryProcessService getRepositoryProcessService() {
+  public AdminStoreProcessService getRepositoryProcessService() {
     return applierService;
   }
 

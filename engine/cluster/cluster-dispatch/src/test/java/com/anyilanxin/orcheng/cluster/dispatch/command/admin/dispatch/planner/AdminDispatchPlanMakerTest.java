@@ -37,7 +37,8 @@ import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionExecutionTy
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionType;
 import com.anyilanxin.orcheng.protocol.admin.record.command.admin.AdminDispatchType;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
-import com.anyilanxin.orcheng.repository.admin.AdminImmutableRepository;
+import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
+import com.anyilanxin.orcheng.store.admin.modules.key.KeyStore;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -235,8 +236,10 @@ class AdminDispatchPlanMakerTest {
   /** 计划制定器桩：执行明细 ID 按本地自增序列生成，与真实仓库无关 */
   private static AdminDispatchPlanMaker maker(final ClusterTopologyService topologyService) {
     final long[] executionIdSeq = {0};
-    final AdminImmutableRepository repository = mock(AdminImmutableRepository.class);
-    when(repository.keyRepository()).thenReturn(() -> ++executionIdSeq[0]);
+    final SqliteAdminStore repository = mock(SqliteAdminStore.class);
+    final KeyStore keyStore = mock(KeyStore.class);
+    when(keyStore.getAsLong()).thenAnswer(invocation -> ++executionIdSeq[0]);
+    when(repository.keyRepository()).thenReturn(keyStore);
     final LogEventWriter writer = mock(LogEventWriter.class);
     when(writer.getRepository()).thenReturn(repository);
     when(writer.getClusterTopologyService()).thenReturn(topologyService);

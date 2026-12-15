@@ -33,11 +33,11 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.command.processinsta
 import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceState;
 import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.ProcessInstanceLifeCycle;
-import com.anyilanxin.orcheng.repository.business.ImmutableBusinessRepository;
-import com.anyilanxin.orcheng.repository.business.modules.activityinstance.ImmutableActivityInstanceRepository;
-import com.anyilanxin.orcheng.repository.business.modules.deployment.bpmnresource.ImmutableBpmnResourceRepository;
-import com.anyilanxin.orcheng.repository.business.modules.deployment.bpmnresource.record.ProcessDefinitionRuntime;
-import com.anyilanxin.orcheng.repository.business.modules.processinstance.ImmutableProcessInstanceRepository;
+import com.anyilanxin.orcheng.store.business.ImmutableBusinessRepository;
+import com.anyilanxin.orcheng.store.business.modules.activityinstance.ImmutableActivityInstanceRepository;
+import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.ImmutableBpmnResourceRepository;
+import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.record.ProcessDefinitionRuntime;
+import com.anyilanxin.orcheng.store.business.modules.processinstance.ImmutableProcessInstanceRepository;
 import com.anyilanxin.orcheng.utils.Either;
 import java.util.Map;
 

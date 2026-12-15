@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.anyilanxin.orcheng.engine.query.business.definition.ProcessDefinitionQueryVo;
-import com.anyilanxin.orcheng.repository.business.BusinessRepository;
+import com.anyilanxin.orcheng.store.business.BusinessRepository;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;

@@ -24,7 +24,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.anyilanxin.orcheng.broker.client.business.commandapi.CommandApiHandle;
-import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionShards;
+import com.anyilanxin.orcheng.cluster.raft.partition.RaftPartitionShards;
 import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
 import com.anyilanxin.orcheng.configuration.broker.rocksdb.RocksdbConfiguration;
 import com.anyilanxin.orcheng.actor.scheduling.TimerClock;
@@ -34,10 +34,10 @@ import com.anyilanxin.orcheng.eventlog.EventLogReader;
 import com.anyilanxin.orcheng.eventlog.EventLogWriter;
 import com.anyilanxin.orcheng.eventlog.LogFlowControl;
 import com.anyilanxin.orcheng.eventlog.LoggedEntry;
-import com.anyilanxin.orcheng.kvstore.KvStore;
-import com.anyilanxin.orcheng.repository.business.BusinessRepositoryColumnFamilies;
-import com.anyilanxin.orcheng.repository.business.RocksdbBusinessRepositoryFactory;
-import com.anyilanxin.orcheng.rocksdb.DefaultRocksdbFactory;
+import com.anyilanxin.orcheng.store.business.core.KvStore;
+import com.anyilanxin.orcheng.store.business.BusinessRepositoryColumnFamilies;
+import com.anyilanxin.orcheng.store.business.RocksdbBusinessRepositoryFactory;
+import com.anyilanxin.orcheng.store.business.core.rocksdb.DefaultRocksdbFactory;
 import com.anyilanxin.orcheng.actor.runtime.ActorScheduler;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
@@ -68,7 +68,7 @@ class EngineProcessServiceCatchUpYieldTest {
   @TempDir Path tempDir;
 
   private ActorScheduler scheduler;
-  private KvStore<BusinessRepositoryColumnFamilies> db;
+  private KvStore db;
   private EngineProcessService engine;
 
   /** 读器尚可产出的条目数；测试线程置位后才"有新日志" */
@@ -110,7 +110,7 @@ class EngineProcessServiceCatchUpYieldTest {
 
   private void openEngine() throws Exception {
     db =
-        new DefaultRocksdbFactory<BusinessRepositoryColumnFamilies>()
+        new DefaultRocksdbFactory()
             .createDb(
                 tempDir.resolve("live").toString(),
                 new SimpleMeterRegistry(),

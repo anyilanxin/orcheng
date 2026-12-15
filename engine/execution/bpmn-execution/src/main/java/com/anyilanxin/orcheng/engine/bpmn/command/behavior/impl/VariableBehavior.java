@@ -27,9 +27,9 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.command.processinsta
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.usertask.UserTaskRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.variable.VariableRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.variable.VariableLifeCycle;
-import com.anyilanxin.orcheng.repository.business.ImmutableBusinessRepository;
-import com.anyilanxin.orcheng.repository.business.modules.activityinstance.ImmutableActivityInstanceRepository;
-import com.anyilanxin.orcheng.repository.business.modules.variable.ImmutableVariableRepository;
+import com.anyilanxin.orcheng.store.business.ImmutableBusinessRepository;
+import com.anyilanxin.orcheng.store.business.modules.activityinstance.ImmutableActivityInstanceRepository;
+import com.anyilanxin.orcheng.store.business.modules.variable.ImmutableVariableRepository;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;

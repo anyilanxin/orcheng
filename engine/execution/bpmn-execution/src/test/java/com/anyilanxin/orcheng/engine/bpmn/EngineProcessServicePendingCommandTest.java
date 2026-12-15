@@ -29,7 +29,7 @@ import static org.mockito.Mockito.when;
 
 import com.anyilanxin.orcheng.broker.client.business.commandapi.CommandApiHandle;
 import com.anyilanxin.orcheng.broker.client.core.BrokerResponseWriter;
-import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionShards;
+import com.anyilanxin.orcheng.cluster.raft.partition.RaftPartitionShards;
 import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
 import com.anyilanxin.orcheng.configuration.broker.rocksdb.RocksdbConfiguration;
 import com.anyilanxin.orcheng.actor.scheduling.PendingCommandRegistry;
@@ -40,7 +40,7 @@ import com.anyilanxin.orcheng.eventlog.EventLogReader;
 import com.anyilanxin.orcheng.eventlog.EventLogWriter;
 import com.anyilanxin.orcheng.eventlog.LogFlowControl;
 import com.anyilanxin.orcheng.eventlog.LoggedEntry;
-import com.anyilanxin.orcheng.kvstore.KvStore;
+import com.anyilanxin.orcheng.store.business.core.KvStore;
 import com.anyilanxin.orcheng.protocol.business.ValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.impl.RecordMetadata;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.job.JobRecord;
@@ -52,10 +52,10 @@ import com.anyilanxin.orcheng.protocol.business.record.command.job.JobState;
 import com.anyilanxin.orcheng.protocol.business.record.command.timer.TimerElementType;
 import com.anyilanxin.orcheng.protocol.business.record.command.timer.TimerLifeCycle;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
-import com.anyilanxin.orcheng.repository.business.BusinessRepository;
-import com.anyilanxin.orcheng.repository.business.BusinessRepositoryColumnFamilies;
-import com.anyilanxin.orcheng.repository.business.RocksdbBusinessRepositoryFactory;
-import com.anyilanxin.orcheng.rocksdb.DefaultRocksdbFactory;
+import com.anyilanxin.orcheng.store.business.BusinessRepository;
+import com.anyilanxin.orcheng.store.business.BusinessRepositoryColumnFamilies;
+import com.anyilanxin.orcheng.store.business.RocksdbBusinessRepositoryFactory;
+import com.anyilanxin.orcheng.store.business.core.rocksdb.DefaultRocksdbFactory;
 import com.anyilanxin.orcheng.actor.runtime.ActorSchedulingService;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
@@ -70,7 +70,7 @@ import org.junit.jupiter.api.io.TempDir;
 class EngineProcessServicePendingCommandTest {
   @TempDir Path tempDir;
 
-  private KvStore<BusinessRepositoryColumnFamilies> db;
+  private KvStore db;
   private BusinessRepository repository;
 
   @AfterEach
@@ -142,7 +142,7 @@ class EngineProcessServicePendingCommandTest {
 
   private EngineProcessService newEngine(final EventLogReader reader) {
     db =
-        new DefaultRocksdbFactory<BusinessRepositoryColumnFamilies>()
+        new DefaultRocksdbFactory()
             .createDb(
                 tempDir.resolve("live").toString(),
                 new SimpleMeterRegistry(),

@@ -25,7 +25,6 @@ import com.anyilanxin.orcheng.broker.business.raft.step.transition.apipartition.
 import com.anyilanxin.orcheng.broker.business.raft.step.transition.logstorage.BusinessRaftEventStore;
 import com.anyilanxin.orcheng.broker.commandapi.CommandApiServiceImpl;
 import com.anyilanxin.orcheng.broker.jobstream.JobStreamDispatcher;
-import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionShards;
 import com.anyilanxin.orcheng.cluster.business.step.transition.TransitionContent;
 import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
 import com.anyilanxin.orcheng.cluster.cluster.messaging.ClusterCommunicationService;
@@ -34,15 +33,15 @@ import com.anyilanxin.orcheng.cluster.config.messaging.PartitionMessagingService
 import com.anyilanxin.orcheng.cluster.config.topology.cluster.ClusterTopologyService;
 import com.anyilanxin.orcheng.cluster.raft.RaftServer;
 import com.anyilanxin.orcheng.cluster.raft.partition.RaftPartition;
+import com.anyilanxin.orcheng.cluster.raft.partition.RaftPartitionShards;
 import com.anyilanxin.orcheng.configuration.broker.BrokerCfg;
 import com.anyilanxin.orcheng.engine.bpmn.EngineProcessService;
 import com.anyilanxin.orcheng.eventlog.EventLog;
-import com.anyilanxin.orcheng.kvstore.KvStore;
-import com.anyilanxin.orcheng.repository.business.BusinessRepositoryColumnFamilies;
-import com.anyilanxin.orcheng.repository.business.BusinessRepositoryProcessService;
-import com.anyilanxin.orcheng.repository.business.RocksdbBusinessRepositoryFactory;
 import com.anyilanxin.orcheng.sink.config.SinksConfig;
 import com.anyilanxin.orcheng.sink.runtime.SinkService;
+import com.anyilanxin.orcheng.store.business.BusinessRepositoryProcessService;
+import com.anyilanxin.orcheng.store.business.RocksdbBusinessRepositoryFactory;
+import com.anyilanxin.orcheng.store.business.core.KvStore;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.BeanFactory;
 
@@ -77,7 +76,7 @@ public class BusinessTransitionContent implements TransitionContent {
 
   private BusinessRepositoryProcessService applierService;
   private ConcurrencyControl concurrencyControl;
-  private KvStore<BusinessRepositoryColumnFamilies> rocksdb;
+  private KvStore rocksdb;
   private RocksdbBusinessRepositoryFactory rocksdbRepositoryFactory;
   private long currentTerm;
   private RaftServer.Role currentRole;
@@ -238,11 +237,11 @@ public class BusinessTransitionContent implements TransitionContent {
     return snapshotProvider;
   }
 
-  public void setRocksdb(final KvStore<BusinessRepositoryColumnFamilies> rocksdb) {
+  public void setRocksdb(final KvStore rocksdb) {
     this.rocksdb = rocksdb;
   }
 
-  public KvStore<BusinessRepositoryColumnFamilies> getRocksdb() {
+  public KvStore getRocksdb() {
     return rocksdb;
   }
 

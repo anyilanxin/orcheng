@@ -18,11 +18,11 @@ package com.anyilanxin.orcheng.broker.business.raft.step;
 
 import static com.anyilanxin.orcheng.cluster.config.BusinessShardMetaUtils.getShardMeta;
 
-import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionShards;
 import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
 import com.anyilanxin.orcheng.cluster.config.PartitionShardMeta;
 import com.anyilanxin.orcheng.cluster.raft.RaftBusinessMetaListener;
 import com.anyilanxin.orcheng.cluster.raft.RaftServer;
+import com.anyilanxin.orcheng.cluster.raft.partition.RaftPartitionShards;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;

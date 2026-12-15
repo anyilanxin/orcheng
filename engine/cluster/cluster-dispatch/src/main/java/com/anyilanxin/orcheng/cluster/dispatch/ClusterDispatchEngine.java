@@ -17,12 +17,12 @@
 package com.anyilanxin.orcheng.cluster.dispatch;
 
 import com.anyilanxin.orcheng.actor.scheduling.SchedulerCheckerAware;
-import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionShards;
 import com.anyilanxin.orcheng.cluster.dispatch.command.CommandProcessorRegister;
 import com.anyilanxin.orcheng.cluster.dispatch.commandapi.ApiCommandProcessorRegister;
+import com.anyilanxin.orcheng.cluster.raft.partition.RaftPartitionShards;
 import com.anyilanxin.orcheng.protocol.admin.AdminValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.impl.eventlog.AdminLogRecord;
-import com.anyilanxin.orcheng.repository.admin.AdminRepository;
+import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.ArrayList;
 import java.util.List;
@@ -44,7 +44,7 @@ public class ClusterDispatchEngine {
 
   public ClusterDispatchEngine(
       final LogEventProcessors processors,
-      final AdminRepository repository,
+      final SqliteAdminStore repository,
       final RaftPartitionShards partitionShards,
       final MeterRegistry meterRegistry,
       final LogEventWriter logEventWriter,

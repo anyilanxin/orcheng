@@ -24,7 +24,7 @@ import com.anyilanxin.orcheng.cluster.dispatch.ClusterDispatchLoggers;
 import com.anyilanxin.orcheng.protocol.admin.AdminValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.delayed.DelayedRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.command.delayed.DelayedLifeCycle;
-import com.anyilanxin.orcheng.repository.admin.modules.delayed.ImmutableDelayedRepository;
+import com.anyilanxin.orcheng.store.admin.modules.delayed.DelayedStore;
 import com.anyilanxin.orcheng.utils.AtomicUtil;
 import java.time.Duration;
 import java.time.InstantSource;
@@ -68,8 +68,7 @@ public class DelayedDelayChecker implements SchedulerCheckerAware<AdminValueLife
 
   private final InstantSource clock;
 
-  public DelayedDelayChecker(
-      final ImmutableDelayedRepository repositoryDelayed, final InstantSource clock) {
+  public DelayedDelayChecker(final DelayedStore repositoryDelayed, final InstantSource clock) {
     minRescheduleInterval = MIN_RESCHEDULE_INTERVAL;
     visitor = new TriggerTimersSideEffect(repositoryDelayed, clock, yieldingDueDateChecker);
     this.clock = clock;
@@ -224,11 +223,11 @@ public class DelayedDelayChecker implements SchedulerCheckerAware<AdminValueLife
 
     private final InstantSource clock;
 
-    private final ImmutableDelayedRepository repositoryDelayed;
+    private final DelayedStore repositoryDelayed;
     private final boolean yieldControl;
 
     public TriggerTimersSideEffect(
-        final ImmutableDelayedRepository repositoryDelayed,
+        final DelayedStore repositoryDelayed,
         final InstantSource clock,
         final boolean yieldControl) {
       this.repositoryDelayed = repositoryDelayed;
@@ -242,7 +241,7 @@ public class DelayedDelayChecker implements SchedulerCheckerAware<AdminValueLife
 
       final var yieldAfter = now + SCAN_BUDGET;
 
-      final ImmutableDelayedRepository.DispatchDelayVisitor delayVisitor;
+      final DelayedStore.DispatchDelayVisitor delayVisitor;
       if (yieldControl) {
         delayVisitor =
             new YieldingDecorator(clock, yieldAfter, new WriteTriggerTimerCommandVisitor(output));
@@ -254,7 +253,7 @@ public class DelayedDelayChecker implements SchedulerCheckerAware<AdminValueLife
   }
 
   protected static final class WriteTriggerTimerCommandVisitor
-      implements ImmutableDelayedRepository.DispatchDelayVisitor {
+      implements DelayedStore.DispatchDelayVisitor {
     private final CommandCollector<AdminValueLifeCycle> output;
 
     public WriteTriggerTimerCommandVisitor(final CommandCollector<AdminValueLifeCycle> output) {
@@ -274,10 +273,9 @@ public class DelayedDelayChecker implements SchedulerCheckerAware<AdminValueLife
     }
   }
 
-  protected static final class YieldingDecorator
-      implements ImmutableDelayedRepository.DispatchDelayVisitor {
+  protected static final class YieldingDecorator implements DelayedStore.DispatchDelayVisitor {
 
-    private final ImmutableDelayedRepository.DispatchDelayVisitor delegate;
+    private final DelayedStore.DispatchDelayVisitor delegate;
     private final InstantSource clock;
     private final long giveYieldAfter;
     private boolean visited;
@@ -285,7 +283,7 @@ public class DelayedDelayChecker implements SchedulerCheckerAware<AdminValueLife
     public YieldingDecorator(
         final InstantSource clock,
         final long giveYieldAfter,
-        final ImmutableDelayedRepository.DispatchDelayVisitor delegate) {
+        final DelayedStore.DispatchDelayVisitor delegate) {
       this.delegate = delegate;
       this.clock = clock;
       this.giveYieldAfter = giveYieldAfter;

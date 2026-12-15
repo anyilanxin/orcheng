@@ -38,9 +38,9 @@ import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.task.ServiceTa
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.task.UserTaskElementProcessor;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinstance.ActivityInstanceRecord;
-import com.anyilanxin.orcheng.repository.business.ImmutableBusinessRepository;
-import com.anyilanxin.orcheng.repository.business.modules.deployment.bpmnresource.ImmutableBpmnResourceRepository;
-import com.anyilanxin.orcheng.repository.business.modules.deployment.bpmnresource.record.ProcessDefinitionRuntime;
+import com.anyilanxin.orcheng.store.business.ImmutableBusinessRepository;
+import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.ImmutableBpmnResourceRepository;
+import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.record.ProcessDefinitionRuntime;
 
 /**
  * BPMN 元素处理器注册表。

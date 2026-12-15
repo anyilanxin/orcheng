@@ -25,8 +25,8 @@ import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.ProcessDefinitionRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.processinstance.create.ProcessInstanceCreateRequestRecord;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.processinstance.CommandApiProcessInstanceValueLifeCycle;
-import com.anyilanxin.orcheng.repository.business.modules.deployment.bpmnresource.record.ProcessDefinitionRuntime;
-import com.anyilanxin.orcheng.repository.business.modules.key.ImmutableKeyGeneratorRepository;
+import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.record.ProcessDefinitionRuntime;
+import com.anyilanxin.orcheng.store.business.modules.key.ImmutableKeyGeneratorRepository;
 
 /**
  * 流程实例创建并等待结果 API 处理器。

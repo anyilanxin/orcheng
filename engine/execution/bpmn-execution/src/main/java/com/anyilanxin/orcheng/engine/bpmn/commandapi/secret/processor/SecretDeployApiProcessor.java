@@ -19,7 +19,7 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.command.secret.Secre
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.secret.deploy.SecretDeployRequestRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.secret.SecretLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.secret.CommandApiSecretValueLifeCycle;
-import com.anyilanxin.orcheng.repository.business.modules.secret.ImmutableSecretRepository;
+import com.anyilanxin.orcheng.store.business.modules.secret.ImmutableSecretRepository;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

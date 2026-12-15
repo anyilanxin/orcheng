@@ -36,8 +36,7 @@ dependencies {
     implementation project(':engine:actor:actor-runtime')
     implementation project(':engine:actor:actor-scheduling')
     implementation project(':engine:eventlog')
-    implementation project(':engine:repository:admin-repository')
-    implementation project(':engine:repository:kvstore')
+    implementation project(':engine:store:admin-store')
     implementation project(':engine:structpack')
     implementation "com.github.ben-manes.caffeine:caffeine"
     implementation 'org.springframework:spring-beans'

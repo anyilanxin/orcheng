@@ -18,7 +18,7 @@ package com.anyilanxin.orcheng.engine.query.business.secret;
 
 import com.anyilanxin.orcheng.engine.query.QueryProcessor;
 import com.anyilanxin.orcheng.engine.query.QueryTypes;
-import com.anyilanxin.orcheng.repository.business.BusinessRepository;
+import com.anyilanxin.orcheng.store.business.BusinessRepository;
 
 /**
  * 密钥取值查询处理器（任意分区可执行——密钥行经分发落全分区本地库，消费方随机路由分摊读负载）： 墓碑行与不存在都回 found=false（消费方回 null 走 provider

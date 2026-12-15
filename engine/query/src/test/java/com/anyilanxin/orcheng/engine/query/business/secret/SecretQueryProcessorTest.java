@@ -22,12 +22,12 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.anyilanxin.orcheng.configuration.broker.rocksdb.RocksdbConfiguration;
-import com.anyilanxin.orcheng.kvstore.KvStore;
+import com.anyilanxin.orcheng.store.business.core.KvStore;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.secret.SecretRecord;
-import com.anyilanxin.orcheng.repository.business.BusinessRepository;
-import com.anyilanxin.orcheng.repository.business.BusinessRepositoryColumnFamilies;
-import com.anyilanxin.orcheng.repository.business.RocksdbBusinessRepositoryFactory;
-import com.anyilanxin.orcheng.rocksdb.DefaultRocksdbFactory;
+import com.anyilanxin.orcheng.store.business.BusinessRepository;
+import com.anyilanxin.orcheng.store.business.BusinessRepositoryColumnFamilies;
+import com.anyilanxin.orcheng.store.business.RocksdbBusinessRepositoryFactory;
+import com.anyilanxin.orcheng.store.business.core.rocksdb.DefaultRocksdbFactory;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
@@ -43,7 +43,7 @@ import org.junit.jupiter.api.io.TempDir;
 class SecretQueryProcessorTest {
   @TempDir Path tempDir;
 
-  private KvStore<BusinessRepositoryColumnFamilies> db;
+  private KvStore db;
 
   @Test
   void getReturnsValueForLiveSecretAndNotFoundForTombstoneOrMissing() {
@@ -147,7 +147,7 @@ class SecretQueryProcessorTest {
 
   private BusinessRepository repository() {
     db =
-        new DefaultRocksdbFactory<BusinessRepositoryColumnFamilies>()
+        new DefaultRocksdbFactory()
             .createDb(
                 tempDir.resolve("live").toString(),
                 new SimpleMeterRegistry(),

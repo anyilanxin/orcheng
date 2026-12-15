@@ -29,8 +29,7 @@ dependencies {
     implementation project(':engine:configuration')
     implementation project(':engine:cluster:cluster')
     implementation project(':engine:cluster:cluster-config')
-    implementation project(':engine:repository:kvstore')
-    implementation project(':engine:repository:rocksdb')
+    implementation project(':engine:store:business-store')
     implementation project(':engine:actor:actor-runtime')
     implementation project(':engine:structpack')
     implementation 'com.google.guava:guava'

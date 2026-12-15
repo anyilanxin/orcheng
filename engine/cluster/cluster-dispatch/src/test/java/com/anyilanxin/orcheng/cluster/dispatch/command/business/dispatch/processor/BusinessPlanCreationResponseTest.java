@@ -32,8 +32,8 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.Busine
 import com.anyilanxin.orcheng.protocol.admin.impl.record.commandapi.business.dispatch.BusinessChangeResponseRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDispatchType;
 import com.anyilanxin.orcheng.protocol.admin.record.commandapi.business.BusinessDispatchApiValueLifeCycle;
-import com.anyilanxin.orcheng.repository.admin.AdminImmutableRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.business.ImmutableBusinessRepository;
+import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
+import com.anyilanxin.orcheng.store.admin.modules.business.BusinessStore;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -51,15 +51,15 @@ class BusinessPlanCreationResponseTest {
   private static final long REQUEST_ID = 300L;
 
   private LogEventWriter writer;
-  private ImmutableBusinessRepository repositoryBusiness;
+  private BusinessStore repositoryBusiness;
   private ClusterMembershipService membershipService;
   private BusinessDispatchClusterPlanCreatingProcessor processor;
 
   @BeforeEach
   void setUp() {
     writer = mock(LogEventWriter.class);
-    final AdminImmutableRepository repository = mock(AdminImmutableRepository.class);
-    repositoryBusiness = mock(ImmutableBusinessRepository.class);
+    final SqliteAdminStore repository = mock(SqliteAdminStore.class);
+    repositoryBusiness = mock(BusinessStore.class);
     membershipService = mock(ClusterMembershipService.class);
     when(writer.getRepository()).thenReturn(repository);
     when(repository.businessRepository()).thenReturn(repositoryBusiness);

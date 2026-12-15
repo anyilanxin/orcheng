@@ -30,14 +30,14 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.Busine
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionInfoMetaRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.delayed.DelayedRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDispatchType;
-import com.anyilanxin.orcheng.repository.admin.AdminImmutableRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.key.ImmutableKeyRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.partition.ImmutablePartitionShardRepository;
+import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
+import com.anyilanxin.orcheng.store.admin.modules.partition.PartitionShardStore;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.LongSupplier;
 import org.slf4j.Logger;
 
 /**
@@ -62,10 +62,9 @@ public final class BusinessDispatchPlanMaker {
 
   public BusinessDispatchPlanMaker(final LogEventWriter writer) {
     this.writer = writer;
-    final AdminImmutableRepository repository = writer.getRepository();
-    final ImmutableKeyRepository repositoryKey = repository.keyRepository();
-    final ImmutablePartitionShardRepository partitionShardRepository =
-        repository.partitionShardRepository();
+    final SqliteAdminStore repository = writer.getRepository();
+    final LongSupplier repositoryKey = repository.keyRepository();
+    final PartitionShardStore partitionShardRepository = repository.partitionShardRepository();
     delayChecker = writer.getDelayChecker();
     membershipService = writer.getMembershipService();
     final ClusterTopologyService clusterTopologyService = writer.getClusterTopologyService();

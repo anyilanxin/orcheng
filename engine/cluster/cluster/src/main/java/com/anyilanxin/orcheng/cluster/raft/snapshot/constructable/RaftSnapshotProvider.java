@@ -47,13 +47,20 @@ public interface RaftSnapshotProvider<T> extends CloseableSilently {
   /**
    * 合并镜像：把接收到的跨分区传输镜像内容合并进本分区业务状态。
    *
-   * <p>分区迁移时由对端推送/拉取、本分区接收完成后触发；合并发生在两阶段镜像安装之间——开始合并对应安装开始（业务消费者已关闭），合并完成对应安装完成（业务可恢复）。应实现为幂等或
+   * <p>分区数收缩时由对端推送/拉取、本分区接收完成后触发（multi-raft
+   * 拓扑变更产物：源分区数据并入保留分区）；合并发生在两阶段镜像安装之间——开始合并对应安装开始（业务消费者已关闭），合并完成对应安装完成（业务可恢复）。应实现为幂等或
    * 崩溃安全：合并中途失败后对端会整体重传。
+   *
+   * <p>默认实现显式拒绝：本通道只对存在跨分区数据迁移语义的提供者有意义——恒为单分区 raft 组的提供者（如 admin
+   * 分区，可做的只有副本数增减与节点均衡，均不产生分区数据迁移）不实现本方法，误调用即抛 {@link UnsupportedOperationException}。
    *
    * @param received 接收完成的传输镜像
    * @return 合并完成 future；异常完成即本次合并失败
    */
-  ActorFuture<Void> mergeSnapshot(PersistedSnapshot received);
+  default ActorFuture<Void> mergeSnapshot(PersistedSnapshot received) {
+    throw new UnsupportedOperationException(
+        "snapshot provider does not support cross-partition snapshot merge");
+  }
 
   void setPartitionDirectory(Path partitionDirectory);
 

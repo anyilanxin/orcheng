@@ -41,7 +41,7 @@ import com.anyilanxin.orcheng.protocol.business.record.command.usertask.UserTask
 import com.anyilanxin.orcheng.protocol.business.record.command.usertask.UserTaskState;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.usertask.CommandApiUserTaskValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
-import com.anyilanxin.orcheng.repository.business.ImmutableBusinessRepository;
+import com.anyilanxin.orcheng.store.business.ImmutableBusinessRepository;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

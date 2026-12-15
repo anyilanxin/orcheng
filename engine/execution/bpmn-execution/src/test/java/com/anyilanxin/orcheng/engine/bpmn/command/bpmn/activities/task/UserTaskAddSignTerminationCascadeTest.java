@@ -40,7 +40,7 @@ import com.anyilanxin.orcheng.protocol.business.record.command.usertask.UserTask
 import com.anyilanxin.orcheng.protocol.business.record.command.usertask.UserTaskState;
 import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.ProcessInstanceBatchState;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
-import com.anyilanxin.orcheng.repository.business.ImmutableBusinessRepository;
+import com.anyilanxin.orcheng.store.business.ImmutableBusinessRepository;
 import java.util.List;
 import java.util.function.Predicate;
 import org.junit.jupiter.api.BeforeEach;

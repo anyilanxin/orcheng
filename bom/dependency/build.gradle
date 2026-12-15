@@ -103,6 +103,8 @@ dependencies {
         api "org.agrona:agrona:2.7.2"
         api 'com.netflix.concurrency-limits:concurrency-limits-core:0.5.4'
         api "org.rocksdb:rocksdbjni:11.14.0"
+        // admin 分区存储引擎（单文件、页缓存走 OS；原生库内嵌 jar，运行时解压到 tmp）
+        api "org.xerial:sqlite-jdbc:3.55.0.0"
         api "org.reactivestreams:reactive-streams:1.0.4"
         api "org.mockito:mockito-core:5.25.0"
         api 'org.apache.commons:commons-text:1.15.0'

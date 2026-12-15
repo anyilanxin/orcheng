@@ -28,13 +28,13 @@ import com.anyilanxin.orcheng.cluster.raft.snapshot.SnapshotStore;
 import com.anyilanxin.orcheng.cluster.raft.snapshot.constructable.RaftSnapshotProvider;
 import com.anyilanxin.orcheng.cluster.raft.snapshot.constructable.TransferSnapshotProvider;
 import com.anyilanxin.orcheng.configuration.broker.rocksdb.RocksdbConfiguration;
-import com.anyilanxin.orcheng.kvstore.ColumnCopyType;
-import com.anyilanxin.orcheng.kvstore.KvStore;
-import com.anyilanxin.orcheng.kvstore.exception.KvStoreException;
-import com.anyilanxin.orcheng.repository.business.BusinessRepository;
-import com.anyilanxin.orcheng.repository.business.BusinessRepositoryColumnFamilies;
-import com.anyilanxin.orcheng.rocksdb.DefaultRocksdbFactory;
-import com.anyilanxin.orcheng.rocksdb.RocksdbFactory;
+import com.anyilanxin.orcheng.store.business.BusinessRepository;
+import com.anyilanxin.orcheng.store.business.BusinessRepositoryColumnFamilies;
+import com.anyilanxin.orcheng.store.business.core.ColumnCopyType;
+import com.anyilanxin.orcheng.store.business.core.KvStore;
+import com.anyilanxin.orcheng.store.business.core.exception.KvStoreException;
+import com.anyilanxin.orcheng.store.business.core.rocksdb.DefaultRocksdbFactory;
+import com.anyilanxin.orcheng.store.business.core.rocksdb.RocksdbFactory;
 import com.anyilanxin.orcheng.utils.FileUtil;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
@@ -53,11 +53,10 @@ import org.slf4j.Logger;
  * @since 2026.9.0
  */
 public class BusinessRaftSnapshotProvider
-    implements RaftSnapshotProvider<KvStore<BusinessRepositoryColumnFamilies>>,
-        TransferSnapshotProvider {
+    implements RaftSnapshotProvider<KvStore>, TransferSnapshotProvider {
   private final ConcurrencyControl concurrencyControl;
-  private KvStore<BusinessRepositoryColumnFamilies> rocksdbDb;
-  private final RocksdbFactory<BusinessRepositoryColumnFamilies> rocksdbFactory;
+  private KvStore rocksdbDb;
+  private final RocksdbFactory rocksdbFactory;
   private Supplier<Long> processPositionSupplier = () -> -1L;
   private Supplier<Long> sinkPositionSupplier = () -> -1L;
   private final RocksdbConfiguration rocksdbConfiguration;
@@ -70,7 +69,7 @@ public class BusinessRaftSnapshotProvider
   private final TimerClock timerClock;
 
   /** 在途 recover（分区 transition 链打开业务库的 future）：合并镜像早于库打开到达时等待其完成。 */
-  private volatile ActorFuture<KvStore<BusinessRepositoryColumnFamilies>> pendingRecover;
+  private volatile ActorFuture<KvStore> pendingRecover;
 
   /** 拆分镜像拍摄参数键：值为分片 id，由拉取方随拍摄命令带给本端（扩容资源拆分，见 cluster-dispatch-design 技能 03 号文档 §5）。 */
   public static final String SHARD_ID_PARAMETER = "shardId";
@@ -89,7 +88,7 @@ public class BusinessRaftSnapshotProvider
       final TimerClock timerClock) {
     this.concurrencyControl = concurrencyControl;
     this.timerClock = timerClock;
-    rocksdbFactory = new DefaultRocksdbFactory<>();
+    rocksdbFactory = new DefaultRocksdbFactory();
     this.rocksdbConfiguration = rocksdbConfiguration;
     this.registry = registry;
   }
@@ -160,16 +159,14 @@ public class BusinessRaftSnapshotProvider
   }
 
   @Override
-  public ActorFuture<KvStore<BusinessRepositoryColumnFamilies>> recover() {
-    final ActorFuture<KvStore<BusinessRepositoryColumnFamilies>> future =
-        concurrencyControl.createFuture();
+  public ActorFuture<KvStore> recover() {
+    final ActorFuture<KvStore> future = concurrencyControl.createFuture();
     pendingRecover = future;
     concurrencyControl.run(() -> recoverInternal(future));
     return future;
   }
 
-  private void recoverInternal(
-      final ActorFuture<KvStore<BusinessRepositoryColumnFamilies>> future) {
+  private void recoverInternal(final ActorFuture<KvStore> future) {
     try {
       FileUtil.deleteTreeIfExists(runtimeDirectory);
     } catch (final IOException e) {
@@ -182,8 +179,7 @@ public class BusinessRaftSnapshotProvider
   }
 
   private void recoverFromSnapshot(
-      final ActorFuture<KvStore<BusinessRepositoryColumnFamilies>> future,
-      final PersistedSnapshot snapshot) {
+      final ActorFuture<KvStore> future, final PersistedSnapshot snapshot) {
     LOG.debug("Recovering state from available snapshot: {}", snapshot.getMetadata().snapshotId());
     try (final var db =
         rocksdbFactory.createReadOnlyDb(
@@ -198,7 +194,7 @@ public class BusinessRaftSnapshotProvider
     }
   }
 
-  private void openDb(final ActorFuture<KvStore<BusinessRepositoryColumnFamilies>> future) {
+  private void openDb(final ActorFuture<KvStore> future) {
     try {
       if (rocksdbDb == null) {
         rocksdbDb =
@@ -258,7 +254,7 @@ public class BusinessRaftSnapshotProvider
    */
   private void mergeInternal(final PersistedSnapshot received, final ActorFuture<Void> future) {
     if (rocksdbDb == null) {
-      final ActorFuture<KvStore<BusinessRepositoryColumnFamilies>> pending = pendingRecover;
+      final ActorFuture<KvStore> pending = pendingRecover;
       if (pending == null) {
         future.completeExceptionally(
             new IllegalStateException(

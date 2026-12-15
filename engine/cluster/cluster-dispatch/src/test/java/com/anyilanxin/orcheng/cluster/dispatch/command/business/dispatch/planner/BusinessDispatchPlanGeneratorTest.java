@@ -33,7 +33,7 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.Parti
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionExecutionType;
 import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDispatchType;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
-import com.anyilanxin.orcheng.repository.admin.modules.partition.ImmutablePartitionShardRepository;
+import com.anyilanxin.orcheng.store.admin.modules.partition.PartitionShardStore;
 import java.util.*;
 import org.junit.jupiter.api.Test;
 
@@ -314,8 +314,8 @@ class BusinessDispatchPlanGeneratorTest {
   @Test
   void scaleDownShouldCarryShardIdentityIntoMergeAndTransferRecords() {
     // 分区已分配分片时，分片标识符（shardId + 代理分片集合）填充到数据转移与标识符转移明细
-    final ImmutablePartitionShardRepository partitionShardRepository =
-        mock(ImmutablePartitionShardRepository.class);
+    final PartitionShardStore partitionShardRepository =
+        mock(PartitionShardStore.class);
     final PartitionShardRecord partitionShard = mock(PartitionShardRecord.class);
     when(partitionShard.getShardId()).thenReturn(7);
     when(partitionShard.getProxiedShardIds()).thenReturn(Set.of(8, 9));
@@ -556,18 +556,18 @@ class BusinessDispatchPlanGeneratorTest {
     return new ClusterBalanceDispatchPlanGenerator(
         () -> ++executionIdSeq[0],
         topologyService,
-        mock(ImmutablePartitionShardRepository.class));
+        mock(PartitionShardStore.class));
   }
 
   private static ChangePartitionDispatchPlanGenerator changePartitionGenerator(
       final ClusterTopologyService topologyService) {
     return changePartitionGenerator(
-        topologyService, mock(ImmutablePartitionShardRepository.class));
+        topologyService, mock(PartitionShardStore.class));
   }
 
   private static ChangePartitionDispatchPlanGenerator changePartitionGenerator(
       final ClusterTopologyService topologyService,
-      final ImmutablePartitionShardRepository partitionShardRepository) {
+      final PartitionShardStore partitionShardRepository) {
     final long[] executionIdSeq = {0};
     return new ChangePartitionDispatchPlanGenerator(
         () -> ++executionIdSeq[0], topologyService, partitionShardRepository);
@@ -579,7 +579,7 @@ class BusinessDispatchPlanGeneratorTest {
     return new ChangeReplicationDispatchPlanGenerator(
         () -> ++executionIdSeq[0],
         topologyService,
-        mock(ImmutablePartitionShardRepository.class));
+        mock(PartitionShardStore.class));
   }
 
   private static void assertLeave(

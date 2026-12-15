@@ -27,7 +27,7 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.command.processinsta
 import com.anyilanxin.orcheng.protocol.business.record.command.job.JobKindType;
 import com.anyilanxin.orcheng.protocol.business.record.command.job.JobLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.job.JobState;
-import com.anyilanxin.orcheng.repository.business.modules.job.ImmutableJobRepository;
+import com.anyilanxin.orcheng.store.business.modules.job.ImmutableJobRepository;
 import com.anyilanxin.orcheng.utils.Either;
 
 /**

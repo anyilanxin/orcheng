@@ -96,7 +96,7 @@ public final class DispatchProcessServiceTransitionStep
               new DispatchProcessService(
                   context.getClusterMetaStore(),
                   context.getEventLog(),
-                  context.getRepositoryFactory(),
+                  context.getStore(),
                   commandApiHandle,
                   context.getPartitionShards(),
                   context.getRaftPartitionId(),

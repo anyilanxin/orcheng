@@ -23,12 +23,12 @@ import com.anyilanxin.orcheng.cluster.dispatch.command.business.dispatch.planner
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.BusinessDispatchPlanRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionInfoMetaRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDispatchType;
-import com.anyilanxin.orcheng.repository.admin.modules.key.ImmutableKeyRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.partition.ImmutablePartitionShardRepository;
+import com.anyilanxin.orcheng.store.admin.modules.partition.PartitionShardStore;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.LongSupplier;
 
 /**
  * CHANGE_REPLICATION 调度计划生成器：副本因子由历史值调整至期望值，分区数量不变。
@@ -43,9 +43,9 @@ import java.util.Set;
 public class ChangeReplicationDispatchPlanGenerator extends AbstractDispatchPlanGenerator {
 
   public ChangeReplicationDispatchPlanGenerator(
-      final ImmutableKeyRepository repositoryKey,
+      final LongSupplier repositoryKey,
       final ClusterTopologyService clusterTopologyService,
-      final ImmutablePartitionShardRepository partitionShardRepository) {
+      final PartitionShardStore partitionShardRepository) {
     super(repositoryKey, clusterTopologyService, partitionShardRepository);
   }
 

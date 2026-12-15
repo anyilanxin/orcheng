@@ -1,0 +1,56 @@
+/*
+ * Copyright © 2026 anyilanxin zxh(anyilanxin@aliyun.com)
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+plugins {
+    id 'orcheng.build-publish'
+}
+
+description = "Orcheng Business Store"
+
+configure(jarInfo) {
+    archiveName = "orcheng-business-store"
+}
+
+
+dependencies {
+    implementation project(':engine:actor:actor-runtime')
+    implementation project(':engine:eventlog')
+    implementation project(':engine:cluster:cluster')
+    implementation project(':engine:structpack')
+    implementation project(':engine:utils')
+    implementation project(':engine:configuration')
+    implementation project(':engine:protocol:protocol-common')
+    implementation project(':engine:protocol:protocol-business')
+    implementation project(':engine:protocol:protocol-business-impl')
+    implementation project(':engine:model:model-parse')
+    // model-parse 公共 API（BpmnFactory/BpmnTransformer）签名引用 script-engine 类型，编译期传递需要
+    implementation project(':engine:execution:script-execution')
+
+    implementation('org.rocksdb:rocksdbjni') {
+        artifact { classifier = "linux64" }
+        artifact { classifier = "osx" }
+        artifact { classifier = "win64" }
+    }
+    implementation 'com.google.guava:guava'
+    implementation 'org.springframework:spring-beans'
+    implementation 'com.github.ben-manes.caffeine:caffeine'
+    implementation 'com.fasterxml.jackson.core:jackson-annotations'
+    implementation 'org.agrona:agrona'
+    implementation 'io.micrometer:micrometer-commons'
+    implementation 'io.micrometer:micrometer-core'
+
+    testImplementation 'net.jqwik:jqwik-api'
+}

@@ -23,12 +23,12 @@ import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.VariableBehavior
 import com.anyilanxin.orcheng.protocol.business.ValueType;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.incident.resolve.IncidentResolveRequestRecord;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.incident.CommandApiIncidentValueLifeCycle;
-import com.anyilanxin.orcheng.repository.business.ImmutableBusinessRepository;
-import com.anyilanxin.orcheng.repository.business.modules.activityinstance.ImmutableActivityInstanceRepository;
-import com.anyilanxin.orcheng.repository.business.modules.incident.ImmutableIncidentRepository;
-import com.anyilanxin.orcheng.repository.business.modules.job.ImmutableJobRepository;
-import com.anyilanxin.orcheng.repository.business.modules.processinstance.ImmutableProcessInstanceRepository;
-import com.anyilanxin.orcheng.repository.business.modules.usertask.ImmutableUserTaskRepository;
+import com.anyilanxin.orcheng.store.business.ImmutableBusinessRepository;
+import com.anyilanxin.orcheng.store.business.modules.activityinstance.ImmutableActivityInstanceRepository;
+import com.anyilanxin.orcheng.store.business.modules.incident.ImmutableIncidentRepository;
+import com.anyilanxin.orcheng.store.business.modules.job.ImmutableJobRepository;
+import com.anyilanxin.orcheng.store.business.modules.processinstance.ImmutableProcessInstanceRepository;
+import com.anyilanxin.orcheng.store.business.modules.usertask.ImmutableUserTaskRepository;
 
 /**
  * 事件（incident）API 处理器抽象基类。

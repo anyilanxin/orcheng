@@ -7,7 +7,7 @@ import com.anyilanxin.orcheng.protocol.admin.AdminValueType;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.BusinessDispatchPlanRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.command.DispatchPlanState;
 import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDispatchPlanLifeCycle;
-import com.anyilanxin.orcheng.repository.admin.modules.business.ImmutableBusinessRepository;
+import com.anyilanxin.orcheng.store.admin.modules.business.BusinessStore;
 import java.util.List;
 import org.slf4j.Logger;
 
@@ -35,8 +35,7 @@ public abstract class AbstractBusinessDispatchProcessor
    * @return true 继续创建新计划；false 已拒绝
    */
   protected boolean rejectOrReplaceInFlightPlan(final long requestId) {
-    final ImmutableBusinessRepository repositoryBusiness =
-        writer.getRepository().businessRepository();
+    final BusinessStore repositoryBusiness = writer.getRepository().businessRepository();
     final List<BusinessDispatchPlanRecord> inFlightPlans =
         repositoryBusiness.getDispatchPlans().stream()
             .filter(

@@ -26,8 +26,8 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.Busine
 import com.anyilanxin.orcheng.protocol.admin.impl.record.commandapi.business.dispatch.BusinessChangeResponseRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.commandapi.business.query.BusinessDispatchQueryResponseRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.commandapi.business.BusinessDispatchApiValueLifeCycle;
-import com.anyilanxin.orcheng.repository.admin.AdminImmutableRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.business.ImmutableBusinessRepository;
+import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
+import com.anyilanxin.orcheng.store.admin.modules.business.BusinessStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -42,12 +42,12 @@ public class BusinessQueryApiProcessor
   private static final Logger LOG = LoggerFactory.getLogger(BusinessQueryApiProcessor.class);
   private final LogEventWriter writer;
   private final BusinessDispatchQueryResponseRecord response;
-  private final ImmutableBusinessRepository repositoryBusiness;
+  private final BusinessStore repositoryBusiness;
 
   public BusinessQueryApiProcessor(final LogEventWriter writer) {
     this.writer = writer;
     response = new BusinessDispatchQueryResponseRecord();
-    final AdminImmutableRepository repository = writer.getRepository();
+    final SqliteAdminStore repository = writer.getRepository();
     repositoryBusiness = repository.businessRepository();
   }
 

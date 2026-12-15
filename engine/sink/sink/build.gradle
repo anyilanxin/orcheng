@@ -35,7 +35,7 @@ dependencies {
     implementation project(':engine:protocol:protocol-common')
     implementation project(':engine:protocol:protocol-business')
     implementation project(':engine:protocol:protocol-business-impl')
-    implementation project(':engine:repository:business-repository')
+    implementation project(':engine:store:business-store')
     implementation project(':engine:actor:actor-runtime')
     implementation project(':engine:structpack')
     implementation project(':engine:utils')

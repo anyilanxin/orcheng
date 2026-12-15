@@ -24,7 +24,7 @@ import com.anyilanxin.orcheng.actor.scheduling.TimerJob;
 import com.anyilanxin.orcheng.actor.scheduling.TimerScheduler;
 import com.anyilanxin.orcheng.protocol.business.ValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.distribute.parallel.DistributeParallelLifeCycle;
-import com.anyilanxin.orcheng.repository.business.modules.distribute.parallel.ImmutableDistributeParallelRepository;
+import com.anyilanxin.orcheng.store.business.modules.distribute.parallel.ImmutableDistributeParallelRepository;
 import java.time.Duration;
 
 /**

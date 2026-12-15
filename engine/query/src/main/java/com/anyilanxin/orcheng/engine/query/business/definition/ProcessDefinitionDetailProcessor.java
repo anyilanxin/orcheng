@@ -20,7 +20,7 @@ import com.anyilanxin.orcheng.engine.query.QueryProcessor;
 import com.anyilanxin.orcheng.engine.query.QueryTypes;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.ProcessDefinitionRecord;
 import com.anyilanxin.orcheng.protocol.common.Protocol;
-import com.anyilanxin.orcheng.repository.business.BusinessRepository;
+import com.anyilanxin.orcheng.store.business.BusinessRepository;
 import java.nio.charset.StandardCharsets;
 
 /**

@@ -18,12 +18,12 @@ package com.anyilanxin.orcheng.cluster.dispatch;
 
 import com.anyilanxin.orcheng.actor.scheduling.SchedulerCheckerAware;
 import com.anyilanxin.orcheng.actor.scheduling.TimerClock;
-import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionShards;
 import com.anyilanxin.orcheng.cluster.cluster.ClusterMembershipService;
 import com.anyilanxin.orcheng.cluster.config.ClusterMetaStore;
 import com.anyilanxin.orcheng.cluster.config.topology.cluster.ClusterTopologyService;
 import com.anyilanxin.orcheng.cluster.dispatch.api.ClusterDispatchClient;
 import com.anyilanxin.orcheng.cluster.dispatch.command.delayed.DelayedDelayChecker;
+import com.anyilanxin.orcheng.cluster.raft.partition.RaftPartitionShards;
 import com.anyilanxin.orcheng.configuration.broker.BrokerCfg;
 import com.anyilanxin.orcheng.configuration.broker.BusinessRaftCfg;
 import com.anyilanxin.orcheng.configuration.broker.ManageRaftCfg;
@@ -35,14 +35,12 @@ import com.anyilanxin.orcheng.protocol.admin.record.RecordType;
 import com.anyilanxin.orcheng.protocol.admin.record.RecordValueMapper;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
 import com.anyilanxin.orcheng.protocol.common.VersionInfo;
-import com.anyilanxin.orcheng.repository.admin.AdminImmutableRepository;
-import com.anyilanxin.orcheng.repository.admin.AdminRepository;
-import com.anyilanxin.orcheng.repository.admin.AdminRepositoryFactory;
-import com.anyilanxin.orcheng.repository.admin.modules.key.ImmutableKeyRepository;
+import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
 import com.anyilanxin.orcheng.utils.VersionUtil;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.LongSupplier;
 
 /**
  * 日志事件写入器：将事件 Record 追加写入分区日志。
@@ -58,16 +56,16 @@ public class LogEventWriter {
   // Broker 版本在启动时就已固定；解析 semver 字符串代价不小（正则 + 3 次 Integer.parseInt + 对象分配），
   // 因此只解析一次并缓存，而不是每次写事件都重新解析。
   public static final VersionInfo BROKER_VERSION = VersionInfo.parse(VersionUtil.getVersion());
-  private final AdminRepository repository;
+  private final SqliteAdminStore repository;
   private final ProcessingCollectSupplier collectSupplier;
   private final RaftPartitionShards partitionShards;
-  private final ImmutableKeyRepository repositoryKey;
+  private final LongSupplier repositoryKey;
   private final MeterRegistry meterRegistry;
   private final RecordValueMapper valueMapper = DefaultRecordValueMapper.getInstance();
   private final TimerClock clock;
   private final List<SchedulerCheckerAware<AdminValueLifeCycle>> checkerAwareList =
       new ArrayList<>();
-  private final AdminRepositoryFactory repositoryFactory;
+  private final SqliteAdminStore store;
   private final ClusterMetaStore clusterMetaStore;
   private final ClusterMembershipService membershipService;
   private final ClusterDispatchClient dispatchClient;
@@ -76,9 +74,9 @@ public class LogEventWriter {
   private DelayedDelayChecker delayChecker;
 
   public LogEventWriter(
-      final AdminRepositoryFactory repositoryFactory,
+      final SqliteAdminStore store,
       final TimerClock clock,
-      final AdminRepository repository,
+      final SqliteAdminStore repository,
       final ProcessingCollectSupplier collectSupplier,
       final RaftPartitionShards partitionShards,
       final MeterRegistry meterRegistry,
@@ -96,17 +94,17 @@ public class LogEventWriter {
     this.clusterMetaStore = clusterMetaStore;
     this.repository = repository;
     this.meterRegistry = meterRegistry;
-    this.repositoryFactory = repositoryFactory;
+    this.store = store;
     this.clock = clock;
     this.collectSupplier = collectSupplier;
     this.partitionShards = partitionShards;
 
-    initCheckerAware(repositoryFactory);
+    initCheckerAware(store);
     repositoryKey = repository.keyRepository();
   }
 
-  private void initCheckerAware(final AdminRepositoryFactory repositoryFactory) {
-    delayChecker = new DelayedDelayChecker(repositoryFactory.create().delayedRepository(), clock);
+  private void initCheckerAware(final SqliteAdminStore store) {
+    delayChecker = new DelayedDelayChecker(store.delayedRepository(), clock);
     checkerAwareList.add(delayChecker);
   }
 
@@ -206,12 +204,12 @@ public class LogEventWriter {
     collectSupplier.get().adErrorResponse(requestId, code, message);
   }
 
-  public AdminImmutableRepository getRepository() {
+  public SqliteAdminStore getRepository() {
     return repository;
   }
 
   public long nextKey() {
-    return repositoryKey.nextKey();
+    return repositoryKey.getAsLong();
   }
 
   public TimerClock clock() {
