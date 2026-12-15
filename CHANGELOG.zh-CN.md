@@ -1,5 +1,4 @@
-[English](CH- Gradle 工程路径去掉重复词并保持模块名全局唯一：连接器三个分组更名为 `connector/sdk/`、`connector/commons/`、`connector/runtime/`（组内模块名不变——Gradle 以 group+name 标识工程，跨组重名裸名（如两组各一个 `core`）会被冲突消解统一、任务图自环），两个启动器更名为 `connector/application/runtime` 与 `connector/application/bundle`，引擎的 `engine-query` 更名为 `engine/query`，模型分组 `bpm-model` 更名为 `model`，三个 BOM 更名为 `bom/dependency`、`bom/client-sdk`、`bom/connector-sdk` 并钉死构件 id（`orcheng-dependency-bom` 等，此前两个 SDK BOM 按目录名动态拼接）。两个 Spring Boot starter 统一更名为 `orcheng-spring-boot-starter-client` 与 `orcheng-spring-boot-starter-connectors` 坐标：按旧 starter id 消费的下游构建需同步更新。`settings.gradle` 以一个通用两级发现闭包取代 22 个复制粘贴的 eachDir 块（新增模块与新增分组均免改 settings 即被收录；bom 域改为按工程路径而非 `-bom` 名字后缀豁免 java 插件）。连接器 README 与 Dockerfile 中的 fork 时代死引用一并清理：Maven `pom.xml` 命令改 Gradle，上游 `io/camunda` 源码路径指向迁移后的 `com/anyilanxin` 源码，移除上游兄弟连接器链接与仅 Camunda SaaS 可用的代理机制章节，运行时应用 Dockerfile 按构建产物路径对齐 bundle 的形态
-ANGELOG.md) | 简体中文
+[English](CHANGELOG.md) | 简体中文
 
 # 更新日志
 
@@ -8,6 +7,7 @@ ANGELOG.md) | 简体中文
 ## [Unreleased]
 
 ### Changed
+- 品牌标识更换为方弧 O（开放方弧 O + 事件圆 + 并行三竖线）：`docs/brand/` 六件资产、Web 控制台 logo 与 favicon、IDE 项目图标统一换新，应用图标位统一为品牌渐变色块（`#2563EB→#6366F1`）+ 白色单形的形态
 - 嵌在记录 key 高位的分区发号空间标识统一更名：`resourceId` / `sourceId` 正名为 `shardId`（分片 id），`proxiedResourceIds` / `agentSourceIds` 正名为 `proxiedShardIds`（代理分片 id），覆盖 Java 代码、Web 控制台 REST 字段与控制台标签。wire 协议与 Raft 持久元数据字段名不变；对外可见的是控制台 REST JSON 键（`shardId`、`proxiedShardIds`）及其展示标签（与前端同批原子发布）
 - 后续对齐：关系库 sink 的 `resource_id` 列（基线 schema、映射器与行模型）及 example 示例消费方映射统一更名为 `shard_id`；不提供升级变更集，存量 sink 库须按基线 schema 重建
 
@@ -42,6 +42,7 @@ ANGELOG.md) | 简体中文
 
 ### 变更
 
+- Gradle 工程路径去掉重复词并保持模块名全局唯一：连接器三个分组更名为 `connector/sdk/`、`connector/commons/`、`connector/runtime/`（组内模块名不变——Gradle 以 group+name 标识工程，跨组重名裸名（如两组各一个 `core`）会被冲突消解统一、任务图自环），两个启动器更名为 `connector/application/runtime` 与 `connector/application/bundle`，引擎的 `engine-query` 更名为 `engine/query`，模型分组 `bpm-model` 更名为 `model`，三个 BOM 更名为 `bom/dependency`、`bom/client-sdk`、`bom/connector-sdk` 并钉死构件 id（`orcheng-dependency-bom` 等，此前两个 SDK BOM 按目录名动态拼接）。两个 Spring Boot starter 统一更名为 `orcheng-spring-boot-starter-client` 与 `orcheng-spring-boot-starter-connectors` 坐标：按旧 starter id 消费的下游构建需同步更新。`settings.gradle` 以一个通用两级发现闭包取代 22 个复制粘贴的 eachDir 块（新增模块与新增分组均免改 settings 即被收录；bom 域改为按工程路径而非 `-bom` 名字后缀豁免 java 插件）。连接器 README 与 Dockerfile 中的 fork 时代死引用一并清理：Maven `pom.xml` 命令改 Gradle，上游 `io/camunda` 源码路径指向迁移后的 `com/anyilanxin` 源码，移除上游兄弟连接器链接与仅 Camunda SaaS 可用的代理机制章节，运行时应用 Dockerfile 按构建产物路径对齐 bundle 的形态
 - 顶层目录按功能归位，Gradle 命名与目录保持一致：引擎包树由 `orcheng/` 迁到 `engine/`，发行模块由 `dist/` 迁到 `engine/application/`，`connector/apps/` 更名 `connector/application/`。引擎树内的执行引擎分组更名为 `execution/`，三个模块随之更名为 `bpmn-execution`、`dmn-execution`、`script-execution`，`engine-query` 上移一级直接放在引擎树下。根工程更名为 `orcheng`，工程路径与目录一一对应（`:orcheng:x:y` 现为 `:engine:x:y`，`:dist:bootJar` 现为 `:engine:application:bootJar`，`:connector:apps:*` 现为 `:connector:application:*`），IDE 模块名随之变化（如 `orcheng-engine.clients…` 现为 `orcheng.clients…`）。构件坐标、归档文件名、Java 包名与镜像名不变
 - 全线自有 XML 命名空间统一为 `http://anyilanxin.com/orcheng/schema/<域>/<版本>` 形态，与建模器工具链对齐：BPMN 扩展命名空间现为 `http://anyilanxin.com/orcheng/schema/bpmn/1.0`，DMN 扩展命名空间为 `http://anyilanxin.com/orcheng/schema/dmn/1.0`（引擎侧此前是 fork 期的异构形态——现与建模器一致，orcheng 前缀的 DMN 扩展属性可跨建模器-引擎往返保留），modeler 标记命名空间为 `http://anyilanxin.com/orcheng/schema/modeler/1.0`；演示文档与测试资源同步（含 http/https 混用一并归一）。OMG 与 bpmn.io 标准命名空间不动，携带旧自有命名空间的文档不再被识别。`XmlQName` 前缀注册表删除一条 fork 期死条目（`schema/1.0/bpmn` 映射 `camunda` 前缀）
 - 连接器 element-template schema 校验器钉版改为 `@orcheng/element-templates-json-schema@2026.12.3`（原 2026.11.1 钉版在 `@orcheng` 作用域下并不存在）；控制台 bpmn-js 依赖随之升 `2026.12.3`

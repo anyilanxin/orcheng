@@ -7,6 +7,7 @@ All notable changes to this project are documented in this file. The format foll
 ## [Unreleased]
 
 ### Changed
+- Brand mark replaced with the squircle-O design (open squircle O + event circle + parallel bars): the six `docs/brand/` assets, the web console logo/favicon and the IDE project icon are refreshed, with app icon surfaces unified to the brand gradient tile (`#2563EB→#6366F1`) plus the white monochrome mark
 - Renamed the per-partition numbering-space identifier embedded in record keys: `resourceId` / `sourceId` are now `shardId` and `proxiedResourceIds` / `agentSourceIds` are now `proxiedShardIds`, across the Java codebase, the web console REST fields and the console labels. Wire protocols and Raft-persisted metadata field names are unchanged; externally visible are the web console REST JSON keys (`shardId`, `proxiedShardIds`) and their display labels, shipped atomically with the console frontend
 - Follow-up alignment: the relational sink's `resource_id` column (baseline schema, mappers and row models) and the example consumer mappers now use `shard_id` to match the new name. No upgrade changesets are provided - existing sink databases must be recreated from the baseline schema
 

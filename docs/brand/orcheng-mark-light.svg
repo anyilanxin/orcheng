@@ -14,11 +14,15 @@
   You should have received a copy of the GNU Affero General Public License
   along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<!-- Orcheng brand mark · light：缺口环（O）+ 中心网关菱形；透明底，用于浅色表面；
-     环 #2563EB / 菱形 #6366F1；笔画：环 12、菱形 10（200 视图） -->
+<!-- Orcheng brand mark · light：开放方弧 O（引擎边界）+ 事件圆（事件驱动）+ 并行三竖线（并行执行）；透明底，用于浅色表面 -->
 <svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200">
   <g stroke-linecap="round" stroke-linejoin="round" fill="none">
-    <path d="M 165.78 76.06 A 70 70 0 1 1 112.16 31.08" stroke="#2563EB" stroke-width="12"/>
-    <path d="M 100 84 L 116 100 L 100 116 L 84 100 Z" stroke="#6366F1" stroke-width="10"/>
+    <path d="M150 19 C140 16 130 15 120 15 H80 C42 15 20 42 20 75 V125 C20 158 42 185 80 185 H120 C158 185 180 158 180 125 V45 C180 39 177 34 172 30" stroke="#2563EB" stroke-width="11"/>
+    <circle cx="100" cy="100" r="40" stroke="#172B4D" stroke-width="8"/>
+  </g>
+  <g fill="#2563EB">
+    <rect x="76" y="84" width="12" height="32" rx="2"/>
+    <rect x="94" y="72" width="12" height="56" rx="2"/>
+    <rect x="118" y="84" width="12" height="32" rx="2"/>
   </g>
 </svg>
