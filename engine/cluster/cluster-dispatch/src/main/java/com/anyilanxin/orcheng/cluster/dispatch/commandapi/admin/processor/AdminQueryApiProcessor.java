@@ -24,7 +24,6 @@ import com.anyilanxin.orcheng.protocol.admin.impl.eventlog.AdminLogRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.admin.AdminClusterMetaRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.admin.AdminDispatchPlanRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.node.NodeOrdinalMetaRecord;
-import com.anyilanxin.orcheng.protocol.admin.impl.record.command.node.NodeOrdinalRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.commandapi.admin.query.AdminDispatchQueryRequestRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.commandapi.admin.query.AdminDispatchQueryResponseRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.commandapi.admin.AdminDispatchApiValueLifeCycle;
@@ -67,12 +66,11 @@ public class AdminQueryApiProcessor
     if (dispatchPlan != null) {
       copyInto(dispatchPlan, response.getDispatchPlan());
     }
+    // 注册表随 meta 内嵌数组整体拷贝（copyInto 为整帧拷贝含 nodeOrdinals）：SQLite 版 getNodeOrdinalMeta 已把成员行
+    // 预填进内嵌数组（Applying 回写链路依赖该数组保全成员行），此处不得再逐行追加——曾双填致节点注册表查询结果翻倍
     final NodeOrdinalMetaRecord nodeOrdinalMeta = nodeOrdinalRepository.getNodeOrdinalMeta();
     if (nodeOrdinalMeta != null) {
       copyInto(nodeOrdinalMeta, response.getNodeOrdinalMeta());
-    }
-    for (final NodeOrdinalRecord nodeOrdinal : nodeOrdinalRepository.getNodeOrdinals()) {
-      copyInto(nodeOrdinal, response.getNodeOrdinalMeta().nodeOrdinals().add());
     }
     writer.adResponse(
         AdminDispatchApiValueLifeCycle.DISPATCH_QUERY_RESPONSE, record.getRequestId(), response);

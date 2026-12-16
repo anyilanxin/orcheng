@@ -42,6 +42,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  *
  * <p>语义对齐原 KV 实现：计划为单槽行（id=1）；计划内嵌执行数组落 {@code admin_plan_execution_snapshot}
  * （计划写入时的原样数组，独立时间线）；执行数据行按 executionId 主键；getNext 按计划内嵌序扫第一条 WAIT。
+ * 读路径组装内嵌数组按快照序叠加执行行实时状态（快照仅保序与兜底——查询/展示必须拿到 live 状态， 否则明细永远停在创建时的 WAIT）。
  *
  * @author zxuanhong
  * @since 2026.12.0
@@ -294,7 +295,15 @@ public final class AdminDomainStore {
     record.setOldMeta(loadSingleInfo(OWNER_DISPATCH_PLAN, entity.getDispatchPlanId(), SCOPE_OLD));
     for (final AdminPlanExecutionSnapshotEntity snapshot :
         jdbc.query(SELECT_SNAPSHOT, AdminDomainStore::mapSnapshotRow, entity.getDispatchPlanId())) {
-      snapshotIntoRecord(snapshot, record.executionPlan().add());
+      final AdminDispatchPlanExecutionRecord execution = record.executionPlan().add();
+      snapshotIntoRecord(snapshot, execution);
+      // 快照是计划写入时的原样数组（仅保序与兜底），状态/起止时间等执行时间线以明细行为实时准：
+      // 组装内嵌数组必须叠加 live 行，否则查询/展示读到的明细永远停在创建时的 WAIT（进度恒 0）
+      final AdminDispatchPlanExecutionEntity live =
+          findExecutionEntity(snapshot.getDispatchPlanExecutionId());
+      if (live != null) {
+        executionIntoRecord(live, execution);
+      }
     }
     return record;
   }
@@ -313,12 +322,17 @@ public final class AdminDomainStore {
   }
 
   public AdminDispatchPlanExecutionRecord getDispatchPlanExecution(final long key) {
+    final AdminDispatchPlanExecutionEntity entity = findExecutionEntity(key);
+    return entity == null ? null : toExecutionRecord(entity);
+  }
+
+  private AdminDispatchPlanExecutionEntity findExecutionEntity(final long key) {
     final var entities =
         jdbc.query(
             SELECT_EXECUTION + " WHERE dispatch_plan_execution_id = ?",
             AdminDomainStore::mapExecutionRow,
             key);
-    return entities.isEmpty() ? null : toExecutionRecord(entities.getFirst());
+    return entities.isEmpty() ? null : entities.getFirst();
   }
 
   /** 按计划内嵌执行顺序返回第一条尚未开始（WAIT）的执行明细，全部已开始或终态时返回 null。 */
