@@ -183,6 +183,30 @@ class AdminDispatchReplicationFullChainTest {
     }
   }
 
+  /**
+   * 查询/展示读的是计划内嵌执行数组（AdminQueryApiProcessor copyInto 整帧拷贝、webapp 逐条映射 state）：
+   * 组装必须按快照序叠加明细行实时状态——曾只读创建时快照，明细永远停在 WAIT（webapp 调度进度恒 0/2）。
+   */
+  @Test
+  void embeddedExecutionArrayReflectsLiveStatesForQueryDisplay() throws IOException {
+    try (var h = harness("m1", "m2", "m3")) {
+      seedClusterMeta(h, "m1");
+      submit(h, 3);
+      var plan = h.admin.getDispatchPlan();
+      assertEquals(DispatchExecutionState.EXECUTED,
+          plan.executionPlan().get(0).getDispatchExecutionState(), "在途首条应为 EXECUTED");
+      assertEquals(DispatchExecutionState.WAIT,
+          plan.executionPlan().get(1).getDispatchExecutionState(), "未开始次条应为 WAIT");
+
+      ackAll(h, plan);
+      plan = h.admin.getDispatchPlan();
+      for (final var execution : plan.executionPlan()) {
+        assertEquals(DispatchExecutionState.SUCCEED, execution.getDispatchExecutionState(),
+            "终态后内嵌数组必须随明细行收敛到 SUCCEED（进度条数据源）");
+      }
+    }
+  }
+
   @Test
   void failedAckFallsBackToChainHeadAndRetries() throws IOException {
     try (var h = harness("m1", "m2", "m3")) {
