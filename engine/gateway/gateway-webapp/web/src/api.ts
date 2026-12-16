@@ -93,6 +93,14 @@ export function dispatchChangePartitions(expectPartitionsCount: number, apply: b
   });
 }
 
+/** 修改管理面副本因子（管理面恒单分区，仅副本增减）：apply=false 仅生成调度计划预览 */
+export function dispatchAdminChangeReplication(expectReplicationFactor: number, apply: boolean) {
+  return api<import('./types').AdminDispatchOpVo>('/dispatch/admin/replication', {
+    method: 'POST',
+    body: JSON.stringify({ expectReplicationFactor, apply }),
+  });
+}
+
 /** 时间戳(ms)转可读时间（跟随当前界面语言）；-1/0 显示 - */
 export function time(ms: number): string {
   if (!ms || ms < 0) {

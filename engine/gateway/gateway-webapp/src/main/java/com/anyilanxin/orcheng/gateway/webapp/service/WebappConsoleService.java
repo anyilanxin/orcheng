@@ -47,6 +47,7 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.Parti
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionLeaveShardTransferRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionShardDataTransferRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionShardTransferRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.commandapi.admin.dispatch.AdminChangeResponseRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.commandapi.admin.query.AdminDispatchQueryResponseRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.commandapi.business.dispatch.BusinessChangeResponseRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.commandapi.business.query.BusinessDispatchQueryResponseRecord;
@@ -491,6 +492,45 @@ public class WebappConsoleService {
         dispatchClient.businessChangePartition(expectPartitionsCount, apply));
   }
 
+  /** 修改管理面副本因子（管理面恒单分区 raft 组，调度面仅副本增减）：apply=false 仅生成调度计划预览 */
+  public CompletableFuture<AdminDispatchOpVo> dispatchAdminChangeReplication(
+      final int expectReplicationFactor, final boolean apply) {
+    return toAdminOpVo(
+        "adminChangeReplication",
+        dispatchClient.adminChangeReplication(expectReplicationFactor, apply));
+  }
+
+  private CompletableFuture<AdminDispatchOpVo> toAdminOpVo(
+      final String operation,
+      final CompletableFuture<BrokerResponse<AdminChangeResponseRecord>> future) {
+    return future
+        .thenApply(
+            response ->
+                new AdminDispatchOpVo(
+                    operation,
+                    response.isSuccess(),
+                    response.code(),
+                    response.message(),
+                    response.isSuccess() && response.getValue() != null
+                        ? AdminDispatchPlanVo.of(response.getValue().getDispatchPlan())
+                        : null,
+                    AdminClusterMetaVo.of(
+                        response.isSuccess() && response.getValue() != null
+                            ? response.getValue().getClusterMeta()
+                            : null)))
+        .exceptionally(
+            cause -> {
+              final Throwable root = cause.getCause() == null ? cause : cause.getCause();
+              return new AdminDispatchOpVo(
+                  operation,
+                  false,
+                  -1,
+                  root.getMessage() == null ? root.getClass().getSimpleName() : root.getMessage(),
+                  null,
+                  null);
+            });
+  }
+
   private CompletableFuture<DispatchOpVo> toOpVo(
       final String operation,
       final CompletableFuture<BrokerResponse<BusinessChangeResponseRecord>> future) {
@@ -673,6 +713,15 @@ public class WebappConsoleService {
       String message,
       DispatchPlanVo dispatchPlan,
       ClusterMetaVo clusterMeta) {}
+
+  /** 管理面调度操作结果（计划/元数据为管理面形状：单分区、仅副本增减） */
+  public record AdminDispatchOpVo(
+      String operation,
+      boolean success,
+      int code,
+      String message,
+      AdminDispatchPlanVo dispatchPlan,
+      AdminClusterMetaVo clusterMeta) {}
 
   /** 业务面调度查询：元数据 + 最新计划（含执行明细） */
   public record BusinessDispatch(ClusterMetaVo clusterMeta, DispatchPlanVo dispatchPlan) {

@@ -165,3 +165,13 @@ export interface DispatchOpVo {
   dispatchPlan: DispatchPlanVo | null;
   clusterMeta: ClusterMetaVo | null;
 }
+
+/** 管理面调度操作结果（POST /dispatch/admin/replication；管理面恒单分区，仅副本增减） */
+export interface AdminDispatchOpVo {
+  operation: string;
+  success: boolean;
+  code: number;
+  message: string;
+  dispatchPlan: AdminDispatchPlanVo | null;
+  clusterMeta: AdminClusterMetaVo | null;
+}

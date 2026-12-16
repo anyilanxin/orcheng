@@ -77,10 +77,14 @@ public final class AdminDomainStore {
           + "expect_replication_factor = excluded.expect_replication_factor, "
           + "initialize = excluded.initialize, old_replication_factor = excluded.old_replication_factor";
 
-  private static final String EXECUTION_COLUMNS =
-      "dispatch_plan_id, dispatch_plan_execution_id, execution_order, plan_data, "
+  // 执行行公共列（去计划 id 尾段）：快照插入列 = 前缀(dispatch_plan_id, plan_position) + 尾段，与绑定值一一对位
+  // （曾因前缀再拼一次含 dispatch_plan_id 的全列造成列 15 值 14 整体错位，execution_member_id 恒 NULL 触发约束）
+  private static final String EXECUTION_COLUMNS_AFTER_PLAN =
+      "dispatch_plan_execution_id, execution_order, plan_data, "
           + "dispatch_start_time, dispatch_end_time, dispatch_execution_state, dispatch_message, "
           + "dispatch_member_id, due_date, partition_type, execution_type, execution_member_id";
+  private static final String EXECUTION_COLUMNS =
+      "dispatch_plan_id, " + EXECUTION_COLUMNS_AFTER_PLAN;
   private static final String SELECT_EXECUTION =
       "SELECT " + EXECUTION_COLUMNS + " FROM admin_dispatch_plan_execution";
   private static final String UPSERT_EXECUTION =
@@ -108,8 +112,8 @@ public final class AdminDomainStore {
           + "FROM admin_plan_execution_snapshot WHERE dispatch_plan_id = ? ORDER BY plan_position";
   private static final String INSERT_SNAPSHOT =
       "INSERT INTO admin_plan_execution_snapshot(dispatch_plan_id, plan_position, "
-          + EXECUTION_COLUMNS
-          + ") VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+          + EXECUTION_COLUMNS_AFTER_PLAN
+          + ") VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
   private static final String SELECT_SNAPSHOT_IDS =
       "SELECT dispatch_plan_execution_id FROM admin_plan_execution_snapshot "
           + "WHERE dispatch_plan_id = ? ORDER BY plan_position";

@@ -67,7 +67,6 @@
                 "CONFIG_CHANGE": "Config change"
             },
             "targetTopology": "Target topology (meta)",
-            "applied": "Applied",
             "opFailedGeneric": "Operation failed",
             "lastPlanTitle": "Last dispatch",
             "kinds": {
@@ -79,17 +78,12 @@
             "pcChange": "Partitions {{value}}",
             "emptyPlan": "No dispatch plan yet",
             "tableGroup": "Group",
-            "previewOnly": "Preview only",
             "previewPlan": "Preview plan",
             "previewToast": "Dispatch plan preview generated",
             "lastTopology": "Previous topology (lastMeta)",
-            "confirmReplication": "Change replication factor to {{value}}?",
             "lastMetaTag": "Previous topology: {{count}} partitions",
             "placeholderPartitions": "Target partitions",
-            "confirmPartitions": "Change partition count to {{value}}?",
-            "resultMeta": "Partitions {{oldPc}} → {{expectPc}} · Replicas {{oldRf}} → {{expectRf}} · {{mode}}",
             "transferSource": "Migrating sources:",
-            "confirmContent": "A dispatch plan will be generated and applied; partitions and replicas will migrate accordingly. Continue?",
             "partitionCountUnit": "{{count}} partitions",
             "opFailed": "Operation failed: {{message}}",
             "planTypes": {
@@ -101,7 +95,6 @@
             "tableMembers": "Members",
             "appliedToast": "Dispatch plan applied (#{{id}})",
             "steps": "{{count}} steps",
-            "confirmOk": "Apply now",
             "compareTopology": "Compare topology",
             "executions": "Execution details",
             "businessPlanTitle": "Business dispatch plan (latest)",
@@ -111,9 +104,7 @@
             "metaDrawerTitle": "Business target topology (meta / lastMeta)",
             "tablePartition": "Partition",
             "tablePrimary": "Primary",
-            "placeholderReplication": "Target replicas",
-            "planTag": "Plan #{{id}}",
-            "confirmBalance": "Apply business cluster rebalance?"
+            "placeholderReplication": "Target replicas"
         },
         "visuals": {
             "topologyClient": "Process clients",
@@ -162,6 +153,7 @@
             "focusEmpty": "No executions for this node",
             "coreTitle": "Dispatch Core",
             "stageSubNow": "Live topology · event-driven refresh",
+            "adminModalDesc": "The admin plane is a single-partition raft group; only the replication factor can be changed (currently {{rf}}).",
             "kindBalance": "Rebalance",
             "pendingTag": "pending",
             "planeBusiness": "Business",
@@ -186,7 +178,6 @@
             "inspectPriorityLabel": "Priority",
             "liveBadgeActive": "Dispatching",
             "recentBtn": "● Recent",
-            "adminNotReady": "Admin-plane plan creation is not yet available",
             "paramPartitions": "Target partition count"
         },
         "title": "Orcheng Cluster Console",
