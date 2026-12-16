@@ -85,34 +85,6 @@
   color: var(--muted);
 }
 
-.dispatch-op-result {
-  margin-top: 12px;
-  padding: 10px 14px;
-  border: 1px solid #c9e7d9;
-  border-radius: 8px;
-  background: var(--green-soft);
-}
-
-.dispatch-op-result--error {
-  border-color: #f3c9c9;
-  background: var(--red-soft);
-}
-
-.dispatch-op-result__head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  font-size: 13px;
-}
-
-.dispatch-op-result__meta {
-  display: block;
-  margin-top: 4px;
-  font-size: 12px;
-  color: var(--text-2);
-}
-
 /* 分区归属：节点卡片网格（一节点一卡，固定 3 列；fill 模式下高度由 .page--fill .partition-panel 弹性链决定，节点多时整体滚动；卡内分区固定 3 排，超出内部滚动） */
 .partition-node-grid {
   display: grid;

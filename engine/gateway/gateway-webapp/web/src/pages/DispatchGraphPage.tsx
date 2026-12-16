@@ -14,14 +14,14 @@
  *   You should have received a copy of the GNU Affero General Public License
  *   along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { api, dispatchBalance, dispatchChangePartitions, dispatchChangeReplication, time } from '../api';
+import { api, dispatchAdminChangeReplication, dispatchBalance, dispatchChangePartitions, dispatchChangeReplication, time } from '../api';
 import { usePolling } from '../usePolling';
 import { useFillHeight } from '../hooks/useFillHeight';
 import { ErrorAlert } from '../components/ErrorAlert';
 import { StateTag } from '../components/StatusBadge';
 import SectionHeader from '../components/SectionHeader';
-import type { AdminClusterMetaVo, AdminDispatchPlanVo, DispatchExecutionVo, DispatchOpVo, DispatchPlanVo, DispatchVo, PartitionInfoMetaVo } from '../types';
-import { Alert, App, Button, Drawer, Empty, InputNumber, Modal, Popover, Segmented, Table, Tag, Tooltip } from 'antd';
+import type { AdminClusterMetaVo, AdminDispatchOpVo, AdminDispatchPlanVo, DispatchExecutionVo, DispatchOpVo, DispatchPlanVo, DispatchVo, PartitionInfoMetaVo } from '../types';
+import { Alert, App, Button, Drawer, Empty, InputNumber, Modal, Popover, Segmented, Table, Tag } from 'antd';
 import { CaretRightOutlined, EyeOutlined, NodeIndexOutlined, PlusOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -224,13 +224,12 @@ export default function DispatchGraphPage() {
   const [planKind, setPlanKind] = useState<'balance' | 'replication' | 'partitions'>('balance');
   const [replication, setReplication] = useState<number | null>(null);
   const [partitions, setPartitions] = useState<number | null>(null);
-  const [opResult, setOpResult] = useState<DispatchOpVo | null>(null);
   const [opLoading, setOpLoading] = useState<string | null>(null);
   /** 跟随调度（列表自动滚到当前执行节点） */
   const [follow, setFollow] = useState(true);
   /** 执行明细焦点：null = 全量列表；成员 = 只看该节点名下执行 */
   const [execFocus, setExecFocus] = useState<string | null>(null);
-  const { modal, message } = App.useApp();
+  const { message } = App.useApp();
 
   useEffect(() => {
     if (data) {
@@ -592,11 +591,10 @@ export default function DispatchGraphPage() {
     );
   }
 
-  const runOp = async (key: string, action: () => Promise<DispatchOpVo>, applying: boolean) => {
+  const runOp = async (key: string, action: () => Promise<DispatchOpVo | AdminDispatchOpVo>, applying: boolean) => {
     setOpLoading(key);
     try {
       const result = await action();
-      setOpResult(result);
       if (result.success) {
         message.success(applying ? t('app.dispatch.appliedToast', { id: result.dispatchPlan?.dispatchPlanId ?? '-' }) : t('app.dispatch.previewToast'));
         await refresh();
@@ -612,8 +610,11 @@ export default function DispatchGraphPage() {
     }
   };
 
-  /** 弹框动作：按调度类型选 API；预览=false / 执行=true */
+  /** 弹框动作：管理面=副本因子单型（单分区 raft 组），业务面按调度类型选 API；预览=false / 执行=true */
   const planAction = (apply: boolean) => {
+    if (plane === 'admin') {
+      return dispatchAdminChangeReplication(replication ?? 0, apply);
+    }
     if (planKind === 'balance') {
       return dispatchBalance(apply);
     }
@@ -622,23 +623,10 @@ export default function DispatchGraphPage() {
     }
     return dispatchChangePartitions(partitions ?? 0, apply);
   };
-  const paramReady = planKind === 'balance' || (planKind === 'replication' ? !!replication : !!partitions);
-
-  const withConfirm = (key: string, title: string, action: () => Promise<DispatchOpVo>) => {
-    modal.confirm({
-      title,
-      content: t('app.dispatch.confirmContent'),
-      okText: t('app.dispatch.confirmOk'),
-      okButtonProps: { danger: true },
-      cancelText: t('app.common.cancel'),
-      onOk: async () => {
-        const ok = await runOp(key, action, true);
-        if (ok) {
-          setPlanOpen(false);
-        }
-      },
-    });
-  };
+  const paramReady =
+    plane === 'admin'
+      ? !!replication
+      : planKind === 'balance' || (planKind === 'replication' ? !!replication : !!partitions);
 
   /** 明细列表：聚焦节点时过滤，否则全量 */
   const shownExecViews = execFocus ? execViews.filter((v) => v.exec.memberId === execFocus) : execViews;
@@ -678,17 +666,19 @@ export default function DispatchGraphPage() {
           {freshAt !== undefined && <span className="dg-meta-chip"><i />{t('app.dispatchGraph.freshAt', { time: time(freshAt) })}</span>}
         </div>
         <span className="dg-topbar__actions">
-          <Tooltip title={plane === 'admin' ? t('app.dispatchGraph.adminNotReady') : undefined}>
-            <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              disabled={plane === 'admin'}
-              loading={plane === 'business' && model.isLive}
-              onClick={() => { setOpResult(null); setPlanOpen(true); }}
-            >
-              {t('app.dispatchGraph.createPlanBtn')}
-            </Button>
-          </Tooltip>
+          <Button
+            type="primary"
+            icon={<PlusOutlined />}
+            loading={model.isLive}
+            onClick={() => {
+              if (plane === 'admin') {
+                setPlanKind('replication');
+              }
+              setPlanOpen(true);
+            }}
+          >
+            {t('app.dispatchGraph.createPlanBtn')}
+          </Button>
         </span>
       </header>
 
@@ -988,19 +978,27 @@ export default function DispatchGraphPage() {
         destroyOnHidden
       >
         <div className="dg-plan-form">
-          <p className="dg-plan-form__desc">{t('app.dispatchGraph.modalDesc')}</p>
+          <p className="dg-plan-form__desc">
+            {plane === 'admin'
+              ? t('app.dispatchGraph.adminModalDesc', { rf: clusterMeta?.currentReplicationFactor ?? '-' })
+              : t('app.dispatchGraph.modalDesc')}
+          </p>
           <div className="dg-plan-form__field">
             <span>{t('app.dispatchGraph.kindLabel')}</span>
-            <Segmented
-              block
-              value={planKind}
-              onChange={(v) => setPlanKind(v as typeof planKind)}
-              options={[
-                { value: 'balance', label: t('app.dispatchGraph.kindBalance') },
-                { value: 'replication', label: t('app.dispatchGraph.kindReplication') },
-                { value: 'partitions', label: t('app.dispatchGraph.kindPartitions') },
-              ]}
-            />
+            {plane === 'admin' ? (
+              <Tag>{t('app.dispatchGraph.kindReplication')}</Tag>
+            ) : (
+              <Segmented
+                block
+                value={planKind}
+                onChange={(v) => setPlanKind(v as typeof planKind)}
+                options={[
+                  { value: 'balance', label: t('app.dispatchGraph.kindBalance') },
+                  { value: 'replication', label: t('app.dispatchGraph.kindReplication') },
+                  { value: 'partitions', label: t('app.dispatchGraph.kindPartitions') },
+                ]}
+              />
+            )}
           </div>
           {planKind === 'replication' && (
             <div className="dg-plan-form__field">
@@ -1014,41 +1012,16 @@ export default function DispatchGraphPage() {
               <InputNumber min={1} max={64} value={partitions} onChange={setPartitions} placeholder={t('app.dispatch.placeholderPartitions')} style={{ width: 160 }} />
             </div>
           )}
-          {opResult && (
-            <div className={`dispatch-op-result ${opResult.success ? '' : 'dispatch-op-result--error'}`}>
-              <div className="dispatch-op-result__head">
-                <strong>{opResult.operation}</strong>
-                <StateTag state={opResult.success ? 'SUCCEED' : 'FAILED'} />
-                {opResult.dispatchPlan && <Tag color="blue">{t('app.dispatch.planTag', { id: opResult.dispatchPlan.dispatchPlanId })}</Tag>}
-                {opResult.dispatchPlan && <Tag>{opResult.dispatchPlan.dispatchPlanType}</Tag>}
-                {opResult.dispatchPlan && <Tag>{opResult.dispatchPlan.dispatchState}</Tag>}
-                <span>{opResult.message}</span>
-              </div>
-              {opResult.dispatchPlan && (
-                <span className="dispatch-op-result__meta">
-                  {t('app.dispatch.resultMeta', {
-                    oldPc: opResult.dispatchPlan.oldPartitionsCount,
-                    expectPc: opResult.dispatchPlan.expectPartitionsCount,
-                    oldRf: opResult.dispatchPlan.oldReplicationFactor,
-                    expectRf: opResult.dispatchPlan.expectReplicationFactor,
-                    mode: opResult.dispatchPlan.applyPlan ? t('app.dispatch.applied') : t('app.dispatch.previewOnly'),
-                  })}
-                </span>
-              )}
-            </div>
-          )}
           <div className="dg-plan-form__foot">
             <Button icon={<EyeOutlined />} disabled={!paramReady} loading={opLoading === 'plan-preview'} onClick={() => runOp('plan-preview', () => planAction(false), false)}>
               {t('app.dispatch.previewPlan')}
             </Button>
             <Button danger type="primary" icon={<CaretRightOutlined />} disabled={!paramReady} loading={opLoading === 'plan-apply'} onClick={() => {
-              if (planKind === 'balance') {
-                withConfirm('plan-apply', t('app.dispatch.confirmBalance'), () => planAction(true));
-              } else if (planKind === 'replication') {
-                withConfirm('plan-apply', t('app.dispatch.confirmReplication', { value: replication ?? 0 }), () => planAction(true));
-              } else {
-                withConfirm('plan-apply', t('app.dispatch.confirmPartitions', { value: partitions ?? 0 }), () => planAction(true));
-              }
+              runOp('plan-apply', () => planAction(true), true).then((ok) => {
+                if (ok) {
+                  setPlanOpen(false);
+                }
+              });
             }}>
               {t('app.dispatchGraph.createBtn')}
             </Button>

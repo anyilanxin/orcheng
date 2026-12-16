@@ -177,6 +177,17 @@ public class WebappConsoleController {
         .map(WebappResult::ok);
   }
 
+  /** 修改管理面副本因子（管理面恒单分区 raft 组，仅支持副本增减）：apply=false 仅生成调度计划预览 */
+  @PostMapping("/dispatch/admin/replication")
+  public Mono<WebappResult<WebappConsoleService.AdminDispatchOpVo>> dispatchAdminChangeReplication(
+      @RequestBody final ReplicationRequest request) {
+    return Mono.fromFuture(
+            () ->
+                consoleService.dispatchAdminChangeReplication(
+                    request.expectReplicationFactor(), request.apply()))
+        .map(WebappResult::ok);
+  }
+
   /** 重新负载请求体 */
   public record BalanceRequest(boolean apply) {}
 

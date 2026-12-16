@@ -67,7 +67,6 @@
                 "CONFIG_CHANGE": "配置变更"
             },
             "targetTopology": "目标拓扑（meta）",
-            "applied": "已下发执行",
             "opFailedGeneric": "操作失败",
             "lastPlanTitle": "上一次调度",
             "kinds": {
@@ -79,17 +78,12 @@
             "pcChange": "分区 {{value}}",
             "emptyPlan": "暂无调度计划",
             "tableGroup": "组",
-            "previewOnly": "仅预览",
             "previewPlan": "预览计划",
             "previewToast": "调度计划预览已生成",
             "lastTopology": "上一拓扑（lastMeta）",
-            "confirmReplication": "执行副本因子变更为 {{value}}？",
             "lastMetaTag": "上一拓扑 {{count}} 分区",
             "placeholderPartitions": "目标分区数",
-            "confirmPartitions": "执行分区数量变更为 {{value}}？",
-            "resultMeta": "分区 {{oldPc}} → {{expectPc}} · 副本 {{oldRf}} → {{expectRf}} · {{mode}}",
             "transferSource": "迁移 source：",
-            "confirmContent": "将生成调度计划并下发执行，分区与副本会按计划迁移。确定继续？",
             "partitionCountUnit": "{{count}} 个分区",
             "opFailed": "操作失败：{{message}}",
             "planTypes": {
@@ -101,7 +95,6 @@
             "tableMembers": "成员",
             "appliedToast": "调度计划已下发执行（#{{id}}）",
             "steps": "{{count}} 步",
-            "confirmOk": "确认执行",
             "compareTopology": "查看拓扑对比",
             "executions": "执行明细",
             "businessPlanTitle": "业务面调度计划（最新）",
@@ -111,9 +104,7 @@
             "metaDrawerTitle": "业务面目标拓扑（meta / lastMeta）",
             "tablePartition": "分区",
             "tablePrimary": "主成员",
-            "placeholderReplication": "目标副本数",
-            "planTag": "计划 #{{id}}",
-            "confirmBalance": "执行业务集群重新负载？"
+            "placeholderReplication": "目标副本数"
         },
         "visuals": {
             "topologyClient": "流程客户端",
@@ -162,6 +153,7 @@
             "focusEmpty": "该节点暂无关联执行",
             "coreTitle": "调度核心",
             "stageSubNow": "实时拓扑 · 调度事件即时刷新",
+            "adminModalDesc": "管理面恒为单分区 Raft 组，仅支持调整副本因子（当前 {{rf}} 副本）。",
             "kindBalance": "再平衡",
             "pendingTag": "待落位",
             "planeBusiness": "业务调度",
@@ -186,7 +178,6 @@
             "inspectPriorityLabel": "优先级",
             "liveBadgeActive": "调度执行中",
             "recentBtn": "● 最近",
-            "adminNotReady": "管理面调度计划创建暂未开放",
             "paramPartitions": "目标分区数"
         },
         "title": "Orcheng 集群控制台",
