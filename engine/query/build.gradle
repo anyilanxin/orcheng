@@ -27,7 +27,7 @@ configure(jarInfo) {
 dependencies {
     implementation project(':engine:cluster:cluster')
     implementation project(':engine:actor:actor-runtime')
-    implementation project(':engine:repository:business-repository')
+    implementation project(':engine:store:business-store')
     implementation project(':engine:protocol:protocol-common')
     implementation project(':engine:protocol:protocol-business')
     implementation project(':engine:protocol:protocol-business-impl')
@@ -39,7 +39,7 @@ dependencies {
     // 测试侧 ActivityInstanceRecord 的 buffer setter 重载解析需要 DirectBuffer 可见
     testImplementation 'org.agrona:agrona'
     // 密钥查询处理器测试：真实 RocksDB 仓储（cursor 续扫/墓碑跳过/租户前缀隔离）
-    testImplementation project(':engine:repository:rocksdb')
+    testImplementation project(':engine:store:business-store')
     testImplementation project(':engine:configuration')
     testImplementation project(':engine:cluster:cluster-raft')
     testImplementation 'org.springframework:spring-beans'

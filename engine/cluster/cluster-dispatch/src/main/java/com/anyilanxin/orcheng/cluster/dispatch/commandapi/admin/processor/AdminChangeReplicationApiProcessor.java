@@ -28,8 +28,8 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.commandapi.admin.dispat
 import com.anyilanxin.orcheng.protocol.admin.record.command.admin.AdminDispatchPlanLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.record.command.admin.AdminDispatchType;
 import com.anyilanxin.orcheng.protocol.admin.record.commandapi.admin.AdminDispatchApiValueLifeCycle;
-import com.anyilanxin.orcheng.repository.admin.AdminImmutableRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.admin.ImmutableAdminRepository;
+import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
+import com.anyilanxin.orcheng.store.admin.modules.admin.AdminDomainStore;
 import java.util.Set;
 
 /**
@@ -42,13 +42,13 @@ public class AdminChangeReplicationApiProcessor
     extends AbstractAdminApiProcessor<AdminChangeReplicationRequestRecord> {
   private final LogEventWriter writer;
   private final ClusterMembershipService membershipService;
-  private final ImmutableAdminRepository repositoryAdmin;
+  private final AdminDomainStore repositoryAdmin;
   private final AdminDispatchPlanRecord planRecord;
 
   public AdminChangeReplicationApiProcessor(final LogEventWriter writer) {
     this.writer = writer;
     membershipService = writer.getMembershipService();
-    final AdminImmutableRepository repository = writer.getRepository();
+    final SqliteAdminStore repository = writer.getRepository();
     repositoryAdmin = repository.adminRepository();
     planRecord = new AdminDispatchPlanRecord();
   }

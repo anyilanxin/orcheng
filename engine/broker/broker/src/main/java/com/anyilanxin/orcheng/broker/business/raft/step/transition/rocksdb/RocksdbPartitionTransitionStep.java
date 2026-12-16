@@ -21,9 +21,8 @@ import com.anyilanxin.orcheng.actor.runtime.future.ActorFuture;
 import com.anyilanxin.orcheng.broker.business.raft.step.transition.BusinessTransitionContent;
 import com.anyilanxin.orcheng.cluster.business.step.transition.TransitionStep;
 import com.anyilanxin.orcheng.cluster.raft.snapshot.constructable.RaftSnapshotProvider;
-import com.anyilanxin.orcheng.kvstore.KvStore;
-import com.anyilanxin.orcheng.repository.business.BusinessRepositoryColumnFamilies;
-import com.anyilanxin.orcheng.repository.business.RocksdbBusinessRepositoryFactory;
+import com.anyilanxin.orcheng.store.business.RocksdbBusinessRepositoryFactory;
+import com.anyilanxin.orcheng.store.business.core.KvStore;
 
 /**
  * 业务面 RocksDB 分区迁移步骤。
@@ -60,8 +59,7 @@ public final class RocksdbPartitionTransitionStep
   @Override
   public ActorFuture<Void> onInactive(
       final BusinessTransitionContent context, final long currentTerm) {
-    final RaftSnapshotProvider<KvStore<BusinessRepositoryColumnFamilies>> snapshotProvider =
-        context.getSnapshotProvider();
+    final RaftSnapshotProvider<KvStore> snapshotProvider = context.getSnapshotProvider();
     final ConcurrencyControl concurrencyControl = context.getConcurrencyControl();
     final ActorFuture<Void> future = concurrencyControl.createFuture();
     concurrencyControl.run(
@@ -76,7 +74,7 @@ public final class RocksdbPartitionTransitionStep
 
   private void recoverDb(
       final BusinessTransitionContent context, final ActorFuture<Void> transitionFuture) {
-    final ActorFuture<KvStore<BusinessRepositoryColumnFamilies>> recoverFuture;
+    final ActorFuture<KvStore> recoverFuture;
     if (context.getRocksdb() == null) {
       recoverFuture = context.getSnapshotProvider().recover();
       recoverFuture.onComplete(

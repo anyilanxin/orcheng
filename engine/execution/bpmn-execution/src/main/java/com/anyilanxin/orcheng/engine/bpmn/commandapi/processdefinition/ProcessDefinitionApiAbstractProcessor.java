@@ -23,8 +23,8 @@ import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.ProcessDefinitionRecord;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.processdefinition.CommandApiProcessDefinitionValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
-import com.anyilanxin.orcheng.repository.business.ImmutableBusinessRepository;
-import com.anyilanxin.orcheng.repository.business.modules.deployment.bpmnresource.ImmutableBpmnResourceRepository;
+import com.anyilanxin.orcheng.store.business.ImmutableBusinessRepository;
+import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.ImmutableBpmnResourceRepository;
 
 /**
  * 流程定义 API 处理器抽象基类。

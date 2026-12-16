@@ -45,7 +45,7 @@ import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.P
 import com.anyilanxin.orcheng.protocol.business.record.command.usertask.UserTaskLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.usertask.UserTaskState;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
-import com.anyilanxin.orcheng.repository.business.ImmutableBusinessRepository;
+import com.anyilanxin.orcheng.store.business.ImmutableBusinessRepository;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;

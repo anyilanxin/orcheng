@@ -22,7 +22,7 @@ import com.anyilanxin.orcheng.actor.runtime.future.ActorFuture;
 import com.anyilanxin.orcheng.broker.admin.raft.step.transition.AdminTransitionContent;
 import com.anyilanxin.orcheng.cluster.business.step.transition.TransitionStep;
 import com.anyilanxin.orcheng.eventlog.EventLog;
-import com.anyilanxin.orcheng.repository.admin.AdminRepositoryProcessService;
+import com.anyilanxin.orcheng.store.admin.AdminStoreProcessService;
 
 /**
  * 管理面仓储服务分区迁移步骤。
@@ -59,7 +59,7 @@ public final class RepositoryProcessServiceTransitionStep
     final ActorFuture<Void> future = concurrencyControl.createFuture();
     concurrencyControl.run(
         () -> {
-          final AdminRepositoryProcessService repositoryProcessService =
+          final AdminStoreProcessService repositoryProcessService =
               context.getRepositoryProcessService();
           if (repositoryProcessService != null) {
             repositoryProcessService.close();
@@ -77,10 +77,10 @@ public final class RepositoryProcessServiceTransitionStep
           if (context.getRepositoryProcessService() == null) {
             final EventLog logStream = context.getEventLog();
             final ActorSchedulingService schedulingService = context.getSchedulingService();
-            final AdminRepositoryProcessService applierService =
-                new AdminRepositoryProcessService(
+            final AdminStoreProcessService applierService =
+                new AdminStoreProcessService(
                     logStream,
-                    context.getRepositoryFactory().create(),
+                    context.getStore(),
                     context.getRaftPartitionId(),
                     context.getPartitionShards(),
                     context.getMeterRegistry());

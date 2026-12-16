@@ -21,7 +21,7 @@ import com.anyilanxin.orcheng.engine.query.QueryProcessor;
 import com.anyilanxin.orcheng.engine.query.QueryTypes;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinstance.ActivityInstanceRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceState;
-import com.anyilanxin.orcheng.repository.business.BusinessRepository;
+import com.anyilanxin.orcheng.store.business.BusinessRepository;
 import java.util.ArrayList;
 import java.util.List;
 

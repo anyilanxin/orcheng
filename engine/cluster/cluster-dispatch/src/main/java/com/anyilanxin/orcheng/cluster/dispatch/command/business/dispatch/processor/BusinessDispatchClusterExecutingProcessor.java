@@ -48,14 +48,14 @@ import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDis
 import com.anyilanxin.orcheng.protocol.admin.record.command.partition.PartitionShardLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.record.command.partition.PartitionShardMetaLifeCycle;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
-import com.anyilanxin.orcheng.repository.admin.AdminImmutableRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.business.ImmutableBusinessRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.key.ImmutableKeyRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.partition.ImmutablePartitionShardRepository;
+import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
+import com.anyilanxin.orcheng.store.admin.modules.business.BusinessStore;
+import com.anyilanxin.orcheng.store.admin.modules.partition.PartitionShardStore;
 import com.anyilanxin.orcheng.structpack.value.IntegerValue;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.LongSupplier;
 import org.slf4j.Logger;
 
 /**
@@ -66,16 +66,16 @@ import org.slf4j.Logger;
  */
 public class BusinessDispatchClusterExecutingProcessor extends AbstractBusinessDispatchProcessor {
   protected final LogEventWriter writer;
-  private final ImmutableBusinessRepository repositoryBusiness;
-  private final ImmutablePartitionShardRepository partitionShardRepository;
-  private final ImmutableKeyRepository repositoryKey;
+  private final BusinessStore repositoryBusiness;
+  private final PartitionShardStore partitionShardRepository;
+  private final LongSupplier repositoryKey;
   private final ClusterTopologyService clusterTopologyService;
   public static final Logger LOGGER = ClusterDispatchLoggers.CLUSTER_DISPATCH;
 
   public BusinessDispatchClusterExecutingProcessor(final LogEventWriter writer) {
     super(writer);
     this.writer = writer;
-    final AdminImmutableRepository repository = writer.getRepository();
+    final SqliteAdminStore repository = writer.getRepository();
     repositoryBusiness = repository.businessRepository();
     partitionShardRepository = repository.partitionShardRepository();
     repositoryKey = repository.keyRepository();
@@ -293,7 +293,7 @@ public class BusinessDispatchClusterExecutingProcessor extends AbstractBusinessD
             rebuilt,
             ExecutionRecordFactory.leave(
                 dispatchPlanId,
-                repositoryKey.nextKey(),
+                repositoryKey.getAsLong(),
                 donorMember.getMemberId().id(),
                 sourcePartitionId));
       }
@@ -302,7 +302,11 @@ public class BusinessDispatchClusterExecutingProcessor extends AbstractBusinessD
     appendExecution(
         rebuilt,
         ExecutionRecordFactory.freeze(
-            dispatchPlanId, repositoryKey.nextKey(), sourceLeader.id(), sourcePartitionId, false));
+            dispatchPlanId,
+            repositoryKey.getAsLong(),
+            sourceLeader.id(),
+            sourcePartitionId,
+            false));
     // 拆分数据转移：引导节点从捐赠分区（sourcePartition）按分片 id 拉取拆分镜像，在引导分区成员执行
     final PartitionInfoMetaRecord partitionMeta = bootstrapRecord.getPartitionMeta();
     final PartitionBootstrapShardDataTransferRecord dataTransfer =
@@ -316,7 +320,7 @@ public class BusinessDispatchClusterExecutingProcessor extends AbstractBusinessD
             .setShardId(transferPartitionShard.getShardId())
             .setSourcePartitionId(transferPartitionShard.getSourcePartitionId())
             .setDispatchPlanId(dispatchPlanId)
-            .setDispatchPlanExecutionId(repositoryKey.nextKey());
+            .setDispatchPlanExecutionId(repositoryKey.getAsLong());
     appendExecution(rebuilt, dataTransfer);
     // 删除 donor 被移走数据并标记分片已迁出：仅需捐赠分区 leader 执行（数据删除幂等），busimeta 变更经 raft 同步副本
     final PartitionBootstrapShardTransferRecord resourceTransfer =
@@ -327,21 +331,21 @@ public class BusinessDispatchClusterExecutingProcessor extends AbstractBusinessD
             .setPartitionGroup(sourcePartitionId.group())
             .setPartitionId(sourcePartitionId.id())
             .setDispatchPlanId(dispatchPlanId)
-            .setDispatchPlanExecutionId(repositoryKey.nextKey())
+            .setDispatchPlanExecutionId(repositoryKey.getAsLong())
             .setShardId(transferPartitionShard.getShardId());
     appendExecution(rebuilt, resourceTransfer);
     // donor 恢复（仍在单副本时执行，Leader 与计划指定一致），随后 re-JOIN 恢复期望副本
     appendExecution(
         rebuilt,
         ExecutionRecordFactory.resume(
-            dispatchPlanId, repositoryKey.nextKey(), sourceLeader.id(), sourcePartitionId));
+            dispatchPlanId, repositoryKey.getAsLong(), sourceLeader.id(), sourcePartitionId));
     for (final PartitionMemberInfo donorMember : donorMembers) {
       if (!sourceLeader.equals(donorMember.getMemberId())) {
         appendExecution(
             rebuilt,
             ExecutionRecordFactory.join(
                 dispatchPlanId,
-                repositoryKey.nextKey(),
+                repositoryKey.getAsLong(),
                 donorMember.getMemberId().id(),
                 donorMeta));
       }

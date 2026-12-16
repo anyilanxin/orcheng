@@ -23,11 +23,11 @@ import com.anyilanxin.orcheng.cluster.raft.partition.PartitionMetadata;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.BusinessDispatchPlanRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionInfoMetaRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDispatchType;
-import com.anyilanxin.orcheng.repository.admin.modules.key.ImmutableKeyRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.partition.ImmutablePartitionShardRepository;
+import com.anyilanxin.orcheng.store.admin.modules.partition.PartitionShardStore;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.LongSupplier;
 
 /**
  * CLUSTER_BALANCE 调度计划生成器：分区数与副本数均不变，对全部分区在成员池上做整体重分布。
@@ -42,9 +42,9 @@ import java.util.Set;
 public class ClusterBalanceDispatchPlanGenerator extends AbstractDispatchPlanGenerator {
 
   public ClusterBalanceDispatchPlanGenerator(
-      final ImmutableKeyRepository repositoryKey,
+      final LongSupplier repositoryKey,
       final ClusterTopologyService clusterTopologyService,
-      final ImmutablePartitionShardRepository partitionShardRepository) {
+      final PartitionShardStore partitionShardRepository) {
     super(repositoryKey, clusterTopologyService, partitionShardRepository);
   }
 

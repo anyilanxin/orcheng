@@ -20,7 +20,7 @@ import com.anyilanxin.orcheng.actor.scheduling.SchedulerCheckerAware;
 import com.anyilanxin.orcheng.actor.scheduling.SchedulerContext;
 import com.anyilanxin.orcheng.actor.scheduling.TimerScheduler;
 import com.anyilanxin.orcheng.protocol.business.ValueLifeCycle;
-import com.anyilanxin.orcheng.repository.business.modules.historycleanup.ImmutableHistoryCleanupRepository;
+import com.anyilanxin.orcheng.store.business.modules.historycleanup.ImmutableHistoryCleanupRepository;
 import java.time.Duration;
 import java.time.InstantSource;
 

@@ -21,7 +21,7 @@ import com.anyilanxin.orcheng.engine.query.QueryTypes;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinstance.ActivityInstanceRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.processinstance.ProcessInstanceRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.variable.VariableRecord;
-import com.anyilanxin.orcheng.repository.business.BusinessRepository;
+import com.anyilanxin.orcheng.store.business.BusinessRepository;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;

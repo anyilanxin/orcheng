@@ -24,11 +24,11 @@ import com.anyilanxin.orcheng.protocol.business.record.command.delay.DelayLifeCy
 import com.anyilanxin.orcheng.protocol.business.record.command.delay.DelayRecordType;
 import com.anyilanxin.orcheng.protocol.business.record.command.delay.DelayState;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
-import com.anyilanxin.orcheng.repository.business.ImmutableBusinessRepository;
-import com.anyilanxin.orcheng.repository.business.modules.activityinstance.ImmutableActivityInstanceRepository;
-import com.anyilanxin.orcheng.repository.business.modules.batch.ImmutableBatchRepository;
-import com.anyilanxin.orcheng.repository.business.modules.delay.ImmutableDelayRepository;
-import com.anyilanxin.orcheng.repository.business.modules.processinstance.ImmutableProcessInstanceRepository;
+import com.anyilanxin.orcheng.store.business.ImmutableBusinessRepository;
+import com.anyilanxin.orcheng.store.business.modules.activityinstance.ImmutableActivityInstanceRepository;
+import com.anyilanxin.orcheng.store.business.modules.batch.ImmutableBatchRepository;
+import com.anyilanxin.orcheng.store.business.modules.delay.ImmutableDelayRepository;
+import com.anyilanxin.orcheng.store.business.modules.processinstance.ImmutableProcessInstanceRepository;
 import java.util.Optional;
 
 /**

@@ -23,9 +23,9 @@ import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.usertask.UserTaskRecord;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.usertask.CommandApiUserTaskValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
-import com.anyilanxin.orcheng.repository.business.ImmutableBusinessRepository;
-import com.anyilanxin.orcheng.repository.business.modules.deployment.bpmnresource.ImmutableBpmnResourceRepository;
-import com.anyilanxin.orcheng.repository.business.modules.usertask.ImmutableUserTaskRepository;
+import com.anyilanxin.orcheng.store.business.ImmutableBusinessRepository;
+import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.ImmutableBpmnResourceRepository;
+import com.anyilanxin.orcheng.store.business.modules.usertask.ImmutableUserTaskRepository;
 
 /**
  * 用户任务 API 处理器抽象基类。

@@ -21,8 +21,8 @@ import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.protocol.business.ValueType;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.job.CommandApiJobBatchValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
-import com.anyilanxin.orcheng.repository.business.ImmutableBusinessRepository;
-import com.anyilanxin.orcheng.repository.business.modules.job.ImmutableJobRepository;
+import com.anyilanxin.orcheng.store.business.ImmutableBusinessRepository;
+import com.anyilanxin.orcheng.store.business.modules.job.ImmutableJobRepository;
 
 /**
  * job 批量 API 处理器抽象基类。

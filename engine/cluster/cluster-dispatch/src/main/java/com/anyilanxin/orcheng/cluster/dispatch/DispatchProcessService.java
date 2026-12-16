@@ -26,7 +26,6 @@ import com.anyilanxin.orcheng.actor.runtime.future.CompletableActorFuture;
 import com.anyilanxin.orcheng.actor.scheduling.*;
 import com.anyilanxin.orcheng.actor.scheduling.cache.BoundedPendingCommandRegistry;
 import com.anyilanxin.orcheng.broker.client.admin.commandapi.AdminCommandApiHandle;
-import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionShards;
 import com.anyilanxin.orcheng.cluster.cluster.ClusterMembershipService;
 import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
 import com.anyilanxin.orcheng.cluster.cluster.messaging.ClusterCommunicationService;
@@ -41,13 +40,12 @@ import com.anyilanxin.orcheng.cluster.dispatch.exception.EngineRollbackException
 import com.anyilanxin.orcheng.cluster.dispatch.scheduling.AdminCommandEnvelopeFactory;
 import com.anyilanxin.orcheng.cluster.dispatch.scheduling.DispatchRegistryMetrics;
 import com.anyilanxin.orcheng.cluster.dispatch.scheduling.DispatchTimerMetrics;
+import com.anyilanxin.orcheng.cluster.raft.partition.RaftPartitionShards;
 import com.anyilanxin.orcheng.configuration.broker.BrokerCfg;
 import com.anyilanxin.orcheng.configuration.broker.BusinessRaftCfg;
 import com.anyilanxin.orcheng.configuration.broker.ManageRaftCfg;
 import com.anyilanxin.orcheng.configuration.broker.PartitioningCfg;
 import com.anyilanxin.orcheng.eventlog.*;
-import com.anyilanxin.orcheng.kvstore.RepositoryTransaction;
-import com.anyilanxin.orcheng.kvstore.TransactionContext;
 import com.anyilanxin.orcheng.protocol.admin.AdminValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.AdminValueType;
 import com.anyilanxin.orcheng.protocol.admin.impl.AdminRecordMetadata;
@@ -75,18 +73,16 @@ import com.anyilanxin.orcheng.protocol.admin.record.command.node.NodeOrdinalMeta
 import com.anyilanxin.orcheng.protocol.admin.record.command.partition.PartitionShardLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.record.command.partition.PartitionShardMetaLifeCycle;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
-import com.anyilanxin.orcheng.repository.admin.AdminRepository;
-import com.anyilanxin.orcheng.repository.admin.AdminRepositoryAppliers;
-import com.anyilanxin.orcheng.repository.admin.AdminRepositoryFactory;
-import com.anyilanxin.orcheng.repository.admin.modules.key.ImmutableKeyRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.key.MutableKeyRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.position.ImmutablePositionRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.position.MutablePositionRepository;
+import com.anyilanxin.orcheng.store.admin.AdminStoreAppliers;
+import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
+import com.anyilanxin.orcheng.store.admin.modules.key.KeyStore;
+import com.anyilanxin.orcheng.store.admin.modules.position.PositionStore;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.LongSupplier;
 import org.slf4j.Logger;
 
 /**
@@ -103,25 +99,23 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
   private EventLogWriter logStreamWriter;
   private boolean processing = false;
   private long processPosition = -1;
-  private MutablePositionRepository mutableRepositoryPosition;
-  private ImmutablePositionRepository immutableRepositoryPosition;
+  private PositionStore mutableRepositoryPosition;
+  private PositionStore immutableRepositoryPosition;
   private final AdminCommandApiHandle commandApiHandle;
   private final AdminRecordMetadata metadata = new AdminRecordMetadata();
   private final RaftPartitionShards partitionShards;
   private final PartitionId partitionId;
-  private ImmutableKeyRepository keyGenerator;
-  private MutableKeyRepository mutableKeyGenerator;
+  private LongSupplier keyGenerator;
+  private KeyStore mutableKeyGenerator;
   private OrderedTimerScheduler<AdminValueLifeCycle> primaryScheduler;
-  private final AdminRepository repository;
-  private RepositoryTransaction currentTransaction;
+  private final SqliteAdminStore repository;
   private final RecordValueMapper recordValueMapper;
   private ClusterDispatchEngine bpmnEngine;
   private BatchProcessingCollect processingCollect;
   private final LogEventProcessors logEventProcessors;
   private final int maxBatch = 200;
   private LanePool<AdminValueLifeCycle> lanePool;
-  private final AdminRepositoryAppliers appliers;
-  private final TransactionContext context;
+  private final AdminStoreAppliers appliers;
   private final MeterRegistry meterRegistry;
   private final TimerClock clock;
   private final ActorSchedulingService actorSchedulingService;
@@ -135,7 +129,7 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
   private LogEventWriter logEventWriter;
   private SchedulerContext<AdminValueLifeCycle> schedulerContext;
   private PendingCommandRegistry.Stageable<AdminValueLifeCycle> pendingCommandRegistry;
-  private final AdminRepositoryFactory repositoryFactory;
+  private final SqliteAdminStore store;
   private volatile ScheduledTasksHealthListener scheduledTasksHealthListener;
   private final ClusterMetaStore clusterMetaStore;
   private final ClusterMembershipService membershipService;
@@ -156,7 +150,7 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
   public DispatchProcessService(
       final ClusterMetaStore clusterMetaStore,
       final EventLog logStream,
-      final AdminRepositoryFactory repositoryFactory,
+      final SqliteAdminStore store,
       final AdminCommandApiHandle commandApiHandle,
       final RaftPartitionShards partitionShards,
       final PartitionId partitionId,
@@ -181,11 +175,10 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
     this.meterRegistry = meterRegistry;
     this.actorSchedulingService = actorSchedulingService;
     this.clock = clock;
-    this.repositoryFactory = repositoryFactory;
+    this.store = store;
     recordValueMapper = DefaultRecordValueMapper.getInstance();
     this.logStream = logStream;
-    repository = this.repositoryFactory.create();
-    context = repository.getContext();
+    repository = this.store;
     appliers = repository.getAppliers();
     this.commandApiHandle = commandApiHandle;
     logEventProcessors = new LogEventProcessors();
@@ -267,7 +260,7 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
     final ProcessingCollectSupplier collectSupplier = new ProcessingCollectSupplier();
     logEventWriter =
         new LogEventWriter(
-            repositoryFactory,
+            store,
             clock,
             repository,
             collectSupplier,
@@ -363,8 +356,7 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
   boolean processReplayEvent(final BatchEntryReader.Batch batch, final long lastCommittedPosition)
       throws Exception {
     final AtomicBoolean continueProcess = new AtomicBoolean(false);
-    currentTransaction = context.getCurrentTransaction();
-    currentTransaction.run(
+    repository.runInTransaction(
         () -> {
           while (batch.hasNext()) {
             final LoggedEntry loggedEvent = batch.next();
@@ -386,14 +378,12 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
           }
           mutableRepositoryPosition.markAsProcessed(processPosition);
         });
-    currentTransaction.commit();
-    currentTransaction = null;
     return continueProcess.get();
   }
 
   private void processing() {
     logStream.registerRecordAvailableListener(this);
-    dispatchService.start(logStream.newWriter(), repositoryFactory);
+    dispatchService.start(logStream.newWriter(), store);
     actor.submit(this::processNextEvent);
     actor.run(
         () -> {
@@ -423,14 +413,6 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
     actor
         .run(
             () -> {
-              if (currentTransaction != null) {
-                try {
-                  currentTransaction.rollback();
-                  currentTransaction = null;
-                } catch (final Exception e) {
-                  throw new RuntimeException(e);
-                }
-              }
               logStreamReader.close();
               logStreamWriter.close();
             })
@@ -510,9 +492,8 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
     // 初始命令的请求 id 在批处理前留存：批次失败时用于失败应答闭环
     final long requestId = metadata.getRequestId();
     try (final var ignore = processingCollect) {
-      currentTransaction = context.getCurrentTransaction();
       try {
-        currentTransaction.run(
+        repository.runInTransaction(
             () -> {
               final AdminValueLifeCycle lifeCycle = metadata.getLifeCycle();
               final UnifiedRecordValue recordValue = recordValueMapper.getCacheValue(lifeCycle);
@@ -539,22 +520,12 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
               }
               mutableRepositoryPosition.markAsProcessed(processPosition);
             });
-        currentTransaction.commit();
-        currentTransaction = null;
         final List<SideEffectProducer> sideEffectProducers = processingCollect.sideEffect();
         if (!sideEffectProducers.isEmpty()) {
           sideEffectProducers.forEach(SideEffectProducer::flush);
         }
       } catch (final EngineRollbackException rollbackException) {
-        if (currentTransaction != null) {
-          try {
-            processingCollect.sendResponse();
-            currentTransaction.rollback();
-          } catch (final Exception e) {
-            throw new RuntimeException(e);
-          }
-          currentTransaction = null;
-        }
+        processingCollect.sendResponse();
       } catch (final EngineErrorHandleException errorHandleException) {
         LOGGER.error("调度处理内部异常，回滚当前批次并回失败应答", errorHandleException);
         rollbackFailedBatch(requestId, errorHandleException);
@@ -566,24 +537,18 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
   }
 
   /**
-   * 批次处理失败收尾：回滚当前事务，并以失败应答闭环初始命令的请求（批次内半置的成功应答一并覆盖）。
+   * 批次处理失败收尾：事务已由入口自动回滚，此处以失败应答闭环初始命令的请求（批次内半置的成功应答一并覆盖）。
    *
-   * <p>事务不回滚会让事务上下文滞留在途状态，污染该分区后续所有批次；不回失败应答会让网关侧请求悬挂到超时。
+   * <p>不回失败应答会让网关侧请求悬挂到超时。
    */
   private void rollbackFailedBatch(final long requestId, final Throwable error) {
-    if (currentTransaction == null) {
-      return;
-    }
     processingCollect.adErrorResponse(
         requestId, -1, "Process dispatch command failed: " + error.getMessage());
     try {
       processingCollect.sendResponse();
-      currentTransaction.rollback();
     } catch (final Exception e) {
       error.addSuppressed(e);
       throw new RuntimeException(e);
-    } finally {
-      currentTransaction = null;
     }
   }
 

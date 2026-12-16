@@ -20,11 +20,11 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinst
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.ProcessDefinitionRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.variable.VariableRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.deployment.ProcessDefinitionRecordValue;
-import com.anyilanxin.orcheng.repository.business.BusinessRepository;
-import com.anyilanxin.orcheng.repository.business.modules.activityinstance.ImmutableActivityInstanceRepository;
-import com.anyilanxin.orcheng.repository.business.modules.deployment.bpmnresource.ImmutableBpmnResourceRepository;
-import com.anyilanxin.orcheng.repository.business.modules.variable.ImmutableVariableRepository;
 import com.anyilanxin.orcheng.sink.query.SinkQueryService;
+import com.anyilanxin.orcheng.store.business.BusinessRepository;
+import com.anyilanxin.orcheng.store.business.modules.activityinstance.ImmutableActivityInstanceRepository;
+import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.ImmutableBpmnResourceRepository;
+import com.anyilanxin.orcheng.store.business.modules.variable.ImmutableVariableRepository;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import java.util.HashMap;

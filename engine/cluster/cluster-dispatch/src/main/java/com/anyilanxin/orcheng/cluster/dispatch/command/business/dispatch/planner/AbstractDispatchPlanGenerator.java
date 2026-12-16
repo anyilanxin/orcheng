@@ -29,8 +29,7 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.Partitio
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionExecutionRecordValue;
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionType;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
-import com.anyilanxin.orcheng.repository.admin.modules.key.ImmutableKeyRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.partition.ImmutablePartitionShardRepository;
+import com.anyilanxin.orcheng.store.admin.modules.partition.PartitionShardStore;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -38,30 +37,30 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.LongSupplier;
 import org.agrona.concurrent.UnsafeBuffer;
 
 /**
  * 调度计划生成策略的公共基类，封装拓扑读取、执行明细构造与新旧拓扑 diff 翻译等各类型共享的逻辑。
  *
- * <p>基类持有 {@link ImmutableKeyRepository}（执行明细 ID 生成）、{@link ClusterTopologyService} （运行时分区 Leader
- * 查询）与 {@link ImmutablePartitionShardRepository}（管理仓库分区分片标识符只读视图）。
- * 历史拓扑一律取自计划记录（oldMeta），生成器不读取业务仓库， 仅有的仓库读取是按需查询分区分片标识符（如缩容合并时填充分片信息）；
- * 各策略只负责计算目标拓扑（缩容多阶段编排时直接构造执行明细、不走 diff 翻译）， 操作序列统一由 {@link PartitionTopologyDiff} 按新旧拓扑差异推导后经
- * {@link #assembleFromDiff} / {@link #appendDiff} 翻译为执行明细。
+ * <p>基类持有 {@link LongSupplier}（执行明细 ID 生成）、{@link ClusterTopologyService} （运行时分区 Leader 查询）与 {@link
+ * PartitionShardStore}（管理仓库分区分片标识符只读视图）。 历史拓扑一律取自计划记录（oldMeta），生成器不读取业务仓库，
+ * 仅有的仓库读取是按需查询分区分片标识符（如缩容合并时填充分片信息）； 各策略只负责计算目标拓扑（缩容多阶段编排时直接构造执行明细、不走 diff 翻译）， 操作序列统一由 {@link
+ * PartitionTopologyDiff} 按新旧拓扑差异推导后经 {@link #assembleFromDiff} / {@link #appendDiff} 翻译为执行明细。
  *
  * @author zxuanhong
  * @since 2026.9.0
  */
 public abstract class AbstractDispatchPlanGenerator implements DispatchPlanGenerator {
-  protected final ImmutableKeyRepository repositoryKey;
-  protected final ImmutablePartitionShardRepository partitionShardRepository;
+  protected final LongSupplier repositoryKey;
+  protected final PartitionShardStore partitionShardRepository;
   private final PartitionDistributor partitionDistributor = new RoundRobinPartitionDistributor();
   private final ClusterTopologyService clusterTopologyService;
 
   protected AbstractDispatchPlanGenerator(
-      final ImmutableKeyRepository repositoryKey,
+      final LongSupplier repositoryKey,
       final ClusterTopologyService clusterTopologyService,
-      final ImmutablePartitionShardRepository partitionShardRepository) {
+      final PartitionShardStore partitionShardRepository) {
     this.repositoryKey = Objects.requireNonNull(repositoryKey, "repositoryKey is null");
     this.clusterTopologyService =
         Objects.requireNonNull(clusterTopologyService, "clusterTopologyService is null");
@@ -71,7 +70,7 @@ public abstract class AbstractDispatchPlanGenerator implements DispatchPlanGener
 
   /** 生成下一个执行明细 ID */
   protected long nextExecutionId() {
-    return repositoryKey.nextKey();
+    return repositoryKey.getAsLong();
   }
 
   /** 计划记录携带的历史分区拓扑（按分区 ID 升序），可能为空 */

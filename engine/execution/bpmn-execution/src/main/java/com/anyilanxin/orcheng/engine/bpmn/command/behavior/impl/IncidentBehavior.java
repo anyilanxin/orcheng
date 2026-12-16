@@ -27,7 +27,7 @@ import com.anyilanxin.orcheng.protocol.business.record.command.incident.Incident
 import com.anyilanxin.orcheng.protocol.business.record.command.incident.IncidentType;
 import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.ProcessInstanceLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.usertask.UserTaskLifeCycle;
-import com.anyilanxin.orcheng.repository.business.modules.incident.ImmutableIncidentRepository;
+import com.anyilanxin.orcheng.store.business.modules.incident.ImmutableIncidentRepository;
 
 /**
  * 事件（incident）行为：故障事件的创建与解决语义。

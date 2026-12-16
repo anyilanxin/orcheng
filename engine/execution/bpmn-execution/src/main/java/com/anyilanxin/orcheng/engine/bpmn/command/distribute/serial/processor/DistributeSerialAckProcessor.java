@@ -23,8 +23,8 @@ import com.anyilanxin.orcheng.engine.bpmn.command.distribute.serial.AbstractDist
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.distribute.serial.DistributeSerialRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.distribute.serial.DistributeSerialLifeCycle;
-import com.anyilanxin.orcheng.repository.business.ImmutableBusinessRepository;
-import com.anyilanxin.orcheng.repository.business.modules.distribute.serial.ImmutableDistributeSerialRepository;
+import com.anyilanxin.orcheng.store.business.ImmutableBusinessRepository;
+import com.anyilanxin.orcheng.store.business.modules.distribute.serial.ImmutableDistributeSerialRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

@@ -16,7 +16,7 @@
  */
 package com.anyilanxin.orcheng.engine.query;
 
-import com.anyilanxin.orcheng.repository.business.BusinessRepository;
+import com.anyilanxin.orcheng.store.business.BusinessRepository;
 
 /**
  * 引擎查询处理器 SPI（同命令处理器同构的统一封装）：一个查询类型一个处理器，类型名即注册键； 请求体类型由处理器声明，通道在分发前完成反序列化。 新增查询 = 实现本接口 +

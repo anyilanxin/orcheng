@@ -29,9 +29,9 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.Partitio
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionExecutionRecordValue;
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionType;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
-import com.anyilanxin.orcheng.repository.admin.AdminImmutableRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.key.ImmutableKeyRepository;
+import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
 import java.util.*;
+import java.util.function.LongSupplier;
 
 /**
  * 管理调度计划制定入口。管理集群为单分区（分区编号恒为 1），管理面仅覆盖调整副本数（{@link
@@ -58,12 +58,12 @@ import java.util.*;
 public final class AdminDispatchPlanMaker {
   private static final Comparator<MemberId> MEMBER_ORDER = Comparator.comparing(MemberId::id);
 
-  private final ImmutableKeyRepository repositoryKey;
+  private final LongSupplier repositoryKey;
   private final ClusterTopologyService clusterTopologyService;
 
   public AdminDispatchPlanMaker(final LogEventWriter writer) {
-    final AdminImmutableRepository repository = writer.getRepository();
-    final ImmutableKeyRepository repositoryKey = repository.keyRepository();
+    final SqliteAdminStore repository = writer.getRepository();
+    final LongSupplier repositoryKey = repository.keyRepository();
     final ClusterTopologyService clusterTopologyService = writer.getClusterTopologyService();
     this.repositoryKey = Objects.requireNonNull(repositoryKey, "repositoryKey is null");
     this.clusterTopologyService =
@@ -148,7 +148,7 @@ public final class AdminDispatchPlanMaker {
 
   /** 生成下一个执行明细 ID */
   private long nextExecutionId() {
-    return repositoryKey.nextKey();
+    return repositoryKey.getAsLong();
   }
 
   /** 管理分区的运行时 Leader，暂无主时抛出异常 */

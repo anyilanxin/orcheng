@@ -24,7 +24,7 @@ import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.usertask.UserTaskRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.usertask.update.UserTaskUpdateRequestRecord;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.usertask.CommandApiUserTaskValueLifeCycle;
-import com.anyilanxin.orcheng.repository.business.modules.key.ImmutableKeyGeneratorRepository;
+import com.anyilanxin.orcheng.store.business.modules.key.ImmutableKeyGeneratorRepository;
 
 /**
  * 用户任务更新 API 处理器。

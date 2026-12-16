@@ -32,8 +32,8 @@ import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionExecutionTy
 import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDispatchPlanExecutionLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDispatchPlanLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.record.command.partition.PartitionShardLifeCycle;
-import com.anyilanxin.orcheng.repository.admin.AdminImmutableRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.business.ImmutableBusinessRepository;
+import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
+import com.anyilanxin.orcheng.store.admin.modules.business.BusinessStore;
 import com.anyilanxin.orcheng.structpack.value.IntegerValue;
 import org.slf4j.Logger;
 
@@ -49,14 +49,14 @@ import org.slf4j.Logger;
 public class BusinessDispatchExecutionAcknowledgeProcessor
     extends AbstractBusinessDispatchExecutionProcessor {
   protected final LogEventWriter writer;
-  private final ImmutableBusinessRepository repositoryBusiness;
+  private final BusinessStore repositoryBusiness;
   public static final Logger LOGGER = ClusterDispatchLoggers.CLUSTER_DISPATCH;
   private final PartitionLeaveShardTransferRecord transferRecord;
 
   public BusinessDispatchExecutionAcknowledgeProcessor(final LogEventWriter writer) {
     super(writer);
     this.writer = writer;
-    final AdminImmutableRepository repository = writer.getRepository();
+    final SqliteAdminStore repository = writer.getRepository();
     repositoryBusiness = repository.businessRepository();
     transferRecord = new PartitionLeaveShardTransferRecord();
   }

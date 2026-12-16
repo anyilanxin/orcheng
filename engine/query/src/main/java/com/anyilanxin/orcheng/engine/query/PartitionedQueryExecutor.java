@@ -16,7 +16,7 @@
  */
 package com.anyilanxin.orcheng.engine.query;
 
-import com.anyilanxin.orcheng.repository.business.BusinessRepository;
+import com.anyilanxin.orcheng.store.business.BusinessRepository;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 

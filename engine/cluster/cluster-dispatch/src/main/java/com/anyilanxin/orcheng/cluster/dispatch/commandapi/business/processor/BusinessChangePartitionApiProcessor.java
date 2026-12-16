@@ -28,8 +28,8 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.commandapi.business.dis
 import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDispatchPlanLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDispatchType;
 import com.anyilanxin.orcheng.protocol.admin.record.commandapi.business.BusinessDispatchApiValueLifeCycle;
-import com.anyilanxin.orcheng.repository.admin.AdminImmutableRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.business.ImmutableBusinessRepository;
+import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
+import com.anyilanxin.orcheng.store.admin.modules.business.BusinessStore;
 import java.util.Set;
 
 /**
@@ -42,13 +42,13 @@ public class BusinessChangePartitionApiProcessor
     extends AbstractBusinessApiProcessor<BusinessChangePartitionRequestRecord> {
   private final LogEventWriter writer;
   private final ClusterMembershipService membershipService;
-  private final ImmutableBusinessRepository repositoryBusiness;
+  private final BusinessStore repositoryBusiness;
   private final BusinessDispatchPlanRecord planRecord;
 
   public BusinessChangePartitionApiProcessor(final LogEventWriter writer) {
     this.writer = writer;
     membershipService = writer.getMembershipService();
-    final AdminImmutableRepository repository = writer.getRepository();
+    final SqliteAdminStore repository = writer.getRepository();
     repositoryBusiness = repository.businessRepository();
     planRecord = new BusinessDispatchPlanRecord();
   }

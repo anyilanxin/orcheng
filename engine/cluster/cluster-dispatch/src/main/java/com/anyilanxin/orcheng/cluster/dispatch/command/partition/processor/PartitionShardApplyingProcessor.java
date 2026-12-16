@@ -24,8 +24,8 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.Parti
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionShardRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.command.partition.PartitionShardLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.record.command.partition.PartitionShardMetaLifeCycle;
-import com.anyilanxin.orcheng.repository.admin.AdminImmutableRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.partition.ImmutablePartitionShardRepository;
+import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
+import com.anyilanxin.orcheng.store.admin.modules.partition.PartitionShardStore;
 
 /**
  * 分区分片应用命令处理器。
@@ -35,14 +35,14 @@ import com.anyilanxin.orcheng.repository.admin.modules.partition.ImmutablePartit
  */
 public class PartitionShardApplyingProcessor extends AbstractPartitionShardProcessor {
   protected final LogEventWriter writer;
-  private final ImmutablePartitionShardRepository partitionShardRepository;
+  private final PartitionShardStore partitionShardRepository;
   private final ClusterDispatchClient dispatchClient;
 
   public PartitionShardApplyingProcessor(final LogEventWriter writer) {
     super(writer);
     this.writer = writer;
     dispatchClient = writer.getDispatchClient();
-    final AdminImmutableRepository repository = writer.getRepository();
+    final SqliteAdminStore repository = writer.getRepository();
     partitionShardRepository = repository.partitionShardRepository();
   }
 

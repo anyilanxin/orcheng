@@ -59,6 +59,7 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.Partitio
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionExecutionRecordValue;
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionExecutionType;
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionType;
+import com.anyilanxin.orcheng.store.admin.SqliteAdminSnapshotProvider;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.util.HashMap;
@@ -288,9 +289,8 @@ public class ClusterAdminService extends Actor implements ClusterAdmin, AdminExe
   }
 
   private AdminPartitionStartupContext createContent(final PartitionMetadata partitionMetadata) {
-    final AdminRaftSnapshotProvider snapshotProvider =
-        new AdminRaftSnapshotProvider(
-            this, brokerCfg.getRocksdb().createRocksDbConfiguration(), meterRegistry, timerClock);
+    final SqliteAdminSnapshotProvider snapshotProvider =
+        new SqliteAdminSnapshotProvider(this, timerClock);
     return new AdminPartitionStartupContext(
         clusterMetaStore,
         actorSchedulingService,

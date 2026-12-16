@@ -30,7 +30,7 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.command.processinsta
 import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceState;
 import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.ProcessInstanceLifeCycle;
-import com.anyilanxin.orcheng.repository.business.modules.processinstance.ImmutableProcessInstanceRepository;
+import com.anyilanxin.orcheng.store.business.modules.processinstance.ImmutableProcessInstanceRepository;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;

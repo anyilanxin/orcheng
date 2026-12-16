@@ -19,7 +19,7 @@ package com.anyilanxin.orcheng.engine.query.business.secret;
 import com.anyilanxin.orcheng.engine.query.QueryLimits;
 import com.anyilanxin.orcheng.engine.query.QueryProcessor;
 import com.anyilanxin.orcheng.engine.query.QueryTypes;
-import com.anyilanxin.orcheng.repository.business.BusinessRepository;
+import com.anyilanxin.orcheng.store.business.BusinessRepository;
 import java.util.List;
 
 /**

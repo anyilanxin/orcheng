@@ -40,7 +40,7 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.variable.
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.variable.update.VariableUpdateRequestRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.variable.VariableRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.variable.VariableLifeCycle;
-import com.anyilanxin.orcheng.repository.business.ImmutableBusinessRepository;
+import com.anyilanxin.orcheng.store.business.ImmutableBusinessRepository;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;

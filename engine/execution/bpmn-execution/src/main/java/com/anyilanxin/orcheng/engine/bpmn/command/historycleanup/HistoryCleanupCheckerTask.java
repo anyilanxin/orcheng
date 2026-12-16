@@ -22,7 +22,7 @@ import com.anyilanxin.orcheng.actor.scheduling.TimerJob;
 import com.anyilanxin.orcheng.actor.scheduling.TimerScheduler;
 import com.anyilanxin.orcheng.protocol.business.ValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.historycleanup.HistoryCleanupLifeCycle;
-import com.anyilanxin.orcheng.repository.business.modules.historycleanup.ImmutableHistoryCleanupRepository;
+import com.anyilanxin.orcheng.store.business.modules.historycleanup.ImmutableHistoryCleanupRepository;
 import java.time.Duration;
 import java.time.InstantSource;
 import org.agrona.collections.MutableInteger;

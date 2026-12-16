@@ -34,8 +34,8 @@ import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDis
 import com.anyilanxin.orcheng.protocol.admin.record.command.delayed.DelayedLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.record.command.delayed.DelayedType;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
-import com.anyilanxin.orcheng.repository.admin.AdminImmutableRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.business.ImmutableBusinessRepository;
+import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
+import com.anyilanxin.orcheng.store.admin.modules.business.BusinessStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -48,15 +48,15 @@ import org.junit.jupiter.api.Test;
 @SuppressWarnings("unchecked")
 class DelayedTriggerTerminalSkipTest {
   private LogEventWriter writer;
-  private ImmutableBusinessRepository repositoryBusiness;
+  private BusinessStore repositoryBusiness;
   private DelayedTriggerProcessor processor;
   private AdminLogRecord<DelayedRecord> record;
 
   @BeforeEach
   void setUp() {
     writer = mock(LogEventWriter.class);
-    final AdminImmutableRepository repository = mock(AdminImmutableRepository.class);
-    repositoryBusiness = mock(ImmutableBusinessRepository.class);
+    final SqliteAdminStore repository = mock(SqliteAdminStore.class);
+    repositoryBusiness = mock(BusinessStore.class);
     when(writer.getRepository()).thenReturn(repository);
     when(repository.businessRepository()).thenReturn(repositoryBusiness);
     when(repository.adminRepository()).thenReturn(mock());

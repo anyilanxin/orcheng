@@ -27,8 +27,8 @@ import com.anyilanxin.orcheng.protocol.admin.impl.eventlog.AdminLogRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.BusinessClusterMetaRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.BusinessDispatchPlanRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDispatchPlanLifeCycle;
-import com.anyilanxin.orcheng.repository.admin.AdminImmutableRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.business.ImmutableBusinessRepository;
+import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
+import com.anyilanxin.orcheng.store.admin.modules.business.BusinessStore;
 import org.slf4j.Logger;
 
 /**
@@ -41,7 +41,7 @@ public class BusinessDispatchChangeReplicationProcessor extends AbstractBusiness
   protected final LogEventWriter writer;
   private final BusinessRaftCfg businessRaft;
   private final ClusterMembershipService membershipService;
-  private final ImmutableBusinessRepository repositoryBusiness;
+  private final BusinessStore repositoryBusiness;
   private final DelayedDelayChecker delayChecker;
   public static final Logger LOGGER = ClusterDispatchLoggers.CLUSTER_DISPATCH;
   private final BusinessDispatchPlanMaker planGenerator;
@@ -49,7 +49,7 @@ public class BusinessDispatchChangeReplicationProcessor extends AbstractBusiness
   public BusinessDispatchChangeReplicationProcessor(final LogEventWriter writer) {
     super(writer);
     this.writer = writer;
-    final AdminImmutableRepository repository = writer.getRepository();
+    final SqliteAdminStore repository = writer.getRepository();
     repositoryBusiness = repository.businessRepository();
     businessRaft = writer.getBusinessRaft();
     membershipService = writer.getMembershipService();

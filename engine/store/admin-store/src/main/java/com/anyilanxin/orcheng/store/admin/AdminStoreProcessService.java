@@ -1,0 +1,148 @@
+/*
+ * Copyright © 2026 anyilanxin zxh(anyilanxin@aliyun.com)
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package com.anyilanxin.orcheng.store.admin;
+
+import com.anyilanxin.orcheng.actor.runtime.Actor;
+import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
+import com.anyilanxin.orcheng.cluster.raft.partition.RaftPartitionShards;
+import com.anyilanxin.orcheng.eventlog.BatchEntryReader;
+import com.anyilanxin.orcheng.eventlog.EventLog;
+import com.anyilanxin.orcheng.eventlog.LoggedEntry;
+import com.anyilanxin.orcheng.eventlog.RecordAvailableListener;
+import com.anyilanxin.orcheng.protocol.admin.AdminValueLifeCycle;
+import com.anyilanxin.orcheng.protocol.admin.AdminValueType;
+import com.anyilanxin.orcheng.protocol.admin.impl.AdminRecordMetadata;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.DefaultRecordValueMapper;
+import com.anyilanxin.orcheng.protocol.admin.record.RecordType;
+import com.anyilanxin.orcheng.protocol.admin.record.RecordValueMapper;
+import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * admin 分区日志重放服务：批次读取 Raft 日志，按（ValueType, LifeCycle）分派 applier 物化到 SQLite 状态库。
+ *
+ * <p>每批一个事务（引用计数嵌套，最外层提交/异常回滚）；失败停在失败批次（位置不推进），后续 record-available 触发从失败位置重试。
+ *
+ * @author zxuanhong
+ * @since 2026.12.0
+ */
+public class AdminStoreProcessService extends Actor implements RecordAvailableListener {
+  private static final Logger LOG = LoggerFactory.getLogger(AdminStoreProcessService.class);
+
+  private final EventLog logStream;
+  private BatchEntryReader logStreamReader;
+  private boolean processing = false;
+  private long processPosition = -1;
+  private com.anyilanxin.orcheng.store.admin.modules.position.PositionStore repositoryPosition;
+  private com.anyilanxin.orcheng.store.admin.modules.key.KeyStore repositoryKey;
+  private final AdminRecordMetadata metadata = new AdminRecordMetadata();
+  private final RaftPartitionShards partitionShards;
+  private final PartitionId partitionId;
+  private final AdminStoreAppliers applier;
+  private final SqliteAdminStore repository;
+  private final RecordValueMapper valueMapper;
+  private final MeterRegistry meterRegistry;
+
+  public AdminStoreProcessService(
+      final EventLog logStream,
+      final SqliteAdminStore repository,
+      final PartitionId partitionId,
+      final RaftPartitionShards partitionShards,
+      final MeterRegistry meterRegistry) {
+    this.meterRegistry = meterRegistry;
+    applier = repository.getAppliers();
+    valueMapper = DefaultRecordValueMapper.getInstance();
+    this.logStream = logStream;
+    this.repository = repository;
+    this.partitionId = partitionId;
+    this.partitionShards = partitionShards;
+  }
+
+  @Override
+  protected void onActorStarting() {
+    logStreamReader = logStream.newBatchReader();
+    initRepositoryPosition();
+    logStreamReader.seekToNextBatch(processPosition);
+  }
+
+  private void initRepositoryPosition() {
+    repositoryPosition = repository.positionRepository();
+    repositoryKey = repository.keyRepository();
+    processPosition = repositoryPosition.getLastSuccessfulProcessedRecordPosition();
+  }
+
+  @Override
+  protected void onActorStarted() {
+    logStream.registerRecordAvailableListener(this);
+    actor.submit(this::processNextReplayEvent);
+  }
+
+  @Override
+  public void close() {
+    logStream.removeRecordAvailableListener(this);
+  }
+
+  @Override
+  public void onRecordAvailable() {
+    actor.submit(this::processNextReplayEvent);
+  }
+
+  void processNextReplayEvent() {
+    if (processing || !logStreamReader.hasNext()) {
+      return;
+    }
+    processing = true;
+    try {
+      while (logStreamReader.hasNext()) {
+        final BatchEntryReader.Batch batch = logStreamReader.next();
+        processReplayEvent(batch);
+      }
+      processing = false;
+      actor.submit(this::processNextReplayEvent);
+    } catch (final Exception e) {
+      processing = false;
+      // 停在失败批次（位置不推进）：越过它会永久丢失该批投影；后续 record-available 触发会从失败位置重试
+      LOG.error("Failed to process log records; replay halted at position {}", processPosition, e);
+    }
+  }
+
+  void processReplayEvent(final BatchEntryReader.Batch batch) {
+    repository.runInTransaction(
+        () -> {
+          while (batch.hasNext()) {
+            final LoggedEntry loggedEvent = batch.next();
+            metadata.reset();
+            loggedEvent.readMetadata(metadata);
+            final AdminValueType valueType = metadata.getValueType();
+            final AdminValueLifeCycle lifeCycle = metadata.getLifeCycle();
+            final RecordType recordType = metadata.getRecordType();
+            final long key = loggedEvent.getKey();
+            if (recordType == RecordType.EVENT) {
+              final UnifiedRecordValue recordValue = valueMapper.getCacheValue(lifeCycle);
+              recordValue.reset();
+              loggedEvent.readValue(recordValue);
+              applier.applyState(key, valueType, lifeCycle, recordValue);
+            }
+            processPosition = loggedEvent.getPosition();
+            repositoryKey.setKeyIfHigher(key);
+          }
+          repositoryPosition.markAsProcessed(processPosition);
+        });
+  }
+}

@@ -32,9 +32,9 @@ import com.anyilanxin.orcheng.protocol.admin.record.command.admin.AdminDispatchP
 import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDispatchPlanExecutionLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDispatchPlanLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.record.command.delayed.DelayedLifeCycle;
-import com.anyilanxin.orcheng.repository.admin.AdminImmutableRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.admin.ImmutableAdminRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.business.ImmutableBusinessRepository;
+import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
+import com.anyilanxin.orcheng.store.admin.modules.admin.AdminDomainStore;
+import com.anyilanxin.orcheng.store.admin.modules.business.BusinessStore;
 import org.slf4j.Logger;
 
 /**
@@ -46,13 +46,13 @@ import org.slf4j.Logger;
 public class DelayedTriggerProcessor extends AbstractDelayedProcessor {
   public static final Logger LOGGER = ClusterDispatchLoggers.CLUSTER_DISPATCH;
   protected final LogEventWriter writer;
-  private final ImmutableAdminRepository repositoryAdmin;
-  private final ImmutableBusinessRepository repositoryBusiness;
+  private final AdminDomainStore repositoryAdmin;
+  private final BusinessStore repositoryBusiness;
 
   public DelayedTriggerProcessor(final LogEventWriter writer) {
     super(writer);
     this.writer = writer;
-    final AdminImmutableRepository repository = writer.getRepository();
+    final SqliteAdminStore repository = writer.getRepository();
     repositoryAdmin = repository.adminRepository();
     repositoryBusiness = repository.businessRepository();
   }

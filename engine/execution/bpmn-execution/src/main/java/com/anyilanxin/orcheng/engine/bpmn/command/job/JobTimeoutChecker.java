@@ -19,7 +19,7 @@ package com.anyilanxin.orcheng.engine.bpmn.command.job;
 import com.anyilanxin.orcheng.actor.scheduling.SchedulerCheckerAware;
 import com.anyilanxin.orcheng.actor.scheduling.SchedulerContext;
 import com.anyilanxin.orcheng.protocol.business.ValueLifeCycle;
-import com.anyilanxin.orcheng.repository.business.modules.job.ImmutableJobRepository;
+import com.anyilanxin.orcheng.store.business.modules.job.ImmutableJobRepository;
 import java.time.Duration;
 import java.time.InstantSource;
 import org.slf4j.Logger;

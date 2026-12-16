@@ -23,8 +23,8 @@ import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.job.JobRecord;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.job.CommandApiJobValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
-import com.anyilanxin.orcheng.repository.business.ImmutableBusinessRepository;
-import com.anyilanxin.orcheng.repository.business.modules.job.ImmutableJobRepository;
+import com.anyilanxin.orcheng.store.business.ImmutableBusinessRepository;
+import com.anyilanxin.orcheng.store.business.modules.job.ImmutableJobRepository;
 import java.util.Optional;
 
 /**

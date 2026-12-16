@@ -20,8 +20,8 @@ import com.anyilanxin.orcheng.actor.runtime.ConcurrencyControl;
 import com.anyilanxin.orcheng.actor.runtime.future.ActorFuture;
 import com.anyilanxin.orcheng.broker.admin.raft.step.transition.AdminTransitionContent;
 import com.anyilanxin.orcheng.cluster.business.step.transition.TransitionStep;
-import com.anyilanxin.orcheng.repository.admin.AdminRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.position.ImmutablePositionRepository;
+import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
+import com.anyilanxin.orcheng.store.admin.modules.position.PositionStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -67,9 +67,8 @@ public final class AdminPositionSupplierTransitionStep
     final ActorFuture<Void> future = concurrencyControl.createFuture();
     concurrencyControl.run(
         () -> {
-          final AdminRepository adminRepository = context.getRepositoryFactory().create();
-          final ImmutablePositionRepository positionRepository =
-              adminRepository.positionRepository();
+          final SqliteAdminStore store = context.getStore();
+          final PositionStore positionRepository = store.positionRepository();
           context
               .getSnapshotProvider()
               .setProcessPositionSupplier(

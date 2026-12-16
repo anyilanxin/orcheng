@@ -22,7 +22,7 @@ import com.anyilanxin.orcheng.actor.runtime.future.ActorFuture;
 import com.anyilanxin.orcheng.broker.business.raft.step.transition.BusinessTransitionContent;
 import com.anyilanxin.orcheng.cluster.business.step.transition.TransitionStep;
 import com.anyilanxin.orcheng.eventlog.EventLog;
-import com.anyilanxin.orcheng.repository.business.BusinessRepositoryProcessService;
+import com.anyilanxin.orcheng.store.business.BusinessRepositoryProcessService;
 
 /**
  * 业务面仓储服务分区迁移步骤。

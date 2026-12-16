@@ -32,7 +32,6 @@ import com.anyilanxin.orcheng.eventlog.AppendEntry;
 import com.anyilanxin.orcheng.eventlog.AppendResult;
 import com.anyilanxin.orcheng.eventlog.EventLogWriter;
 import com.anyilanxin.orcheng.eventlog.WriteContext;
-import com.anyilanxin.orcheng.kvstore.TransactionContext;
 import com.anyilanxin.orcheng.protocol.admin.AdminValueType;
 import com.anyilanxin.orcheng.protocol.admin.impl.AdminRecordMetadata;
 import com.anyilanxin.orcheng.protocol.admin.impl.eventlog.RecordAppendEntryFactory;
@@ -49,11 +48,9 @@ import com.anyilanxin.orcheng.protocol.admin.record.command.admin.AdminDispatchP
 import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDispatchPlanExecutionLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.record.command.node.NodeOrdinalLifeCycle;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
-import com.anyilanxin.orcheng.repository.admin.AdminImmutableRepository;
-import com.anyilanxin.orcheng.repository.admin.AdminRepository;
-import com.anyilanxin.orcheng.repository.admin.AdminRepositoryFactory;
-import com.anyilanxin.orcheng.repository.admin.modules.admin.ImmutableAdminRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.business.ImmutableBusinessRepository;
+import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
+import com.anyilanxin.orcheng.store.admin.modules.admin.AdminDomainStore;
+import com.anyilanxin.orcheng.store.admin.modules.business.BusinessStore;
 import org.slf4j.Logger;
 
 /**
@@ -67,10 +64,9 @@ public class ClusterDispatchService {
   private final ConcurrencyControl concurrencyControl;
   private EventLogWriter logStreamWriter;
   public static final Logger LOGGER = ClusterDispatchLoggers.CLUSTER_DISPATCH;
-  private AdminImmutableRepository repository;
-  private ImmutableAdminRepository repositoryAdmin;
-  private ImmutableBusinessRepository repositoryBusiness;
-  private TransactionContext context;
+  private SqliteAdminStore repository;
+  private AdminDomainStore repositoryAdmin;
+  private BusinessStore repositoryBusiness;
 
   public ClusterDispatchService(
       final MessagingService messagingService, final ConcurrencyControl concurrencyControl) {
@@ -79,14 +75,13 @@ public class ClusterDispatchService {
   }
 
   public ActorFuture<Void> start(
-      final EventLogWriter logStreamWriter, final AdminRepositoryFactory repositoryFactory) {
+      final EventLogWriter logStreamWriter, final SqliteAdminStore store) {
     final ActorFuture<Void> future = concurrencyControl.createFuture();
     concurrencyControl.run(
         () -> {
           this.logStreamWriter = logStreamWriter;
-          final AdminRepository repository = repositoryFactory.create();
+          final SqliteAdminStore repository = store;
           this.repository = repository;
-          context = repository.getContext();
           repositoryAdmin = repository.adminRepository();
           repositoryBusiness = repository.businessRepository();
           messagingService.registerHandler(
@@ -107,7 +102,6 @@ public class ClusterDispatchService {
           repository = null;
           repositoryAdmin = null;
           repositoryBusiness = null;
-          context = null;
           future.complete(null);
         });
     return future;

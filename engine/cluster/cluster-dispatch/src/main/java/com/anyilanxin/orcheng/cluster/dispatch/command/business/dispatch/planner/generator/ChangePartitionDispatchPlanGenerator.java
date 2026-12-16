@@ -30,9 +30,9 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.Parti
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionLeaveShardTransferRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionShardRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDispatchType;
-import com.anyilanxin.orcheng.repository.admin.modules.key.ImmutableKeyRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.partition.ImmutablePartitionShardRepository;
+import com.anyilanxin.orcheng.store.admin.modules.partition.PartitionShardStore;
 import java.util.*;
+import java.util.function.LongSupplier;
 
 /**
  * CHANGE_PARTITION 调度计划生成器：分区总数由历史值调整至期望值，副本因子不变。
@@ -55,9 +55,9 @@ import java.util.*;
 public class ChangePartitionDispatchPlanGenerator extends AbstractDispatchPlanGenerator {
 
   public ChangePartitionDispatchPlanGenerator(
-      final ImmutableKeyRepository repositoryKey,
+      final LongSupplier repositoryKey,
       final ClusterTopologyService clusterTopologyService,
-      final ImmutablePartitionShardRepository partitionShardRepository) {
+      final PartitionShardStore partitionShardRepository) {
     super(repositoryKey, clusterTopologyService, partitionShardRepository);
   }
 

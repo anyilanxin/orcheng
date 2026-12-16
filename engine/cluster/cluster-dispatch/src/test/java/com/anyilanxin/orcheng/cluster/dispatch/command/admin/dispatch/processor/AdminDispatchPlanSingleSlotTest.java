@@ -32,8 +32,8 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.command.admin.AdminDisp
 import com.anyilanxin.orcheng.protocol.admin.record.command.DispatchPlanState;
 import com.anyilanxin.orcheng.protocol.admin.record.command.admin.AdminDispatchPlanLifeCycle;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
-import com.anyilanxin.orcheng.repository.admin.AdminImmutableRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.admin.ImmutableAdminRepository;
+import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
+import com.anyilanxin.orcheng.store.admin.modules.admin.AdminDomainStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -48,15 +48,15 @@ class AdminDispatchPlanSingleSlotTest {
   private static final long REQUEST_ID = 300L;
 
   private LogEventWriter writer;
-  private ImmutableAdminRepository repositoryAdmin;
+  private AdminDomainStore repositoryAdmin;
   private AdminDispatchChangeReplicationProcessor processor;
   private AdminLogRecord<AdminDispatchPlanRecord> record;
 
   @BeforeEach
   void setUp() {
     writer = mock(LogEventWriter.class);
-    final AdminImmutableRepository repository = mock(AdminImmutableRepository.class);
-    repositoryAdmin = mock(ImmutableAdminRepository.class);
+    final SqliteAdminStore repository = mock(SqliteAdminStore.class);
+    repositoryAdmin = mock(AdminDomainStore.class);
     when(writer.getRepository()).thenReturn(repository);
     when(repository.adminRepository()).thenReturn(repositoryAdmin);
     when(repository.keyRepository()).thenReturn(mock());

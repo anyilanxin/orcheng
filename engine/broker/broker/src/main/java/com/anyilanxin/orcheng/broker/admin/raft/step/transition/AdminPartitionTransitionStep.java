@@ -25,7 +25,7 @@ import com.anyilanxin.orcheng.broker.admin.raft.step.transition.logstorage.Admin
 import com.anyilanxin.orcheng.broker.admin.raft.step.transition.logstream.AdminLogStreamPartitionTransitionStep;
 import com.anyilanxin.orcheng.broker.admin.raft.step.transition.positionsupier.AdminPositionSupplierTransitionStep;
 import com.anyilanxin.orcheng.broker.admin.raft.step.transition.repository.RepositoryProcessServiceTransitionStep;
-import com.anyilanxin.orcheng.broker.admin.raft.step.transition.rocksdb.RocksdbPartitionTransitionStep;
+import com.anyilanxin.orcheng.broker.admin.raft.step.transition.store.AdminStorePartitionTransitionStep;
 import com.anyilanxin.orcheng.cluster.business.step.transition.AbstractPartitionTransitionStep;
 import com.anyilanxin.orcheng.cluster.business.step.transition.DefaultPartitionTransitionService;
 import com.anyilanxin.orcheng.cluster.business.step.transition.PartitionTransition;
@@ -47,7 +47,7 @@ public final class AdminPartitionTransitionStep
       List.of(
           new AdminLogStoragePartitionTransitionStep(),
           new AdminLogStreamPartitionTransitionStep(),
-          new RocksdbPartitionTransitionStep(),
+          new AdminStorePartitionTransitionStep(),
           new RepositoryProcessServiceTransitionStep(),
           new DispatchProcessServiceTransitionStep(),
           new AdminCommandApiServiceTransitionStep(),

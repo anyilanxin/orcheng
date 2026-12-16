@@ -25,7 +25,6 @@ import com.anyilanxin.orcheng.broker.client.admin.commandapi.AdminCommandApiServ
 import com.anyilanxin.orcheng.broker.topology.TopologyManager;
 import com.anyilanxin.orcheng.cluster.business.PartitionStartupContext;
 import com.anyilanxin.orcheng.cluster.business.RaftPartitionFactory;
-import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionShards;
 import com.anyilanxin.orcheng.cluster.business.step.transition.PartitionTransition;
 import com.anyilanxin.orcheng.cluster.config.ClusterMetaStore;
 import com.anyilanxin.orcheng.cluster.config.topology.cluster.ClusterTopologyService;
@@ -34,8 +33,10 @@ import com.anyilanxin.orcheng.cluster.raft.logentry.EntryValidator;
 import com.anyilanxin.orcheng.cluster.raft.partition.PartitionManagementService;
 import com.anyilanxin.orcheng.cluster.raft.partition.PartitionMetadata;
 import com.anyilanxin.orcheng.cluster.raft.partition.RaftPartition;
+import com.anyilanxin.orcheng.cluster.raft.partition.RaftPartitionShards;
 import com.anyilanxin.orcheng.cluster.raft.snapshot.constructable.TransferSnapshotProvider;
 import com.anyilanxin.orcheng.configuration.broker.BrokerCfg;
+import com.anyilanxin.orcheng.store.admin.SqliteAdminSnapshotProvider;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.file.Path;
 
@@ -46,12 +47,12 @@ import java.nio.file.Path;
  * @since 2026.9.0
  */
 public class AdminPartitionStartupContext
-    implements PartitionStartupContext<AdminTransitionContent, AdminRaftSnapshotProvider> {
+    implements PartitionStartupContext<AdminTransitionContent, SqliteAdminSnapshotProvider> {
   private final ConcurrencyControl concurrencyControl;
   private final ActorSchedulingService schedulingService;
   private final RaftPartitionFactory raftPartitionFactory;
   private final PartitionMetadata partitionMetadata;
-  private final AdminRaftSnapshotProvider snapshotProvider;
+  private final SqliteAdminSnapshotProvider snapshotProvider;
   private final EntryValidator entryValidator = new AdminEntryValidator();
   private final MeterRegistry meterRegistry;
   private final PartitionManagementService managementService;
@@ -75,7 +76,7 @@ public class AdminPartitionStartupContext
       final ConcurrencyControl concurrencyControl,
       final RaftPartitionFactory raftPartitionFactory,
       final PartitionMetadata partitionMetadata,
-      final AdminRaftSnapshotProvider snapshotProvider,
+      final SqliteAdminSnapshotProvider snapshotProvider,
       final MeterRegistry meterRegistry,
       final PartitionManagementService managementService,
       final BrokerCfg brokerCfg,
@@ -111,7 +112,7 @@ public class AdminPartitionStartupContext
   }
 
   @Override
-  public AdminRaftSnapshotProvider getSnapshotProvider() {
+  public SqliteAdminSnapshotProvider getSnapshotProvider() {
     return snapshotProvider;
   }
 

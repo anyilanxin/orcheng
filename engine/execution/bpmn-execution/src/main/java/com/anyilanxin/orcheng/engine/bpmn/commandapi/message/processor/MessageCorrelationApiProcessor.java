@@ -27,8 +27,8 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.message.c
 import com.anyilanxin.orcheng.protocol.business.record.command.async.AsyncRequestLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.message.MessageDistributeCorrelateLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.message.CommandApiMessageValueLifeCycle;
-import com.anyilanxin.orcheng.repository.business.ImmutableBusinessRepository;
-import com.anyilanxin.orcheng.repository.business.modules.key.ImmutableKeyGeneratorRepository;
+import com.anyilanxin.orcheng.store.business.ImmutableBusinessRepository;
+import com.anyilanxin.orcheng.store.business.modules.key.ImmutableKeyGeneratorRepository;
 
 /**
  * 消息关联 API 处理器。

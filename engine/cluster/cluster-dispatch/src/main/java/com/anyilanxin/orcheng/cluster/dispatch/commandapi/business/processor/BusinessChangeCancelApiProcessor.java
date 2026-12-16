@@ -24,8 +24,8 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.Busine
 import com.anyilanxin.orcheng.protocol.admin.impl.record.commandapi.business.dispatch.BusinessChangeCancelRequestRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDispatchPlanLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.record.commandapi.business.BusinessDispatchApiValueLifeCycle;
-import com.anyilanxin.orcheng.repository.admin.AdminImmutableRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.business.ImmutableBusinessRepository;
+import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
+import com.anyilanxin.orcheng.store.admin.modules.business.BusinessStore;
 
 /**
  * 业务面变更取消 API 处理器。
@@ -36,12 +36,12 @@ import com.anyilanxin.orcheng.repository.admin.modules.business.ImmutableBusines
 public class BusinessChangeCancelApiProcessor
     extends AbstractBusinessApiProcessor<BusinessChangeCancelRequestRecord> {
   private final LogEventWriter writer;
-  private final ImmutableBusinessRepository repositoryBusiness;
+  private final BusinessStore repositoryBusiness;
   private final BusinessDispatchPlanRecord planRecord;
 
   public BusinessChangeCancelApiProcessor(final LogEventWriter writer) {
     this.writer = writer;
-    final AdminImmutableRepository repository = writer.getRepository();
+    final SqliteAdminStore repository = writer.getRepository();
     repositoryBusiness = repository.businessRepository();
     planRecord = new BusinessDispatchPlanRecord();
   }

@@ -26,8 +26,8 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.Partitio
 import com.anyilanxin.orcheng.protocol.admin.record.command.DispatchPlanState;
 import com.anyilanxin.orcheng.protocol.admin.record.command.admin.AdminClusterMetaLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.record.command.admin.AdminDispatchPlanLifeCycle;
-import com.anyilanxin.orcheng.repository.admin.AdminImmutableRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.admin.ImmutableAdminRepository;
+import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
+import com.anyilanxin.orcheng.store.admin.modules.admin.AdminDomainStore;
 
 /**
  * 管理面调度计划完成命令处理器。
@@ -37,12 +37,12 @@ import com.anyilanxin.orcheng.repository.admin.modules.admin.ImmutableAdminRepos
  */
 public class AdminDispatchCompleteProcessor extends AbstractAdminDispatchProcessor {
   protected final LogEventWriter writer;
-  private final ImmutableAdminRepository repositoryAdmin;
+  private final AdminDomainStore repositoryAdmin;
 
   public AdminDispatchCompleteProcessor(final LogEventWriter writer) {
     super(writer);
     this.writer = writer;
-    final AdminImmutableRepository repository = writer.getRepository();
+    final SqliteAdminStore repository = writer.getRepository();
     repositoryAdmin = repository.adminRepository();
   }
 

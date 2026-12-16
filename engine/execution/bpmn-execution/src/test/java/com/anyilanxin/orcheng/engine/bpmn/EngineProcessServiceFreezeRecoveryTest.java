@@ -28,7 +28,7 @@ import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionShards;
+import com.anyilanxin.orcheng.cluster.raft.partition.RaftPartitionShards;
 import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
 import com.anyilanxin.orcheng.configuration.broker.rocksdb.RocksdbConfiguration;
 import com.anyilanxin.orcheng.actor.scheduling.TimerClock;
@@ -37,12 +37,12 @@ import com.anyilanxin.orcheng.eventlog.EventLog;
 import com.anyilanxin.orcheng.eventlog.EventLogReader;
 import com.anyilanxin.orcheng.eventlog.EventLogWriter;
 import com.anyilanxin.orcheng.eventlog.LogFlowControl;
-import com.anyilanxin.orcheng.kvstore.KvStore;
-import com.anyilanxin.orcheng.repository.business.BusinessRepository;
-import com.anyilanxin.orcheng.repository.business.BusinessRepositoryColumnFamilies;
-import com.anyilanxin.orcheng.repository.business.BusinessRepositoryFactory;
-import com.anyilanxin.orcheng.repository.business.RocksdbBusinessRepositoryFactory;
-import com.anyilanxin.orcheng.rocksdb.DefaultRocksdbFactory;
+import com.anyilanxin.orcheng.store.business.core.KvStore;
+import com.anyilanxin.orcheng.store.business.BusinessRepository;
+import com.anyilanxin.orcheng.store.business.BusinessRepositoryColumnFamilies;
+import com.anyilanxin.orcheng.store.business.BusinessRepositoryFactory;
+import com.anyilanxin.orcheng.store.business.RocksdbBusinessRepositoryFactory;
+import com.anyilanxin.orcheng.store.business.core.rocksdb.DefaultRocksdbFactory;
 import com.anyilanxin.orcheng.actor.runtime.ActorScheduler;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.CommandApiHandle;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -68,7 +68,7 @@ class EngineProcessServiceFreezeRecoveryTest {
   @TempDir Path tempDir;
 
   private ActorScheduler scheduler;
-  private KvStore<BusinessRepositoryColumnFamilies> db;
+  private KvStore db;
   private BusinessRepository repository;
   private EventLogWriter logStreamWriter;
   private EventLog logStream;
@@ -91,7 +91,7 @@ class EngineProcessServiceFreezeRecoveryTest {
   /** 引擎 actor 启动前执行一次性动作（如预置持久状态）：恢复链在启动过程中读取，启动后再写入会与读标记赛跑 */
   private void openEngine(final Runnable beforeStart) throws Exception {
     db =
-        new DefaultRocksdbFactory<BusinessRepositoryColumnFamilies>()
+        new DefaultRocksdbFactory()
             .createDb(
                 tempDir.resolve("live").toString(),
                 new SimpleMeterRegistry(),

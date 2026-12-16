@@ -24,8 +24,8 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.command.admin.AdminDisp
 import com.anyilanxin.orcheng.protocol.admin.impl.record.commandapi.admin.dispatch.AdminChangeCancelRequestRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.command.admin.AdminDispatchPlanLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.record.commandapi.admin.AdminDispatchApiValueLifeCycle;
-import com.anyilanxin.orcheng.repository.admin.AdminImmutableRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.admin.ImmutableAdminRepository;
+import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
+import com.anyilanxin.orcheng.store.admin.modules.admin.AdminDomainStore;
 
 /**
  * 管理面变更取消 API 处理器。
@@ -36,12 +36,12 @@ import com.anyilanxin.orcheng.repository.admin.modules.admin.ImmutableAdminRepos
 public class AdminChangeCancelApiProcessor
     extends AbstractAdminApiProcessor<AdminChangeCancelRequestRecord> {
   private final LogEventWriter writer;
-  private final ImmutableAdminRepository repositoryAdmin;
+  private final AdminDomainStore repositoryAdmin;
   private final AdminDispatchPlanRecord planRecord;
 
   public AdminChangeCancelApiProcessor(final LogEventWriter writer) {
     this.writer = writer;
-    final AdminImmutableRepository repository = writer.getRepository();
+    final SqliteAdminStore repository = writer.getRepository();
     repositoryAdmin = repository.adminRepository();
     planRecord = new AdminDispatchPlanRecord();
   }

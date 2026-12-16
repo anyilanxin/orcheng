@@ -29,9 +29,9 @@ import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.
 import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.AddSignState;
 import com.anyilanxin.orcheng.protocol.business.record.command.usertask.AddSignMode;
 import com.anyilanxin.orcheng.protocol.business.record.command.usertask.AddSignPhase;
-import com.anyilanxin.orcheng.repository.business.ImmutableBusinessRepository;
-import com.anyilanxin.orcheng.repository.business.modules.activityinstance.ImmutableActivityInstanceRepository;
-import com.anyilanxin.orcheng.repository.business.modules.usertask.ImmutableUserTaskRepository;
+import com.anyilanxin.orcheng.store.business.ImmutableBusinessRepository;
+import com.anyilanxin.orcheng.store.business.modules.activityinstance.ImmutableActivityInstanceRepository;
+import com.anyilanxin.orcheng.store.business.modules.usertask.ImmutableUserTaskRepository;
 
 /**
  * 加签用户任务容器元素处理器：组活动实例（G）全生命周期收敛于此（对齐 {@code MultiInstanceElementProcessor} 位置感）。

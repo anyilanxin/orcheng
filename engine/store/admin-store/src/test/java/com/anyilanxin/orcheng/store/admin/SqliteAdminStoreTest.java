@@ -1,0 +1,97 @@
+/*
+ * Copyright © 2026 anyilanxin zxh(anyilanxin@aliyun.com)
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package com.anyilanxin.orcheng.store.admin;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.nio.file.Path;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * P0 骨架冒烟：开库 PRAGMA 生效、引用计数嵌套事务单次提交、最外层异常整体回滚、重开续用。
+ *
+ * @author zxuanhong
+ * @since 2026.12.0
+ */
+class SqliteAdminStoreTest {
+  private static final String COUNT_NEXT_ID = "SELECT COUNT(*) FROM next_id";
+
+  @TempDir Path directory;
+
+  @Test
+  void openAppliesWalJournalMode() {
+    try (var store = SqliteAdminStore.open(directory)) {
+      final var mode =
+          store.callInTransaction(() -> store.jdbc().queryForObject("PRAGMA journal_mode", String.class));
+      assertThat(mode).isEqualToIgnoringCase("wal");
+    }
+  }
+
+  @Test
+  void nestedTransactionCommitsOnceAndPersists() {
+    try (var store = SqliteAdminStore.open(directory)) {
+      store.runInTransaction(
+          () ->
+              store.runInTransaction(
+                  () -> store.jdbc().update("INSERT INTO next_id(entity_type, next_id) VALUES(?, ?)", "plan", 1L)));
+      final var inSession = store.callInTransaction(() -> store.jdbc().queryForObject(COUNT_NEXT_ID, Long.class));
+      assertThat(inSession).isEqualTo(1L);
+    }
+    // 重开后数据仍在（提交真实落盘，而非游离在未提交事务里）
+    try (var reopened = SqliteAdminStore.open(directory)) {
+      final var persisted = reopened.callInTransaction(() -> reopened.jdbc().queryForObject(COUNT_NEXT_ID, Long.class));
+      assertThat(persisted).isEqualTo(1L);
+    }
+  }
+
+  @Test
+  void outermostFailureRollsBackAll() {
+    try (var store = SqliteAdminStore.open(directory)) {
+      assertThatThrownBy(
+              () ->
+                  store.runInTransaction(
+                      () -> {
+                        store.jdbc().update("INSERT INTO next_id(entity_type, next_id) VALUES(?, ?)", "plan", 1L);
+                        // 嵌套层正常结束不应提交；外层异常必须整体回滚
+                        store.runInTransaction(
+                            () -> store.jdbc().update("INSERT INTO next_id(entity_type, next_id) VALUES(?, ?)", "key", 2L));
+                        throw new IllegalStateException("boom");
+                      }))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessage("boom");
+      final var afterRollback = store.callInTransaction(() -> store.jdbc().queryForObject(COUNT_NEXT_ID, Long.class));
+      assertThat(afterRollback).isEqualTo(0L);
+    }
+  }
+
+  @Test
+  void reopenKeepsSchemaIdempotent() {
+    try (var store = SqliteAdminStore.open(directory)) {
+      store.runInTransaction(
+          () -> store.jdbc().update("INSERT INTO process_position(id, last_position) VALUES(1, ?)", 42L));
+    }
+    // 二次开库重复执行 DDL，幂等且数据仍在
+    try (var reopened = SqliteAdminStore.open(directory)) {
+      final var position =
+          reopened.callInTransaction(
+              () -> reopened.jdbc().queryForObject("SELECT last_position FROM process_position WHERE id = 1", Long.class));
+      assertThat(position).isEqualTo(42L);
+    }
+  }
+}

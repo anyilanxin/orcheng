@@ -16,7 +16,7 @@
  */
 package com.anyilanxin.orcheng.sink.runtime;
 
-import static com.anyilanxin.orcheng.repository.business.modules.sink.ImmutableSinkRepository.VALUE_NOT_FOUND;
+import static com.anyilanxin.orcheng.store.business.modules.sink.ImmutableSinkRepository.VALUE_NOT_FOUND;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.anyilanxin.orcheng.cluster.cluster.MemberId;
@@ -31,16 +31,16 @@ import com.anyilanxin.orcheng.eventlog.WriteContext;
 import com.anyilanxin.orcheng.eventlog.storage.EventStore;
 import com.anyilanxin.orcheng.eventlog.storage.EventStoreReader;
 import com.anyilanxin.orcheng.protocol.business.BusinessEventRecord;
-import com.anyilanxin.orcheng.repository.business.BusinessRepository;
-import com.anyilanxin.orcheng.repository.business.ShardDataSplit;
-import com.anyilanxin.orcheng.repository.business.modules.activityinstance.ImmutableActivityInstanceRepository;
-import com.anyilanxin.orcheng.repository.business.modules.activityinstance.MutableActivityInstanceRepository;
-import com.anyilanxin.orcheng.repository.business.modules.deployment.bpmnresource.ImmutableBpmnResourceRepository;
-import com.anyilanxin.orcheng.repository.business.modules.deployment.bpmnresource.MutableBpmnResourceRepository;
-import com.anyilanxin.orcheng.repository.business.modules.sink.MutableSinkRepository;
-import com.anyilanxin.orcheng.repository.business.modules.sink.record.SinkStateEntry;
-import com.anyilanxin.orcheng.repository.business.modules.variable.ImmutableVariableRepository;
-import com.anyilanxin.orcheng.repository.business.modules.variable.MutableVariableRepository;
+import com.anyilanxin.orcheng.store.business.BusinessRepository;
+import com.anyilanxin.orcheng.store.business.ShardDataSplit;
+import com.anyilanxin.orcheng.store.business.modules.activityinstance.ImmutableActivityInstanceRepository;
+import com.anyilanxin.orcheng.store.business.modules.activityinstance.MutableActivityInstanceRepository;
+import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.ImmutableBpmnResourceRepository;
+import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.MutableBpmnResourceRepository;
+import com.anyilanxin.orcheng.store.business.modules.sink.MutableSinkRepository;
+import com.anyilanxin.orcheng.store.business.modules.sink.record.SinkStateEntry;
+import com.anyilanxin.orcheng.store.business.modules.variable.ImmutableVariableRepository;
+import com.anyilanxin.orcheng.store.business.modules.variable.MutableVariableRepository;
 import com.anyilanxin.orcheng.sink.api.RecordSink;
 import com.anyilanxin.orcheng.sink.registry.SinkDescriptor;
 import com.anyilanxin.orcheng.actor.runtime.ActorScheduler;

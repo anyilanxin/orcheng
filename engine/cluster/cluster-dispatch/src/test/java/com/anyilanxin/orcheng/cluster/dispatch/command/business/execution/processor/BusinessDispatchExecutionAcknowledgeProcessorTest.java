@@ -33,9 +33,8 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.Busine
 import com.anyilanxin.orcheng.protocol.admin.record.command.DispatchExecutionState;
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionExecutionType;
 import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDispatchPlanExecutionLifeCycle;
-import com.anyilanxin.orcheng.repository.admin.AdminImmutableRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.business.ImmutableBusinessRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.business.record.BusinessDispatchPlanExecutionEntity;
+import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
+import com.anyilanxin.orcheng.store.admin.modules.business.BusinessStore;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -54,15 +53,15 @@ class BusinessDispatchExecutionAcknowledgeProcessorTest {
   private static final long REQUEST_ID = 300L;
 
   private LogEventWriter writer;
-  private ImmutableBusinessRepository repositoryBusiness;
+  private BusinessStore repositoryBusiness;
   private BusinessDispatchExecutionAcknowledgeProcessor processor;
   private AdminLogRecord<BusinessDispatchPlanExecutionRecord> record;
 
   @BeforeEach
   void setUp() {
     writer = mock(LogEventWriter.class);
-    final AdminImmutableRepository repository = mock(AdminImmutableRepository.class);
-    repositoryBusiness = mock(ImmutableBusinessRepository.class);
+    final SqliteAdminStore repository = mock(SqliteAdminStore.class);
+    repositoryBusiness = mock(BusinessStore.class);
     when(writer.getRepository()).thenReturn(repository);
     when(repository.businessRepository()).thenReturn(repositoryBusiness);
     when(writer.getDelayChecker()).thenReturn(mock(DelayedDelayChecker.class));
@@ -187,9 +186,6 @@ class BusinessDispatchExecutionAcknowledgeProcessorTest {
     wrapped.wrap(buffer, 0, buffer.capacity());
     assertEquals(12, wrapped.getDispatchRemaining());
 
-    final BusinessDispatchPlanExecutionEntity entity = new BusinessDispatchPlanExecutionEntity();
-    entity.wrap(wrapped);
-    assertEquals(12, entity.getDispatchRemaining());
-    assertEquals(12, entity.unwrap(new BusinessDispatchPlanExecutionRecord()).getDispatchRemaining());
+    // Entity 层已随 KV 存储移除；Record↔SQL 行往返由 admin-store 模块测试保障
   }
 }

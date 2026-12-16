@@ -17,7 +17,7 @@
 package com.anyilanxin.orcheng.engine.query;
 
 import com.anyilanxin.orcheng.cluster.cluster.AtomixCluster;
-import com.anyilanxin.orcheng.repository.business.BusinessRepository;
+import com.anyilanxin.orcheng.store.business.BusinessRepository;
 import java.util.Collection;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;

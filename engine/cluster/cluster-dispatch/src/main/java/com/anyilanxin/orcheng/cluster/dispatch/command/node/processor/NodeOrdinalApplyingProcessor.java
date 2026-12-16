@@ -25,8 +25,8 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.command.node.NodeOrdina
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.node.NodeOrdinalRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.command.node.NodeOrdinalLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.record.command.node.NodeOrdinalMetaLifeCycle;
-import com.anyilanxin.orcheng.repository.admin.AdminImmutableRepository;
-import com.anyilanxin.orcheng.repository.admin.modules.node.ImmutableNodeOrdinalRepository;
+import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
+import com.anyilanxin.orcheng.store.admin.modules.node.NodeOrdinalStore;
 
 /**
  * 节点序号应用命令处理器。
@@ -36,14 +36,14 @@ import com.anyilanxin.orcheng.repository.admin.modules.node.ImmutableNodeOrdinal
  */
 public class NodeOrdinalApplyingProcessor extends AbstractNodeOrdinalProcessor {
   protected final LogEventWriter writer;
-  private final ImmutableNodeOrdinalRepository nodeOrdinalRepository;
+  private final NodeOrdinalStore nodeOrdinalRepository;
   private final ClusterDispatchClient dispatchClient;
 
   public NodeOrdinalApplyingProcessor(final LogEventWriter writer) {
     super(writer);
     this.writer = writer;
     dispatchClient = writer.getDispatchClient();
-    final AdminImmutableRepository repository = writer.getRepository();
+    final SqliteAdminStore repository = writer.getRepository();
     nodeOrdinalRepository = repository.nodeOrdinalRepository();
   }
 

@@ -32,7 +32,7 @@ import com.anyilanxin.orcheng.broker.client.business.commandapi.processinstance.
 import com.anyilanxin.orcheng.broker.client.core.ApiRequestWriterImpl;
 import com.anyilanxin.orcheng.broker.client.core.ApiResponseReaderImpl;
 import com.anyilanxin.orcheng.broker.client.core.BrokerResponseCodes;
-import com.anyilanxin.orcheng.cluster.business.step.RaftPartitionShards;
+import com.anyilanxin.orcheng.cluster.raft.partition.RaftPartitionShards;
 import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
 import com.anyilanxin.orcheng.cluster.cluster.messaging.MessagingService;
 import com.anyilanxin.orcheng.cluster.utils.net.Address;
