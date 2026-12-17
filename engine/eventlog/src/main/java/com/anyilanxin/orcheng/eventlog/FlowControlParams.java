@@ -24,23 +24,34 @@ package com.anyilanxin.orcheng.eventlog;
  * @param requestWindowMin 窗口下限（默认 10）
  * @param requestWindowMax 窗口上限（默认 1000）
  * @param rttTolerance 梯度容差（默认 0.1，容差内不动窗口）
+ * @param maxInflightBytes 在途字节上限（默认 0＝关闭）。正值时 USER_COMMAND 批次按帧字节预留， 与批数窗口任一超限即拒绝；EL
+ *     批帧大小可变，该维度独立约束在途内存占用
  * @author zxuanhong
  * @since 2026.9.0
  */
 public record FlowControlParams(
-    int requestWindowInitial, int requestWindowMin, int requestWindowMax, double rttTolerance) {
+    int requestWindowInitial,
+    int requestWindowMin,
+    int requestWindowMax,
+    double rttTolerance,
+    long maxInflightBytes) {
 
   public static FlowControlParams defaults() {
-    return new FlowControlParams(100, 10, 1000, 0.1);
+    return new FlowControlParams(100, 10, 1000, 0.1, 0);
   }
 
-  /** 窗口关闭（仅保序与水位记账，不做任何拒绝） */
+  /** 窗口关闭（仅保序与水位记账，不做任何拒绝；字节维度同样关闭） */
   public static FlowControlParams disabled() {
-    return new FlowControlParams(Integer.MAX_VALUE, 1, Integer.MAX_VALUE, 0.0);
+    return new FlowControlParams(Integer.MAX_VALUE, 1, Integer.MAX_VALUE, 0.0, 0);
   }
 
   /** AIMD 窗口是否生效（窗口上限 > 1 视为开启） */
   public boolean aimdEnabled() {
     return requestWindowMax > 1;
+  }
+
+  /** 在途字节维度是否生效（上限为正才开启） */
+  public boolean inflightBytesEnabled() {
+    return maxInflightBytes > 0;
   }
 }

@@ -40,8 +40,12 @@ final class InflightRing {
 
   private final long[] position = new long[SIZE];
   private final long[] appendedAtNanos = new long[SIZE];
+  private final int[] frameBytes = new int[SIZE];
   private final byte[] state = new byte[SIZE];
   private long lastAdded = Long.MIN_VALUE;
+
+  /** 最近一次 {@link #add} 覆盖驱逐者的登记字节数（未驱逐为 0）；紧随 add 读取（提交路径串行） */
+  private int lastDisplacedBytes;
 
   /**
    * 释放游标：小于它的 position 都已释放或从未登记。释放严格自低向高，{@link #nextActive} 从这里起找而不是从环底逐格扫——
@@ -49,12 +53,17 @@ final class InflightRing {
    */
   private long releasedBelow = Long.MIN_VALUE;
 
-  /** 登记在途批。目标槽位被占（全量回绕）时覆盖并返回被驱逐者的 position（其占位由调用方 归还）；槽位空闲返回 -1。 */
-  long add(final long lastPosition, final long nanos) {
+  /**
+   * 登记在途批。目标槽位被占（全量回绕）时覆盖并返回被驱逐者的 position（其占位与字节预留由调用方 归还，字节数经 {@link #lastDisplacedBytes()}
+   * 读取）；槽位空闲返回 -1。
+   */
+  long add(final long lastPosition, final long nanos, final int bytes) {
     final int slot = slot(lastPosition);
     final long displaced = state[slot] != EMPTY ? position[slot] : -1;
+    lastDisplacedBytes = displaced >= 0 ? frameBytes[slot] : 0;
     position[slot] = lastPosition;
     appendedAtNanos[slot] = nanos;
+    frameBytes[slot] = bytes;
     state[slot] = APPENDING;
     if (displaced >= 0 && displaced >= releasedBelow) {
       // 被驱逐者是环内最老的在途批，其槽位已归新批：游标越过它，后续扫描不会把新批误认成它
@@ -62,6 +71,11 @@ final class InflightRing {
     }
     lastAdded = lastPosition;
     return displaced;
+  }
+
+  /** 最近一次 {@link #add} 驱逐者的登记字节数（调用方据此归还被驱逐者的字节预留） */
+  int lastDisplacedBytes() {
+    return lastDisplacedBytes;
   }
 
   void markWritten(final long lastPosition) {
@@ -86,6 +100,12 @@ final class InflightRing {
   long appendedAt(final long lastPosition) {
     final int slot = slot(lastPosition);
     return state[slot] != EMPTY ? appendedAtNanos[slot] : -1;
+  }
+
+  /** 该批的登记字节数（字节预留归还）；槽位不活跃（已释放或被回绕覆盖）返回 0 */
+  int frameBytesOf(final long lastPosition) {
+    final int slot = slot(lastPosition);
+    return state[slot] != EMPTY ? frameBytes[slot] : 0;
   }
 
   /** 释放槽位（处理完成/失败/驱逐）；游标只前移 */

@@ -17,6 +17,7 @@
 package com.anyilanxin.orcheng.cluster.raft.journal.util;
 
 import java.util.zip.CRC32C;
+import org.agrona.BufferUtil;
 import org.agrona.DirectBuffer;
 import org.agrona.checksum.Crc32c;
 
@@ -36,6 +37,9 @@ public final class ChecksumGenerator {
   /** 地址式 CRC-32C 计算器（无状态），用于堆外缓冲。 */
   private static final Crc32c ADDRESS_CRC = Crc32c.INSTANCE;
 
+  /** 堆数组在 Unsafe 地址体系中的基址偏移，用于把堆缓冲的 addressOffset 换算回数组内下标。 */
+  private static final long ARRAY_BYTE_BASE_OFFSET = BufferUtil.ARRAY_BASE_OFFSET;
+
   private final CRC32C crc = new CRC32C();
 
   /**
@@ -51,7 +55,10 @@ public final class ChecksumGenerator {
   public long compute(final DirectBuffer buffer, final int offset, final int length) {
     final byte[] heap = buffer.byteArray();
     if (heap != null) {
-      return compute(heap, offset, length);
+      // byteArray() 是裸底层数组：堆视图的起点可能位于数组中段（如 ByteBuffer.slice() 的包装），
+      // addressOffset 含数组基址，换算回数组内下标后才叠加"相对缓冲起点"的 offset
+      final int arrayStart = (int) (buffer.addressOffset() - ARRAY_BYTE_BASE_OFFSET);
+      return compute(heap, arrayStart + offset, length);
     }
     return ADDRESS_CRC.compute(buffer.addressOffset(), offset, length) & 0xFFFF_FFFFL;
   }

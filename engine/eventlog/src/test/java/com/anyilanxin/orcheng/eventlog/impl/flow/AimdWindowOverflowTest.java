@@ -54,14 +54,14 @@ class AimdWindowOverflowTest {
     final var nanoTime = new AtomicLong(1_000_000_000L);
     final var controller =
         new FlowController(
-            new FlowControlParams(Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE, 0.1),
+            new FlowControlParams(Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE, 0.1, 0),
             nanoTime::get,
             EventLogMetrics.noop());
     for (int position = 1; position <= 300; position++) {
       assertThat(controller.tryAcquire(WriteContext.USER_COMMAND))
           .as("第 " + position + " 条命令应被接纳")
           .isNull();
-      controller.onAppend(position, position, 1, true);
+      controller.onAppend(position, position, 1, true, 0);
       controller.onWrite(position, position);
       controller.onCommit(position, position);
       nanoTime.addAndGet(2_000_000L);

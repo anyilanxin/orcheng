@@ -36,6 +36,8 @@ public class FlowControlCfg implements ConfigurationEntry {
   // 上游 FlowControlCfg.write（写侧速率限流）已删除：自研 eventlog 无此机制，导出滞后限写的职能由 sink 闸门承接。
   private LimitCfg request = new LimitCfg();
   private SinkBackpressureCfg sink = new SinkBackpressureCfg();
+  // 事件日志在途字节上限（USER_COMMAND 批次按帧字节预留，与批数窗口任一超限即拒）；0=关闭（默认）。
+  private long maxInflightBytes = 0;
 
   public FlowControlCfg() {}
 
@@ -55,9 +57,17 @@ public class FlowControlCfg implements ConfigurationEntry {
     this.sink = sink;
   }
 
+  public long getMaxInflightBytes() {
+    return maxInflightBytes;
+  }
+
+  public void setMaxInflightBytes(final long maxInflightBytes) {
+    this.maxInflightBytes = maxInflightBytes;
+  }
+
   @Override
   public int hashCode() {
-    return Objects.hash(request, sink);
+    return Objects.hash(request, sink, maxInflightBytes);
   }
 
   @Override
@@ -68,7 +78,9 @@ public class FlowControlCfg implements ConfigurationEntry {
     if (!(o instanceof final FlowControlCfg that)) {
       return false;
     }
-    return Objects.equals(request, that.request) && Objects.equals(sink, that.sink);
+    return Objects.equals(request, that.request)
+        && Objects.equals(sink, that.sink)
+        && maxInflightBytes == that.maxInflightBytes;
   }
 
   public static FlowControlCfg deserialize(final String serialized) throws JacksonException {

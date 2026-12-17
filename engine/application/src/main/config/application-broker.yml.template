@@ -216,6 +216,8 @@ orcheng:
         gradient: { min-limit: 10, initial-limit: 20, rtt-tolerance: 2.0 }
         gradient2: { min-limit: 10, initial-limit: 20, rtt-tolerance: 2.0, long-window: 600 }
         legacy-vegas: { initial-limit: 1024, max-concurrency: 32768, alpha-limit: 0.7, beta-limit: 0.95 }
+      # 事件日志在途字节上限（USER_COMMAND 批次按帧字节预留，与窗口批数任一超限即拒；0=关闭）
+      max-inflight-bytes: 0
       # sink 滞后闸门（双阈值迟滞；未接 sink 时闸门不存在——lag 无值视为常开）
       sink:
         enabled: false

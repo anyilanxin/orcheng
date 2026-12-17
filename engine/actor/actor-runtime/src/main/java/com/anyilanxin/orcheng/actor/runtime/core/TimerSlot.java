@@ -19,15 +19,22 @@ package com.anyilanxin.orcheng.actor.runtime.core;
 /**
  * 定时器订阅：到期由 TimerHub 置 pending 并唤醒 cell；recurring 到期即重排下一轮。
  *
+ * <p>挂载在 {@link TimerWheel} 的桶内双向链表上（轮内指针仅 owner runner 线程读写），取消即摘链 O(1)。
+ *
  * @author zxuanhong
  * @since 2026.9.0
  */
 public final class TimerSlot extends SubscriptionSlot {
 
   private volatile boolean pending;
-  // 截止时间、入堆序号与堆内下标只在 owner runner 线程上读写
+  // 截止时间、入堆序号与容器挂载指针只在 owner runner 线程上读写
   private long deadlineMillis;
   private long sequence;
+  // 容器挂载点：-1 未挂（已触发或未入轮）；0 轮桶（wheelBucket + prev/next）；1 远期堆（heapIndex）
+  int wheelLevel = -1;
+  int wheelBucket = -1;
+  TimerSlot prev;
+  TimerSlot next;
   private int heapIndex = -1;
   private volatile boolean recurring;
   private volatile long periodMillis;
@@ -51,7 +58,7 @@ public final class TimerSlot extends SubscriptionSlot {
     return sequence;
   }
 
-  /** 在 {@link TimerQueue} 中的下标；不在堆中为 -1 */
+  /** 在远期堆中的下标；不在堆中为 -1 */
   public int getHeapIndex() {
     return heapIndex;
   }

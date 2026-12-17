@@ -77,7 +77,7 @@ class FlowControlTest {
         new FlowController(FlowControlParams.defaults(), clock::get, EventLogMetrics.noop());
 
     assertThat(controller.tryAcquire(WriteContext.USER_COMMAND)).isNull();
-    controller.onAppend(1, 3, 3, true);
+    controller.onAppend(1, 3, 3, true, 0);
     controller.onWrite(1, 3);
     controller.onCommit(1, 3);
     assertThat(controller.lastWrittenPosition()).isEqualTo(3);
@@ -88,7 +88,7 @@ class FlowControlTest {
 
     // 窗口占位已释放 → 可再次获取
     assertThat(controller.tryAcquire(WriteContext.USER_COMMAND)).isNull();
-    controller.onAppend(4, 4, 1, true);
+    controller.onAppend(4, 4, 1, true, 0);
     controller.onWrite(4, 4);
     controller.onCommit(4, 4);
     controller.onProcessed(4);
@@ -99,7 +99,7 @@ class FlowControlTest {
   void rejectionSemantics() {
     final FlowController controller =
         new FlowController(
-            new FlowControlParams(2, 1, 2, 0.1), System::nanoTime, EventLogMetrics.noop());
+            new FlowControlParams(2, 1, 2, 0.1, 0), System::nanoTime, EventLogMetrics.noop());
 
     assertThat(controller.tryAcquire(WriteContext.USER_COMMAND)).isNull();
     assertThat(controller.tryAcquire(WriteContext.USER_COMMAND)).isNull();
@@ -120,12 +120,12 @@ class FlowControlTest {
   void failureRelease() {
     final FlowController controller =
         new FlowController(
-            new FlowControlParams(1, 1, 2, 0.1), System::nanoTime, EventLogMetrics.noop());
+            new FlowControlParams(1, 1, 2, 0.1, 0), System::nanoTime, EventLogMetrics.noop());
 
     assertThat(controller.tryAcquire(WriteContext.USER_COMMAND)).isNull();
     assertThat(controller.tryAcquire(WriteContext.USER_COMMAND))
         .isEqualTo(RejectionReason.REQUEST_WINDOW_EXHAUSTED);
-    controller.onAppend(1, 2, 2, true);
+    controller.onAppend(1, 2, 2, true, 0);
     controller.onFailure(2, new RuntimeException("raft 拒绝"));
     // 占位已烧毁释放
     assertThat(controller.windowInflight()).isZero();
@@ -137,7 +137,7 @@ class FlowControlTest {
   void abandonAdmission() {
     final FlowController controller =
         new FlowController(
-            new FlowControlParams(1, 1, 2, 0.1), System::nanoTime, EventLogMetrics.noop());
+            new FlowControlParams(1, 1, 2, 0.1, 0), System::nanoTime, EventLogMetrics.noop());
 
     assertThat(controller.tryAcquire(WriteContext.USER_COMMAND)).isNull();
     controller.abandonAdmission(WriteContext.USER_COMMAND);
@@ -151,16 +151,16 @@ class FlowControlTest {
   void slotWraparoundEvictsAndReleasesDisplaced() {
     final FlowController controller =
         new FlowController(
-            new FlowControlParams(10, 1, 10, 0.1), System::nanoTime, EventLogMetrics.noop());
+            new FlowControlParams(10, 1, 10, 0.1, 0), System::nanoTime, EventLogMetrics.noop());
 
     // 模拟线上: 注册后无人调 onProcessed（滞留占位）
     assertThat(controller.tryAcquire(WriteContext.USER_COMMAND)).isNull();
-    controller.onAppend(1, 1, 1, true);
+    controller.onAppend(1, 1, 1, true, 0);
     assertThat(controller.windowInflight()).isEqualTo(1);
 
     // 同槽位（1024 后回绕）覆盖驱逐而非失败, 被驱逐者占位被归还
     assertThat(controller.tryAcquire(WriteContext.USER_COMMAND)).isNull();
-    controller.onAppend(1025, 1025, 1, true);
+    controller.onAppend(1025, 1025, 1, true, 0);
     assertThat(controller.windowInflight()).isEqualTo(1);
 
     // 关闭全量释放: 环内滞留批（1025）占位归还
@@ -173,12 +173,12 @@ class FlowControlTest {
   void releaseCursorDoesNotDoubleRelease() {
     final FlowController controller =
         new FlowController(
-            new FlowControlParams(10, 1, 10, 0.1), System::nanoTime, EventLogMetrics.noop());
+            new FlowControlParams(10, 1, 10, 0.1, 0), System::nanoTime, EventLogMetrics.noop());
 
     // 在途批 1、2、5；3、4 是内部事件（不登记在途环）
     for (final long position : new long[] {1, 2, 5}) {
       assertThat(controller.tryAcquire(WriteContext.USER_COMMAND)).isNull();
-      controller.onAppend(position, position, 1, true);
+      controller.onAppend(position, position, 1, true, 0);
     }
     assertThat(controller.windowInflight()).isEqualTo(3);
 
@@ -200,7 +200,7 @@ class FlowControlTest {
   void storageFailureReleasesAdmissionExactlyOnce() {
     final FlowController controller =
         new FlowController(
-            new FlowControlParams(1, 1, 2, 0.1), System::nanoTime, EventLogMetrics.noop());
+            new FlowControlParams(1, 1, 2, 0.1, 0), System::nanoTime, EventLogMetrics.noop());
     final InMemoryEventStore store = new InMemoryEventStore();
     store.failNextAppends(1);
     final var sequencer =
@@ -217,5 +217,75 @@ class FlowControlTest {
     assertThat(controller.windowInflight()).isZero();
     sequencer.close();
     store.shutdown();
+  }
+
+  // ===== 在途字节维度 =====
+
+  @Test
+  @DisplayName("字节维度: 预留超限拒绝, 释放归还, 双维度独立计数")
+  void inflightBytesAdmission() {
+    final FlowController controller =
+        new FlowController(
+            new FlowControlParams(10, 1, 10, 0.1, 500), System::nanoTime, EventLogMetrics.noop());
+
+    // 批 1（300 字节）: 窗口与字节双准入放行, 预留与登记严格配对
+    assertThat(controller.tryAcquire(WriteContext.USER_COMMAND)).isNull();
+    assertThat(controller.tryReserveBytes(300)).isTrue();
+    controller.onAppend(1, 1, 1, true, 300);
+
+    // 双维度探测: 批数余量充足, 但一批 250 已放不下（300+250 > 500）
+    assertThat(controller.canAcquire(WriteContext.USER_COMMAND)).isTrue();
+    assertThat(controller.canAcquire(WriteContext.USER_COMMAND, 250)).isFalse();
+    // 准入点同样拒绝
+    assertThat(controller.tryReserveBytes(250)).isFalse();
+
+    // 批 2（200 字节）恰好放满
+    assertThat(controller.tryAcquire(WriteContext.USER_COMMAND)).isNull();
+    assertThat(controller.tryReserveBytes(200)).isTrue();
+    controller.onAppend(2, 2, 1, true, 200);
+
+    // 处理完成释放批 1: 300 字节随占位归还, 剩 200
+    controller.onProcessed(1);
+    assertThat(controller.canAcquire(WriteContext.USER_COMMAND, 300)).isTrue();
+    assertThat(controller.canAcquire(WriteContext.USER_COMMAND, 301)).isFalse();
+  }
+
+  @Test
+  @DisplayName("字节维度: 失败烧毁与驱逐路径的字节归还")
+  void inflightBytesReleaseOnFailureAndEviction() {
+    final FlowController controller =
+        new FlowController(
+            new FlowControlParams(10, 1, 10, 0.1, 1000), System::nanoTime, EventLogMetrics.noop());
+
+    assertThat(controller.tryAcquire(WriteContext.USER_COMMAND)).isNull();
+    assertThat(controller.tryReserveBytes(400)).isTrue();
+    controller.onAppend(1, 1, 1, true, 400);
+    // 失败烧毁: 字节归还
+    controller.onFailure(1, new RuntimeException("raft 拒绝"));
+    assertThat(controller.canAcquire(WriteContext.USER_COMMAND, 1000)).isTrue();
+
+    // 驱逐: 滞留批 1025 与 1 同槽, 覆盖时归还滞留者的 400 字节
+    assertThat(controller.tryAcquire(WriteContext.USER_COMMAND)).isNull();
+    assertThat(controller.tryReserveBytes(400)).isTrue();
+    controller.onAppend(1, 1, 1, true, 400);
+    assertThat(controller.tryAcquire(WriteContext.USER_COMMAND)).isNull();
+    assertThat(controller.tryReserveBytes(100)).isTrue();
+    controller.onAppend(1025, 1025, 1, true, 100);
+    // 被驱逐者 400 已归还, 在途仅 100
+    assertThat(controller.canAcquire(WriteContext.USER_COMMAND, 900)).isTrue();
+    assertThat(controller.canAcquire(WriteContext.USER_COMMAND, 901)).isFalse();
+  }
+
+  @Test
+  @DisplayName("字节维度: 默认关闭（上限 0）时预留/归还直通, 现网行为等价")
+  void inflightBytesDisabledByDefault() {
+    final FlowController controller =
+        new FlowController(FlowControlParams.defaults(), System::nanoTime, EventLogMetrics.noop());
+
+    assertThat(controller.tryReserveBytes(Integer.MAX_VALUE)).isTrue();
+    assertThat(controller.canAcquire(WriteContext.USER_COMMAND, Integer.MAX_VALUE)).isTrue();
+    // 归还直通不产生状态
+    controller.refundBytes(Integer.MAX_VALUE);
+    assertThat(controller.tryReserveBytes(Integer.MAX_VALUE)).isTrue();
   }
 }

@@ -47,6 +47,14 @@ public interface EventLog extends AutoCloseable {
   /** 最后提交 position（未提交过返回 0） */
   long getLastCommittedPosition();
 
+  /**
+   * 注册提交位置等待：目标 position 提交到位（{@code getLastCommittedPosition() >= position}）后触发动作，至多一次。
+   * 目标已提交时注册方线程立即触发。动作在触发它的线程上执行（注册方线程或存储回调线程），必须轻——重活回自己的执行器。 日志关闭时未触发的等待全部作废（动作永不执行）。
+   *
+   * @return 等待句柄，触发前可取消
+   */
+  CommitAwaitable awaitCommit(long position, Runnable onCommitted);
+
   /** 已定序水位（含已定序未提交的尾巴）；空日志为 0。静止判定/排干终点的严格上界 */
   long getLastWrittenPosition();
 

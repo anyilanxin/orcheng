@@ -31,6 +31,7 @@ import com.anyilanxin.orcheng.structpack.buffer.BufferWriter;
 import com.anyilanxin.orcheng.structpack.buffer.DirectBufferWriter;
 import com.anyilanxin.orcheng.utils.Either;
 import java.nio.BufferUnderflowException;
+import java.nio.ByteBuffer;
 import java.nio.MappedByteBuffer;
 import org.agrona.MutableDirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
@@ -43,7 +44,8 @@ final class SegmentWriter {
 
   private static final Logger LOG = LoggerFactory.getLogger(SegmentWriter.class);
 
-  private final MappedByteBuffer buffer;
+  // 写映射：attach 前为 null（装载期在堆缓冲上初始化游标，首次读写前由 Segment 懒建映射后 attach）
+  private MappedByteBuffer buffer;
   private final Segment segment;
   private final JournalIndex index;
   private final long firstIndex;
@@ -62,8 +64,13 @@ final class SegmentWriter {
   private final int descriptorLength;
   private final JournalMetrics metrics;
 
+  /**
+   * 两阶段构造·阶段一：在装载期缓冲（堆或映射的只读视图均可）上恢复游标——jump 到末条或全段扫描，固化 lastEntry / lastEntryPosition /
+   * appendedBytes。此阶段不做任何写操作依赖（resetPartiallyWrittenEntry 的 markAsIgnored
+   * 落在装载缓冲上、随缓冲丢弃——该标记重启装载时会重建，丢失无害）。
+   */
   SegmentWriter(
-      final MappedByteBuffer buffer,
+      final ByteBuffer initBuffer,
       final Segment segment,
       final JournalIndex index,
       final long lastWrittenAsqn,
@@ -73,8 +80,6 @@ final class SegmentWriter {
     recordUtil = new JournalRecordReaderUtil(serializer);
     this.index = index;
     firstIndex = segment.index();
-    this.buffer = buffer;
-    writeBuffer.wrap(buffer);
     firstAsqn = lastWrittenAsqn + 1;
     lastAsqn = lastWrittenAsqn;
     lastEntryPosition = segment.descriptor().lastPosition();
@@ -85,13 +90,25 @@ final class SegmentWriter {
           lastEntryPosition,
           segment.descriptor().lastIndex());
       // jump to last entry
-      jumpToLastEntry(lastEntryPosition, segment.descriptor().lastIndex());
+      jumpToLastEntry(initBuffer, lastEntryPosition, segment.descriptor().lastIndex());
     } else {
       LOG.trace(
           "Found not info about last entry in descriptor. Scanning the segment to reset the writer.");
       // iterate over all entries
-      reset(0, false);
+      reset(initBuffer, 0, false);
     }
+  }
+
+  /** 两阶段构造·阶段二：挂接写映射（Segment 懒建映射后调用），并把映射游标对齐到已恢复的追加位置。 追加/截断之前必须完成。 */
+  void attachBuffer(final MappedByteBuffer mapped) {
+    buffer = mapped;
+    writeBuffer.wrap(mapped);
+    mapped.position(appendedBytes + descriptorLength);
+  }
+
+  /** 写映射是否已挂接（未挂接时只可查询游标，不可追加/截断） */
+  boolean isBufferAttached() {
+    return buffer != null;
   }
 
   long getLastIndex() {
@@ -104,11 +121,6 @@ final class SegmentWriter {
 
   int getAppendedBytes() {
     return appendedBytes;
-  }
-
-  /** 把底层缓冲游标同步到 volatile 镜像，必须在每次移动 buffer 游标后调用。 */
-  private void syncAppendedBytes() {
-    appendedBytes = buffer.position() - descriptorLength;
   }
 
   long getNextIndex() {
@@ -313,21 +325,22 @@ final class SegmentWriter {
     FrameUtil.markAsIgnored(buffer, position);
   }
 
-  private void jumpToLastEntry(final int lastPosition, final long lastIndex) {
+  private void jumpToLastEntry(
+      final ByteBuffer initBuffer, final int lastPosition, final long lastIndex) {
     try {
-      buffer.position(lastPosition);
-      buffer.mark();
-      if (!FrameUtil.hasValidVersion(buffer)) {
+      initBuffer.position(lastPosition);
+      initBuffer.mark();
+      if (!FrameUtil.hasValidVersion(initBuffer)) {
         // last position in the descriptor and last entry in the segment does not match. This might
         // be a corruption or a race condition between updating the description and flushing the
         // segment. To simplify the handling, we switch to scanning the whole segment.
-        reset(0, false);
+        reset(initBuffer, 0, false);
       } else {
         // Here normally we expect to jump to last entry directly. But to handle the case where new
         // entries where written after descriptor was updated, iterate until the end.
         long nextIndex = lastIndex;
-        while (FrameUtil.hasValidVersion(buffer)) {
-          advanceToNextEntry(nextIndex);
+        while (FrameUtil.hasValidVersion(initBuffer)) {
+          advanceToNextEntry(initBuffer, nextIndex);
           nextIndex++;
         }
       }
@@ -337,39 +350,40 @@ final class SegmentWriter {
       - the last entry is corrupted
       - the last entry read does not have the expected index
        To simplify handling of such cases, reset the writer by scanning the whole segment.
-       */
+      */
       LOG.trace(
           "Failed to read last entry from the given lastEntryPosition {}."
               + "Scanning the segment to reset the writer.",
           lastPosition,
           e);
-      reset(0, false);
+      reset(initBuffer, 0, false);
     }
   }
 
   // Reads the current entry and advance the buffer position to the start of next entry.
-  private void advanceToNextEntry(final long nextIndex) {
-    final int position = buffer.position();
-    FrameUtil.readVersion(buffer);
-    lastEntry = recordUtil.read(buffer, nextIndex, FrameUtil.getLength());
+  private void advanceToNextEntry(final ByteBuffer initBuffer, final long nextIndex) {
+    final int position = initBuffer.position();
+    FrameUtil.readVersion(initBuffer);
+    lastEntry = recordUtil.read(initBuffer, nextIndex, FrameUtil.getLength());
     updateLastAsqn(lastEntry.asqn());
     lastEntryPosition = position;
     index.index(lastEntry, position);
-    buffer.mark();
-    syncAppendedBytes();
+    initBuffer.mark();
+    syncAppendedBytes(initBuffer);
   }
 
-  private void reset(final long index, final boolean detectCorruption) {
+  private void reset(
+      final ByteBuffer initBuffer, final long index, final boolean detectCorruption) {
     long nextIndex = firstIndex;
 
-    buffer.position(descriptorLength);
-    buffer.mark();
-    int position = buffer.position();
+    initBuffer.position(descriptorLength);
+    initBuffer.mark();
+    int position = initBuffer.position();
     try {
-      while ((index == 0 || nextIndex <= index) && FrameUtil.hasValidVersion(buffer)) {
-        advanceToNextEntry(nextIndex);
+      while ((index == 0 || nextIndex <= index) && FrameUtil.hasValidVersion(initBuffer)) {
+        advanceToNextEntry(initBuffer, nextIndex);
         nextIndex++;
-        position = buffer.position();
+        position = initBuffer.position();
       }
     } catch (final BufferUnderflowException e) {
       // Reached end of the segment
@@ -377,22 +391,33 @@ final class SegmentWriter {
       if (detectCorruption) {
         throw e;
       }
-      resetPartiallyWrittenEntry(e, position);
+      resetPartiallyWrittenEntry(initBuffer, e, position);
     } finally {
-      buffer.reset();
-      syncAppendedBytes();
+      initBuffer.reset();
+      syncAppendedBytes(initBuffer);
     }
   }
 
-  private void resetPartiallyWrittenEntry(final CorruptedJournalException e, final int position) {
+  private void resetPartiallyWrittenEntry(
+      final ByteBuffer initBuffer, final CorruptedJournalException e, final int position) {
     LOG.debug(
         "{} Found a corrupted or partially written entry at position {}. Considering it as a partially written entry and resetting the position.",
         e.getMessage(),
         position);
-    FrameUtil.markAsIgnored(buffer, position);
-    buffer.position(position);
-    buffer.mark();
-    syncAppendedBytes();
+    FrameUtil.markAsIgnored(initBuffer, position);
+    initBuffer.position(position);
+    initBuffer.mark();
+    syncAppendedBytes(initBuffer);
+  }
+
+  /** 把初始化缓冲游标同步到 volatile 镜像（追加字节 = 当前位置 − 描述符长度） */
+  private void syncAppendedBytes(final ByteBuffer initBuffer) {
+    appendedBytes = initBuffer.position() - descriptorLength;
+  }
+
+  /** 把写映射游标同步到 volatile 镜像，必须在每次移动 buffer 游标后调用（attach 后的写路径专用）。 */
+  private void syncAppendedBytes() {
+    appendedBytes = buffer.position() - descriptorLength;
   }
 
   void truncate(final long index) {
@@ -419,7 +444,7 @@ final class SegmentWriter {
         // contains the old entry then we switch to whole segment scan.
         invalidateNextEntry(lastEntryPosition);
       }
-      reset(index, true);
+      reset(buffer, index, true);
       invalidateNextEntry(buffer.position());
     }
   }

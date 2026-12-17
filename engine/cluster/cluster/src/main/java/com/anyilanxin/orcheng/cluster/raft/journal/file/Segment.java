@@ -29,6 +29,7 @@ import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.MappedByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.Set;
@@ -52,7 +53,9 @@ final class Segment implements AutoCloseable, FlushableSegment {
   private final JournalIndex index;
   private final SegmentWriter writer;
   private final Set<SegmentReader> readers = Sets.newConcurrentHashSet();
-  private final MappedByteBuffer buffer;
+  // 懒映射：装载期在堆缓冲上恢复游标后即释放映射，首次读写（追加/建读/刷盘）时经 ensureMapped 重建
+  private volatile MappedByteBuffer buffer;
+  private final FileChannel channel;
   private final JournalMetrics metrics;
 
   // This needs to be volatile in case the flushing is asynchronous
@@ -64,18 +67,51 @@ final class Segment implements AutoCloseable, FlushableSegment {
       final SegmentFile file,
       final SegmentDescriptor descriptor,
       final SegmentDescriptorSerializer descriptorSerializer,
-      final MappedByteBuffer buffer,
+      final ByteBuffer initBuffer,
+      final FileChannel channel,
       final long lastWrittenAsqn,
       final JournalIndex index,
       final JournalMetrics metrics) {
     this.file = file;
     this.descriptor = descriptor;
     this.descriptorSerializer = descriptorSerializer;
-    this.buffer = buffer;
+    this.channel = channel;
     this.index = index;
     this.metrics = metrics;
+    this.writer = new SegmentWriter(initBuffer, this, index, lastWrittenAsqn, metrics);
+  }
 
-    writer = createWriter(lastWrittenAsqn, metrics);
+  /** 确保写映射就绪（懒建：装载后首次读写时按描述符声明容量映射并挂接 writer）。 建好后常驻直至关闭或显式释放。 */
+  private MappedByteBuffer ensureMapped() {
+    final MappedByteBuffer current = buffer;
+    if (current != null) {
+      return current;
+    }
+    synchronized (this) {
+      if (buffer == null) {
+        checkOpen();
+        try {
+          final MappedByteBuffer mapped =
+              channel.map(FileChannel.MapMode.READ_WRITE, 0, descriptor.maxSegmentSize());
+          mapped.order(ENDIANNESS);
+          writer.attachBuffer(mapped);
+          buffer = mapped;
+        } catch (final IOException e) {
+          throw new JournalException("segment %s 的数据映射建立失败".formatted(file.file().getName()), e);
+        }
+      }
+      return buffer;
+    }
+  }
+
+  /** 释放数据映射（装载完成后对历史段调用；游标已固化，首次读写时自动重建）。未建映射时无操作。 */
+  void releaseMapping() {
+    synchronized (this) {
+      if (buffer != null) {
+        IoUtil.unmap(buffer);
+        buffer = null;
+      }
+    }
   }
 
   /**
@@ -128,7 +164,7 @@ final class Segment implements AutoCloseable, FlushableSegment {
     final long lastIndex = lastIndex();
 
     try (final var ignored = metrics.observeSegmentFlush()) {
-      buffer.force();
+      ensureMapped().force();
     } catch (final UncheckedIOException e) {
       if (isOpen()) {
         throw new FlushException(e.getCause());
@@ -200,6 +236,7 @@ final class Segment implements AutoCloseable, FlushableSegment {
    */
   SegmentWriter writer() {
     checkOpen();
+    ensureMapped();
     return writer;
   }
 
@@ -213,13 +250,12 @@ final class Segment implements AutoCloseable, FlushableSegment {
     checkOpen();
     final SegmentReader reader =
         new SegmentReader(
-            buffer.asReadOnlyBuffer().position(0).order(ENDIANNESS), this, index, verifyChecksum);
+            ensureMapped().asReadOnlyBuffer().position(0).order(ENDIANNESS),
+            this,
+            index,
+            verifyChecksum);
     readers.add(reader);
     return reader;
-  }
-
-  private SegmentWriter createWriter(final long lastWrittenAsqn, final JournalMetrics metrics) {
-    return new SegmentWriter(buffer, this, index, lastWrittenAsqn, metrics);
   }
 
   /**
@@ -256,7 +292,8 @@ final class Segment implements AutoCloseable, FlushableSegment {
   public void close() {
     open = false;
     readers.forEach(SegmentReader::close);
-    IoUtil.unmap(buffer);
+    releaseMapping();
+    closeChannelQuietly();
   }
 
   /** Deletes the segment. */
@@ -276,7 +313,8 @@ final class Segment implements AutoCloseable, FlushableSegment {
               readers.size()));
     }
     try {
-      IoUtil.unmap(buffer);
+      releaseMapping();
+      closeChannelQuietly();
       Files.deleteIfExists(file.getFileMarkedForDeletion());
     } catch (final IOException e) {
       LOG.warn(
@@ -310,13 +348,22 @@ final class Segment implements AutoCloseable, FlushableSegment {
   void updateDescriptor() {
     descriptor =
         descriptor.withUpdatedIndices(writer.getLastIndex(), writer.getLastEntryPosition());
-    descriptorSerializer.writeTo(descriptor, buffer);
+    descriptorSerializer.writeTo(descriptor, ensureMapped());
   }
 
   void resetLastEntryInDescriptor() {
     descriptor = descriptor.reset();
-    descriptorSerializer.writeTo(descriptor, buffer);
+    final MappedByteBuffer mapped = ensureMapped();
+    descriptorSerializer.writeTo(descriptor, mapped);
     // flush immediately to prevent inconsistencies between descriptor and actual last written entry
-    buffer.force(0, descriptor.encodingLength());
+    mapped.force(0, descriptor.encodingLength());
+  }
+
+  private void closeChannelQuietly() {
+    try {
+      channel.close();
+    } catch (final IOException e) {
+      LOG.debug("Failed to close channel for segment {}", file.file().getName(), e);
+    }
   }
 }
