@@ -55,7 +55,7 @@ const LICENSE_BANNER = `/*
  *  扩容半程态——验证节点列表溢出内滚/右轨长内容。mock 分支 res.end() 后必须 return，
  *  否则请求落到 proxy/404 处理会二次写响应打挂 dev server（技能既有教训） */
 function dispatchMockPlugin(): Plugin {
-  const member = (i: number) => `broker@node${String(i).padStart(2, '0')}`;
+  const member = (i: number) => `node${String(i).padStart(2, '00')}`;
   const buildMeta = (partitions: number, nodeCount: number) => {
     const rows = [];
     for (let p = 1; p <= partitions; p++) {

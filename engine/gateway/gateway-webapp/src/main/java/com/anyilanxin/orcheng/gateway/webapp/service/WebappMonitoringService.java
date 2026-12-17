@@ -21,7 +21,7 @@ import com.anyilanxin.orcheng.cluster.cluster.Member;
 import com.anyilanxin.orcheng.cluster.cluster.MemberId;
 import com.anyilanxin.orcheng.cluster.cluster.monitoring.MonitoringSnapshotService;
 import com.anyilanxin.orcheng.cluster.cluster.monitoring.MonitoringSnapshotVo;
-import com.anyilanxin.orcheng.configuration.ZoneType;
+import com.anyilanxin.orcheng.configuration.NodeRole;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
@@ -44,9 +44,6 @@ public class WebappMonitoringService {
   /** 远端快照单播超时 */
   private static final Duration SNAPSHOT_TIMEOUT = Duration.ofSeconds(8);
 
-  /** broker 成员 id 前缀（member id 形如 zone@nodeId） */
-  private static final String BROKER_PREFIX = ZoneType.BROKER.getType() + "@";
-
   /** 消息载荷 JSON 解码：关未知字段失败以容忍新旧版本混布（同 SBE decode-unknown 策略） */
   private static final ObjectMapper JSON =
       new ObjectMapper().disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
@@ -62,21 +59,21 @@ public class WebappMonitoringService {
   }
 
   /**
-   * 按节点 id 取监控快照（node 必填，必须是 broker 成员）。
+   * 按节点 id 取监控快照（node 必填，必须是承担 BROKER 角色的成员）。
    *
-   * @param nodeId broker 成员 id（形如 broker@node01）
+   * @param nodeId broker 成员 id（裸 node-id）
    * @return 该 broker 的完整观察窗
    */
   public MonitoringSnapshotVo sampleOf(final String nodeId) {
     if (nodeId == null || nodeId.isBlank()) {
       throw new IllegalArgumentException("node 必填：监控数据来自 broker 节点");
     }
-    if (!nodeId.startsWith(BROKER_PREFIX)) {
-      throw new IllegalStateException("监控数据来自 broker 节点: " + nodeId);
-    }
     final Member member = atomixCluster.getMembershipService().getMember(MemberId.from(nodeId));
     if (member == null) {
       throw new IllegalStateException("节点不在成员清单: " + nodeId);
+    }
+    if (!member.hasRole(NodeRole.BROKER.getType())) {
+      throw new IllegalStateException("监控数据来自 broker 节点: " + nodeId);
     }
     if (!member.isReachable()) {
       throw new IllegalStateException("节点不可达: " + nodeId);

@@ -18,7 +18,7 @@ import { CloudServerOutlined, DeploymentUnitOutlined, PartitionOutlined } from '
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { useBrokers } from '../data/ClusterDataContext';
-import { getPartitionCells, getPartitionGroups, shortNodeName } from '../utils/cluster';
+import { getPartitionCells, getPartitionGroups } from '../utils/cluster';
 import SectionHeader from './SectionHeader';
 
 export default function PartitionGroupOverview() {
@@ -63,7 +63,7 @@ export default function PartitionGroupOverview() {
                   {Array.from({ length: count }, (_, barIndex) => <i key={barIndex} style={{ animationDelay: `${index * 120 + barIndex * 70}ms` }} />)}
                 </div>
                 <strong>{count}</strong>
-                <span><CloudServerOutlined />{shortNodeName(broker.memberId)}</span>
+                <span><CloudServerOutlined />{broker.memberId}</span>
               </div>
             );
           })}

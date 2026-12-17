@@ -24,7 +24,7 @@ import com.anyilanxin.orcheng.cluster.cluster.Member;
 import com.anyilanxin.orcheng.cluster.cluster.MemberId;
 import com.anyilanxin.orcheng.cluster.config.topology.PartitionMemberInfo;
 import com.anyilanxin.orcheng.cluster.config.topology.cluster.ClusterTopologyService;
-import com.anyilanxin.orcheng.configuration.ZoneType;
+import com.anyilanxin.orcheng.configuration.NodeRole;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -57,7 +57,7 @@ public class ClusterTopologyEndpoint {
         topologyService.getMemberPartitions();
     final List<MemberPartitions> result = new ArrayList<>();
     for (final Member member : membershipService.getMembers()) {
-      if (!ZoneType.BROKER.getType().equalsIgnoreCase(member.zone())) {
+      if (!member.hasRole(NodeRole.BROKER.getType())) {
         continue;
       }
       final List<PartitionMemberInfo> infos = memberPartitions.getOrDefault(member.id(), List.of());

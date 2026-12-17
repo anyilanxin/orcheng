@@ -27,7 +27,7 @@ import com.anyilanxin.orcheng.cluster.dispatch.LogEventWriter;
 import com.anyilanxin.orcheng.cluster.dispatch.command.business.dispatch.AbstractBusinessDispatchProcessor;
 import com.anyilanxin.orcheng.cluster.dispatch.command.business.dispatch.planner.BusinessDispatchPlanMaker;
 import com.anyilanxin.orcheng.cluster.dispatch.command.delayed.DelayedDelayChecker;
-import com.anyilanxin.orcheng.configuration.ZoneType;
+import com.anyilanxin.orcheng.configuration.NodeRole;
 import com.anyilanxin.orcheng.protocol.admin.impl.eventlog.AdminLogRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.BusinessClusterMetaRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.BusinessDispatchPlanRecord;
@@ -69,7 +69,7 @@ public class BusinessDispatchClusterPlanCreatingProcessor
   @Override
   public void processRecord(final AdminLogRecord<BusinessDispatchPlanRecord> record) {
     final BusinessDispatchPlanRecord value = record.getValue();
-    final Set<MemberId> memberIds = membershipService.getMemberIds(ZoneType.BROKER.getType());
+    final Set<MemberId> memberIds = membershipService.getMemberIds(NodeRole.BROKER.getType());
     if (value.getExpectReplicationFactor() > memberIds.size()) {
       LOGGER.info(
           "\n----当前业务端需要集群成员不足，需要进行延迟调度-----期望成员数:{},实际成员数：{}\n",

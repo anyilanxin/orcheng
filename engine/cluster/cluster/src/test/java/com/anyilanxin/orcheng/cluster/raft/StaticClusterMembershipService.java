@@ -73,16 +73,15 @@ final class StaticClusterMembershipService implements ClusterMembershipService {
   }
 
   @Override
-  public Set<Member> getMembers(final String zone) {
-    final String currentZone = zone == null ? "" : zone;
+  public Set<Member> getMembers(final String role) {
     return getMembers().stream()
-        .filter(member -> member.zone() != null && currentZone.equalsIgnoreCase(member.zone()))
+        .filter(member -> member.hasRole(role))
         .collect(Collectors.toUnmodifiableSet());
   }
 
   @Override
-  public Set<MemberId> getMemberIds(final String zone) {
-    return getMembers(zone).stream().map(Member::id).collect(Collectors.toUnmodifiableSet());
+  public Set<MemberId> getMemberIds(final String role) {
+    return getMembers(role).stream().map(Member::id).collect(Collectors.toUnmodifiableSet());
   }
 
   @Override

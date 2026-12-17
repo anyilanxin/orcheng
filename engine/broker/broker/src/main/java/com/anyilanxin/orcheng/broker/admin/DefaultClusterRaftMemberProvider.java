@@ -20,12 +20,12 @@ import com.anyilanxin.orcheng.actor.runtime.ConcurrencyControl;
 import com.anyilanxin.orcheng.actor.runtime.future.ActorFuture;
 import com.anyilanxin.orcheng.cluster.cluster.ClusterMembershipService;
 import com.anyilanxin.orcheng.cluster.cluster.MemberId;
-import com.anyilanxin.orcheng.configuration.ZoneType;
+import com.anyilanxin.orcheng.configuration.NodeRole;
 import java.time.Duration;
 import java.util.Set;
 
 /**
- * ClusterRaftMemberProvider 接口的默认实现，基于成员发现服务获取 BROKER 成员，数量不足时每 10 秒重试直至满足期望数量。
+ * ClusterRaftMemberProvider 接口的默认实现，基于成员发现服务获取承担 BROKER 角色的成员，数量不足时每 10 秒重试直至满足期望数量。
  *
  * @author zxuanhong
  * @since 2026.9.0
@@ -48,7 +48,7 @@ public class DefaultClusterRaftMemberProvider implements ClusterRaftMemberProvid
   }
 
   private void getMemberIds(final int expectedValue, final ActorFuture<Set<MemberId>> future) {
-    final Set<MemberId> memberIds = membershipService.getMemberIds(ZoneType.BROKER.getType());
+    final Set<MemberId> memberIds = membershipService.getMemberIds(NodeRole.BROKER.getType());
     if (memberIds.size() >= expectedValue) {
       future.complete(memberIds);
     } else {

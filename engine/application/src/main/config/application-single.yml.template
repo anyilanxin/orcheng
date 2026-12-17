@@ -13,6 +13,9 @@ orcheng:
   cluster:
     # 节点 ID，集群内唯一
     node-id: node01
+    # 本节点承担的角色（单节点形态为 broker，内嵌网关随 broker 启用，无需声明 gateway）
+    node-roles:
+      - broker
     # 集群名称
     cluster-name: orcheng-cluster
     # 种子节点（host:membership 端口）。单节点自举，指向自身 start-port

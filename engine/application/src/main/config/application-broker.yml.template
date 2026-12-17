@@ -12,8 +12,11 @@
 orcheng:
   # ================================ 集群（节点落位 + membership/SWIM） ================================
   cluster:
-    # 本节点 ID（每节点必须不同：node01 / node02 / node03 ...）
+    # 本节点 ID（每节点必须不同：node01 / node02 / node03 ...；集群内唯一，含网关节点，不得含 @）
     node-id: node02
+    # 本节点承担的角色（列表可多选：broker / gateway；broker 应用必含 broker，角色随 SWIM 在集群内传播）
+    node-roles:
+      - broker
     # 集群名称
     cluster-name: orcheng-cluster
     # 种子节点（host:membership 端口）：指向首个节点 node01；所有节点保持一致即可自动加入集群

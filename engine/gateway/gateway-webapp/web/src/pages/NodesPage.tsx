@@ -38,11 +38,8 @@ import { useFillHeight } from '../hooks/useFillHeight';
 import { useMockRefresh } from '../hooks/useMockRefresh';
 import type { Broker } from '../types/cluster';
 import type { GatewayVo } from '../types';
-import { getPartitionCells, shortNodeName } from '../utils/cluster';
+import { getPartitionCells } from '../utils/cluster';
 import { usePolling } from '../usePolling';
-
-/** member id 形如 zone@nodeId，取裸 nodeId 段 */
-const bareId = (id: string) => (id.includes('@') ? id.slice(id.indexOf('@') + 1) : id);
 
 type NodeTypeFilter = 'ALL' | 'BROKER' | 'GATEWAY';
 
@@ -72,7 +69,7 @@ export default function NodesPage() {
     [workers],
   );
   /** 网关裸 nodeId 集：内嵌形态下 broker 节点与网关同 nodeId 即带网关角色 */
-  const gatewayBareIds = useMemo(() => new Set(gateways.map(({ nodeId }) => bareId(nodeId))), [gateways]);
+  const gatewayBareIds = useMemo(() => new Set(gateways.map(({ nodeId }) => nodeId)), [gateways]);
   const getNodeGateway = (memberId: string) => workers.find(({ gateway }) => gateway.memberId === memberId)?.gateway;
 
   useEffect(() => setKeyword(searchParams.get('keyword') ?? ''), [searchParams]);
@@ -103,7 +100,7 @@ export default function NodesPage() {
       width: 220,
       /* 2026-12-03 用户要求：横向滚动时节点名不跟着滚走，首列左固定（表格已有 scroll.x，操作列已右固定） */
       fixed: 'left',
-      render: (memberId: string) => <div className="node-identity"><span className="node-identity__icon"><CloudServerOutlined /><i /></span><div><strong>{shortNodeName(memberId)}</strong><small>{memberId}</small></div></div>,
+      render: (memberId: string) => <div className="node-identity"><span className="node-identity__icon"><CloudServerOutlined /><i /></span><div><strong>{memberId}</strong><small>{memberId}</small></div></div>,
     },
     {
       title: t('app.nodes.colRole'),
@@ -226,12 +223,12 @@ export default function NodesPage() {
           <>
             <div className="drawer-node-hero">
               <span className="drawer-node-hero__icon"><CloudServerOutlined /></span>
-              <div><h3>{shortNodeName(selectedNode.memberId)}</h3><p>{selectedNode.memberId}</p></div>
+              <div><h3>{selectedNode.memberId}</h3><p>{selectedNode.memberId}</p></div>
               <span className="drawer-node-hero__signal"><i /><i /><i /></span>
             </div>
             <Descriptions column={2} size="medium" bordered items={[
               { key: 'address', label: t('app.nodes.colAddress'), children: selectedNode.address, span: 2 },
-              { key: 'roles', label: t('app.nodes.labelRole'), children: <NodeTypeTags gateway={gatewayBareIds.has(bareId(selectedNode.memberId))} />, span: 2 },
+              { key: 'roles', label: t('app.nodes.labelRole'), children: <NodeTypeTags gateway={gatewayBareIds.has(selectedNode.memberId)} />, span: 2 },
               { key: 'nodeOrdinal', label: t('app.nodes.labelNodeOrdinal'), children: selectedNode.nodeSourceId },
               { key: 'count', label: t('app.nodes.labelReplicaCount'), children: selectedNode.partitions.length },
               { key: 'leaders', label: 'Leader', children: selectedNode.partitions.filter((item) => item.role === 'LEADER').length },

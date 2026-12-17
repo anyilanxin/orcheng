@@ -7,6 +7,8 @@
 ## [Unreleased]
 
 ### Changed
+- 节点类型改由节点角色声明，不再依赖成员 id 内嵌的 zone 前缀：新增必填配置 `orcheng.cluster.node-roles`（`broker` / `gateway` 可多选；broker 应用必含 `broker`、gateway 应用必含 `gateway`，一个节点可同时承担多角色），取代从未被读取过的 `orcheng.cluster.node-type`。角色是 SWIM 成员记录的一等字段（纯字符串集合——cluster 层不绑定任何角色枚举，新增角色不动 cluster 模块），任意节点都能按角色过滤成员——Raft 组成员集与分区规划改用按角色查询的成员列表。成员 id 改为裸 node-id（`node01` 而非 `broker@node01`），全集群唯一（含网关节点），含 `@` 的 node-id 启动即拒。破坏性变更：存量集群不可原地升级——成员 id 持久化在 raft journal、admin/business 存储与 sink 表中，须以全新数据重建集群
+- 成员上的 zone 字段不再赋值，保留给后续故障域用途；`Member` 层 zone 校验保持上游原样（zone 非空仍要求 `zone@` 形态的 id）
 - 品牌标识更换为方弧 O（开放方弧 O + 事件圆 + 并行三竖线）：`docs/brand/` 六件资产、Web 控制台 logo 与 favicon、IDE 项目图标统一换新，应用图标位统一为品牌渐变色块（`#2563EB→#6366F1`）+ 白色单形的形态
 - 嵌在记录 key 高位的分区发号空间标识统一更名：`resourceId` / `sourceId` 正名为 `shardId`（分片 id），`proxiedResourceIds` / `agentSourceIds` 正名为 `proxiedShardIds`（代理分片 id），覆盖 Java 代码、Web 控制台 REST 字段与控制台标签。wire 协议与 Raft 持久元数据字段名不变；对外可见的是控制台 REST JSON 键（`shardId`、`proxiedShardIds`）及其展示标签（与前端同批原子发布）
 - 后续对齐：关系库 sink 的 `resource_id` 列（基线 schema、映射器与行模型）及 example 示例消费方映射统一更名为 `shard_id`；不提供升级变更集，存量 sink 库须按基线 schema 重建

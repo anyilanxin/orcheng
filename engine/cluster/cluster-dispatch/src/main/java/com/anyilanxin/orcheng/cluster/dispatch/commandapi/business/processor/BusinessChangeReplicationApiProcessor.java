@@ -20,7 +20,7 @@ import com.anyilanxin.orcheng.cluster.cluster.ClusterMembershipService;
 import com.anyilanxin.orcheng.cluster.cluster.Member;
 import com.anyilanxin.orcheng.cluster.dispatch.LogEventWriter;
 import com.anyilanxin.orcheng.cluster.dispatch.commandapi.business.AbstractBusinessApiProcessor;
-import com.anyilanxin.orcheng.configuration.ZoneType;
+import com.anyilanxin.orcheng.configuration.NodeRole;
 import com.anyilanxin.orcheng.protocol.admin.impl.eventlog.AdminLogRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.BusinessClusterMetaRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.BusinessDispatchPlanRecord;
@@ -66,7 +66,7 @@ public class BusinessChangeReplicationApiProcessor
       return;
     }
     final int expectReplicationFactor = value.getExpectReplicationFactor();
-    final Set<Member> members = membershipService.getMembers(ZoneType.BROKER.getType());
+    final Set<Member> members = membershipService.getMembers(NodeRole.BROKER.getType());
     if (members.size() < expectReplicationFactor) {
       writer.adErrorResponse(
           record.getRequestId(),

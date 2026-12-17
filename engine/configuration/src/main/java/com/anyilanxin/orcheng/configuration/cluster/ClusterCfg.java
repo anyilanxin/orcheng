@@ -17,8 +17,8 @@
 package com.anyilanxin.orcheng.configuration.cluster;
 
 import com.anyilanxin.orcheng.cluster.utils.net.Address;
+import com.anyilanxin.orcheng.configuration.NodeRole;
 import com.anyilanxin.orcheng.configuration.SecurityCfg;
-import com.anyilanxin.orcheng.configuration.ZoneType;
 import com.anyilanxin.orcheng.protocol.common.LanguageType;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,7 +30,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.springframework.boot.context.properties.NestedConfigurationProperty;
 
 /**
- * 集群配置，定义节点 ID、节点类型、集群名、种子节点、节点落位（通告地址/端口阶梯/加密）与 membership 网络配置。
+ * 集群配置，定义节点 ID、节点角色、集群名、种子节点、节点落位（通告地址/端口阶梯/加密）与 membership 网络配置。
  *
  * @author zxuanhong
  * @since 2026.9.0
@@ -49,11 +49,15 @@ public class ClusterCfg {
       Address.defaultAdvertisedHost().getHostAddress();
   private static final String DEFAULT_HOST = "0.0.0.0";
 
-  /** 节点 id */
+  /** 节点 id（裸 id，全集群唯一，含网关节点；不得含 {@code @}） */
   private String nodeId = "node-1";
 
-  /** 节点类型，默认 broker */
-  private ZoneType nodeType = ZoneType.BROKER;
+  /**
+   * 节点角色列表（一个节点可承担多个角色，如 broker 内嵌网关即 [broker,gateway]）。
+   *
+   * <p>无默认值：漏配在 {@link #init(String)} 即抛异常——漏配的网关被默认成 broker 会污染 Raft 组成员集， 不做默认值顶替。
+   */
+  private List<NodeRole> nodeRoles = new ArrayList<>();
 
   private String clusterName = DEFAULT_CLUSTER_NAME;
 
@@ -101,6 +105,14 @@ public class ClusterCfg {
     }
     if (portOffset <= 0) {
       throw new IllegalArgumentException("portOffset must be greater than 0");
+    }
+    if (nodeId.indexOf('@') >= 0) {
+      throw new IllegalArgumentException(
+          "nodeId must not contain '@' (reserved zone separator in member ids): " + nodeId);
+    }
+    if (nodeRoles.isEmpty()) {
+      throw new IllegalArgumentException(
+          "nodeRoles must not be empty, e.g. [broker] or [broker,gateway]");
     }
     security.init(base);
     if (startPort <= 0 || (startPort + portOffset) >= 65535) {
