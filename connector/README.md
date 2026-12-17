@@ -40,6 +40,17 @@ orcheng:
     grpc-address: http://127.0.0.1:24108
 ```
 
+The address is required at startup — if the property is absent the client falls back to a
+placeholder and fails with `Unable to discover any reachable gateway`. Set it via
+configuration, a program argument (`--orcheng.client.grpc-address=…`), a JVM system property,
+or the environment variable `ORCHENG_CLIENT_GRPCADDRESS` (the Spring Boot relaxed-binding
+spelling of `orcheng.client.grpc-address`; `ORCHENG_CLIENT_GRPC_ADDRESS` does not apply).
+
+Transport security is inferred from the address scheme — `http://` opens a plaintext
+channel, `https://` uses TLS. The engine's gRPC endpoint is plaintext by default, so a
+local/dev engine takes an `http://` address. `orcheng.client.plaintext` overrides the
+inference (unset follows the scheme, `true` forces plaintext, `false` forces TLS).
+
 Connector functions on the classpath are discovered automatically and registered as job workers.
 See the [runtime README](runtime/README.md) for configuration, discovery and secrets,
 and the [generator README](template-generator/README.md) for element-template tooling.

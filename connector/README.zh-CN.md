@@ -38,6 +38,16 @@ orcheng:
     grpc-address: http://127.0.0.1:24108
 ```
 
+该地址在启动时必须可达——未配置时客户端回落到占位地址，启动即失败
+（`Unable to discover any reachable gateway`）。可通过配置文件、启动参数
+（`--orcheng.client.grpc-address=…`）、JVM 系统属性或环境变量
+`ORCHENG_CLIENT_GRPCADDRESS`（`orcheng.client.grpc-address` 的 Spring Boot 松绑定写法；
+`ORCHENG_CLIENT_GRPC_ADDRESS` 映射不到该键、不生效）设置。
+
+传输加密按地址 scheme 自动推导——`http://` 走明文，`https://` 走 TLS。引擎 gRPC
+端点默认明文，本地/开发环境用 `http://` 地址即可。`orcheng.client.plaintext`
+可显式覆盖（不设置跟随 scheme、`true` 强制明文、`false` 强制 TLS）。
+
 类路径上的连接器函数会被自动发现并注册为 job worker。配置、发现机制与密钥体系见
 [运行时 README](runtime/README.md)，模板工具链见
 [生成器 README](template-generator/README.md)。
