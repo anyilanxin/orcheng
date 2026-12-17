@@ -34,7 +34,7 @@ import SectionHeader from '../components/SectionHeader';
 import PartitionGroupOverview from '../components/PartitionGroupOverview';
 import { useBrokers, useJobWorkers } from '../data/ClusterDataContext';
 import { useFillHeight } from '../hooks/useFillHeight';
-import { getPartitionCells, getWorkerSessions, shortNodeName } from '../utils/cluster';
+import { getPartitionCells, getWorkerSessions } from '../utils/cluster';
 
 export default function DashboardPage() {
   const { t } = useTranslation();
@@ -110,7 +110,7 @@ export default function DashboardPage() {
               return (
                 <button className="broker-overview-item" key={broker.memberId} onClick={() => navigate(`/nodes?keyword=${broker.memberId}`)}>
                   <span className="broker-overview-item__icon"><CloudServerOutlined /><i /></span>
-                  <span className="broker-overview-item__identity"><strong>{shortNodeName(broker.memberId)}</strong><small>{broker.address}</small></span>
+                  <span className="broker-overview-item__identity"><strong>{broker.memberId}</strong><small>{broker.address}</small></span>
                   <span className="broker-overview-item__roles"><b>{leaderCount}</b> Leaders<small>{broker.partitions.length - leaderCount} Followers</small></span>
                   <span className="broker-overview-item__health"><span>{t('app.common.replicaHealth')} <b>{healthPercent}%</b></span><Progress percent={healthPercent} showInfo={false} strokeColor={healthPercent === 100 ? '#4a83ef' : '#f0a43b'} size="small" /></span>
                   <ArrowRightOutlined className="broker-overview-item__arrow" />
@@ -132,7 +132,7 @@ export default function DashboardPage() {
             {sessions.slice(0, 3).map((session) => (
               <div className="activity-item" key={`${session.gateway.memberId}-${session.sessionId}`}>
                 <span className="activity-item__dot blue"><ApiOutlined /></span>
-                <div><strong>{t('app.dashboard.workerSubscribed')}</strong><p>{session.jobType} · session {session.sessionId}</p><small>{shortNodeName(session.gateway.memberId)}</small></div>
+                <div><strong>{t('app.dashboard.workerSubscribed')}</strong><p>{session.jobType} · session {session.sessionId}</p><small>{session.gateway.memberId}</small></div>
               </div>
             ))}
             <div className="activity-item">

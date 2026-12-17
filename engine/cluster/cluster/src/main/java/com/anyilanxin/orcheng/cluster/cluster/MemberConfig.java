@@ -18,8 +18,11 @@
 package com.anyilanxin.orcheng.cluster.cluster;
 
 import com.anyilanxin.orcheng.cluster.utils.net.Address;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /** Member configuration. */
@@ -29,6 +32,9 @@ public class MemberConfig extends NodeConfig {
   private @Nullable String rackId;
   private @Nullable String hostId;
   private Properties properties = new Properties();
+
+  /** 节点角色名集合（cluster 层只认字符串，角色词表由上层定义） */
+  private Set<String> roles = new HashSet<>();
 
   /**
    * The version of this node when it's deployed in an environment without static node id assignment
@@ -154,6 +160,26 @@ public class MemberConfig extends NodeConfig {
    */
   public MemberConfig setHostId(final String hostId) {
     this.hostId = hostId;
+    return this;
+  }
+
+  /**
+   * Returns the roles of the member (role names as plain strings).
+   *
+   * @return the roles of the member
+   */
+  public Set<String> getRoles() {
+    return roles;
+  }
+
+  /**
+   * Sets the roles of the member.
+   *
+   * @param roles the roles of the member
+   * @return the member configuration
+   */
+  public MemberConfig setRoles(final Collection<String> roles) {
+    this.roles = new HashSet<>(roles);
     return this;
   }
 

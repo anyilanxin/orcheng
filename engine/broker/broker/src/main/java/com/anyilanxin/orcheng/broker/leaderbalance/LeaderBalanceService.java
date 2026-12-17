@@ -28,7 +28,7 @@ import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
 import com.anyilanxin.orcheng.cluster.cluster.messaging.ClusterCommunicationService;
 import com.anyilanxin.orcheng.cluster.config.topology.PartitionMemberInfo;
 import com.anyilanxin.orcheng.cluster.config.topology.cluster.ClusterTopologyService;
-import com.anyilanxin.orcheng.configuration.ZoneType;
+import com.anyilanxin.orcheng.configuration.NodeRole;
 import com.anyilanxin.orcheng.configuration.broker.LeaderBalanceCfg;
 import com.anyilanxin.orcheng.utils.micrometer.Micrometers;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -280,7 +280,7 @@ public final class LeaderBalanceService extends Actor {
       }
     }
     final Set<MemberId> onlineBrokers =
-        Set.copyOf(membershipService.getMemberIds(ZoneType.BROKER.getType()));
+        Set.copyOf(membershipService.getMemberIds(NodeRole.BROKER.getType()));
     return new LeaderDistributionPlanner.Snapshot(leaders, members, onlineBrokers, frozen);
   }
 

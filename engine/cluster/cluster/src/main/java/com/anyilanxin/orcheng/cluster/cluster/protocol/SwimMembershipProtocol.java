@@ -182,6 +182,7 @@ public class SwimMembershipProtocol
               member.zone(),
               member.rack(),
               member.host(),
+              member.roles(),
               member.properties(),
               member.version(),
               System.currentTimeMillis());
@@ -903,6 +904,7 @@ public class SwimMembershipProtocol
         member.zone(),
         member.rack(),
         member.host(),
+        member.roles(),
         inlineProperties(member.properties()),
         member.version(),
         member.timestamp(),
@@ -1228,6 +1230,8 @@ public class SwimMembershipProtocol
    *       messages from older versions.
    *   <li><b>Revision 3:</b> Added {@code metadataVersion} field. Defaults to 0L when deserializing
    *       messages from older versions. 线上 {@code properties} 仅携带白名单内联 属性, 全量元数据由版本比对触发的拉取通道传播.
+   *   <li><b>Revision 4:</b> Added {@code roles} field（节点角色名集合，{@code Set<String>}; cluster
+   *       层只认字符串）. 随成员记录一字段到达, 成员可见即可判型; 与 revision ≤3 的节点不互通（成员 id 同时裸化, 须全新集群）.
    * </ul>
    */
   static class ImmutableMember extends Member {
@@ -1244,13 +1248,14 @@ public class SwimMembershipProtocol
         final String zone,
         final String rack,
         final String host,
+        final Set<String> roles,
         final Properties properties,
         final Version version,
         final long timestamp,
         final State state,
         final long incarnationNumber,
         final long metadataVersion) {
-      super(id, nodeVersion, address, zone, rack, host, properties);
+      super(id, nodeVersion, address, zone, rack, host, roles, properties);
       this.version = version;
       this.timestamp = timestamp;
       this.state = state;
@@ -1354,10 +1359,11 @@ public class SwimMembershipProtocol
         final String zone,
         final String rack,
         final String host,
+        final Set<String> roles,
         final Properties properties,
         final Version version,
         final long timestamp) {
-      super(id, nodeVersion, address, zone, rack, host, properties);
+      super(id, nodeVersion, address, zone, rack, host, roles, properties);
       this.version = version;
       this.timestamp = timestamp;
       incarnationNumber = System.currentTimeMillis();
@@ -1371,6 +1377,7 @@ public class SwimMembershipProtocol
           member.zone(),
           member.rack(),
           member.host(),
+          member.roles(),
           member.properties());
       version = member.version;
       timestamp = member.timestamp;
@@ -1482,6 +1489,7 @@ public class SwimMembershipProtocol
           zone(),
           rack(),
           host(),
+          roles(),
           properties,
           version(),
           timestamp(),

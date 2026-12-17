@@ -68,7 +68,7 @@ class AdminQueryApiProcessorRegistryTest {
               .setMaxNodeOrdinal(0));
       for (int i = 1; i <= 3; i++) {
         repository.applied(
-            new NodeOrdinalRecord().setMemberId("broker@broker" + i).setNodeOrdinal(i));
+            new NodeOrdinalRecord().setMemberId("broker" + i).setNodeOrdinal(i));
       }
 
       final var processor = new AdminQueryApiProcessor(writer);
@@ -81,7 +81,7 @@ class AdminQueryApiProcessorRegistryTest {
       assertEquals(3, ordinals.size(), "注册表条数必须等于成员行数（不得双填）");
       final Set<String> members = new LinkedHashSet<>();
       ordinals.forEach(row -> members.add(row.getMemberId()));
-      assertEquals(Set.of("broker@broker1", "broker@broker2", "broker@broker3"), members);
+      assertEquals(Set.of("broker1", "broker2", "broker3"), members);
     }
   }
 }

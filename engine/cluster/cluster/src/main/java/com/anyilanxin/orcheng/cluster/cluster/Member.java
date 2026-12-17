@@ -22,8 +22,10 @@ import static com.google.common.base.Preconditions.checkNotNull;
 
 import com.anyilanxin.orcheng.cluster.utils.Version;
 import com.anyilanxin.orcheng.cluster.utils.net.Address;
+import java.util.HashSet;
 import java.util.Objects;
 import java.util.Properties;
+import java.util.Set;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
@@ -42,6 +44,11 @@ public class Member extends Node {
   private final Properties properties;
   private final long nodeVersion;
 
+  /**
+   * 节点角色名集合：cluster 层只认字符串、不绑定任何枚举（角色词表由上层定义，新增角色无需改动 cluster）。 一个成员可同时承担多个角色；随成员记录在集群内传播，成员可见即可判型。
+   */
+  private final Set<String> roles;
+
   public Member(final MemberConfig config) {
     super(config);
     id = config.getId();
@@ -51,13 +58,14 @@ public class Member extends Node {
     nodeVersion = config.getNodeVersion();
     properties = new Properties();
     properties.putAll(config.getProperties());
+    roles = new HashSet<>(config.getRoles());
     if (id != null && !id.isInZone(zone)) {
       throw new IllegalArgumentException(String.format(ZONE_ID_MISMATCH, zone, id));
     }
   }
 
   protected Member(final MemberId id, final Address address) {
-    this(id, 0L, address, id.zone(), null, null, new Properties());
+    this(id, 0L, address, id.zone(), null, null, new HashSet<>(), new Properties());
   }
 
   protected Member(
@@ -68,6 +76,18 @@ public class Member extends Node {
       final @Nullable String rack,
       final @Nullable String host,
       final Properties properties) {
+    this(id, nodeVersion, address, zone, rack, host, new HashSet<>(), properties);
+  }
+
+  protected Member(
+      final MemberId id,
+      final long nodeVersion,
+      final Address address,
+      final @Nullable String zone,
+      final @Nullable String rack,
+      final @Nullable String host,
+      final Set<String> roles,
+      final Properties properties) {
     super(id, address);
     this.id = checkNotNull(id, "id cannot be null");
     this.nodeVersion = nodeVersion;
@@ -77,6 +97,7 @@ public class Member extends Node {
     }
     this.rack = rack;
     this.host = host;
+    this.roles = new HashSet<>(roles);
     this.properties = properties;
   }
 
@@ -167,12 +188,13 @@ public class Member extends Node {
         .setZoneId(zone())
         .setRackId(rack())
         .setHostId(host())
+        .setRoles(roles())
         .setProperties(properties());
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(super.hashCode(), id, nodeVersion, zone, rack, host, properties);
+    return Objects.hash(super.hashCode(), id, nodeVersion, zone, rack, host, properties, roles);
   }
 
   @Override
@@ -194,7 +216,8 @@ public class Member extends Node {
         && Objects.equals(zone, member.zone)
         && Objects.equals(rack, member.rack)
         && Objects.equals(host, member.host)
-        && Objects.equals(properties, member.properties);
+        && Objects.equals(properties, member.properties)
+        && Objects.equals(roles, member.roles);
   }
 
   @Override
@@ -210,6 +233,7 @@ public class Member extends Node {
         .add("zone", zone())
         .add("rack", rack())
         .add("host", host())
+        .add("roles", roles())
         .add("properties", properties());
     return result.omitNullValues().toString();
   }
@@ -268,6 +292,25 @@ public class Member extends Node {
    */
   public @Nullable String host() {
     return host;
+  }
+
+  /**
+   * Returns the roles the member takes on (role names as plain strings).
+   *
+   * @return the roles of the member; empty when the member takes on no role
+   */
+  public Set<String> roles() {
+    return roles;
+  }
+
+  /**
+   * Returns whether the member takes on the given role.
+   *
+   * @param role the role name
+   * @return whether the member takes on the role
+   */
+  public boolean hasRole(final String role) {
+    return roles.contains(role);
   }
 
   /**

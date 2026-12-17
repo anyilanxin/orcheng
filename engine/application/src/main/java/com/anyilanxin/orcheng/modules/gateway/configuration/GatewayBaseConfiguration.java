@@ -19,6 +19,7 @@ package com.anyilanxin.orcheng.modules.gateway.configuration;
 import com.anyilanxin.orcheng.cluster.cluster.ClusterConfig;
 import com.anyilanxin.orcheng.cluster.config.BrokerTopologyManager;
 import com.anyilanxin.orcheng.cluster.config.topology.cluster.ClusterTopologyService;
+import com.anyilanxin.orcheng.configuration.NodeRole;
 import com.anyilanxin.orcheng.configuration.cluster.ClusterConfigFactory;
 import com.anyilanxin.orcheng.modules.common.actor.ActorSchedulerConfiguration;
 import com.anyilanxin.orcheng.modules.common.configuration.ClusterPropertiesConfiguration;
@@ -55,7 +56,7 @@ public class GatewayBaseConfiguration {
   @Bean
   public ClusterConfig clusterConfig() {
     final var configFactory = new ClusterConfigFactory();
-    return configFactory.mapConfiguration(clusterProperties, false);
+    return configFactory.mapConfiguration(clusterProperties, NodeRole.GATEWAY);
   }
 
   /** 网关侧 broker 拓扑管理：基于 ClusterTopologyService 构建 */

@@ -92,6 +92,7 @@ public class SwimProtocolTest extends ConcurrentTestCase {
         null,
         null,
         null,
+        Set.of(),
         new Properties(),
         version,
         System.currentTimeMillis());

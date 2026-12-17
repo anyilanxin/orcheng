@@ -39,9 +39,25 @@ public interface ClusterMembershipService
    */
   Set<Member> getMembers();
 
-  Set<Member> getMembers(String zone);
+  /**
+   * Returns the members that take on the given role (local member included).
+   *
+   * <p>Roles travel with the SWIM member record, so every node sees remote members' roles. Role
+   * names are plain strings: the cluster layer binds to no enum, callers pass the names of their
+   * own role vocabulary.
+   *
+   * @param role the role name
+   * @return the members taking on the role
+   */
+  Set<Member> getMembers(String role);
 
-  Set<MemberId> getMemberIds(String zone);
+  /**
+   * Returns the ids of the members that take on the given role.
+   *
+   * @param role the role name
+   * @return the ids of the members taking on the role
+   */
+  Set<MemberId> getMemberIds(String role);
 
   /**
    * Returns the specified member.

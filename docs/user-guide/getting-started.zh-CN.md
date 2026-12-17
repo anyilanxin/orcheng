@@ -105,12 +105,13 @@ java -Dstart.type=broker -Dorcheng.broker.gateway.enable=false \
 
 ### 5.3 单独启动 gateway
 
-需要已有 broker 集群；gateway 复用 `orcheng.cluster.*` 配置（node-id、seed-nodes、start-port）加入集群。与 broker 同机部署时错开 `start-port` 即可，gRPC 端口随 `start-port − offset` 自动推导：
+需要已有 broker 集群；gateway 复用 `orcheng.cluster.*` 配置（node-id、node-roles、seed-nodes、start-port）加入集群。与 broker 同机部署时错开 `start-port` 即可，gRPC 端口随 `start-port − offset` 自动推导：
 
 ```bash
 java -Dstart.type=gateway \
   -Dserver.port=2025 -Dmanagement.server.port=9601 \
   -Dorcheng.cluster.node-id=gateway01 \
+  -Dorcheng.cluster.node-roles=gateway \
   -Dorcheng.cluster.start-port=24219 \
   --add-opens=java.base/jdk.internal.misc=ALL-UNNAMED --add-opens=java.base/java.util.zip=ALL-UNNAMED \
   -jar orcheng-<version>.jar
@@ -141,7 +142,7 @@ java -Dstart.type=gateway \
 
 ### 6.3 init-broker-id 配置约束
 
-- 必须填**某个真实节点的裸 node-id**（如 `node01`），不要带 `broker@` 前缀；
+- 必须填**某个真实节点的裸 node-id**（如 `node01`）——成员 id 就是裸 node-id，集群不再在 id 里内嵌类型前缀；
 - **全集群所有节点必须配同一个值**：它只在初始引导时由初始节点消费，但每个节点的配置里都要有（空白会启动失败）；
 - 配错值（不指向任何节点）时不会报错，未匹配节点会一直等待初始节点引导，集群无法形成——部署前务必核对。
 
@@ -257,7 +258,8 @@ orcheng:
 | `start.type` | `broker` | 启动类型：`broker` / `gateway` |
 | `server.port` | `2024` | HTTP 端口（REST / OpenAPI） |
 | `management.server.port` | `9600` | Actuator 端口 |
-| `orcheng.cluster.node-id` | `node01` | 节点 ID，集群内唯一 |
+| `orcheng.cluster.node-id` | `node01` | 节点 ID，全集群唯一（含网关节点）；不得含 `@` |
+| `orcheng.cluster.node-roles` | broker 发行包默认 `broker` | 节点角色，可多选：`broker` / `gateway`；broker 应用必含 `broker`、gateway 应用必含 `gateway`，一个节点可同时承担多角色（broker 内嵌网关形态）。角色随 SWIM 成员信息在集群内传播。必填（缺失/为空启动失败） |
 | `orcheng.cluster.cluster-name` | `orcheng-cluster` | 集群名称 |
 | `orcheng.cluster.seed-nodes` | `127.0.0.1:24109` | 种子节点地址列表（host:membership 端口） |
 | `orcheng.cluster.start-port` | `24109` | 锚点端口：membership = start-port |

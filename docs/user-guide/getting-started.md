@@ -106,12 +106,13 @@ java -Dstart.type=broker -Dorcheng.broker.gateway.enable=false \
 
 ### 5.3 Gateway Only
 
-Requires an existing broker cluster; the gateway reuses `orcheng.cluster.*` config (node-id, seed-nodes, start-port) to join. When co-located with brokers on one machine, just pick a distinct `start-port` — the gRPC port derives automatically as `start-port − offset`:
+Requires an existing broker cluster; the gateway reuses `orcheng.cluster.*` config (node-id, node-roles, seed-nodes, start-port) to join. When co-located with brokers on one machine, just pick a distinct `start-port` — the gRPC port derives automatically as `start-port − offset`:
 
 ```bash
 java -Dstart.type=gateway \
   -Dserver.port=2025 -Dmanagement.server.port=9601 \
   -Dorcheng.cluster.node-id=gateway01 \
+  -Dorcheng.cluster.node-roles=gateway \
   -Dorcheng.cluster.start-port=24219 \
   --add-opens=java.base/jdk.internal.misc=ALL-UNNAMED --add-opens=java.base/java.util.zip=ALL-UNNAMED \
   -jar orcheng-<version>.jar
@@ -142,7 +143,7 @@ The engine runs two raft planes:
 
 ### 6.3 init-broker-id Constraints
 
-- Must be the **bare node-id of a real node** (e.g. `node01`) — no `broker@` prefix;
+- Must be the **bare node-id of a real node** (e.g. `node01`) — member ids are bare node-ids, the cluster no longer embeds a type prefix in them;
 - **All nodes in the cluster must configure the same value**: it is consumed only by the initial node during bootstrap, but every node's config must carry it (blank fails startup);
 - A wrong value (matching no node) produces no error — unmatched nodes wait forever for the initial node and the cluster never forms. Double-check before deploying.
 
@@ -258,7 +259,8 @@ Configuration can be set via `config/application-*.yml`, `-D` system properties,
 | `start.type` | `broker` | Startup type: `broker` / `gateway` |
 | `server.port` | `2024` | HTTP port (REST / OpenAPI) |
 | `management.server.port` | `9600` | Actuator port |
-| `orcheng.cluster.node-id` | `node01` | Node ID, unique in the cluster |
+| `orcheng.cluster.node-id` | `node01` | Node ID, unique across the cluster (gateways included); must not contain `@` |
+| `orcheng.cluster.node-roles` | broker distribution default: `broker` | Node roles, multi-select: `broker` / `gateway`. Broker apps must include `broker`, gateway apps `gateway`; a node may carry both (broker with embedded gateway). Roles propagate cluster-wide via SWIM membership — required (missing/empty fails startup) |
 | `orcheng.cluster.cluster-name` | `orcheng-cluster` | Cluster name |
 | `orcheng.cluster.seed-nodes` | `127.0.0.1:24109` | Seed node addresses (host:membership port) |
 | `orcheng.cluster.start-port` | `24109` | Anchor port: membership = start-port |

@@ -409,6 +409,7 @@ public class AtomixCluster implements BootstrapService, Managed<Void> {
             .withHostId(config.getNodeConfig().getHostId())
             .withRackId(config.getNodeConfig().getRackId())
             .withZoneId(config.getNodeConfig().getZoneId())
+            .withRoles(config.getNodeConfig().getRoles())
             .withProperties(config.getNodeConfig().getProperties())
             .build();
     return new DefaultClusterMembershipService(

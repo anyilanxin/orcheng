@@ -103,7 +103,7 @@ final class SbeRaftProtocolSerializerInstallRequestTest {
     return serializer.encode(
         InstallRequest.builder()
             .withCurrentTerm(1)
-            .withLeader(MemberId.from("broker@node01"))
+            .withLeader(MemberId.from("node01"))
             .withIndex(5995)
             .withTerm(1)
             .withVersion(1)

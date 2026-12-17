@@ -26,7 +26,6 @@ import { CaretRightOutlined, EyeOutlined, NodeIndexOutlined, PlusOutlined } from
 import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
-import { shortNodeName } from '../utils/cluster';
 
 /** 执行终态（明细级）：已完结的执行不再点亮 */
 const TERMINAL_EXEC_STATES = new Set(['SUCCEED', 'FAILED']);
@@ -524,7 +523,7 @@ export default function DispatchGraphPage() {
       const execs = execViews.filter((v) => v.exec.memberId === member);
       return (
         <>
-          <InspectRow label={t('app.dispatchGraph.inspectNodeLabel')} value={shortNodeName(member)} hl />
+          <InspectRow label={t('app.dispatchGraph.inspectNodeLabel')} value={member} hl />
           <InspectRow label={t('app.dispatchGraph.inspectMemberLabel')} value={member} />
           <InspectRow
             label={t('app.dispatchGraph.inspectPartitionsLabel')}
@@ -550,17 +549,17 @@ export default function DispatchGraphPage() {
     return (
       <>
         <InspectRow label={t('app.dispatchGraph.inspectPartitionLabel')} value={`${p.partitionGroup} / ${p.partitionId}`} hl />
-        <InspectRow label={t('app.dispatch.tablePrimary')} value={shortNodeName(p.primaryMemberId)} />
+        <InspectRow label={t('app.dispatch.tablePrimary')} value={p.primaryMemberId} />
         {p.partitionMembers.map((m) => (
           <InspectRow
             key={m.memberId}
             label={`P${p.partitionId}`}
-            value={`${shortNodeName(m.memberId)} · ${t('app.dispatchGraph.inspectPriorityLabel')} ${m.priority}${m.memberId === p.primaryMemberId ? t('app.dispatchGraph.inspectPrimaryTag') : ''}`}
+            value={`${m.memberId} · ${t('app.dispatchGraph.inspectPriorityLabel')} ${m.priority}${m.memberId === p.primaryMemberId ? t('app.dispatchGraph.inspectPrimaryTag') : ''}`}
           />
         ))}
         <InspectRow
           label={t('app.dispatchGraph.inspectExecsLabel')}
-          value={joinCapped(execs.map((v) => `#${v.exec.executionOrder} → ${shortNodeName(v.exec.memberId)}`))}
+          value={joinCapped(execs.map((v) => `#${v.exec.executionOrder} → ${v.exec.memberId}`))}
         />
       </>
     );
@@ -763,7 +762,7 @@ export default function DispatchGraphPage() {
                 </div>
                 <div className="dg-core-host">
                   <span className="dg-core-host__label">{t('app.dispatchGraph.coreHostLabel')}</span>
-                  <span className="dg-core-host__value">{coreHost ? shortNodeName(coreHost) : '—'}</span>
+                  <span className="dg-core-host__value">{coreHost ? coreHost : '—'}</span>
                 </div>
               </div>
 
@@ -790,7 +789,7 @@ export default function DispatchGraphPage() {
                           onClick={() => clickNodeRow(row.member)}
                         >
                           <span className="dg-nrow__rail" />
-                          <span className="dg-nrow__name">{shortNodeName(row.member)}</span>
+                          <span className="dg-nrow__name">{row.member}</span>
                           <span className="dg-nrow__chips">
                             {shownChips.map((c) => (
                               <span
@@ -804,7 +803,7 @@ export default function DispatchGraphPage() {
                                 trigger="click"
                                 placement="left"
                                 overlayStyle={{ maxWidth: 440 }}
-                                title={`${shortNodeName(row.member)} · ${row.chips.length}`}
+                                title={`${row.member} · ${row.chips.length}`}
                                 content={
                                   <div className="dg-chip-pop">
                                     {row.chips.map((c) => (
@@ -891,7 +890,7 @@ export default function DispatchGraphPage() {
                 <strong>{t('app.dispatch.executions')}</strong>
                 {execFocus ? (
                   <span className="dg-focus-chip" title={execFocus}>
-                    {t('app.dispatchGraph.focusTag', { name: shortNodeName(execFocus), count: shownExecViews.length })}
+                    {t('app.dispatchGraph.focusTag', { name: execFocus, count: shownExecViews.length })}
                     <a onClick={() => setExecFocus(null)}>{t('app.dispatchGraph.clearFocus')}</a>
                   </span>
                 ) : (
@@ -906,7 +905,7 @@ export default function DispatchGraphPage() {
                         <span className="dg-step__dot" />
                         <span className="dg-step__order">#{v.exec.executionOrder}</span>
                         <ExecTypeBadge execution={v.exec} />
-                        <span className="dg-step__member">{shortNodeName(v.exec.memberId)}</span>
+                        <span className="dg-step__member">{v.exec.memberId}</span>
                         {v.pid >= 0 && <span className="dg-step__part">P{v.pid}</span>}
                         <span className="dg-step__state"><StateTag state={v.exec.state} /></span>
                       </div>
@@ -922,7 +921,7 @@ export default function DispatchGraphPage() {
             <div className="dg-card">
               <div className="dg-card__head">
                 <strong>{t('app.dispatchGraph.inspectTitle')}</strong>
-                {inspect?.type === 'node' && <span className="dg-card__tag">{shortNodeName(inspect.member)}</span>}
+                {inspect?.type === 'node' && <span className="dg-card__tag">{inspect.member}</span>}
                 {inspect?.type === 'partition' && <span className="dg-card__tag">P{inspect.pid}</span>}
               </div>
               <div className="dg-card__body dg-inspect">
@@ -947,7 +946,7 @@ export default function DispatchGraphPage() {
                           title={row.partitionMembers.map((m) => `${m.memberId}(${m.priority})`).join(' / ')}
                         >
                           <b>#{row.partitionId}</b>
-                          <span>{row.partitionMembers.map((m) => shortNodeName(m.memberId)).join('·')}</span>
+                          <span>{row.partitionMembers.map((m) => m.memberId).join('·')}</span>
                         </span>
                       ))}
                       {clusterMeta!.lastMeta.length > MAX_DELTAS && (

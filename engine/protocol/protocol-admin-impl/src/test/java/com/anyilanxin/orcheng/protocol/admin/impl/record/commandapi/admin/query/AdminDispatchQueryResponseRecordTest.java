@@ -36,8 +36,8 @@ class AdminDispatchQueryResponseRecordTest {
     final NodeOrdinalMetaRecord meta = source.getNodeOrdinalMeta();
     meta.setVersion(3);
     meta.setMaxNodeOrdinal(7);
-    meta.nodeOrdinals().add().setMemberId("broker@node01").setNodeOrdinal(1);
-    meta.nodeOrdinals().add().setMemberId("broker@node02").setNodeOrdinal(2);
+    meta.nodeOrdinals().add().setMemberId("node01").setNodeOrdinal(1);
+    meta.nodeOrdinals().add().setMemberId("node02").setNodeOrdinal(2);
 
     final var bytes = new byte[source.getLength()];
     source.write(new UnsafeBuffer(bytes), 0);
@@ -49,8 +49,8 @@ class AdminDispatchQueryResponseRecordTest {
     assertThat(decoded.getNodeOrdinalMeta().getNodeOrdinals())
         .extracting("memberId", "nodeOrdinal")
         .containsExactly(
-            org.assertj.core.groups.Tuple.tuple("broker@node01", 1),
-            org.assertj.core.groups.Tuple.tuple("broker@node02", 2));
+            org.assertj.core.groups.Tuple.tuple("node01", 1),
+            org.assertj.core.groups.Tuple.tuple("node02", 2));
   }
 
   @Test

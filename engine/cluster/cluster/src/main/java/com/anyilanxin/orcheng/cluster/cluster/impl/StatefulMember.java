@@ -35,6 +35,7 @@ public final class StatefulMember extends Member {
         member.zone(),
         member.rack(),
         member.host(),
+        member.roles(),
         member.properties());
     this.version = version;
   }

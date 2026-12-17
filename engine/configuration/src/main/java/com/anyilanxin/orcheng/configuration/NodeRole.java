@@ -16,13 +16,20 @@
  */
 package com.anyilanxin.orcheng.configuration;
 
+import java.util.Collection;
+import java.util.Set;
+import java.util.stream.Collectors;
+
 /**
- * 节点类型。
+ * 节点类型词表。
+ *
+ * <p>只在上层（配置绑定、按角色取成员的调用点）使用：cluster 模块本身不依赖本枚举，成员角色在 cluster 里是纯字符串集合（{@code Member.roles()}），随
+ * SWIM 成员记录传播。新增角色在此登记即可，cluster 无需改动。
  *
  * @author zxuanhong
  * @since 2026.9.0
  */
-public enum ZoneType {
+public enum NodeRole {
   /** 仅broker */
   BROKER("broker"),
   /** 仅gateway */
@@ -30,11 +37,17 @@ public enum ZoneType {
   ;
   private final String type;
 
-  ZoneType(final String type) {
+  NodeRole(final String type) {
     this.type = type;
   }
 
+  /** 角色名，即传给 cluster 的字符串（成员记录 {@code roles} 集合里的写法） */
   public String getType() {
     return type;
+  }
+
+  /** 把角色集合转成 cluster 认的角色名集合 */
+  public static Set<String> roleNamesOf(final Collection<NodeRole> roles) {
+    return roles.stream().map(NodeRole::getType).collect(Collectors.toUnmodifiableSet());
   }
 }

@@ -33,7 +33,7 @@ import { useBrokers } from '../data/ClusterDataContext';
 import { useFillHeight } from '../hooks/useFillHeight';
 import { useMockRefresh } from '../hooks/useMockRefresh';
 import type { PartitionCell, PartitionRole } from '../types/cluster';
-import { getPartitionCells, shortNodeName } from '../utils/cluster';
+import { getPartitionCells } from '../utils/cluster';
 
 const roleOptions = (t: (key: string) => string): { value: 'ALL' | PartitionRole; label: string }[] => [
   { value: 'ALL', label: t('app.partitions.allRoles') },
@@ -101,7 +101,7 @@ function ReplicationFlow({
       <div className="rf-noleader">
         {[...followers].map((cell) => (
           <span key={cell.broker.memberId} className={`rf-noleader__chip ${isViewing(cell.broker.memberId) ? 'rf-noleader__chip--viewing' : ''}`}>
-            <i />{shortNodeName(cell.broker.memberId)} · {cell.role}
+            <i />{cell.broker.memberId} · {cell.role}
           </span>
         ))}
       </div>
@@ -135,7 +135,7 @@ function ReplicationFlow({
       <div className="rf-col rf-col--leader">
         <div ref={leaderRef} className={`replication-leader rf-card ${isViewing(leader.broker.memberId) ? 'rf-card--viewing' : ''}`}>
           <span className="replication-node-icon"><DeploymentUnitOutlined /></span>
-          <div><small>LEADER</small><strong>{shortNodeName(leader.broker.memberId)}</strong></div>
+          <div><small>LEADER</small><strong>{leader.broker.memberId}</strong></div>
           <i className="live-dot" />
         </div>
       </div>
@@ -149,7 +149,7 @@ function ReplicationFlow({
             className={`rf-card ${isViewing(cell.broker.memberId) ? 'rf-card--viewing' : ''}`}
           >
             <span className="replication-node-icon"><DeploymentUnitOutlined /></span>
-            <div><small>{cell.role}</small><strong>{shortNodeName(cell.broker.memberId)}</strong></div>
+            <div><small>{cell.role}</small><strong>{cell.broker.memberId}</strong></div>
             <HealthBadge health={cell.health} />
           </div>
         ))}
@@ -252,7 +252,7 @@ export default function PartitionMatrixPage({ group, eyebrow, titleKey, descript
                 <div className="partition-node-card__header">
                   <div className="node-identity">
                     <span className="node-identity__icon"><CloudServerOutlined /><i /></span>
-                    <div><strong>{shortNodeName(broker.memberId)}</strong><small>{broker.memberId} · {t('app.partitions.labelNodeOrdinal')} #{broker.nodeSourceId}</small></div>
+                    <div><strong>{broker.memberId}</strong><small>{broker.memberId} · {t('app.partitions.labelNodeOrdinal')} #{broker.nodeSourceId}</small></div>
                   </div>
                   <span className={`node-state-tag node-state-tag--${(broker.state ?? 'ONLINE').toLowerCase()}`}>
                     <Badge status="processing" color={stateDotColor(broker.state)} />{stateLabel(broker.state)}

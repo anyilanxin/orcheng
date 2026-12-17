@@ -34,7 +34,7 @@ import { useJobWorkers } from '../data/ClusterDataContext';
 import { useFillHeight } from '../hooks/useFillHeight';
 import { useMockRefresh } from '../hooks/useMockRefresh';
 import type { Gateway, WorkerSession } from '../types/cluster';
-import { formatJobType, getWorkerSessions, shortNodeName } from '../utils/cluster';
+import { formatJobType, getWorkerSessions } from '../utils/cluster';
 
 type SessionRow = WorkerSession & { jobType: string; gateway: Gateway };
 
@@ -105,7 +105,7 @@ export default function JobWorkersPage() {
       title: t('app.workers.colGateway'),
       key: 'gateway',
       width: 180,
-      render: (_, session) => <div className="gateway-cell"><strong>{shortNodeName(session.gateway.memberId)}</strong><small>{session.gateway.address}</small></div>,
+      render: (_, session) => <div className="gateway-cell"><strong>{session.gateway.memberId}</strong><small>{session.gateway.address}</small></div>,
     },
     { title: 'Capacity', dataIndex: 'capacity', width: 110, sorter: (a, b) => a.capacity - b.capacity, render: (capacity: number) => <span className={`capacity-value ${capacity > 0 ? 'capacity-value--active' : ''}`}><i />{capacity}</span> },
     { title: t('app.workers.colTenant'), dataIndex: 'tenantIds', width: 150, render: (tenants: string[]) => <div className="tag-list">{tenants.map((tenant) => <Tag key={tenant}>{tenant}</Tag>)}</div> },
@@ -149,7 +149,7 @@ export default function JobWorkersPage() {
             <Input allowClear prefix={<SearchOutlined />} placeholder={t('app.workers.searchPlaceholder')} value={keyword} onChange={(event) => setKeyword(event.target.value)} />
             <Select value={gatewayId} onChange={setGatewayId} options={[
               { value: 'ALL', label: t('app.workers.allGateways') },
-              ...jobWorkerMocks.map(({ gateway }) => ({ value: gateway.memberId, label: shortNodeName(gateway.memberId) })),
+              ...jobWorkerMocks.map(({ gateway }) => ({ value: gateway.memberId, label: gateway.memberId })),
             ]} />
           </div>
         </div>
@@ -201,7 +201,7 @@ export default function JobWorkersPage() {
                   width: 200,
                   render: (_, record) => {
                     const gateways = Array.from(new Set(record.sessions.map((session) => session.gateway)));
-                    return <div className="tag-list">{gateways.map((gateway) => <Tag key={gateway}>{shortNodeName(gateway)}</Tag>)}</div>;
+                    return <div className="tag-list">{gateways.map((gateway) => <Tag key={gateway}>{gateway}</Tag>)}</div>;
                   },
                 },
                 { title: t('app.common.action'), key: 'action', width: 90, render: (_, record) => <Button type="link" icon={<EyeOutlined />} onClick={() => setSelectedSubscription(record)}>{t('app.common.detail')}</Button> },
@@ -227,7 +227,7 @@ export default function JobWorkersPage() {
               <Tag className="id-tag">Session #{selected.sessionId}</Tag>
             </div>
             <div className="worker-connection-detail">
-              <div><GatewayOutlined /><span><small>Gateway</small><strong>{shortNodeName(selected.gateway.memberId)}</strong></span></div>
+              <div><GatewayOutlined /><span><small>Gateway</small><strong>{selected.gateway.memberId}</strong></span></div>
               <span className="worker-connection-detail__stream"><i /></span>
               <div><ApiOutlined /><span><small>JobWorker</small><strong>{selected.worker}</strong></span></div>
             </div>
@@ -272,7 +272,7 @@ export default function JobWorkersPage() {
                     >
                       <div className="subscription-session__identity"><small>Session #{session.sessionId}</small></div>
                       <div className="subscription-session__link"><span /><i /></div>
-                      <div className="subscription-session__gateway"><strong><GatewayOutlined />{shortNodeName(session.gateway)}</strong><small>{session.address}</small></div>
+                      <div className="subscription-session__gateway"><strong><GatewayOutlined />{session.gateway}</strong><small>{session.address}</small></div>
                       <span className="subscription-session__status"><i className="live-dot" />ACTIVE</span>
                     </button>
                   ))}

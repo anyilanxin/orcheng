@@ -50,7 +50,6 @@ import com.anyilanxin.orcheng.cluster.raft.partition.PartitionMetadata;
 import com.anyilanxin.orcheng.cluster.raft.partition.RaftPartition;
 import com.anyilanxin.orcheng.cluster.raft.partition.impl.DefaultPartitionManagementService;
 import com.anyilanxin.orcheng.cluster.utils.net.Address;
-import com.anyilanxin.orcheng.configuration.ZoneType;
 import com.anyilanxin.orcheng.configuration.broker.BrokerCfg;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionConfigChangeRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionExecutionAckRecord;
@@ -139,8 +138,8 @@ public class ClusterAdminService extends Actor implements ClusterAdmin, AdminExe
     communicationService = atomixCluster.getCommunicationService();
     this.messagingService = messagingService;
     this.actorSchedulingService = actorSchedulingService;
-    initMemberId =
-        MemberId.from(ZoneType.BROKER.getType() + "@" + brokerCfg.getManage().getInitBrokerId());
+    // 裸成员 id：节点类型判断走角色（SWIM 属性），初始引导节点 id 不再拼 zone 前缀
+    initMemberId = MemberId.from(brokerCfg.getManage().getInitBrokerId());
     partitionManagementService = buildPartitionManagementService();
     raftPartitionFactory =
         new RaftPartitionFactory(brokerCfg, partitionManagementService, actorSchedulingService);

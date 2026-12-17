@@ -18,6 +18,7 @@
 package com.anyilanxin.orcheng.cluster.cluster;
 
 import com.anyilanxin.orcheng.cluster.utils.net.Address;
+import java.util.Collection;
 import java.util.Properties;
 
 /** Member builder. */
@@ -123,6 +124,17 @@ public class MemberBuilder extends NodeBuilder {
    */
   public MemberBuilder withHostId(final String hostId) {
     config.setHostId(hostId);
+    return this;
+  }
+
+  /**
+   * Sets the roles of the member (role names as plain strings).
+   *
+   * @param roles the roles of the member
+   * @return the member builder
+   */
+  public MemberBuilder withRoles(final Collection<String> roles) {
+    config.setRoles(roles);
     return this;
   }
 

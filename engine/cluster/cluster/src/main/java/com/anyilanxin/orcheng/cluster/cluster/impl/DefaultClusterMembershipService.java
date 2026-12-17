@@ -70,11 +70,10 @@ public class DefaultClusterMembershipService
   }
 
   @Override
-  public Set<Member> getMembers(final String zone) {
-    final String currentZone = zone == null ? "" : zone;
+  public Set<Member> getMembers(final String role) {
     final Set<Member> members = new HashSet<>();
     for (final Member member : protocol.getMembers()) {
-      if (currentZone.equalsIgnoreCase(member.zone())) {
+      if (member.hasRole(role)) {
         members.add(member);
       }
     }
@@ -82,11 +81,10 @@ public class DefaultClusterMembershipService
   }
 
   @Override
-  public Set<MemberId> getMemberIds(final String zone) {
-    final String currentZone = zone == null ? "" : zone;
+  public Set<MemberId> getMemberIds(final String role) {
     final Set<MemberId> members = new HashSet<>();
     for (final Member member : protocol.getMembers()) {
-      if (currentZone.equalsIgnoreCase(member.zone())) {
+      if (member.hasRole(role)) {
         members.add(member.id());
       }
     }
