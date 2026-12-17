@@ -30,6 +30,7 @@ import io.micrometer.core.instrument.docs.MeterDocumentation;
 public enum EventLogMetricsDoc implements MeterDocumentation {
   APPEND_COUNT("eventlog.append.count", Type.COUNTER, "成功定序的批数"),
   APPEND_REJECTED_WINDOW("eventlog.append.rejected.window", Type.COUNTER, "在途窗口拒绝的批数"),
+  APPEND_REJECTED_BYTES("eventlog.append.rejected.bytes", Type.COUNTER, "在途字节上限拒绝的批数"),
   APPEND_REJECTED_INVALID("eventlog.append.rejected.invalid", Type.COUNTER, "参数非法拒绝的批数"),
   APPEND_BURNED_POSITIONS("eventlog.append.burned.positions", Type.COUNTER, "失败烧毁的 position 数"),
   COMMIT_COUNT("eventlog.commit.count", Type.COUNTER, "提交的批数"),
@@ -41,6 +42,7 @@ public enum EventLogMetricsDoc implements MeterDocumentation {
   POSITION_PROCESSED("eventlog.position.processed", Type.GAUGE, "最后处理 position"),
   FLOW_WINDOW("eventlog.flow.window", Type.GAUGE, "AIMD 在途窗口"),
   FLOW_INFLIGHT("eventlog.flow.inflight", Type.GAUGE, "在途请求数"),
+  FLOW_INFLIGHT_BYTES("eventlog.flow.inflight.bytes", Type.GAUGE, "在途批预留的字节数"),
   FLOW_EVICTED("eventlog.flow.evicted", Type.COUNTER, "在途环同槽覆盖驱逐的批数");
 
   private final String name;

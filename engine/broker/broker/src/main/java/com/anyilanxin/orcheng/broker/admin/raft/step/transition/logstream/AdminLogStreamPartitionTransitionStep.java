@@ -142,6 +142,8 @@ public final class AdminLogStreamPartitionTransitionStep
       // 窗口关闭（与旧行为一致: 线上窗口拒绝实际禁用）
       initial = min = max = Integer.MAX_VALUE;
     }
-    return new FlowControlParams(initial, Math.min(min, initial), max, 0.1);
+    final long maxInflightBytes =
+        flowControlCfg == null ? 0 : Math.max(0, flowControlCfg.getMaxInflightBytes());
+    return new FlowControlParams(initial, Math.min(min, initial), max, 0.1, maxInflightBytes);
   }
 }

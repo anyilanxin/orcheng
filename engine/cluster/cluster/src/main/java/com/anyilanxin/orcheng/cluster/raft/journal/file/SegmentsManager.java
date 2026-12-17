@@ -382,6 +382,11 @@ final class SegmentsManager implements AutoCloseable {
               "日志不完整：已刷盘边界为 %d，末段最后索引只有 %d".formatted(lastFlushedIndex, segment.lastIndex()));
         }
 
+        if (!isLastFile) {
+          // 历史段：游标已随装载固化，立即释放数据映射（首次读/截断时自动重建），常驻映射只留末段
+          segment.releaseMapping();
+        }
+
         loaded.add(segment);
         restoreSegmentIndex(segment);
         previousSegment = segment;

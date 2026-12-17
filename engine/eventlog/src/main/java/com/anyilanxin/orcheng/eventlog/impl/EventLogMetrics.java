@@ -21,11 +21,13 @@ import static com.anyilanxin.orcheng.eventlog.impl.EventLogMetricsDoc.APPEND_CON
 import static com.anyilanxin.orcheng.eventlog.impl.EventLogMetricsDoc.APPEND_CONTEXT_ENTRIES;
 import static com.anyilanxin.orcheng.eventlog.impl.EventLogMetricsDoc.APPEND_CONTEXT_REJECTED;
 import static com.anyilanxin.orcheng.eventlog.impl.EventLogMetricsDoc.APPEND_COUNT;
+import static com.anyilanxin.orcheng.eventlog.impl.EventLogMetricsDoc.APPEND_REJECTED_BYTES;
 import static com.anyilanxin.orcheng.eventlog.impl.EventLogMetricsDoc.APPEND_REJECTED_INVALID;
 import static com.anyilanxin.orcheng.eventlog.impl.EventLogMetricsDoc.APPEND_REJECTED_WINDOW;
 import static com.anyilanxin.orcheng.eventlog.impl.EventLogMetricsDoc.COMMIT_COUNT;
 import static com.anyilanxin.orcheng.eventlog.impl.EventLogMetricsDoc.FLOW_EVICTED;
 import static com.anyilanxin.orcheng.eventlog.impl.EventLogMetricsDoc.FLOW_INFLIGHT;
+import static com.anyilanxin.orcheng.eventlog.impl.EventLogMetricsDoc.FLOW_INFLIGHT_BYTES;
 import static com.anyilanxin.orcheng.eventlog.impl.EventLogMetricsDoc.FLOW_WINDOW;
 import static com.anyilanxin.orcheng.eventlog.impl.EventLogMetricsDoc.POSITION_COMMITTED;
 import static com.anyilanxin.orcheng.eventlog.impl.EventLogMetricsDoc.POSITION_PROCESSED;
@@ -55,6 +57,7 @@ public final class EventLogMetrics {
 
   private final Counter appended;
   private final Counter rejectedWindow;
+  private final Counter rejectedBytes;
   private final Counter rejectedInvalid;
   private final Counter burned;
   private final Counter commitCount;
@@ -68,6 +71,7 @@ public final class EventLogMetrics {
   private final AtomicLong lastProcessed = new AtomicLong();
   private final AtomicLong windowGauge = new AtomicLong();
   private final AtomicLong inflightGauge = new AtomicLong();
+  private final AtomicLong inflightBytesGauge = new AtomicLong();
 
   public static EventLogMetrics noop() {
     return NOOP;
@@ -78,12 +82,14 @@ public final class EventLogMetrics {
     this.registry = registry;
     this.logTag = logName;
     if (registry == null) {
-      appended = rejectedWindow = rejectedInvalid = burned = commitCount = evicted = null;
+      appended =
+          rejectedWindow = rejectedBytes = rejectedInvalid = burned = commitCount = evicted = null;
       return;
     }
     final String[] tags = {"log", logName, "partition", String.valueOf(partitionId)};
     appended = counter(APPEND_COUNT, tags);
     rejectedWindow = counter(APPEND_REJECTED_WINDOW, tags);
+    rejectedBytes = counter(APPEND_REJECTED_BYTES, tags);
     rejectedInvalid = counter(APPEND_REJECTED_INVALID, tags);
     burned = counter(APPEND_BURNED_POSITIONS, tags);
     commitCount = counter(COMMIT_COUNT, tags);
@@ -93,6 +99,7 @@ public final class EventLogMetrics {
     gauge(POSITION_PROCESSED, lastProcessed);
     gauge(FLOW_WINDOW, windowGauge);
     gauge(FLOW_INFLIGHT, inflightGauge);
+    gauge(FLOW_INFLIGHT_BYTES, inflightBytesGauge);
   }
 
   private Counter counter(
@@ -165,6 +172,12 @@ public final class EventLogMetrics {
     }
   }
 
+  public void incRejectedBytes() {
+    if (rejectedBytes != null) {
+      rejectedBytes.increment();
+    }
+  }
+
   public void incRejectedInvalid() {
     if (rejectedInvalid != null) {
       rejectedInvalid.increment();
@@ -207,5 +220,9 @@ public final class EventLogMetrics {
 
   public void inflight(final int inflight) {
     inflightGauge.set(inflight);
+  }
+
+  public void inflightBytes(final long bytes) {
+    inflightBytesGauge.set(bytes);
   }
 }

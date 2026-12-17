@@ -23,7 +23,6 @@ import com.anyilanxin.orcheng.cluster.raft.journal.JournalException;
 import com.anyilanxin.orcheng.utils.FilePreallocator;
 import com.anyilanxin.orcheng.utils.FileUtil;
 import java.io.IOException;
-import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.MappedByteBuffer;
@@ -79,43 +78,65 @@ final class SegmentLoader {
       final long lastWrittenAsqn,
       final JournalIndex journalIndex) {
     final var serializer = SegmentDescriptorSerializer.currentSerializer();
-    final MappedByteBuffer mapped = createMappedFile(segmentFile, descriptor);
+    final FileChannel channel = createFileAndDescriptor(segmentFile, descriptor);
 
-    try {
-      serializer.writeTo(descriptor, mapped);
-      mapped.force();
-    } catch (final InternalError e) {
-      // 映射被撤销时 force 会抛 InternalError，此处统一转成受控异常上抛
-      throw new JournalException(
-          "segment %s 的描述符 %s 写入后无法确保落盘".formatted(segmentFile, descriptor), e);
-    }
-
-    syncDirectory(segmentFile);
-
-    return wireSegment(segmentFile, mapped, descriptor, serializer, lastWrittenAsqn, journalIndex);
+    // 新段即将承载写入：构造（空初始化缓冲）后立即建映射挂接 writer，游标从描述符区之后起
+    final var segmentFileObj = new SegmentFile(segmentFile.toFile());
+    final var segment =
+        new Segment(
+            segmentFileObj,
+            descriptor,
+            serializer,
+            ByteBuffer.allocate(serializer.encodingLength()).order(SEGMENT_BYTE_ORDER),
+            channel,
+            lastWrittenAsqn,
+            journalIndex,
+            metrics);
+    segment.writer();
+    return segment;
   }
 
   /**
    * 打开磁盘上已有的 segment 文件。
    *
-   * <p>先按文件实际大小建立映射并解出描述符；若描述符声明的容量大于当前文件，则撤销原映射、 按声明容量重新映射（文件在建段时已预分配到该容量）。
+   * <p>描述符经通道定点读解析（不建立整段映射）；writer 初始化在装载缓冲（堆上副本）上恢复游标， 数据映射交由 Segment 懒建——装载完成后调用方可对历史段 {@link
+   * Segment#releaseMapping()} 释放，首次读写时自动重建。
    */
   Segment loadExistingSegment(
       final Path segmentFile, final long lastWrittenAsqn, final JournalIndex journalIndex) {
     final var serializer = SegmentDescriptorSerializer.currentSerializer();
-    try (final var channel =
-        FileChannel.open(segmentFile, StandardOpenOption.READ, StandardOpenOption.WRITE)) {
-      final long fileSize = Files.size(segmentFile);
-      MappedByteBuffer mapped = mapSegment(channel, fileSize);
-      final var descriptor = decodeDescriptor(serializer, mapped, fileNameOf(segmentFile));
-
-      if (descriptor.maxSegmentSize() > fileSize) {
-        IoUtil.unmap(mapped);
-        mapped = mapSegment(channel, descriptor.maxSegmentSize());
+    try {
+      final var channel =
+          FileChannel.open(segmentFile, StandardOpenOption.READ, StandardOpenOption.WRITE);
+      final ByteBuffer header = ByteBuffer.allocate(Math.max(512, serializer.encodingLength()));
+      readFully(channel, header, 0);
+      header.flip();
+      if (header.remaining() < serializer.encodingLength()) {
+        // 文件连描述符都装不下＝内容损坏（截断/清零），与描述符校验失败同归损坏路径
+        throw new CorruptedJournalException(
+            "segment '%s' 连一个完整描述符都读不出来".formatted(fileNameOf(segmentFile)));
       }
+      final var descriptor = decodeDescriptor(serializer, header, fileNameOf(segmentFile));
 
-      return wireSegment(
-          segmentFile, mapped, descriptor, serializer, lastWrittenAsqn, journalIndex);
+      // 装载缓冲：从文件头读到 min(声明容量, 文件尾)，与原整段映射同构——writer 初始化里的
+      // lastPosition/appendedBytes 均为绝对文件偏移，缓冲起点必须是 0
+      final long fileSize = Files.size(segmentFile);
+      final int length = (int) Math.min(descriptor.maxSegmentSize(), fileSize);
+      final ByteBuffer initBuffer =
+          ByteBuffer.allocate(Math.max(length, 1)).order(SEGMENT_BYTE_ORDER);
+      readFully(channel, initBuffer, 0);
+      initBuffer.flip();
+
+      final var segmentFileObj = new SegmentFile(segmentFile.toFile());
+      return new Segment(
+          segmentFileObj,
+          descriptor,
+          serializer,
+          initBuffer,
+          channel,
+          lastWrittenAsqn,
+          journalIndex,
+          metrics);
     } catch (final IOException e) {
       throw new JournalException("打开既有 segment %s 失败".formatted(segmentFile), e);
     }
@@ -127,16 +148,17 @@ final class SegmentLoader {
     return file.getFileName().toString();
   }
 
-  private Segment wireSegment(
-      final Path file,
-      final MappedByteBuffer mapped,
-      final SegmentDescriptor descriptor,
-      final SegmentDescriptorSerializer serializer,
-      final long lastWrittenAsqn,
-      final JournalIndex journalIndex) {
-    final var segmentFile = new SegmentFile(file.toFile());
-    return new Segment(
-        segmentFile, descriptor, serializer, mapped, lastWrittenAsqn, journalIndex, metrics);
+  /** 定点循环读满目标缓冲（{@code read(dst, pos)} 单次可能短读；文件短于请求量时读到 EOF 为止） */
+  private static void readFully(
+      final FileChannel channel, final ByteBuffer target, final long position) throws IOException {
+    int done = 0;
+    while (target.hasRemaining()) {
+      final int n = channel.read(target, position + done);
+      if (n < 0) {
+        break;
+      }
+      done += n;
+    }
   }
 
   private MappedByteBuffer mapSegment(final FileChannel channel, final long segmentSize)
@@ -159,8 +181,11 @@ final class SegmentLoader {
     }
   }
 
-  /** 建立全新文件、完成空间预分配并返回读写映射；遇到同名残留文件则先清掉再重建。 */
-  private MappedByteBuffer createMappedFile(
+  /**
+   * 建立全新文件、清理残留、预分配空间、落盘描述符；返回保持打开的通道（供 Segment 懒建数据映射）。 描述符用临时映射写入，落盘后即撤销——数据映射由 Segment
+   * 按需建立，此处不保留。
+   */
+  private FileChannel createFileAndDescriptor(
       final Path segmentPath, final SegmentDescriptor descriptor) {
     final int segmentBytes = descriptor.maxSegmentSize();
     checkDiskSpace(segmentPath, segmentBytes);
@@ -187,10 +212,23 @@ final class SegmentLoader {
       }
     }
 
-    try (final var file = new RandomAccessFile(segmentPath.toFile(), "rw");
-        final var channel = file.getChannel()) {
+    try {
       reserveSpace(segmentPath, segmentBytes);
-      return mapSegment(channel, segmentBytes);
+      final var channel =
+          FileChannel.open(segmentPath, StandardOpenOption.READ, StandardOpenOption.WRITE);
+      final MappedByteBuffer mapped = mapSegment(channel, segmentBytes);
+      try {
+        SegmentDescriptorSerializer.currentSerializer().writeTo(descriptor, mapped);
+        mapped.force();
+      } catch (final InternalError e) {
+        // 映射被撤销时 force 会抛 InternalError，此处统一转成受控异常上抛
+        throw new JournalException(
+            "segment %s 的描述符 %s 写入后无法确保落盘".formatted(segmentPath, descriptor), e);
+      } finally {
+        IoUtil.unmap(mapped);
+      }
+      syncDirectory(segmentPath);
+      return channel;
     } catch (final IOException e) {
       throw new JournalException(
           "segment 文件 %s 预分配空间失败（目标 %d 字节）".formatted(segmentPath, segmentBytes), e);

@@ -19,21 +19,22 @@ package com.anyilanxin.orcheng.actor.runtime.core;
 import com.anyilanxin.orcheng.actor.runtime.ScheduledTimer;
 
 /**
- * runner 私有定时器集合：{@link TimerQueue}（按截止时间排序的带索引最小堆）。 到期置 pending 并唤醒 cell；recurring
- * 到期即重排下一轮（fixed-rate 近似）。 取消跨线程路由到 owner runner 的回调队列。
+ * runner 私有定时器集合：{@link TimerWheel}（近轮远堆混合容器）。 到期置 pending 并唤醒 cell；recurring 到期即重排下一轮（fixed-rate
+ * 近似）。 取消跨线程路由到 owner runner 的回调队列。
  *
- * <p>同刻度定时器的入堆、触发、取消都是 O(log n)：大量定时器同一时刻到期时入堆总代价随数量线性增长， 最早到期时间直接看堆顶。
+ * <p>近 512ms 的定时器入轮桶 O(1)、取消摘链 O(1)；更远的落远期堆保持全局精确序，drain 时进入近窗自动降到轮。 到期语义与纯最小堆严格一致：deadline ≤ now
+ * 全部触发、不提前、不遗漏。
  *
  * @author zxuanhong
  * @since 2026.9.0
  */
 public final class TimerHub {
 
-  private final TimerQueue queue = new TimerQueue();
+  private final TimerWheel wheel = new TimerWheel();
   private final CellRunner owner;
   private final SchedulerMetrics metrics;
 
-  /** 入堆序号：同截止时间按入堆先后排序（先入先出） */
+  /** 入轮序号：同截止时间按入桶先后排序（先入先出） */
   private long sequence;
 
   public TimerHub(final CellRunner owner, final SchedulerMetrics metrics) {
@@ -75,7 +76,7 @@ public final class TimerHub {
     slot.setPeriodMillis(periodMillis);
     slot.setCell(cell);
     slot.setDeadlineMillis(deadlineMillis, sequence++);
-    queue.offer(slot);
+    wheel.offer(slot);
     cell.addSubscription(slot);
     return slot;
   }
@@ -89,26 +90,23 @@ public final class TimerHub {
    * 时钟一次前进多毫秒时，期间到期的也一并触发，不会只看到其中一部分。
    */
   public void pollExpired(final long nowMillis, final ActorCellWaker waker) {
-    while (!queue.isEmpty() && queue.peek().getDeadlineMillis() <= nowMillis) {
-      final TimerSlot slot = queue.poll();
-      if (slot.isCancelled()) {
-        continue;
-      }
-      if (slot.isRecurring()) {
-        // 到期即重排下一轮（槽位与句柄保持同一身份）
-        slot.setDeadlineMillis(nowMillis + slot.getPeriodMillis(), sequence++);
-        queue.offer(slot);
-      }
-      slot.fire();
-      metrics.incTimerFired();
-      waker.wakeup(slot.getCell());
-    }
+    wheel.drainExpired(
+        nowMillis,
+        slot -> {
+          if (slot.isRecurring()) {
+            // 到期即重排下一轮（槽位与句柄保持同一身份）
+            slot.setDeadlineMillis(nowMillis + slot.getPeriodMillis(), sequence++);
+            wheel.offer(slot);
+          }
+          slot.fire();
+          metrics.incTimerFired();
+          waker.wakeup(slot.getCell());
+        });
   }
 
   /** 最早到期 deadline（ms; 无定时器 Long.MAX_VALUE）。owner 线程调用, 供载体计算 park 时长 */
   public long nextDeadlineMillis() {
-    final TimerSlot head = queue.peek();
-    return head == null ? Long.MAX_VALUE : head.getDeadlineMillis();
+    return wheel.nextDeadline();
   }
 
   /** 取消：owner 直杀, 否则路由回调队列（回调执行前若到期，扫描按已取消标志跳过） */
@@ -116,9 +114,9 @@ public final class TimerHub {
     if (owner != null) {
       metrics.incTimerCancelled();
       if (owner.isOnOwnerThread()) {
-        queue.remove(slot);
+        wheel.remove(slot);
       } else {
-        owner.getCallbacks().submit(() -> queue.remove(slot));
+        owner.getCallbacks().submit(() -> wheel.remove(slot));
       }
     }
   }

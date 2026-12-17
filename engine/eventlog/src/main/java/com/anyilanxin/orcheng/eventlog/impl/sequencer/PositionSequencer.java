@@ -146,7 +146,9 @@ public final class PositionSequencer implements EventLogWriter {
   @Override
   public boolean canAppend(
       final WriteContext context, final int entryCount, final int batchSizeBytes) {
-    return !closed && batchSizeBytes <= maxBatchSize && flowControl.canAcquire(context);
+    return !closed
+        && batchSizeBytes <= maxBatchSize
+        && flowControl.canAcquire(context, batchSizeBytes);
   }
 
   @Override
@@ -171,19 +173,28 @@ public final class PositionSequencer implements EventLogWriter {
       metrics.incRejected(context, RejectionReason.INVALID_ARGUMENT);
       return new Rejected(RejectionReason.INVALID_ARGUMENT);
     }
+    // 字节维度与窗口同语境（仅持背压占位的 USER_COMMAND 批次）; 失败时占位由外层 abandonAdmission 归还
+    final boolean flowControlled =
+        context == WriteContext.USER_COMMAND && flowControl.windowActive();
+    if (flowControlled && !flowControl.tryReserveBytes(frameLength)) {
+      metrics.incRejected(context, RejectionReason.REQUEST_WINDOW_EXHAUSTED);
+      return new Rejected(RejectionReason.REQUEST_WINDOW_EXHAUSTED);
+    }
     final ExpandableArrayBuffer frameBytes = new ExpandableArrayBuffer(frameLength);
     try {
       BatchFrame.serialize(frameBytes, 0, first, sourcePosition, timestamp, entries);
     } catch (final RuntimeException e) {
       LOG.warn("批帧序列化失败, 本批未入日志: [{}, {}]", first, last, e);
+      if (flowControlled) {
+        flowControl.refundBytes(frameLength);
+      }
       metrics.incRejectedInvalid();
       metrics.incRejected(context, RejectionReason.INVALID_ARGUMENT);
       return new Rejected(RejectionReason.INVALID_ARGUMENT);
     }
 
     // 递交点: 登记 → 移交 → 推进取号; 此后无本地可失败路径
-    flowControl.onAppend(
-        first, last, count, context == WriteContext.USER_COMMAND && flowControl.windowActive());
+    flowControl.onAppend(first, last, count, flowControlled, frameLength);
     try {
       store.append(
           first, last, new DirectBufferWriter().wrap(frameBytes, 0, frameLength), flowControl);

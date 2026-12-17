@@ -17,6 +17,7 @@
 package com.anyilanxin.orcheng.eventlog.impl;
 
 import com.anyilanxin.orcheng.eventlog.BatchEntryReader;
+import com.anyilanxin.orcheng.eventlog.CommitAwaitable;
 import com.anyilanxin.orcheng.eventlog.EventLog;
 import com.anyilanxin.orcheng.eventlog.EventLogReader;
 import com.anyilanxin.orcheng.eventlog.EventLogWriter;
@@ -116,6 +117,12 @@ public final class EventLogImpl implements EventLog {
   @Override
   public long getLastCommittedPosition() {
     return flowControl.lastCommittedPosition();
+  }
+
+  @Override
+  public CommitAwaitable awaitCommit(final long position, final Runnable onCommitted) {
+    checkOpen();
+    return flowControl.awaitCommit(position, onCommitted);
   }
 
   @Override

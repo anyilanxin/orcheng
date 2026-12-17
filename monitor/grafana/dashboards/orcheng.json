@@ -2424,13 +2424,13 @@
                     "sort": "desc"
                 }
             },
-            "description": "在途窗口拒绝：AIMD 流控降窗的表现，大量出现说明写入压力超过复制能力",
+            "description": "在途窗口与在途字节拒绝：AIMD 流控降窗或字节上限触顶的表现，大量出现说明写入压力超过复制能力",
             "id": 55,
             "fieldConfig": {
                 "defaults": {"unit": "ops"},
                 "overrides": []
             },
-            "title": "定序拒绝速率（窗口 / 非法）",
+            "title": "定序拒绝速率（窗口 / 字节 / 非法）",
             "type": "timeseries",
             "targets": [
                 {
@@ -2450,6 +2450,15 @@
                     "legendFormat": "invalid {{job}} p{{partition}}",
                     "expr": "sum by (job, partition) (rate(eventlog_append_rejected_invalid_total{job=~\"$job\", partition=~\"$partition\"}[5m]))",
                     "refId": "B"
+                },
+                {
+                    "datasource": {
+                        "uid": "${DS_PROMETHEUS}",
+                        "type": "prometheus"
+                    },
+                    "legendFormat": "bytes {{job}} p{{partition}}",
+                    "expr": "sum by (job, partition) (rate(eventlog_append_rejected_bytes_total{job=~\"$job\", partition=~\"$partition\"}[5m]))",
+                    "refId": "C"
                 }
             ],
             "gridPos": {
@@ -2560,7 +2569,7 @@
                 "defaults": {"unit": "short"},
                 "overrides": []
             },
-            "title": "在途请求数与驱逐速率",
+            "title": "在途请求数/字节数与驱逐速率",
             "type": "timeseries",
             "targets": [
                 {
@@ -2580,6 +2589,15 @@
                     "legendFormat": "evicted {{job}} p{{partition}}",
                     "expr": "sum by (job, partition) (rate(eventlog_flow_evicted_total{job=~\"$job\", partition=~\"$partition\"}[5m]))",
                     "refId": "B"
+                },
+                {
+                    "datasource": {
+                        "uid": "${DS_PROMETHEUS}",
+                        "type": "prometheus"
+                    },
+                    "legendFormat": "inflight-bytes {{job}} p{{partition}}",
+                    "expr": "eventlog_flow_inflight_bytes{job=~\"$job\", partition=~\"$partition\"}",
+                    "refId": "C"
                 }
             ],
             "gridPos": {
