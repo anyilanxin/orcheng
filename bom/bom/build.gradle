@@ -45,6 +45,7 @@ dependencies {
         api project(':engine:sink:sink-api')
         api project(':engine:protocol:protocol-common')
         api project(':engine:protocol:protocol-business')
+        api project(':engine:model:bpm-common')
     }
 }
 
