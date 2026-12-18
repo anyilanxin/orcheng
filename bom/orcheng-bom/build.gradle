@@ -15,8 +15,7 @@ plugins {
     id 'maven-publish'
 }
 
-
-description = "AnYi Orcheng Connectors Sdk Bom"
+description = "AnYi Orcheng Bom"
 
 
 javaPlatform {
@@ -25,8 +24,6 @@ javaPlatform {
 
 
 dependencies {
-    // 只转售客户端传输面（grpc 族），不整包转售引擎内部依赖治理：消费方的 spring/jackson/mybatis
-    // 等版本由其自身平台管理（2026-12-13 定：全量转售曾把消费方 spring 静默抬到 4.2.0）
     api platform("io.grpc:grpc-bom:$grpcBomVersion")
     constraints {
         def allProjects = []
@@ -35,6 +32,19 @@ dependencies {
                 allProjects.add(":${it.parent.name}:${it.name}")
             }
         }
+
+        // 基础核心模块
+        if (file("${rootDir}/clients").directory) {
+            file("${rootDir}/clients").eachDir {
+                if (allProjects.contains(":clients:${it.name}")) {
+                    api project(":clients:${it.name}")
+                }
+
+            }
+        }
+        api project(':engine:sink:sink-api')
+        api project(':engine:protocol:protocol-common')
+        api project(':engine:protocol:protocol-business')
     }
 }
 
@@ -43,10 +53,10 @@ publishing {
         maven(MavenPublication) {
             groupId project.group
             version project.version
-            artifactId "orcheng-connector-sdk-bom"
+            artifactId "orcheng-bom"
             from components.javaPlatform
             pom {
-                name = "orcheng-connector-sdk-bom"
+                name = "orcheng-bom"
                 url = 'https://github.com/anyilanxin/orcheng.git'
                 description = project.description
                 developers {
