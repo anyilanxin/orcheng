@@ -255,6 +255,12 @@ publishing {
                         email = 'zxuanhong@aliyun.com'
                     }
                 }
+                licenses {
+                    license {
+                        name = 'AGPL-3.0'
+                        url = 'https://github.com/anyilanxin/orcheng/blob/main/licenses/GNU-AGPL-3.0.txt'
+                    }
+                }
                 scm {
                     connection = 'scm:git:git://github.com/anyilanxin/orcheng.git'
                     developerConnection = 'scm:git:ssh://github.com/anyilanxin/orcheng.git'

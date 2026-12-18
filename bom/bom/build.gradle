@@ -67,6 +67,17 @@ publishing {
                         email = 'zxuanhong@aliyun.com'
                     }
                 }
+                // BOM 只约束（不分发代码）：约束的模块横跨 Apache（model 扩展）与 MPL（client/sdk 面）两协议
+                licenses {
+                    license {
+                        name = 'APACHE-2.0'
+                        url = 'https://github.com/anyilanxin/orcheng/blob/main/licenses/APACHE-2.0.txt'
+                    }
+                    license {
+                        name = 'MPL-2.0'
+                        url = 'https://github.com/anyilanxin/orcheng/blob/main/licenses/MPL-2.0.txt'
+                    }
+                }
                 scm {
                     connection = 'scm:git:git://github.com/anyilanxin/orcheng.git'
                     developerConnection = 'scm:git:ssh://github.com/anyilanxin/orcheng.git'

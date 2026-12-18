@@ -6,6 +6,7 @@ description = "HTTP Connector Base"
 
 configure(jarInfo) {
     archiveName = "orcheng-connector-http-base"
+    licenseType = 'apache'
 }
 
 

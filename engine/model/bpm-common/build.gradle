@@ -18,4 +18,5 @@ description = "Orcheng Bpm Common"
 
 configure(jarInfo) {
     archiveName = "orcheng-bpm-common"
+    licenseType = 'mpl'
 }

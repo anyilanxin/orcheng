@@ -83,7 +83,7 @@ pluginManagement {
 ```groovy
 plugins {
     id 'java'
-    id 'com.anyilanxin.connector.template-generator' version '2026.12.1-alpha3'
+    id 'com.anyilanxin.orcheng.template-generator' version '2026.12.1-alpha4'
 }
 
 elementTemplate {

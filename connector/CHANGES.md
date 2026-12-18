@@ -203,3 +203,33 @@ constrained by the upstream release cadence.
    (version 1), artifact `orcheng-dingtalk-outbound-connector`, Apache 2.0, zero external
    dependencies (JDK `HttpClient` + runtime-supplied `tools.jackson`). See its
    [CHANGES.md](connectors/dingtalk-outbound-connector/CHANGES.md) for details.
+
+19. **Published Gradle plugin id moved under the repository group namespace (2026-12-18)**:
+   the externally published template-generator plugin id changes
+   `com.anyilanxin.connector.template-generator` → `com.anyilanxin.orcheng.template-generator`,
+   and its plugin marker follows the id:
+   `com.anyilanxin.orcheng.template-generator:com.anyilanxin.orcheng.template-generator.gradle.plugin`.
+   The marker group is the plugin id itself by Gradle's marker-resolution convention (the same
+   shape as every plugins-DSL marker), so it cannot literally equal the repository group — but
+   the id now lives under `com.anyilanxin.orcheng.*` like every other published coordinate: the
+   main artifact `com.anyilanxin.orcheng:orcheng-connector-element-template-gradle-plugin` and
+   the Maven mojo `com.anyilanxin.orcheng:orcheng-connector-element-template-maven-plugin` were
+   already there and stay unchanged. The `2026.12.1-alpha3` marker published under the old
+   coordinates remains in the private repository and is superseded by `2026.12.1-alpha4`.
+
+20. **License alignment across source headers and published POMs (2026-12-18)**: the
+   connector tree is now licensed file-by-file — upstream files keep their original
+   licenses (mostly Apache-2.0, including the Camunda grant wording, plus the few
+   remaining proprietary-licensed ones in `http-base`), while every self-written file
+   (single anyilanxin copyright line: the DingTalk connector, the runtime/bundle
+   application helpers, the gradle-plugin, plus stragglers in connector-feel and
+   connector-runtime-core) carries the MPL-2.0 header — 17 headers converted. Every
+   published connector module now sets `licenseType` matching its actual content:
+   pure upstream modules declare Apache-2.0, mixed modules (connector-feel,
+   connector-runtime-core, connector-runtime-spring, the template-generator
+   gradle-plugin) declare Apache-2.0 + MPL-2.0, and the fully self-written
+   DingTalk connector declares MPL-2.0. Previously most modules fell back to the
+   build plugin's AGPL-3.0 default and declared the wrong license. On the engine side
+   the same day: the protocol interface modules became uniformly MPL-2.0 and the impl
+   modules uniformly AGPL-3.0, broker-client/bpmn-execution uniformly AGPL-3.0, the
+   relational sink uniformly MPL-2.0, and both BOMs got POM license blocks.

@@ -6,6 +6,7 @@ description = "template-generator-http"
 
 configure(jarInfo) {
     archiveName = "orcheng-connector-element-template-http-dsl"
+    licenseType = 'apache'
 }
 
 

@@ -15,6 +15,7 @@ description = "File Watch Inbound Connector"
 
 configure(jarInfo) {
     archiveName = "orcheng-file-watch-inbound-connector"
+    licenseType = 'apache'
 }
 
 

@@ -153,3 +153,25 @@
    `orcheng-dingtalk-outbound-connector`，Apache 2.0，零外部依赖（JDK `HttpClient` +
    运行时供给的 `tools.jackson`）。详见其
    [CHANGES.zh-CN.md](connectors/dingtalk-outbound-connector/CHANGES.zh-CN.md)。
+
+19. **对外 Gradle 插件 id 归入仓库 group 命名空间（2026-12-18）**：对外发布的
+   template-generator 插件 id 由 `com.anyilanxin.connector.template-generator` 改为
+   `com.anyilanxin.orcheng.template-generator`，插件 marker 随 id：
+   `com.anyilanxin.orcheng.template-generator:com.anyilanxin.orcheng.template-generator.gradle.plugin`。
+   marker 的 group 按 Gradle 插件解析约定恒等于插件 id（所有 plugins-DSL marker 同形态），
+   无法字面等于仓库 group——但插件 id 已同其余发布坐标一样落在 `com.anyilanxin.orcheng.*` 之下：
+   主构件 `com.anyilanxin.orcheng:orcheng-connector-element-template-gradle-plugin` 与 Maven
+   mojo `com.anyilanxin.orcheng:orcheng-connector-element-template-maven-plugin` 本就如此、
+   保持不变。旧坐标下已发布的 `2026.12.1-alpha3` marker 留存于私仓，由 `2026.12.1-alpha4` 取代。
+
+20. **源码头与发布 POM 的协议对齐（2026-12-18）**：connector 树改为按文件定协议——
+   上游文件保留其原始协议（绝大多数 Apache-2.0，含 Camunda 授予措辞变体，以及
+   `http-base` 中少量残留的专有许可头），自研文件（单行 anyilanxin 版权：钉钉连接器、
+   runtime/bundle 应用辅助类、gradle-plugin，及 connector-feel / connector-runtime-core
+   的零星文件）一律 MPL-2.0 头——共转换 17 个头。全部发布模块按实际构成设
+   `licenseType`：纯上游模块声明 Apache-2.0；混合模块（connector-feel、
+   connector-runtime-core、connector-runtime-spring、template-generator gradle-plugin）
+   声明 Apache-2.0 + MPL-2.0；纯自研的钉钉连接器声明 MPL-2.0。此前多数模块落进
+   构建插件 AGPL-3.0 默认值、声明了错误协议。同日引擎侧：protocol 接口模块统一
+   MPL-2.0、impl 模块统一 AGPL-3.0，broker-client / bpmn-execution 统一 AGPL-3.0，
+   关系库 sink 统一 MPL-2.0，两个 BOM 补上 POM 协议块。

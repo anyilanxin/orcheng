@@ -6,6 +6,7 @@ description = "Spring Boot Starter for the Connector Runtime"
 
 configure(jarInfo) {
     archiveName = "orcheng-connector-spring-boot-starter"
+    licenseType = 'apache'
 }
 
 

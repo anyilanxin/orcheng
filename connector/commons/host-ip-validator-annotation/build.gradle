@@ -6,6 +6,7 @@ description = "Connector Host IP Validator Annotation"
 
 configure(jarInfo) {
     archiveName = "orcheng-connector-host-ip-validator-annotation"
+    licenseType = 'apache'
 }
 
 

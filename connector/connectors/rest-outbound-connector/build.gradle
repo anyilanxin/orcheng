@@ -14,6 +14,7 @@ description = "Rest Outbound Connector"
 
 configure(jarInfo) {
     archiveName = "orcheng-rest-outbound-connector"
+    licenseType = 'apache'
 }
 
 

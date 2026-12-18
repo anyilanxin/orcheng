@@ -6,7 +6,7 @@ description = "template-generator-gradle-plugin"
 
 configure(jarInfo) {
     archiveName = "orcheng-connector-element-template-gradle-plugin"
-    licenseType = 'apache'
+    licenseType = 'apache,mpl'
 }
 
 // 插件自身版本烘焙进 jar（插件运行时读取后拼生成器坐标，保证与插件版本天然对齐）
@@ -24,14 +24,15 @@ dependencies {
 }
 
 // plugin marker（POM-only 制品，Gradle 坐标约定 = <pluginId>:<pluginId>.gradle.plugin:version）：第三方经
-// pluginManagement 私仓 + plugins { id 'com.anyilanxin.connector.template-generator' version '...' } DSL 接入；
-// marker POM 依赖指向本模块主构件坐标。刻意不用 java-gradle-plugin（其自动 marker publication
-// 坐标不受 archiveName 命名规范控制，且会与 orcheng.build-publish 的 maven publication 重复）
+// pluginManagement 私仓 + plugins { id 'com.anyilanxin.orcheng.template-generator' version '...' } DSL 接入；
+// marker 坐标恒等于插件 id（Gradle 按 id 解析 marker），插件 id 落在 com.anyilanxin.orcheng 命名空间下，
+// 与全仓发布 group 对齐。marker POM 依赖指向本模块主构件坐标。刻意不用 java-gradle-plugin（其自动
+// marker publication 坐标不受 archiveName 命名规范控制，且会与 orcheng.build-publish 的 maven publication 重复）
 publishing {
     publications {
         elementTemplateMarker(MavenPublication) {
-            groupId = 'com.anyilanxin.connector.template-generator'
-            artifactId = 'com.anyilanxin.connector.template-generator.gradle.plugin'
+            groupId = 'com.anyilanxin.orcheng.template-generator'
+            artifactId = 'com.anyilanxin.orcheng.template-generator.gradle.plugin'
             pom.withXml {
                 def root = asNode()
                 def dependency = root.appendNode('dependencies').appendNode('dependency')

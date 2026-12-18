@@ -12,6 +12,8 @@
 - 品牌标识更换为方弧 O（开放方弧 O + 事件圆 + 并行三竖线）：`docs/brand/` 六件资产、Web 控制台 logo 与 favicon、IDE 项目图标统一换新，应用图标位统一为品牌渐变色块（`#2563EB→#6366F1`）+ 白色单形的形态
 - 嵌在记录 key 高位的分区发号空间标识统一更名：`resourceId` / `sourceId` 正名为 `shardId`（分片 id），`proxiedResourceIds` / `agentSourceIds` 正名为 `proxiedShardIds`（代理分片 id），覆盖 Java 代码、Web 控制台 REST 字段与控制台标签。wire 协议与 Raft 持久元数据字段名不变；对外可见的是控制台 REST JSON 键（`shardId`、`proxiedShardIds`）及其展示标签（与前端同批原子发布）
 - 后续对齐：关系库 sink 的 `resource_id` 列（基线 schema、映射器与行模型）及 example 示例消费方映射统一更名为 `shard_id`；不提供升级变更集，存量 sink 库须按基线 schema 重建
+- 两个 SDK BOM 收拢为单一对外 BOM：`orcheng-bom` 统一管理客户端 SDK 线与引擎对外契约模块（sink API、protocol、BPMN common），叠加有界的 `io.grpc:grpc-bom`；`orcheng-client-sdk-bom` 与 `orcheng-connector-sdk-bom` 撤下——请改引用 `orcheng-bom`。`orcheng-dependency-bom` 维持仓库内部版本对齐用途
+- 所有推送到 Maven 的构件 POM 现在声明各自协议，源码头同步对齐：connector 树按文件定协议——上游文件保留原 Apache-2.0（含授予措辞变体）头、自研文件换 MPL-2.0 头，纯上游连接器模块声明 Apache-2.0、混合模块（connector-feel、connector-runtime-core/spring、template-generator Gradle 插件）声明 Apache-2.0 + MPL-2.0、纯自研的钉钉连接器声明 MPL-2.0；客户端 SDK 线 MPL-2.0（`orcheng-client` 双协议 Apache-2.0/MPL-2.0）；sink 实现与引擎对外契约模块（sink API、protocol、BPMN common、`bpmn-model`）MPL-2.0 或双协议（`xml-model` / `dmn-model` 纯上游，声明 Apache-2.0）；引擎本体（含 protocol impl 模块与 broker-client / bpmn-execution——零星 MPL 头已回转 AGPL-3.0）AGPL-3.0；`orcheng-bom` 按其约束的模块声明 Apache-2.0 + MPL-2.0，`orcheng-dependency-bom` 声明 AGPL-3.0。此前连接器模块的 POM 默认声明成 AGPL-3.0——本次起修正
 
 ## [2026.12.1-alpha3] - 2026-12-13
 

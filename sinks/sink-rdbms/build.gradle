@@ -19,6 +19,7 @@ description = "Orcheng Sink RDBMS"
 
 configure(jarInfo) {
     archiveName = "orcheng-sink-rdbms"
+    licenseType = 'mpl'
 }
 
 dependencies {

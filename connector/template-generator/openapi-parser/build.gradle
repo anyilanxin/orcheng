@@ -6,6 +6,7 @@ description = "openapi-parser"
 
 configure(jarInfo) {
     archiveName = "orcheng-connector-openapi-parser"
+    licenseType = 'apache'
 }
 
 

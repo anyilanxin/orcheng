@@ -6,6 +6,7 @@ description = "Connector Test Utils"
 
 configure(jarInfo) {
     archiveName = "orcheng-connector-test-utils"
+    licenseType = 'apache'
 }
 
 

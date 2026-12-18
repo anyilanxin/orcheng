@@ -12,6 +12,7 @@ description = "Script Outbound Connector"
 
 configure(jarInfo) {
     archiveName = "orcheng-script-outbound-connector"
+    licenseType = 'apache'
 }
 
 

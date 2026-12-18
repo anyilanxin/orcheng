@@ -6,6 +6,7 @@ description = "congen-cli"
 
 configure(jarInfo) {
     archiveName = "orcheng-connector-congen-cli"
+    licenseType = 'apache'
 }
 
 

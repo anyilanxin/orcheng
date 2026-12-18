@@ -6,6 +6,7 @@ description = "Element Template Validator"
 
 configure(jarInfo) {
     archiveName = "orcheng-connector-element-template-validator"
+    licenseType = 'apache'
 }
 
 

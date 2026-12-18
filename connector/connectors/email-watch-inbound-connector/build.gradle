@@ -15,6 +15,7 @@ description = "Email Watch Inbound Connector"
 
 configure(jarInfo) {
     archiveName = "orcheng-email-watch-inbound-connector"
+    licenseType = 'apache'
 }
 
 

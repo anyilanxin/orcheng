@@ -6,6 +6,7 @@ description = "Connector SDK Validation"
 
 configure(jarInfo) {
     archiveName = "orcheng-connector-sdk-validation"
+    licenseType = 'apache'
 }
 
 

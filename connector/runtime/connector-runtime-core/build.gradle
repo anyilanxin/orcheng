@@ -6,6 +6,7 @@ description = "Connector Runtime Core"
 
 configure(jarInfo) {
     archiveName = "orcheng-connector-runtime-core"
+    licenseType = 'apache,mpl'
 }
 
 

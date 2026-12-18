@@ -12,7 +12,7 @@ description = "DingTalk Outbound Connector"
 
 configure(jarInfo) {
     archiveName = "orcheng-dingtalk-outbound-connector"
-    licenseType = 'apache'
+    licenseType = 'mpl'
 }
 
 

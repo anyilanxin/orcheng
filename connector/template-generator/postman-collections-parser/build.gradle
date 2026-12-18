@@ -6,6 +6,7 @@ description = "postman-collections-parser"
 
 configure(jarInfo) {
     archiveName = "orcheng-connector-postman-collections-parser"
+    licenseType = 'apache'
 }
 
 

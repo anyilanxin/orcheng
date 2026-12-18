@@ -18,7 +18,7 @@ description = "Orcheng Dmn Model"
 
 configure(jarInfo) {
     archiveName = "orcheng-dmn-model"
-    licenseType = "apache,mpl"
+    licenseType = "apache"
 }
 
 

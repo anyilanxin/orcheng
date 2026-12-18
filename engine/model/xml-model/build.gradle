@@ -18,7 +18,7 @@ description = "Orcheng Xml Model"
 
 configure(jarInfo) {
     archiveName = "orcheng-xml-model"
-    licenseType = "apache,mpl"
+    licenseType = "apache"
 }
 
 
