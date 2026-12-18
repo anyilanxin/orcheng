@@ -175,3 +175,13 @@
    构建插件 AGPL-3.0 默认值、声明了错误协议。同日引擎侧：protocol 接口模块统一
    MPL-2.0、impl 模块统一 AGPL-3.0，broker-client / bpmn-execution 统一 AGPL-3.0，
    关系库 sink 统一 MPL-2.0，两个 BOM 补上 POM 协议块。
+
+21. **删除协议冲突模块（2026-12-18）**：整体删除 `connector/commons/http-base`——其全部
+   文件来自上游 Camunda License 1.0 专有许可代码（"Licensed under a proprietary
+   license" 头），不能出现在本仓 Apache/MPL 发布面；若保留该模块，等于按 Apache-2.0
+   的 POM 声明发布专有许可代码。`template-generator/http-dsl`、`openapi-parser`、
+   `postman-collections-parser` 的依赖声明一并删除——三者源码引用了 `http.base` 类型，
+   在下一笔变更以自研实现替换这些引用前暂时无法编译（预期中间态）。
+   `rest-outbound-connector` 暂时移出构建（其 build.gradle 随模块一并删除，
+   Gradle 模块发现与 bundle 聚合自动跳过）；下一笔变更将以自研 HTTP 客户端实现将其
+   恢复，element-template 契约（`com.anyilanxin.connector:http-json-v2`）保持不变。

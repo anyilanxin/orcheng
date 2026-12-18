@@ -9,7 +9,7 @@
 | 目录 | 用途 |
 |------|------|
 | [`sdk/`](sdk) | 编写连接器的 API 与辅助件：`core`（注解、上下文、密钥 API）、`validation`（bean 校验接线）、`test`（连接器函数测试基座） |
-| [`commons/`](commons) | 公共构件：`http-base` / `http-client`（HTTP 基础设施）、`connector-object-mapper`、`connector-utils`、`host-ip-validator(-annotation)`、`connector-test-utils` |
+| [`commons/`](commons) | 公共构件：`http-client`（HTTP 基础设施）、`connector-object-mapper`、`connector-utils`、`host-ip-validator(-annotation)`、`connector-test-utils` |
 | [`runtime/`](runtime) | 连接器运行时：`connector-runtime-core`（无框架核心）、`connector-runtime-spring`（Spring 接线）、`spring-boot-starter-connectors`（推荐接入方式）、`connector-feel` / `jackson-datatype-feel`（FEEL 支持） |
 | [`application/`](application) | 可独立运行的启动器：`runtime`（纯运行时，类路径不带连接器）、`bundle`（聚合全部开箱连接器的可执行 boot jar） |
 | [`connectors/`](connectors) | 开箱连接器：`script-outbound-connector`、`rest-outbound-connector`、`dingtalk-outbound-connector`、`email-watch-inbound-connector`、`file-watch-inbound-connector` |

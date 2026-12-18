@@ -233,3 +233,17 @@ constrained by the upstream release cadence.
    the same day: the protocol interface modules became uniformly MPL-2.0 and the impl
    modules uniformly AGPL-3.0, broker-client/bpmn-execution uniformly AGPL-3.0, the
    relational sink uniformly MPL-2.0, and both BOMs got POM license blocks.
+
+21. **License-conflicting module removed (2026-12-18)**: `connector/commons/http-base` is
+   deleted entirely - every file in it came from upstream code under the proprietary
+   Camunda License 1.0 ("Licensed under a proprietary license" headers), which cannot ship
+   in this repository's Apache/MPL publish face; keeping the module would publish
+   proprietary-licensed code under an Apache-2.0 POM declaration. The dependency
+   declarations in `template-generator/http-dsl`, `openapi-parser` and
+   `postman-collections-parser` are dropped as well - their sources reference
+   `http.base` types and are expectedly uncompilable until the next change replaces
+   those references with a self-written implementation. `rest-outbound-connector` is
+   temporarily taken out of the build (its build.gradle removed together with the
+   module, so the Gradle discovery and the bundle aggregation skip it); it comes back
+   in the next change with a self-written HTTP client implementation keeping the same
+   element-template contract (`com.anyilanxin.connector:http-json-v2`).

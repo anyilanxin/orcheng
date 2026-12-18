@@ -14,7 +14,6 @@ dependencies {
     implementation project(':connector:template-generator:annotations')
     implementation project(':connector:template-generator:generator-core')
     implementation project(':connector:runtime:connector-feel')
-    implementation project(':connector:commons:http-base')
     implementation 'com.fasterxml.jackson.core:jackson-annotations'
     implementation 'tools.jackson.core:jackson-databind'
 
