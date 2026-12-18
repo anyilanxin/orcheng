@@ -22,8 +22,8 @@ import com.anyilanxin.connector.api.outbound.OutboundConnectorContext;
 import com.anyilanxin.connector.api.outbound.OutboundConnectorFunction;
 import com.anyilanxin.connector.generator.java.annotation.ElementTemplate;
 import com.anyilanxin.connector.generator.java.annotation.ElementTemplate.PropertyGroup;
-import com.anyilanxin.connector.http.base.HttpService;
-import com.anyilanxin.connector.http.base.model.HttpCommonResult;
+import com.anyilanxin.connector.http.client.HttpExecutor;
+import com.anyilanxin.connector.http.client.model.HttpConnectorResult;
 import com.anyilanxin.connector.rest.model.HttpJsonRequest;
 
 @OutboundConnector(
@@ -63,7 +63,7 @@ import com.anyilanxin.connector.rest.model.HttpJsonRequest;
       "invoke API"
     },
     inputDataClass = HttpJsonRequest.class,
-    outputDataClass = HttpCommonResult.class,
+    outputDataClass = HttpConnectorResult.class,
     version = 13,
     defaultResultExpression =
         """
@@ -85,19 +85,19 @@ public class HttpJsonOutboundFunction implements OutboundConnectorFunction {
 
   public static final String TYPE = "com.anyilanxin.connector:http-json:1";
 
-  private final HttpService httpService;
+  private final HttpExecutor httpExecutor;
 
   public HttpJsonOutboundFunction() {
-    this(new HttpService());
+    this(new HttpExecutor());
   }
 
-  HttpJsonOutboundFunction(final HttpService httpService) {
-    this.httpService = httpService;
+  HttpJsonOutboundFunction(final HttpExecutor httpExecutor) {
+    this.httpExecutor = httpExecutor;
   }
 
   @Override
   public Object execute(final OutboundConnectorContext context) {
     final var request = context.bindVariables(HttpJsonRequest.class);
-    return httpService.executeConnectorRequest(request);
+    return httpExecutor.execute(request);
   }
 }

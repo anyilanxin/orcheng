@@ -16,7 +16,29 @@
  */
 package com.anyilanxin.connector.http.client.model.auth;
 
-public record BasicAuthentication(String username, String password) implements HttpAuthentication {
+import com.anyilanxin.connector.generator.java.annotation.FeelMode;
+import com.anyilanxin.connector.generator.java.annotation.TemplateProperty;
+import com.anyilanxin.connector.generator.java.annotation.TemplateProperty.PropertyConstraints;
+import com.anyilanxin.connector.generator.java.annotation.TemplateSubType;
+import jakarta.validation.constraints.NotEmpty;
+
+@TemplateSubType(id = "basic", label = "Basic")
+public record BasicAuthentication(
+    @TemplateProperty(
+            label = "Username",
+            optional = false,
+            feel = FeelMode.optional,
+            group = "authentication",
+            constraints = @PropertyConstraints(notEmpty = true))
+        @NotEmpty String username,
+    @TemplateProperty(
+            label = "Password",
+            optional = false,
+            feel = FeelMode.optional,
+            group = "authentication",
+            constraints = @PropertyConstraints(notEmpty = true))
+        @NotEmpty String password)
+    implements HttpAuthentication {
 
   public static final String TYPE = "basic";
 

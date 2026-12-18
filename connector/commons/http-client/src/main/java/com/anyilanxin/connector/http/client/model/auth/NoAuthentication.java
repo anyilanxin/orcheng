@@ -16,6 +16,9 @@
  */
 package com.anyilanxin.connector.http.client.model.auth;
 
+import com.anyilanxin.connector.generator.java.annotation.TemplateSubType;
+
+@TemplateSubType(id = "noAuth", label = "None")
 public record NoAuthentication() implements HttpAuthentication {
   public static final String TYPE = "noAuth";
 }

@@ -31,7 +31,7 @@ import com.anyilanxin.connector.generator.dsl.http.HttpAuthentication.NoAuth;
 import com.anyilanxin.connector.generator.dsl.http.HttpAuthentication.OAuth2;
 import com.anyilanxin.connector.generator.dsl.http.HttpOperationProperty.Target;
 import com.anyilanxin.connector.generator.java.annotation.BpmnType;
-import com.anyilanxin.connector.http.base.model.HttpMethod;
+import com.anyilanxin.connector.http.client.model.HttpMethod;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;

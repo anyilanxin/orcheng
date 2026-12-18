@@ -18,7 +18,7 @@ package com.anyilanxin.connector.generator.dsl.http;
 
 import com.anyilanxin.connector.generator.dsl.Property;
 import com.anyilanxin.connector.generator.dsl.http.HttpOperationProperty.Target;
-import com.anyilanxin.connector.http.base.model.HttpMethod;
+import com.anyilanxin.connector.http.client.model.HttpMethod;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;

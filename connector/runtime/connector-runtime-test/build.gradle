@@ -15,7 +15,7 @@ dependencies {
     implementation project(':connector:sdk:test')
     implementation project(':connector:runtime:connector-runtime-core')
     implementation project(':connector:commons:connector-object-mapper')
-    implementation project(':connector:commons:host-ip-validator')
+    implementation project(':connector:commons:http-client')
     implementation 'jakarta.validation:jakarta.validation-api'
     implementation 'org.hibernate.validator:hibernate-validator'
     implementation 'tools.jackson.core:jackson-databind'

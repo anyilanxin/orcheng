@@ -13,6 +13,7 @@ configure(jarInfo) {
 dependencies {
     implementation project(':connector:template-generator:annotations')
     implementation project(':connector:template-generator:generator-core')
+    implementation project(':connector:commons:http-client')
     implementation project(':connector:runtime:connector-feel')
     implementation 'com.fasterxml.jackson.core:jackson-annotations'
     implementation 'tools.jackson.core:jackson-databind'

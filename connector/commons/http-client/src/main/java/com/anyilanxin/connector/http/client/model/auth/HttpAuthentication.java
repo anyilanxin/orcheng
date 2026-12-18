@@ -16,18 +16,32 @@
  */
 package com.anyilanxin.connector.http.client.model.auth;
 
+import com.anyilanxin.connector.generator.java.annotation.TemplateDiscriminatorProperty;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 
+/** 连接器 HTTP 认证判别式（sealed）：Jackson 按 type 判别反序列化，模板生成按 permits 顺序出 choices */
+@TemplateDiscriminatorProperty(
+    name = "type",
+    label = "Type",
+    group = "authentication",
+    description = "Choose the authentication type. Select 'None' if no authentication is necessary",
+    defaultValue = "noAuth")
 @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
 @JsonSubTypes({
+  @JsonSubTypes.Type(value = ApiKeyAuthentication.class, name = ApiKeyAuthentication.TYPE),
   @JsonSubTypes.Type(value = BasicAuthentication.class, name = BasicAuthentication.TYPE),
+  @JsonSubTypes.Type(value = BearerAuthentication.class, name = BearerAuthentication.TYPE),
   @JsonSubTypes.Type(value = NoAuthentication.class, name = NoAuthentication.TYPE),
   @JsonSubTypes.Type(value = OAuthAuthentication.class, name = OAuthAuthentication.TYPE),
   @JsonSubTypes.Type(
       value = OAuthRefreshTokenAuthentication.class,
-      name = OAuthRefreshTokenAuthentication.TYPE),
-  @JsonSubTypes.Type(value = BearerAuthentication.class, name = BearerAuthentication.TYPE),
-  @JsonSubTypes.Type(value = ApiKeyAuthentication.class, name = ApiKeyAuthentication.TYPE)
+      name = OAuthRefreshTokenAuthentication.TYPE)
 })
-public interface HttpAuthentication {}
+public sealed interface HttpAuthentication
+    permits ApiKeyAuthentication,
+        BasicAuthentication,
+        BearerAuthentication,
+        NoAuthentication,
+        OAuthAuthentication,
+        OAuthRefreshTokenAuthentication {}

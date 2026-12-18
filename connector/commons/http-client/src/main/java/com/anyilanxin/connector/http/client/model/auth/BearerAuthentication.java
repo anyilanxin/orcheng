@@ -16,7 +16,22 @@
  */
 package com.anyilanxin.connector.http.client.model.auth;
 
-public record BearerAuthentication(String token) implements HttpAuthentication {
+import com.anyilanxin.connector.generator.java.annotation.FeelMode;
+import com.anyilanxin.connector.generator.java.annotation.TemplateProperty;
+import com.anyilanxin.connector.generator.java.annotation.TemplateProperty.PropertyConstraints;
+import com.anyilanxin.connector.generator.java.annotation.TemplateSubType;
+import jakarta.validation.constraints.NotEmpty;
+
+@TemplateSubType(id = "bearer", label = "Bearer token")
+public record BearerAuthentication(
+    @TemplateProperty(
+            label = "Bearer token",
+            optional = false,
+            feel = FeelMode.optional,
+            group = "authentication",
+            constraints = @PropertyConstraints(notEmpty = true))
+        @NotEmpty String token)
+    implements HttpAuthentication {
 
   public static final String TYPE = "bearer";
 

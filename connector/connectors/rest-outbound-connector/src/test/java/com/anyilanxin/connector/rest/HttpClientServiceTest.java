@@ -29,8 +29,8 @@ import com.github.tomakehurst.wiremock.client.WireMock;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
 import com.github.tomakehurst.wiremock.junit5.WireMockTest;
-import com.anyilanxin.connector.http.base.HttpService;
-import com.anyilanxin.connector.http.base.model.auth.OAuthAuthentication;
+import com.anyilanxin.connector.http.client.HttpExecutor;
+import com.anyilanxin.connector.http.client.model.auth.OAuthAuthentication;
 import com.anyilanxin.connector.http.client.authentication.OAuthService;
 import com.anyilanxin.connector.http.client.authentication.OAuthTokenCacheHolder;
 import com.anyilanxin.connector.http.client.client.apache.ApacheRequestFactory;
@@ -92,10 +92,10 @@ class HttpClientServiceTest extends BaseTest {
     final var context = getContextBuilderWithSecrets().variables(formattedInput).build();
     final var httpJsonRequest = context.bindVariables(HttpJsonRequest.class);
     var scopes = ((OAuthAuthentication) (httpJsonRequest.getAuthentication())).scopes();
-    var httpService = new HttpService();
+    var httpService = new HttpExecutor();
 
     // Mock OAuth request result
-    HttpClientRequest request = httpService.mapToHttpClientRequest(httpJsonRequest);
+    HttpClientRequest request = httpService.toHttpClientRequest(httpJsonRequest);
     var oauthRequest =
         oAuthService.createOAuthRequestFrom(
             (com.anyilanxin.connector.http.client.model.auth.OAuthAuthentication)
@@ -144,9 +144,9 @@ class HttpClientServiceTest extends BaseTest {
 
     final var context = getContextBuilderWithSecrets().variables(formattedInput).build();
     final var httpJsonRequest = context.bindVariables(HttpJsonRequest.class);
-    var httpService = new HttpService();
+    var httpService = new HttpExecutor();
 
-    HttpClientRequest request = httpService.mapToHttpClientRequest(httpJsonRequest);
+    HttpClientRequest request = httpService.toHttpClientRequest(httpJsonRequest);
 
     // First call — should fetch a new token
     var apacheRequest1 = ApacheRequestFactory.get().createHttpRequest(request);
@@ -182,9 +182,9 @@ class HttpClientServiceTest extends BaseTest {
 
     final var context = getContextBuilderWithSecrets().variables(formattedInput).build();
     final var httpJsonRequest = context.bindVariables(HttpJsonRequest.class);
-    var httpService = new HttpService();
+    var httpService = new HttpExecutor();
 
-    HttpClientRequest request = httpService.mapToHttpClientRequest(httpJsonRequest);
+    HttpClientRequest request = httpService.toHttpClientRequest(httpJsonRequest);
 
     // First call — fetches token (not cached since no expires_in)
     ApacheRequestFactory.get().createHttpRequest(request);

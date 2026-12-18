@@ -185,3 +185,19 @@
    `rest-outbound-connector` 暂时移出构建（其 build.gradle 随模块一并删除，
    Gradle 模块发现与 bundle 聚合自动跳过）；下一笔变更将以自研 HTTP 客户端实现将其
    恢复，element-template 契约（`com.anyilanxin.connector:http-json-v2`）保持不变。
+22. **http-base 删除后的 HTTP 域整体收拢（2026-12-18）**：`rest-outbound-connector`
+   以自研执行层回归构建，element-template 契约不变
+   （`com.anyilanxin.connector:http-json-v2`，再生成产物语义一致）。模板契约模型收进
+   `http-client`：`HttpConnectorRequest`（认证判别式与各子型条件属性就地挂注解）与
+   `HttpConnectorResult`（`@DataExample` 示例响应供 resultExpression tooltip）；
+   `HttpExecutor` 是基于 Apache HttpClient 5 的新执行门面（不涉及任何 `http-base`
+   类型）。认证 record 按 Upstream 行为基线补回 jakarta 校验注解（`@Valid` 级联、
+   `@NotEmpty`）。URL 编码工具重写为按段 RFC 3986 编码器（各段解码-重判；裸 `+` 恒
+   编码——query 出 `%20`、path 出 `%2B`）。两个 SSRF 防护模块
+   （`host-ip-validator`、`host-ip-validator-annotation`）并入 `http-client` 的
+   `http.client.hostvalidator` 包（与模块命名空间对齐，头为 Apache 2.0），原独立
+   Gradle 模块删除；
+   `http-client` 发布 POM 协议变为 `Apache-2.0, MPL-2.0`（上游 Apache 文件加自研
+   MPL 文件）。google-http-client 依赖（仅被一个类使用）与无使用的 JDK HttpClient
+   proxy 残支一并删除，HTTP 栈收敛为仅 Apache HttpClient 5。文件与方法命名刻意避开
+   被删除专有模块的镜像。

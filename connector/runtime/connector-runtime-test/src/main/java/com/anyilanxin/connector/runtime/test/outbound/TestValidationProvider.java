@@ -17,7 +17,7 @@
 package com.anyilanxin.connector.runtime.test.outbound;
 
 import com.anyilanxin.connector.api.validation.ValidationProvider;
-import com.anyilanxin.connector.hostvalidator.VerifiedHostValidator;
+import com.anyilanxin.connector.http.client.hostvalidator.VerifiedHostValidator;
 import com.anyilanxin.connector.validation.impl.DefaultValidationProvider;
 import jakarta.validation.ConstraintValidator;
 import jakarta.validation.ConstraintValidatorFactory;

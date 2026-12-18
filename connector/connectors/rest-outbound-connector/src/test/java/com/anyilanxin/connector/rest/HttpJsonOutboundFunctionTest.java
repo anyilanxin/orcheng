@@ -30,7 +30,7 @@ import com.github.tomakehurst.wiremock.stubbing.ServeEvent;
 import com.anyilanxin.connector.api.error.ConnectorInputException;
 import com.anyilanxin.connector.api.secret.SecretContext;
 import com.anyilanxin.connector.api.secret.SecretProvider;
-import com.anyilanxin.connector.http.base.model.HttpCommonResult;
+import com.anyilanxin.connector.http.client.model.HttpConnectorResult;
 import com.anyilanxin.connector.runtime.test.outbound.OutboundConnectorContextBuilder;
 import com.anyilanxin.connector.validation.impl.DefaultValidationProvider;
 import java.io.IOException;
@@ -118,7 +118,7 @@ public class HttpJsonOutboundFunctionTest extends BaseTest {
     // then null field 'unknown' exists in response body and has a null value
     var asJsonObject =
         objectMapper.convertValue(
-            ((HttpCommonResult) functionCallResponseAsObject).body(), JsonNode.class);
+            ((HttpConnectorResult) functionCallResponseAsObject).body(), JsonNode.class);
     assertThat(asJsonObject.has("unknown")).isTrue();
     assertThat(asJsonObject.get("unknown").isNull()).isTrue();
   }
@@ -165,13 +165,13 @@ public class HttpJsonOutboundFunctionTest extends BaseTest {
     assertThat(jsonBody.has("second")).isFalse();
   }
 
-  private HttpCommonResult arrange(String input) throws Exception {
+  private HttpConnectorResult arrange(String input) throws Exception {
     final var context =
         OutboundConnectorContextBuilder.create()
             .variables(input)
             .secrets(new StaticSecretProvider("foo"))
             .build();
-    return (HttpCommonResult) functionUnderTest.execute(context);
+    return (HttpConnectorResult) functionUnderTest.execute(context);
   }
 
   private record StaticSecretProvider(String secret) implements SecretProvider {

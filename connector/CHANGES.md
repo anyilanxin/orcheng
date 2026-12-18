@@ -247,3 +247,21 @@ constrained by the upstream release cadence.
    module, so the Gradle discovery and the bundle aggregation skip it); it comes back
    in the next change with a self-written HTTP client implementation keeping the same
    element-template contract (`com.anyilanxin.connector:http-json-v2`).
+22. **HTTP domain consolidated after the http-base removal (2026-12-18)**: `rest-outbound-connector`
+   is back in the build with a self-written execution layer, keeping the same element-template
+   contract (`com.anyilanxin.connector:http-json-v2`, regenerated output semantically identical).
+   The template contract model now lives in `http-client`: `HttpConnectorRequest` (with the
+   authentication discriminator and per-type conditional properties annotated in place) and
+   `HttpConnectorResult` (with a `@DataExample` example feeding the resultExpression tooltip);
+   `HttpExecutor` is the new execution facade over the Apache HttpClient 5 stack (no
+   `http-base` types involved). jakarta validation annotations (`@Valid` cascade, `@NotEmpty`)
+   were restored on the authentication records per the upstream behavior baseline. The URL
+   encoding utility was rewritten as a segment-based RFC 3986 encoder (decode-then-recheck per
+   segment; bare `+` is always encoded - `%20` in query, `%2B` in path). The two SSRF guard
+   modules (`host-ip-validator`, `host-ip-validator-annotation`) are merged into `http-client`
+   under the `http.client.hostvalidator` package (matching the module's namespace, now Apache
+   2.0 headers) and their separate Gradle modules are gone; `http-client`'s published POM license is now `Apache-2.0, MPL-2.0`
+   (upstream Apache files plus self-written MPL files). The google-http-client dependency (used
+   by a single class) and the unused JDK HttpClient proxy remnants were dropped, so the whole
+   HTTP stack now runs on Apache HttpClient 5 only. Files and method names deliberately avoid
+   mirroring the removed proprietary module.

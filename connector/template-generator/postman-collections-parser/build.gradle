@@ -16,6 +16,7 @@ dependencies {
     implementation 'org.apache.commons:commons-lang3'
     implementation project(':connector:template-generator:annotations')
     implementation project(':connector:template-generator:generator-core')
+    implementation project(':connector:commons:http-client')
     implementation project(':connector:template-generator:http-dsl')
     implementation 'tools.jackson.dataformat:jackson-dataformat-yaml'
 

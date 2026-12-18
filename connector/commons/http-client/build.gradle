@@ -6,7 +6,8 @@ description = "Connector HTTP Client"
 
 configure(jarInfo) {
     archiveName = "orcheng-connector-http-client"
-    licenseType = 'apache'
+    // 上游 Apache 文件 + 自研 MPL 文件（连接器请求/结果模型与执行门面）混合
+    licenseType = 'apache,mpl'
 }
 
 
@@ -14,12 +15,14 @@ dependencies {
     implementation 'org.slf4j:slf4j-api'
     implementation 'tools.jackson.core:jackson-databind'
     implementation 'tools.jackson.core:jackson-core'
-    implementation 'com.google.http-client:google-http-client'
     implementation 'org.apache.httpcomponents.core5:httpcore5'
     implementation 'org.apache.httpcomponents.client5:httpclient5'
     implementation 'io.github.hakky54:ayza'
     implementation 'io.github.hakky54:ayza-for-pem'
     implementation 'org.apache.commons:commons-lang3'
+    implementation project(':connector:template-generator:annotations')
+    implementation 'jakarta.validation:jakarta.validation-api'
+    implementation 'org.hibernate.validator:hibernate-validator'
     implementation project(':connector:sdk:core')
     implementation 'com.github.ben-manes.caffeine:caffeine'
 

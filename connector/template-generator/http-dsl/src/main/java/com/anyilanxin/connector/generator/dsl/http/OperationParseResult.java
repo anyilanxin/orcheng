@@ -16,7 +16,7 @@
  */
 package com.anyilanxin.connector.generator.dsl.http;
 
-import com.anyilanxin.connector.http.base.model.HttpMethod;
+import com.anyilanxin.connector.http.client.model.HttpMethod;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonInclude.Include;

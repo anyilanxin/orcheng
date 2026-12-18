@@ -25,7 +25,7 @@ import com.anyilanxin.connector.generator.postman.model.PostmanCollectionV210.It
 import com.anyilanxin.connector.generator.postman.model.PostmanCollectionV210.Item.Endpoint;
 import com.anyilanxin.connector.generator.postman.model.PostmanCollectionV210.Item.Folder;
 import com.anyilanxin.connector.generator.postman.utils.PostmanBodyUtil.BodyParseResult;
-import com.anyilanxin.connector.http.base.model.HttpMethod;
+import com.anyilanxin.connector.http.client.model.HttpMethod;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;

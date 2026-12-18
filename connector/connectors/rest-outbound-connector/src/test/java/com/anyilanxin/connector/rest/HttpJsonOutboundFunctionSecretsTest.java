@@ -22,11 +22,11 @@ import static org.assertj.core.api.Assertions.fail;
 
 import tools.jackson.databind.JsonNode;
 import com.anyilanxin.connector.api.outbound.OutboundConnectorContext;
-import com.anyilanxin.connector.http.base.model.auth.Authentication;
-import com.anyilanxin.connector.http.base.model.auth.BasicAuthentication;
-import com.anyilanxin.connector.http.base.model.auth.BearerAuthentication;
-import com.anyilanxin.connector.http.base.model.auth.NoAuthentication;
-import com.anyilanxin.connector.http.base.model.auth.OAuthAuthentication;
+import com.anyilanxin.connector.http.client.model.auth.HttpAuthentication;
+import com.anyilanxin.connector.http.client.model.auth.BasicAuthentication;
+import com.anyilanxin.connector.http.client.model.auth.BearerAuthentication;
+import com.anyilanxin.connector.http.client.model.auth.NoAuthentication;
+import com.anyilanxin.connector.http.client.model.auth.OAuthAuthentication;
 import com.anyilanxin.connector.rest.model.HttpJsonRequest;
 import java.io.IOException;
 import java.util.stream.Stream;
@@ -63,7 +63,7 @@ public class HttpJsonOutboundFunctionSecretsTest extends BaseTest {
     context = getContextBuilderWithSecrets().variables(input).build();
     HttpJsonRequest httpJsonRequest = context.bindVariables(HttpJsonRequest.class);
     // Then should replace secrets
-    Authentication authentication = httpJsonRequest.getAuthentication();
+    HttpAuthentication authentication = httpJsonRequest.getAuthentication();
     if (authentication instanceof NoAuthentication) {
       // nothing check in this case
     } else if (authentication instanceof BearerAuthentication bearerAuth) {

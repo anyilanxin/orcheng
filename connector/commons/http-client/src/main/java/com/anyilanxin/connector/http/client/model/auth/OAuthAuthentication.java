@@ -16,18 +16,83 @@
  */
 package com.anyilanxin.connector.http.client.model.auth;
 
+import com.anyilanxin.connector.generator.java.annotation.FeelMode;
+import com.anyilanxin.connector.generator.java.annotation.TemplateProperty;
+import com.anyilanxin.connector.generator.java.annotation.TemplateProperty.DropdownPropertyChoice;
+import com.anyilanxin.connector.generator.java.annotation.TemplateProperty.Pattern;
+import com.anyilanxin.connector.generator.java.annotation.TemplateProperty.PropertyConstraints;
+import com.anyilanxin.connector.generator.java.annotation.TemplateProperty.PropertyType;
+import com.anyilanxin.connector.generator.java.annotation.TemplateSubType;
 import com.anyilanxin.connector.http.client.authentication.OAuthConstants;
+import jakarta.validation.constraints.NotEmpty;
 import java.util.HashMap;
 import java.util.Map;
 import org.apache.commons.lang3.StringUtils;
 
+@TemplateSubType(id = "oauth-client-credentials-flow", label = "OAuth 2.0")
 public record OAuthAuthentication(
-    String oauthTokenEndpoint,
-    String clientId,
-    String clientSecret,
-    String audience,
-    String clientAuthentication,
-    String scopes)
+    @TemplateProperty(
+            label = "OAuth 2.0 token endpoint",
+            description = "The OAuth token endpoint",
+            optional = false,
+            feel = FeelMode.optional,
+            group = "authentication",
+            constraints =
+                @PropertyConstraints(
+                    notEmpty = true,
+                    pattern =
+                        @Pattern(
+                            value = "^(=|(http://|https://|secrets|\\{\\{).*$)",
+                            message = "Must be a http(s) URL")))
+        @NotEmpty String oauthTokenEndpoint,
+    @TemplateProperty(
+            label = "Client ID",
+            description = "Your application's client ID from the OAuth client",
+            optional = false,
+            feel = FeelMode.optional,
+            group = "authentication",
+            constraints = @PropertyConstraints(notEmpty = true))
+        @NotEmpty String clientId,
+    @TemplateProperty(
+            label = "Client secret",
+            description = "Your application's client secret from the OAuth client",
+            optional = false,
+            feel = FeelMode.optional,
+            group = "authentication",
+            constraints = @PropertyConstraints(notEmpty = true))
+        @NotEmpty String clientSecret,
+    @TemplateProperty(
+            label = "Audience",
+            description = "The unique identifier of the target API you want to access",
+            optional = true,
+            feel = FeelMode.optional,
+            group = "authentication")
+        String audience,
+    @TemplateProperty(
+            label = "Client authentication",
+            type = PropertyType.Dropdown,
+            description =
+                "Send client ID and client secret as Basic Auth request in the header, or as client credentials in the request body",
+            optional = false,
+            group = "authentication",
+            constraints = @PropertyConstraints(notEmpty = true),
+            choices = {
+              @DropdownPropertyChoice(
+                  value = "credentialsBody",
+                  label = "Send client credentials in body"),
+              @DropdownPropertyChoice(
+                  value = "basicAuthHeader",
+                  label = "Send as Basic Auth header")
+            })
+        @NotEmpty String clientAuthentication,
+    @TemplateProperty(
+            label = "Scopes",
+            description =
+                "The scopes which you want to request authorization for (e.g.read:contacts)",
+            optional = true,
+            feel = FeelMode.optional,
+            group = "authentication")
+        String scopes)
     implements HttpAuthentication {
 
   public static final String TYPE = "oauth-client-credentials-flow";

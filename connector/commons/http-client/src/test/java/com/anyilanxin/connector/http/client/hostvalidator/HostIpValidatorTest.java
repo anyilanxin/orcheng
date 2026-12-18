@@ -14,13 +14,13 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.anyilanxin.connector.hostvalidator;
+package com.anyilanxin.connector.http.client.hostvalidator;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.anyilanxin.connector.hostvalidator.HostIpValidator.Classification;
+import com.anyilanxin.connector.http.client.hostvalidator.HostIpValidator.Classification;
 import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;

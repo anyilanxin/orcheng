@@ -17,6 +17,6 @@
  */
 package com.anyilanxin.connector.rest.model;
 
-import com.anyilanxin.connector.http.base.model.HttpCommonRequest;
+import com.anyilanxin.connector.http.client.model.HttpConnectorRequest;
 
-public class HttpJsonRequest extends HttpCommonRequest {}
+public class HttpJsonRequest extends HttpConnectorRequest {}

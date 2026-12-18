@@ -14,7 +14,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.anyilanxin.connector.hostvalidator;
+package com.anyilanxin.connector.http.client.hostvalidator;
 
 import jakarta.validation.ConstraintValidator;
 import jakarta.validation.ConstraintValidatorContext;
@@ -73,7 +73,7 @@ public class VerifiedHostValidator implements ConstraintValidator<VerifiedHost, 
     this(Config.defaults());
   }
 
-  public VerifiedHostValidator(Config config) {
+  public VerifiedHostValidator(final Config config) {
     this.config = Objects.requireNonNull(config, "config must not be null");
   }
 
@@ -82,13 +82,13 @@ public class VerifiedHostValidator implements ConstraintValidator<VerifiedHost, 
   }
 
   @Override
-  public boolean isValid(String host, ConstraintValidatorContext context) {
+  public boolean isValid(String host, final ConstraintValidatorContext context) {
     if (!config.enabled) {
       return true;
     }
 
     if (host != null && !host.isBlank()) {
-      VerifiedHost verifiedHost = getAnnotation(context);
+      final VerifiedHost verifiedHost = getAnnotation(context);
       if (verifiedHost.isUri()) {
         host = getHostFromUri(host);
       }
@@ -105,35 +105,38 @@ public class VerifiedHostValidator implements ConstraintValidator<VerifiedHost, 
           config.unsafeAllowPrivateRanges(),
           config.allowLoopback());
       return true;
-    } catch (HostDeniedException e) {
+    } catch (final HostDeniedException e) {
       replaceViolationMessage(context, e.getMessage());
       return false;
-    } catch (UnknownHostException e) {
+    } catch (final UnknownHostException e) {
       replaceViolationMessage(context, "Could not resolve host '" + host + "'");
       return false;
     }
   }
 
-  private static VerifiedHost getAnnotation(ConstraintValidatorContext context) {
-    ConstraintValidatorContextImpl unwrappedContext =
+  private static VerifiedHost getAnnotation(final ConstraintValidatorContext context) {
+    final ConstraintValidatorContextImpl unwrappedContext =
         (ConstraintValidatorContextImpl) context.unwrap(HibernateConstraintValidatorContext.class);
-    ConstraintDescriptorImpl unwrappedConstraintDescriptor =
+    final ConstraintDescriptorImpl unwrappedConstraintDescriptor =
         (ConstraintDescriptorImpl) unwrappedContext.getConstraintDescriptor();
     return (VerifiedHost) unwrappedConstraintDescriptor.getAnnotation();
   }
 
-  private static String getHostFromUri(String uri) {
+  private static String getHostFromUri(final String uri) {
     try {
-      var parsedUri = URI.create(uri);
+      final var parsedUri = URI.create(uri);
       if (parsedUri.getHost() != null) {
         return parsedUri.getHost();
-      } else return uri;
-    } catch (Exception ignored) {
+      } else {
+        return uri;
+      }
+    } catch (final Exception ignored) {
       return uri;
     }
   }
 
-  private static void replaceViolationMessage(ConstraintValidatorContext context, String message) {
+  private static void replaceViolationMessage(
+      final ConstraintValidatorContext context, final String message) {
     context.disableDefaultConstraintViolation();
     context.buildConstraintViolationWithTemplate(message).addConstraintViolation();
   }

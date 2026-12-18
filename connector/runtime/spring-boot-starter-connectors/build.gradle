@@ -13,7 +13,6 @@ configure(jarInfo) {
 dependencies {
     implementation project(':connector:runtime:connector-runtime-spring')
     implementation project(':connector:sdk:validation')
-    implementation project(':connector:commons:host-ip-validator')
     implementation project(':connector:sdk:core')
     implementation project(':connector:runtime:connector-runtime-core')
     implementation project(':connector:commons:connector-object-mapper')

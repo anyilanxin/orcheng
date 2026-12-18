@@ -62,8 +62,8 @@ public record ConnectorProperties(
   public record Validation(Hosts hosts) {
 
     /**
-     * Used by the {@link com.anyilanxin.connector.hostvalidator.VerifiedHostValidator} to verify
-     * hosts used by Connectors as an input configuration.
+     * Used by the {@link com.anyilanxin.connector.http.client.hostvalidator.VerifiedHostValidator}
+     * to verify hosts used by Connectors as an input configuration.
      *
      * @param enabled
      * @param allowRanges

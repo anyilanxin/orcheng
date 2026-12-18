@@ -16,7 +16,44 @@
  */
 package com.anyilanxin.connector.http.client.model.auth;
 
-public record ApiKeyAuthentication(ApiKeyLocation apiKeyLocation, String name, String value)
+import com.anyilanxin.connector.generator.java.annotation.FeelMode;
+import com.anyilanxin.connector.generator.java.annotation.TemplateProperty;
+import com.anyilanxin.connector.generator.java.annotation.TemplateProperty.DropdownPropertyChoice;
+import com.anyilanxin.connector.generator.java.annotation.TemplateProperty.PropertyConstraints;
+import com.anyilanxin.connector.generator.java.annotation.TemplateProperty.PropertyType;
+import com.anyilanxin.connector.generator.java.annotation.TemplateSubType;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+
+@TemplateSubType(id = "apiKey", label = "API key")
+public record ApiKeyAuthentication(
+    @TemplateProperty(
+            label = "Api key location",
+            type = PropertyType.Dropdown,
+            optional = false,
+            defaultValue = "headers",
+            group = "authentication",
+            description = "Choose type: Send API key in header or as query parameter.",
+            constraints = @PropertyConstraints(notEmpty = true),
+            choices = {
+              @DropdownPropertyChoice(value = "headers", label = "Headers"),
+              @DropdownPropertyChoice(value = "query", label = "Query parameters")
+            })
+        @NotNull ApiKeyLocation apiKeyLocation,
+    @TemplateProperty(
+            label = "API key name",
+            optional = false,
+            feel = FeelMode.optional,
+            group = "authentication",
+            constraints = @PropertyConstraints(notEmpty = true))
+        @NotEmpty String name,
+    @TemplateProperty(
+            label = "API key value",
+            optional = false,
+            feel = FeelMode.optional,
+            group = "authentication",
+            constraints = @PropertyConstraints(notEmpty = true))
+        @NotEmpty String value)
     implements HttpAuthentication {
 
   public static final String TYPE = "apiKey";

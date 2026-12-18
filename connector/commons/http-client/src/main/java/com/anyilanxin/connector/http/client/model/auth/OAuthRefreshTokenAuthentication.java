@@ -16,11 +16,13 @@
  */
 package com.anyilanxin.connector.http.client.model.auth;
 
+import com.anyilanxin.connector.generator.java.annotation.TemplateSubType;
 import com.anyilanxin.connector.http.client.authentication.OAuthConstants;
 import java.util.HashMap;
 import java.util.Map;
 import org.apache.commons.lang3.StringUtils;
 
+@TemplateSubType(ignore = true)
 public record OAuthRefreshTokenAuthentication(
     String oauthTokenEndpoint,
     String clientId,

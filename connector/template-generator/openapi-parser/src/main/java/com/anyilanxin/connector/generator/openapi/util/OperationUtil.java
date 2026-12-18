@@ -25,7 +25,7 @@ import com.anyilanxin.connector.generator.dsl.http.HttpOperationProperty.Target;
 import com.anyilanxin.connector.generator.dsl.http.OperationParseResult;
 import com.anyilanxin.connector.generator.openapi.OpenApiGenerationSource.Options;
 import com.anyilanxin.connector.generator.openapi.util.BodyUtil.BodyParseResult;
-import com.anyilanxin.connector.http.base.model.HttpMethod;
+import com.anyilanxin.connector.http.client.model.HttpMethod;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.Operation;
