@@ -37,6 +37,8 @@ import com.anyilanxin.orcheng.engine.query.business.instance.ProcessInstancePage
 import com.anyilanxin.orcheng.engine.query.business.instance.ProcessInstanceQueryVo;
 import com.anyilanxin.orcheng.engine.query.business.job.JobPageVo;
 import com.anyilanxin.orcheng.engine.query.business.job.JobQueryVo;
+import com.anyilanxin.orcheng.engine.query.business.template.TemplateListQueryVo;
+import com.anyilanxin.orcheng.engine.query.business.template.TemplateListVo;
 import com.anyilanxin.orcheng.engine.query.business.usertask.UserTaskPageVo;
 import com.anyilanxin.orcheng.engine.query.business.usertask.UserTaskQueryVo;
 import com.anyilanxin.orcheng.protocol.common.LanguageType;
@@ -104,6 +106,21 @@ public class WebappBusinessQueryService {
         Protocol.DEPLOYMENT_PARTITION,
         query,
         ProcessDefinitionDetailVo.class,
+        language);
+  }
+
+  /**
+   * 已部署模版分页查询（模版为全局资源：字节资源随部署分发全分区本地可得，固定路由部署分区）。
+   *
+   * @param query 查询请求
+   * @return 当页行（含模版 JSON 内容与扩展元数据）与下一页 cursor
+   */
+  public TemplateListVo templates(final TemplateListQueryVo query, final LanguageType language) {
+    return query(
+        QueryTypes.TEMPLATE_LIST,
+        Protocol.DEPLOYMENT_PARTITION,
+        query,
+        TemplateListVo.class,
         language);
   }
 

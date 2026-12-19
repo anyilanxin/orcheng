@@ -103,6 +103,8 @@ public class DeploymentCreateProcessor extends LogEventDistributeProcessor<Deplo
         deploymentRecord.resourceDefinitions();
     for (final ResourceDefinitionRecord resourceDefinition : resourceDefinitions) {
       resourceDefinition.setResourceDefinitionId(writer.nextGlobalKey());
+      // 资源定义归属本次部署（模版等资源不经流程/决策定义记录承载部署归属，ListTemplates 直接读本字段）
+      resourceDefinition.setDeploymentId(deploymentRecord.getDeploymentId());
       response.addResourceDefinition(resourceDefinition);
       switch (resourceDefinition.getResourceType()) {
         case DMN -> transformDmn(requestId, deploymentRecord, resourceDefinition);

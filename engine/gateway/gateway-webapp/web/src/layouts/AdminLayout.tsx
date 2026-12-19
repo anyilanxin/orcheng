@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next';
 import {
   ApartmentOutlined,
   ApiOutlined,
+  AppstoreOutlined,
   AuditOutlined,
   BellOutlined,
   CheckCircleFilled,
@@ -63,6 +64,7 @@ const ROUTES: { path: string; labelKey: string; subtitle: string }[] = [
   { path: '/dispatch-graph', labelKey: 'app.menu.dispatch', subtitle: 'Dispatch graph & replica landing' },
   { path: '/gateways', labelKey: 'app.menu.gateways', subtitle: 'Gateway discovery & load' },
   { path: '/definitions', labelKey: 'app.menu.definitions', subtitle: 'Process definitions & BPMN preview' },
+  { path: '/templates', labelKey: 'app.menu.templates', subtitle: 'Global template resources' },
   { path: '/instances', labelKey: 'app.menu.instances', subtitle: 'Process instances & history archive' },
   { path: '/user-tasks', labelKey: 'app.menu.userTasks', subtitle: 'Active user tasks per partition' },
   { path: '/jobs', labelKey: 'app.menu.jobs', subtitle: 'Active jobs per partition' },
@@ -78,6 +80,7 @@ const MENU_ICONS: Record<string, ReactNode> = {
   '/dispatch-graph': <NodeIndexOutlined />,
   '/gateways': <GatewayOutlined />,
   '/definitions': <ApartmentOutlined />,
+  '/templates': <AppstoreOutlined />,
   '/instances': <DeploymentUnitOutlined />,
   '/user-tasks': <AuditOutlined />,
   '/jobs': <ThunderboltOutlined />,

@@ -1434,6 +1434,35 @@ html[data-theme='dark'] .rf-links use { stroke: rgba(126, 166, 224, 0.4); }
   height: 200px;
 }
 
+/* 模版管理详情抽屉：模版描述段落 + JSON 代码块（明暗走令牌，暗色块自动翻转） */
+.biz-template-description {
+  margin: 12px 0 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-2);
+}
+
+.biz-template-json {
+  max-height: 60vh;
+  margin: 0;
+  padding: 12px 14px;
+  overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-all;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.biz-template-json__copy {
+  margin-left: 8px;
+  font-weight: 400;
+}
+
 .biz-variable-value {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 12px;

@@ -189,6 +189,7 @@
             "dispatch": "調度中心",
             "instances": "流程實例",
             "jobs": "Job 監控",
+            "templates": "模版管理",
             "monitoring": "叢集大屏",
             "openNav": "開啟導航",
             "nodes": "節點管理",
@@ -464,6 +465,25 @@
     },
     "biz": {
         "diagram": {"renderFailed": "流程圖渲染失敗"},
+        "template": {
+            "summary": "已部署模版",
+            "code": "模版編碼",
+            "description": "查看引擎中已部署的模版。模版屬於引擎全域資源，各建模器（Orcheng Modeler / anyi-platform）均從這裡載入；支援按租戶過濾並查看模版 JSON 內容。",
+            "detailTitle": "模版詳情",
+            "appliesTo": "適用元素",
+            "jsonInvalid": "模版內容不是合法的 JSON，以下為原始內容",
+            "resourceName": "資源名",
+            "title": "模版管理",
+            "version": "版本",
+            "filterKeyword": "按模版名稱 / 編碼篩選本頁",
+            "globalNote": "全域資源 · 全部用戶端共享",
+            "jsonSection": "模版 JSON",
+            "name": "模版名稱",
+            "id": "資源定義 ID",
+            "category": "分類",
+            "extendedData": "擴充中繼資料",
+            "deployment": "部署 ID"
+        },
         "instance": {
             "summary": "流程實例",
             "tabCompleted": "已完結（歸檔）",

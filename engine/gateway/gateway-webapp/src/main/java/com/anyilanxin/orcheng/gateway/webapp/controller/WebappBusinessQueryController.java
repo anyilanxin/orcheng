@@ -26,6 +26,8 @@ import com.anyilanxin.orcheng.engine.query.business.instance.ProcessInstancePage
 import com.anyilanxin.orcheng.engine.query.business.instance.ProcessInstanceQueryVo;
 import com.anyilanxin.orcheng.engine.query.business.job.JobPageVo;
 import com.anyilanxin.orcheng.engine.query.business.job.JobQueryVo;
+import com.anyilanxin.orcheng.engine.query.business.template.TemplateListQueryVo;
+import com.anyilanxin.orcheng.engine.query.business.template.TemplateListVo;
 import com.anyilanxin.orcheng.engine.query.business.usertask.UserTaskPageVo;
 import com.anyilanxin.orcheng.engine.query.business.usertask.UserTaskQueryVo;
 import com.anyilanxin.orcheng.gateway.webapp.ConditionalOnWebappEnabled;
@@ -44,8 +46,8 @@ import org.springframework.web.bind.annotation.RestController;
 import reactor.core.publisher.Mono;
 
 /**
- * 业务数据查询接口：流程定义/实例/用户任务/job 四域只读查询（cursor 分页 + 值级过滤），
- * 定义固定路由部署分区、其余显式指定分区，不聚合多分区。全部只读，写操作（改派/办理等）列二期。
+ * 业务数据查询接口：流程定义/模版/实例/用户任务/job 五域只读查询（cursor 分页 + 值级过滤），
+ * 定义与模版固定路由部署分区（模版为全局资源，任意分区可得）、其余显式指定分区，不聚合多分区。 全部只读，写操作（改派/办理等）列二期。
  *
  * @author zxuanhong
  * @since 2026.9.0
@@ -58,7 +60,7 @@ import reactor.core.publisher.Mono;
 @ConditionalOnWebappEnabled
 public class WebappBusinessQueryController {
 
-  /** 流程定义查询固定路由部署分区 */
+  /** 流程定义与模版查询固定路由部署分区 */
   private static final int DEPLOYMENT_PARTITION = Protocol.DEPLOYMENT_PARTITION;
 
   private final WebappBusinessQueryService queryService;
@@ -95,6 +97,23 @@ public class WebappBusinessQueryController {
             () ->
                 queryService.definitionDetail(
                     new ProcessDefinitionDetailQueryVo(DEPLOYMENT_PARTITION, definitionId),
+                    resolveLanguage(languageHeader)))
+        .map(WebappResult::ok);
+  }
+
+  /** 已部署模版分页（资源定义 id 倒序，cursor 续扫；模版为全局资源，行含模版 JSON 内容与扩展元数据） */
+  @GetMapping("/templates")
+  public Mono<WebappResult<TemplateListVo>> templates(
+      @RequestParam(name = "after", defaultValue = "0") final long afterResourceDefinitionId,
+      @RequestParam(name = "limit", defaultValue = "0") final int limit,
+      @RequestParam(name = "tenantId", required = false) final String tenantId,
+      @RequestHeader(name = LanguageConstant.X_ORCHENG_LANGUAGE, required = false)
+          final String languageHeader) {
+    return Mono.fromSupplier(
+            () ->
+                queryService.templates(
+                    new TemplateListQueryVo(
+                        DEPLOYMENT_PARTITION, tenantId, afterResourceDefinitionId, limit),
                     resolveLanguage(languageHeader)))
         .map(WebappResult::ok);
   }

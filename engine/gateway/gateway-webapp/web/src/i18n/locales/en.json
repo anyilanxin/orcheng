@@ -189,6 +189,7 @@
             "dispatch": "Dispatch Center",
             "instances": "Instances",
             "jobs": "Jobs",
+            "templates": "Templates",
             "monitoring": "Metrics Wall",
             "openNav": "Open navigation",
             "nodes": "Node Management",
@@ -464,6 +465,25 @@
     },
     "biz": {
         "diagram": {"renderFailed": "Failed to render BPMN diagram"},
+        "template": {
+            "summary": "Deployed templates",
+            "code": "Template Code",
+            "description": "Browse templates deployed to the engine. Templates are global engine resources loaded by every modeler (Orcheng Modeler / anyi-platform); filter by tenant and inspect the template JSON.",
+            "detailTitle": "Template Detail",
+            "appliesTo": "Applies To",
+            "jsonInvalid": "Template content is not valid JSON; raw content shown below",
+            "resourceName": "Resource Name",
+            "title": "Template Management",
+            "version": "Version",
+            "filterKeyword": "Filter this page by template name / code",
+            "globalNote": "Global resource · shared by all clients",
+            "jsonSection": "Template JSON",
+            "name": "Template Name",
+            "id": "Resource Definition ID",
+            "category": "Category",
+            "extendedData": "Extended Data",
+            "deployment": "Deployment ID"
+        },
         "instance": {
             "summary": "Process instances",
             "tabCompleted": "Completed (Archive)",

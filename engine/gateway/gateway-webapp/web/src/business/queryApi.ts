@@ -54,6 +54,30 @@ export interface DefinitionDetail {
   resourceXml: string;
 }
 
+/** 已部署模版分页查询请求（模版为引擎全局资源，不指定分区；字段名与引擎查询处理器请求体一致） */
+export interface TemplateQuery {
+  afterResourceDefinitionId: number;
+  limit: number;
+  tenantId?: string;
+}
+
+export interface TemplateRow {
+  resourceDefinitionId: number;
+  deploymentId: number;
+  resourceName: string;
+  /** 引擎资源版本字段（当前引擎不为模版资源分配，恒 -1；界面展示以模版 JSON 自身 version 为准） */
+  version: number;
+  tenantId: string | null;
+  /** 模版 JSON 内容（UTF-8 文本） */
+  content: string;
+  extendedData: Record<string, string>;
+}
+
+export interface TemplatePage {
+  rows: TemplateRow[];
+  nextCursor: number | null;
+}
+
 /** 流程实例分页查询请求 */
 export interface InstanceQuery {
   partitionId: number;
@@ -207,6 +231,11 @@ export function queryDefinitions(query: Omit<DefinitionQuery, 'partitionId'>): P
 /** 流程定义详情（含 BPMN XML） */
 export function queryDefinitionDetail(definitionId: number): Promise<DefinitionDetail> {
   return api<DefinitionDetail>(`/business/definitions/${definitionId}`);
+}
+
+/** 已部署模版分页（资源定义 id 降序 cursor 续扫；行含模版 JSON 内容，供详情抽屉直接展示） */
+export function queryTemplates(query: TemplateQuery): Promise<TemplatePage> {
+  return api<TemplatePage>(`/business/templates?after=${query.afterResourceDefinitionId}&limit=${query.limit}&${filterString({ tenantId: query.tenantId })}`);
 }
 
 /** 流程实例分页（显式分区） */
