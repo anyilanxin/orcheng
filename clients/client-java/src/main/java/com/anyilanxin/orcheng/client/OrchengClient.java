@@ -14,6 +14,7 @@ package com.anyilanxin.orcheng.client;
 
 import com.anyilanxin.orcheng.client.command.deployment.DeleteResourceCommand;
 import com.anyilanxin.orcheng.client.command.deployment.DeployResourceCommand;
+import com.anyilanxin.orcheng.client.command.deployment.ListTemplatesCommand;
 import com.anyilanxin.orcheng.client.command.expression.EvaluateExpressionCommand;
 import com.anyilanxin.orcheng.client.command.incident.resolve.IncidentResolveCommand;
 import com.anyilanxin.orcheng.client.command.job.ActivatedJob;
@@ -296,6 +297,21 @@ public interface OrchengClient extends AutoCloseable, JobClient, GatewayServiceD
    * @return the builder for the request
    */
   ListSecretsCommand newListSecretsCommand();
+
+  /**
+   * Lists deployed template resources (.template suffix, e.g. BPMN connector templates), latest
+   * deployment first.
+   *
+   * <pre>
+   * ListTemplatesResponse page = orchengClient
+   *  .newListTemplatesCommand()
+   *  .send()
+   *  .join();
+   * </pre>
+   *
+   * @return the builder for the request
+   */
+  ListTemplatesCommand newListTemplatesCommand();
 
   /**
    * Request the current cluster topology. Can be used to inspect which brokers are available at

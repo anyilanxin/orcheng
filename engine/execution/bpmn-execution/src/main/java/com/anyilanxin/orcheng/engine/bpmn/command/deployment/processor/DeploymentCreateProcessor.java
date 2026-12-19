@@ -107,6 +107,9 @@ public class DeploymentCreateProcessor extends LogEventDistributeProcessor<Deplo
       switch (resourceDefinition.getResourceType()) {
         case DMN -> transformDmn(requestId, deploymentRecord, resourceDefinition);
         case BPMN -> transformBpmn(requestId, deploymentRecord, resourceDefinition);
+        case TEMPLATE -> {
+          // 连接器模版等 JSON 模版资源：随统一资源部署落字节资源库并全分区分发，无需流程/决策模型转换
+        }
         default -> {
           writer.adErrorResponse(requestId, -1, "不支持的文件类型");
           throw new EngineRollbackException("不支持的文件类型");

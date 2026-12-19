@@ -19,6 +19,8 @@ package com.anyilanxin.orcheng.store.business.modules.deployment.bytearray;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.DeploymentRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.ResourceDefinitionRecord;
 import com.anyilanxin.orcheng.store.business.ShardDataSplit;
+import java.util.List;
+import java.util.Map;
 
 /**
  * 字节资源域只读仓储接口。
@@ -30,4 +32,25 @@ public interface ImmutableByteArrayResourceRepository extends ShardDataSplit {
   ResourceDefinitionRecord get(long key);
 
   void get(long key, DeploymentRecord record);
+
+  /**
+   * 分页列出已部署的模版资源（.template），按资源定义 id 倒序（最新部署在前）。
+   *
+   * @param tenantId 可选租户过滤，空表示不过滤
+   * @param afterResourceDefinitionId 上一页末行资源定义 id，0 表示首页
+   * @param limit 页大小（调用方已归一）
+   * @return 当页行与下一页游标（无下一页时 nextCursor 为 null）
+   */
+  TemplateListPage listTemplates(String tenantId, long afterResourceDefinitionId, int limit);
+
+  record TemplateListPage(List<TemplateRow> rows, Long nextCursor) {}
+
+  record TemplateRow(
+      long resourceDefinitionId,
+      long deploymentId,
+      String resourceName,
+      int version,
+      String tenantId,
+      String content,
+      Map<String, String> extendedData) {}
 }

@@ -28,6 +28,7 @@ final class RdbmsRecordMatcher implements RecordMatcher {
   private static final Map<ValueType, Boolean> HANDLED =
       Map.ofEntries(
           Map.entry(ValueType.PROCESS_DEFINITION, true),
+          Map.entry(ValueType.RESOURCE_DEFINITION, true),
           Map.entry(ValueType.PROCESS_INSTANCE, true),
           Map.entry(ValueType.ACTIVITY, true),
           Map.entry(ValueType.VARIABLE, true),

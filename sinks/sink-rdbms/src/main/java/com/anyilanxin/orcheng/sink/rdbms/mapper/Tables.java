@@ -262,6 +262,22 @@ public final class Tables {
               "shard_id"),
           List.of("signal_subscription_id"));
 
+  /** 连接器模版等资源部署（.template 后缀统一资源）：只增不改，删除事件保留历史。 */
+  public static final TableSpec TEMPLATE =
+      new TableSpec(
+          "template",
+          List.of(
+              "resource_definition_id",
+              "deployment_id",
+              "resource_name",
+              "version",
+              "tenant_id",
+              "checksum",
+              "template_content",
+              "extended_data",
+              "shard_id"),
+          List.of("resource_definition_id"));
+
   private Tables() {}
 
   /**
@@ -270,6 +286,7 @@ public final class Tables {
   public static List<TableSpec> all() {
     return List.of(
         PROCESS_DEFINITION,
+        TEMPLATE,
         PROCESS_INSTANCE,
         ACTIVITY_INSTANCE,
         VARIABLE,

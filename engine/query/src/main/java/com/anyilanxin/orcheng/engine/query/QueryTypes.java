@@ -54,5 +54,8 @@ public final class QueryTypes {
   /** 密钥列表（任意分区可执行——同取值；租户内名字字典序 cursor 续扫，只回名字与元数据） */
   public static final String SECRET_LIST = "secret-list";
 
+  /** 已部署模版列表（任意分区可执行——字节资源随部署分发全分区可得；资源定义 id 倒序游标续扫） */
+  public static final String TEMPLATE_LIST = "template-list";
+
   private QueryTypes() {}
 }

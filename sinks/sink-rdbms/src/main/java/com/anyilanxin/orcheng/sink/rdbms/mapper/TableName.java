@@ -29,6 +29,7 @@ import java.util.function.BiConsumer;
 public enum TableName {
   // 业务表
   PROCESS_DEFINITION("table.process_definition", "process_definition"),
+  TEMPLATE("table.template", "template"),
   PROCESS_INSTANCE("table.process_instance", "process_instance"),
   ACTIVITY_INSTANCE("table.activity_instance", "activity_instance"),
   VARIABLE("table.variable", "variable"),
@@ -43,6 +44,7 @@ public enum TableName {
   POSITION("table.position", "position"),
   // changelog 索引（逻辑名须与 changesets 保持同步）
   IDX_PD_KEY("table.idx_pd_key", "idx_pd_key"),
+  IDX_TEMPLATE_NAME("table.idx_template_name", "idx_template_name"),
   IDX_PI_ROOT("table.idx_pi_root", "idx_pi_root"),
   IDX_PI_PARENT("table.idx_pi_parent", "idx_pi_parent"),
   IDX_PI_DEFINITION("table.idx_pi_definition", "idx_pi_definition"),

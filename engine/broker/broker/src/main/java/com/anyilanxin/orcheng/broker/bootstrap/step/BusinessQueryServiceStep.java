@@ -32,6 +32,7 @@ import com.anyilanxin.orcheng.engine.query.business.instance.ProcessInstancePage
 import com.anyilanxin.orcheng.engine.query.business.job.JobPageProcessor;
 import com.anyilanxin.orcheng.engine.query.business.secret.SecretGetProcessor;
 import com.anyilanxin.orcheng.engine.query.business.secret.SecretListProcessor;
+import com.anyilanxin.orcheng.engine.query.business.template.TemplateListProcessor;
 import com.anyilanxin.orcheng.engine.query.business.usertask.UserTaskPageProcessor;
 import java.util.List;
 import org.slf4j.Logger;
@@ -78,7 +79,8 @@ public final class BusinessQueryServiceStep extends AbstractBrokerStartupStep {
                             new JobPageProcessor(),
                             new ActivityInstancePageProcessor(),
                             new SecretGetProcessor(),
-                            new SecretListProcessor()),
+                            new SecretListProcessor(),
+                            new TemplateListProcessor()),
                         new BusinessPartitionQueryExecutor(
                             brokerStartupContext.getClusterBusinessService()));
                 queryService.register(brokerStartupContext.getAtomixCluster());

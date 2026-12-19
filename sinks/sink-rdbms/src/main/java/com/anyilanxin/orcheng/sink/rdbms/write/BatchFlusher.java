@@ -22,6 +22,7 @@ import com.anyilanxin.orcheng.sink.rdbms.model.MessageSubscriptionDbModel;
 import com.anyilanxin.orcheng.sink.rdbms.model.ProcessDefinitionDbModel;
 import com.anyilanxin.orcheng.sink.rdbms.model.ProcessInstanceDbModel;
 import com.anyilanxin.orcheng.sink.rdbms.model.SignalSubscriptionDbModel;
+import com.anyilanxin.orcheng.sink.rdbms.model.TemplateDbModel;
 import com.anyilanxin.orcheng.sink.rdbms.model.TimerDbModel;
 import com.anyilanxin.orcheng.sink.rdbms.model.UserTaskCandidateDbModel;
 import com.anyilanxin.orcheng.sink.rdbms.model.UserTaskDbModel;
@@ -85,6 +86,7 @@ public final class BatchFlusher {
     inserts.put(
         Tables.SIGNAL_SUBSCRIPTION,
         (m, v) -> m.signalSubscription().insert((SignalSubscriptionDbModel) v));
+    inserts.put(Tables.TEMPLATE, (m, v) -> m.template().insert((TemplateDbModel) v));
 
     updates.put(
         Tables.PROCESS_INSTANCE, (m, v) -> m.processInstance().update((ProcessInstanceDbModel) v));

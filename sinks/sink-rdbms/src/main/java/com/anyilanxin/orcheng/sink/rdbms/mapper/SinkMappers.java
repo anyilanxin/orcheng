@@ -23,6 +23,7 @@ import org.apache.ibatis.session.SqlSession;
  */
 public record SinkMappers(
     ProcessDefinitionMapper processDefinition,
+    TemplateMapper template,
     ProcessInstanceMapper processInstance,
     ActivityInstanceMapper activityInstance,
     VariableMapper variable,
@@ -41,6 +42,7 @@ public record SinkMappers(
   public static List<Class<?>> mapperInterfaces() {
     return List.of(
         ProcessDefinitionMapper.class,
+        TemplateMapper.class,
         ProcessInstanceMapper.class,
         ActivityInstanceMapper.class,
         VariableMapper.class,
@@ -65,6 +67,7 @@ public record SinkMappers(
   public static SinkMappers from(final SqlSession session) {
     return new SinkMappers(
         session.getMapper(ProcessDefinitionMapper.class),
+        session.getMapper(TemplateMapper.class),
         session.getMapper(ProcessInstanceMapper.class),
         session.getMapper(ActivityInstanceMapper.class),
         session.getMapper(VariableMapper.class),

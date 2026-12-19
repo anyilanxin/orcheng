@@ -18,6 +18,7 @@ package com.anyilanxin.orcheng.store.business.modules.deployment.bytearray;
 
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.DeploymentRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.ResourceDefinitionRecord;
+import com.anyilanxin.orcheng.protocol.business.record.command.deployment.ResourceType;
 import com.anyilanxin.orcheng.store.business.BusinessRepositoryColumnFamilies;
 import com.anyilanxin.orcheng.store.business.DataSplitRegister;
 import com.anyilanxin.orcheng.store.business.core.ColumnFamily;
@@ -27,6 +28,11 @@ import com.anyilanxin.orcheng.store.business.core.types.LongType;
 import com.anyilanxin.orcheng.store.business.modules.deployment.bytearray.record.ResourceDefinitionEntity;
 import com.anyilanxin.orcheng.store.business.modules.deployment.deployment.DeploymentAndDefinitionRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.deployment.record.DeploymentAndDefinitionType;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * 字节资源域仓储实现：部署资源内容的读写。
@@ -100,6 +106,69 @@ public final class ByteArrayResourceRepository implements MutableByteArrayResour
     if (deploymentAndDefinitionFamily.get(resourceDefinitionIdDbKey) != null) {
       entityDbValue.unwrap(record.resourceDefinitions().add());
     }
+  }
+
+  @Override
+  public TemplateListPage listTemplates(
+      final String tenantId, final long afterResourceDefinitionId, final int limit) {
+    final List<TemplateRow> rows = new ArrayList<>(limit + 1);
+    // 收满页后再命中一条即停（证明还有下一页）
+    final var collect = new ArrayList<TemplateRow>(limit + 1);
+    if (afterResourceDefinitionId > 0) {
+      final LongType startKey = new LongType();
+      startKey.wrapLong(afterResourceDefinitionId);
+      deploymentAndDefinitionFamily.whileTrueReverse(
+          startKey,
+          (key, entity) ->
+              collectTemplate(
+                  key.getValue(), entity, tenantId, afterResourceDefinitionId, limit, collect));
+    } else {
+      deploymentAndDefinitionFamily.whileTrueReverse(
+          (key, entity) ->
+              collectTemplate(key.getValue(), entity, tenantId, 0L, limit, collect));
+    }
+    rows.addAll(collect);
+    return rows.size() <= limit
+        ? new TemplateListPage(List.copyOf(rows), null)
+        : new TemplateListPage(
+            List.copyOf(rows.subList(0, limit)), rows.get(limit - 1).resourceDefinitionId());
+  }
+
+  private boolean collectTemplate(
+      final long id,
+      final ResourceDefinitionEntity entity,
+      final String tenantId,
+      final long afterResourceDefinitionId,
+      final int limit,
+      final List<TemplateRow> out) {
+    // 行投影在回调内完成（entity 是复用缓冲，跨迭代步覆写）
+    if (id == afterResourceDefinitionId) {
+      return true;
+    }
+    if (entity.getResourceType() != ResourceType.TEMPLATE) {
+      return true;
+    }
+    final String rowTenant = entity.getTenantId();
+    if (tenantId != null && !tenantId.isEmpty() && !tenantId.equals(rowTenant)) {
+      return true;
+    }
+    final Map<String, String> extendedData =
+        entity.getExtendedData().entrySet().stream()
+            .collect(
+                Collectors.toMap(
+                    Map.Entry::getKey,
+                    entry -> String.valueOf(entry.getValue()),
+                    (left, right) -> left));
+    out.add(
+        new TemplateRow(
+            id,
+            entity.getDeploymentId(),
+            entity.getResourceDefinitionName(),
+            entity.getDefinitionVersion(),
+            rowTenant,
+            new String(entity.getResource(), StandardCharsets.UTF_8),
+            extendedData));
+    return out.size() <= limit;
   }
 
   @Override

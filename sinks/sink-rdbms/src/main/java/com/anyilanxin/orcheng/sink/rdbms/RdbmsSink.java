@@ -27,6 +27,7 @@ import com.anyilanxin.orcheng.sink.rdbms.handler.ProcessDefinitionRecordHandler;
 import com.anyilanxin.orcheng.sink.rdbms.handler.ProcessInstanceRecordHandler;
 import com.anyilanxin.orcheng.sink.rdbms.handler.RecordModelHandler;
 import com.anyilanxin.orcheng.sink.rdbms.handler.SignalSubscriptionRecordHandler;
+import com.anyilanxin.orcheng.sink.rdbms.handler.TemplateRecordHandler;
 import com.anyilanxin.orcheng.sink.rdbms.handler.TimerRecordHandler;
 import com.anyilanxin.orcheng.sink.rdbms.handler.UserTaskRecordHandler;
 import com.anyilanxin.orcheng.sink.rdbms.handler.VariableRecordHandler;
@@ -338,6 +339,7 @@ public final class RdbmsSink implements RecordSink {
   private static Map<ValueType, RecordModelHandler> defaultRoutes() {
     final Map<ValueType, RecordModelHandler> routes = new EnumMap<>(ValueType.class);
     routes.put(ValueType.PROCESS_DEFINITION, new ProcessDefinitionRecordHandler());
+    routes.put(ValueType.RESOURCE_DEFINITION, new TemplateRecordHandler());
     routes.put(ValueType.PROCESS_INSTANCE, new ProcessInstanceRecordHandler());
     routes.put(ValueType.ACTIVITY, new ActivityInstanceRecordHandler());
     routes.put(ValueType.VARIABLE, new VariableRecordHandler());

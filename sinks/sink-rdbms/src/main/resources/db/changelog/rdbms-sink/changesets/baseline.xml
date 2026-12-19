@@ -406,6 +406,30 @@
     </createIndex>
   </changeSet>
 
+  <changeSet id="create-template" author="anyilanxin">
+    <createTable tableName="${table.template}" remarks="连接器模版资源(.template 统一资源部署)">
+      <column name="resource_definition_id" type="BIGINT">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="deployment_id" type="BIGINT"/>
+      <column name="resource_name" type="VARCHAR(255)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="version" type="INT">
+        <constraints nullable="false"/>
+      </column>
+      <column name="tenant_id" type="VARCHAR(255)"/>
+      <column name="checksum" type="VARCHAR(128)"/>
+      <column name="template_content" type="${large.type}"/>
+      <column name="extended_data" type="${text.type}"/>
+      <column name="shard_id" type="INT"/>
+    </createTable>
+    <createIndex tableName="${table.template}" indexName="${table.idx_template_name}">
+      <column name="resource_name"/>
+      <column name="version"/>
+    </createIndex>
+  </changeSet>
+
   <!-- sink 自身的导出位置：与数据同事务提交，是业务端权威续传锚点（引擎侧位置只作压缩门槛与投递游标） -->
   <changeSet id="create-position" author="anyilanxin">
     <createTable tableName="${table.position}" remarks="sink 导出位置（业务端权威续传锚点）">

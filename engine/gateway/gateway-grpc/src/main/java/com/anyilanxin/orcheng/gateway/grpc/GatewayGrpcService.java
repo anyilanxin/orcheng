@@ -140,7 +140,8 @@ public class GatewayGrpcService extends Actor {
         new DefaultBusinessCommandClient(
             new LanguageAwareBrokerClient(brokerClient, LanguageContext::current));
     return List.of(
-        new GrpcDeploymentServiceImpl(commands.deployment(), errorHandle),
+        new GrpcDeploymentServiceImpl(
+            commands.deployment(), errorHandle, atomixCluster, topologyManager),
         new GrpcIncidentServiceImpl(commands.incident(), errorHandle),
         new GrpcMessageServiceImpl(commands.message(), errorHandle),
         new GrpcSignalServiceImpl(commands.signal(), errorHandle),

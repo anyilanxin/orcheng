@@ -16,17 +16,30 @@
  */
 package com.anyilanxin.orcheng.gateway.grpc.service.impl;
 
+import static com.anyilanxin.orcheng.protocol.common.ClusterCommonConstant.BUSINESS_RAFT_GROUP;
+
 import com.anyilanxin.orcheng.broker.client.business.client.DeploymentClient;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.deployment.request.DeploymentCreateRequest;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.deployment.request.DeploymentDeleteRequest;
+import com.anyilanxin.orcheng.cluster.cluster.AtomixCluster;
+import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
+import com.anyilanxin.orcheng.cluster.config.topology.cluster.ClusterTopologyService;
+import com.anyilanxin.orcheng.engine.query.EngineQueryClient;
+import com.anyilanxin.orcheng.engine.query.QueryTypes;
+import com.anyilanxin.orcheng.engine.query.business.template.TemplateListQueryVo;
+import com.anyilanxin.orcheng.engine.query.business.template.TemplateListVo;
 import com.anyilanxin.orcheng.gateway.grpc.GrpcErrorHandle;
+import com.anyilanxin.orcheng.gateway.grpc.LanguageContext;
 import com.anyilanxin.orcheng.gateway.grpc.service.DeploymentServiceGrpc;
 import com.anyilanxin.orcheng.gateway.grpc.service.DeploymentServiceOuterClass;
 import com.anyilanxin.orcheng.gateway.grpc.service.GrpcService;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.deployment.create.DeploymentCreateResponseRecord;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.deployment.create.DeploymentProcessDefinitionResponseRecordValue;
+import com.anyilanxin.orcheng.protocol.common.LanguageType;
 import com.anyilanxin.orcheng.protocol.gateway.GatewayLoggers;
 import io.grpc.stub.StreamObserver;
+import java.util.ArrayList;
+import java.util.List;
 import org.slf4j.Logger;
 
 /**
@@ -40,10 +53,18 @@ public class GrpcDeploymentServiceImpl extends DeploymentServiceGrpc.DeploymentS
   private static final Logger LOG = GatewayLoggers.GATEWAY_LOGGER_GRPC;
   private final DeploymentClient commands;
   private final GrpcErrorHandle handle;
+  private final AtomixCluster atomixCluster;
+  private final ClusterTopologyService topologyManager;
 
-  public GrpcDeploymentServiceImpl(final DeploymentClient commands, final GrpcErrorHandle handle) {
+  public GrpcDeploymentServiceImpl(
+      final DeploymentClient commands,
+      final GrpcErrorHandle handle,
+      final AtomixCluster atomixCluster,
+      final ClusterTopologyService topologyManager) {
     this.commands = commands;
     this.handle = handle;
+    this.atomixCluster = atomixCluster;
+    this.topologyManager = topologyManager;
   }
 
   @Override
@@ -136,5 +157,62 @@ public class GrpcDeploymentServiceImpl extends DeploymentServiceGrpc.DeploymentS
                 }
               }
             });
+  }
+
+  @Override
+  public void listTemplates(
+      final DeploymentServiceOuterClass.ListTemplatesRequest request,
+      final StreamObserver<DeploymentServiceOuterClass.ListTemplatesResponse> responseObserver) {
+    try {
+      final EngineQueryClient client = queryClient();
+      final int partitionId = client.randomPartition();
+      final TemplateListVo page =
+          client.query(
+              QueryTypes.TEMPLATE_LIST,
+              partitionId,
+              new TemplateListQueryVo(
+                  partitionId,
+                  request.getTenantId().isEmpty() ? null : request.getTenantId(),
+                  request.getAfterResourceDefinitionId(),
+                  request.getLimit()),
+              TemplateListVo.class);
+      final var builder = DeploymentServiceOuterClass.ListTemplatesResponse.newBuilder();
+      for (final TemplateListVo.Row row : page.rows()) {
+        builder.addTemplates(
+            DeploymentServiceOuterClass.DeployedTemplate.newBuilder()
+                .setResourceDefinitionId(row.resourceDefinitionId())
+                .setDeploymentId(row.deploymentId())
+                .setResourceName(row.resourceName())
+                .setVersion(row.version())
+                .setTenantId(row.tenantId() == null ? "" : row.tenantId())
+                .setContent(row.content())
+                .putAllExtendedData(row.extendedData())
+                .build());
+      }
+      if (page.nextCursor() != null) {
+        builder.setNextCursor(page.nextCursor());
+      }
+      responseObserver.onNext(builder.build());
+      responseObserver.onCompleted();
+    } catch (final Exception e) {
+      responseObserver.onError(handle.error(responseObserver, e));
+    }
+  }
+
+  /** 按当前调用构造查询客户端：活分区快照 + 当前请求语言（与密钥查询同构，随机路由分摊读负载）。 */
+  private EngineQueryClient queryClient() {
+    final var ids = topologyManager.getActivityPartitionIds();
+    final List<Integer> partitions = new ArrayList<>(ids.size());
+    if (ids.isEmpty()) {
+      throw new IllegalStateException("集群暂无活分区，无法路由模版查询");
+    }
+    ids.forEachInt(partitions::add);
+    final LanguageType language = LanguageContext.current();
+    return new EngineQueryClient(
+        atomixCluster,
+        partitionId ->
+            topologyManager.getPartitionLeader(PartitionId.from(BUSINESS_RAFT_GROUP, partitionId)),
+        partitions,
+        language == LanguageType.UNSET ? null : language.tag());
   }
 }

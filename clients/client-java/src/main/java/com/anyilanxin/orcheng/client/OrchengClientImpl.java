@@ -19,6 +19,8 @@ import com.anyilanxin.orcheng.client.command.deployment.DeleteResourceCommand;
 import com.anyilanxin.orcheng.client.command.deployment.DeleteResourceCommandImpl;
 import com.anyilanxin.orcheng.client.command.deployment.DeployResourceCommand;
 import com.anyilanxin.orcheng.client.command.deployment.DeployResourceCommandImpl;
+import com.anyilanxin.orcheng.client.command.deployment.ListTemplatesCommand;
+import com.anyilanxin.orcheng.client.command.deployment.ListTemplatesCommandImpl;
 import com.anyilanxin.orcheng.client.command.expression.EvaluateExpressionCommand;
 import com.anyilanxin.orcheng.client.command.expression.EvaluateExpressionCommandImpl;
 import com.anyilanxin.orcheng.client.command.gatewaydiscribe.GatewayAddressQueryCommand;
@@ -484,6 +486,11 @@ public class OrchengClientImpl implements OrchengClient {
   @Override
   public ListSecretsCommand newListSecretsCommand() {
     return new ListSecretsCommandImpl(secretService, retryPredicate, configuration);
+  }
+
+  @Override
+  public ListTemplatesCommand newListTemplatesCommand() {
+    return new ListTemplatesCommandImpl(deploymentService, retryPredicate, configuration);
   }
 
   @Override

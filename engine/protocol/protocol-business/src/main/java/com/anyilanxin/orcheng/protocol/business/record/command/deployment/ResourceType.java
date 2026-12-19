@@ -20,7 +20,8 @@ public enum ResourceType {
   NULL_VAL(-1),
   BPMN(0),
   DMN(1),
-  FORM(2);
+  FORM(2),
+  TEMPLATE(3);
 
   private final short value;
 
