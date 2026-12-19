@@ -66,7 +66,6 @@ public final class TemplateRecordHandler implements RecordModelHandler {
             : new String(value.getResource(), StandardCharsets.UTF_8));
     model.setExtendedData(JsonValues.toJson(value.getExtendedData()));
     model.setShardId(record.getShardId());
-    buffer.offer(
-        RowChange.insert(TEMPLATE, List.of(value.getResourceDefinitionId()), model));
+    buffer.offer(RowChange.insert(TEMPLATE, List.of(value.getResourceDefinitionId()), model));
   }
 }

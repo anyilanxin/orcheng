@@ -25,7 +25,8 @@ public class ListTemplatesResponse {
 
   public ListTemplatesResponse(final DeploymentServiceOuterClass.ListTemplatesResponse response) {
     final List<DeployedTemplate> rows = new ArrayList<>();
-    for (final DeploymentServiceOuterClass.DeployedTemplate template : response.getTemplatesList()) {
+    for (final DeploymentServiceOuterClass.DeployedTemplate template :
+        response.getTemplatesList()) {
       rows.add(
           new DeployedTemplate(
               template.getResourceDefinitionId(),

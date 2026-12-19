@@ -124,8 +124,7 @@ public final class ByteArrayResourceRepository implements MutableByteArrayResour
                   key.getValue(), entity, tenantId, afterResourceDefinitionId, limit, collect));
     } else {
       deploymentAndDefinitionFamily.whileTrueReverse(
-          (key, entity) ->
-              collectTemplate(key.getValue(), entity, tenantId, 0L, limit, collect));
+          (key, entity) -> collectTemplate(key.getValue(), entity, tenantId, 0L, limit, collect));
     }
     rows.addAll(collect);
     return rows.size() <= limit
