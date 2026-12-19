@@ -40,7 +40,7 @@ public class DefaultDnsResolver implements DnsResolver {
           Stream.of(InetAddress.getAllByName(host))
               .map(InetAddress::getHostAddress)
               .toArray(String[]::new);
-      LOGGER.debug("Resolved host addresses: {}", resolvedAddresses);
+      LOGGER.debug("Resolved host addresses: {}", (Object) resolvedAddresses);
       return resolvedAddresses;
     } catch (UnknownHostException e) {
       LOGGER.error("No addresses found for service: {}.", host);
