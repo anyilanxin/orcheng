@@ -119,4 +119,40 @@ service DeploymentService {
   rpc DeleteResource (DeleteResourceRequest) returns (DeleteResourceResponse) {
 
   }
+
+  /*
+    Lists deployed template resources (.template suffix, e.g. BPMN connector element templates).
+    Ordered by resource definition id descending (latest deployment first); every partition holds
+    a replica of deployed resources so any live partition can serve this read.
+  */
+  rpc ListTemplates (ListTemplatesRequest) returns (ListTemplatesResponse) {
+
+  }
+}
+
+message ListTemplatesRequest {
+  // optional tenant filter; empty lists templates across tenants
+  string tenantId = 1;
+  // page cursor: the resourceDefinitionId of the last row of the previous page; 0 for the first page
+  int64 afterResourceDefinitionId = 2;
+  // page size (0 uses engine default, max 200)
+  int32 limit = 3;
+}
+
+message DeployedTemplate {
+  int64 resourceDefinitionId = 1;
+  int64 deploymentId = 2;
+  string resourceName = 3;
+  int32 version = 4;
+  string tenantId = 5;
+  // UTF-8 template JSON content
+  string content = 6;
+  // business extended data attached at deployment time
+  map<string, string> extendedData = 7;
+}
+
+message ListTemplatesResponse {
+  repeated DeployedTemplate templates = 1;
+  // cursor for the next page; 0 when all templates are listed
+  int64 nextCursor = 2;
 }
