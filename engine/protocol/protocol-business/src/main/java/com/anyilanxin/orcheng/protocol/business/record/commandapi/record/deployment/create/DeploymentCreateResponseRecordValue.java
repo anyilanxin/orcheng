@@ -51,4 +51,7 @@ public interface DeploymentCreateResponseRecordValue
 
   /** 决策定义 */
   List<DeploymentDecisionDefinitionResponseRecordValue> getDecisionDefinitions();
+
+  /** 模板定义 */
+  List<DeploymentTemplateDefinitionResponseRecordValue> getTemplateDefinitions();
 }

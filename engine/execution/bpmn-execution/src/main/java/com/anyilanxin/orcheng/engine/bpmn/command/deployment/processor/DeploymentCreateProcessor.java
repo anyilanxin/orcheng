@@ -46,10 +46,14 @@ import com.anyilanxin.orcheng.store.business.ImmutableBusinessRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.ImmutableBpmnResourceRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.record.ProcessDefinitionRuntime;
 import com.anyilanxin.orcheng.store.business.modules.deployment.dmnresource.ImmutableDmnResourceRepository;
+import com.anyilanxin.orcheng.store.business.modules.deployment.templatedefinition.ImmutableTemplateDefinitionRepository;
 import com.anyilanxin.orcheng.structpack.value.ValueArray;
 import java.util.List;
 import org.agrona.DirectBuffer;
 import org.slf4j.Logger;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 部署创建命令处理器：解析流程定义并分发至各分区。
@@ -59,6 +63,7 @@ import org.slf4j.Logger;
  */
 public class DeploymentCreateProcessor extends LogEventDistributeProcessor<DeploymentRecord> {
   private static final Logger LOG = Loggers.BPMN_LOGGER;
+  private static final ObjectMapper TEMPLATE_MAPPER = new ObjectMapper();
   final LogEventWriter writer;
   private final BpmnTransformer bpmnTransformer;
   private final BpmnValidator bpmnValidator;
@@ -69,6 +74,7 @@ public class DeploymentCreateProcessor extends LogEventDistributeProcessor<Deplo
   private final DmnTransformer dmnTransformer;
   private final DmnValidator dmnValidator;
   private final ImmutableDmnResourceRepository dmnResource;
+  private final ImmutableTemplateDefinitionRepository templateDefinitionRepository;
   private final DistributeParallelBehavior distributeParallelBehavior;
 
   public DeploymentCreateProcessor(final LogEventWriter writer) {
@@ -82,6 +88,7 @@ public class DeploymentCreateProcessor extends LogEventDistributeProcessor<Deplo
     final ImmutableBusinessRepository repository = writer.getRepository();
     bpmnResource = repository.bpmnResourceRepository();
     dmnResource = repository.dmnResourceRepository();
+    templateDefinitionRepository = repository.templateDefinitionRepository();
     final Behavior behavior = writer.behavior();
     processDefinitionBehavior = behavior.processDefinitionBehavior();
     catchEventBehavior = behavior.catchEvent();
@@ -109,9 +116,7 @@ public class DeploymentCreateProcessor extends LogEventDistributeProcessor<Deplo
       switch (resourceDefinition.getResourceType()) {
         case DMN -> transformDmn(requestId, deploymentRecord, resourceDefinition);
         case BPMN -> transformBpmn(requestId, deploymentRecord, resourceDefinition);
-        case TEMPLATE -> {
-          // 连接器模版等 JSON 模版资源：随统一资源部署落字节资源库并全分区分发，无需流程/决策模型转换
-        }
+        case TEMPLATE -> transformTemplate(requestId, deploymentRecord, resourceDefinition);
         default -> {
           writer.adErrorResponse(requestId, -1, "不支持的文件类型");
           throw new EngineRollbackException("不支持的文件类型");
@@ -200,6 +205,29 @@ public class DeploymentCreateProcessor extends LogEventDistributeProcessor<Deplo
     processDmnDecision(distribute, requestId, deploymentRecord.decisionDefinitions());
     processDmnDecisionRequirement(
         distribute, requestId, deploymentRecord.decisionRequirementDefinitions());
+    processTemplateDefinition(distribute, requestId, deploymentRecord.templateDefinitions());
+  }
+
+  /**
+   * 处理模板定义事件（与流程/决策定义同构：部署分区 CREATED，目标分区 CREATED_DISTRIBUTE）
+   *
+   * @param distribute 是否目标分区分发阶段
+   * @param requestId 请求 id
+   * @param templateDefinitionRecords 模板定义记录
+   */
+  private void processTemplateDefinition(
+      final boolean distribute,
+      final long requestId,
+      final ValueArray<TemplateDefinitionRecord> templateDefinitionRecords) {
+    for (final TemplateDefinitionRecord templateDefinition : templateDefinitionRecords) {
+      writer.addEvent(
+          templateDefinition.getTemplateDefinitionId(),
+          distribute
+              ? TemplateDefinitionLifeCycle.CREATED_DISTRIBUTE
+              : TemplateDefinitionLifeCycle.CREATED,
+          requestId,
+          templateDefinition);
+    }
   }
 
   /**
@@ -434,5 +462,68 @@ public class DeploymentCreateProcessor extends LogEventDistributeProcessor<Deplo
           .setTenantId(deploymentRecord.getTenantIdBuffer());
       response.addDecisionDefinition(decisionDefinition);
     }
+  }
+
+  /**
+   * 模板转换入口（独立处理链路，为后续模板部署校验扩展预留挂点）：解析模板 JSON、校验必填 模板标识（顶层 {@code
+   * id}），生成与流程/决策同构的模板定义记录；失败即报错回滚整个部署。
+   *
+   * @param requestId 请求 id
+   * @param deploymentRecord 部署记录
+   * @param resourceDefinition 模板资源定义
+   */
+  private void transformTemplate(
+      final long requestId,
+      final DeploymentRecord deploymentRecord,
+      final ResourceDefinitionRecord resourceDefinition) {
+    final JsonNode templateJson;
+    try {
+      templateJson = TEMPLATE_MAPPER.readTree(resourceDefinition.getResource());
+      if (templateJson == null || templateJson.isMissingNode() || !templateJson.isObject()) {
+        throw new IllegalArgumentException("template must be a JSON object");
+      }
+    } catch (final JacksonException | IllegalArgumentException e) {
+      LOG.error(
+          "Template parsing failed for deployment {} resource {}",
+          deploymentRecord.getDeploymentId(),
+          resourceDefinition.getResourceDefinitionName(),
+          e);
+      writer.adErrorResponse(requestId, -1, "template parse error:" + e.getMessage());
+      throw new EngineRollbackException("template parse error:" + e.getMessage());
+    }
+    final JsonNode idNode = templateJson.get("id");
+    if (idNode == null || !idNode.isString() || idNode.asString().isBlank()) {
+      LOG.error(
+          "Template missing required 'id' for deployment {} resource {}",
+          deploymentRecord.getDeploymentId(),
+          resourceDefinition.getResourceDefinitionName());
+      writer.adErrorResponse(requestId, -1, "template id is required");
+      throw new EngineRollbackException("template id is required");
+    }
+    final String templateKey = idNode.asString();
+    final JsonNode nameNode = templateJson.get("name");
+    final String templateName =
+        nameNode != null && nameNode.isString() && !nameNode.asString().isBlank()
+            ? nameNode.asString()
+            : resourceDefinition.getResourceDefinitionName();
+    final DirectBuffer resourceBuffer = resourceDefinition.getResourceBuffer();
+    final DirectBuffer checksum = resourceDefinition.getChecksumBuffer();
+    final TemplateDefinitionRecord templateDefinition =
+        deploymentRecord.templateDefinitions().add();
+    templateDefinition
+        .setTemplateDefinitionId(writer.nextGlobalKey())
+        .setDeploymentId(deploymentRecord.getDeploymentId())
+        .setTemplateDefinitionKey(templateKey)
+        .setTemplateDefinitionName(templateName)
+        .setTemplateDefinitionVersion(
+            templateDefinitionRepository.getVersion(templateKey, deploymentRecord.getTenantId()))
+        .setVersionTag("")
+        .setResourceDefinitionId(resourceDefinition.getResourceDefinitionId())
+        .setResourceDefinitionName(resourceDefinition.getResourceDefinitionNameBuffer())
+        .setChecksum(checksum, 0, checksum.capacity())
+        .setResource(resourceBuffer, 0, resourceBuffer.capacity())
+        .setExtendedData(resourceDefinition.getExtendedDataBuffer())
+        .setTenantId(deploymentRecord.getTenantIdBuffer());
+    response.addTemplateDefinition(templateDefinition);
   }
 }

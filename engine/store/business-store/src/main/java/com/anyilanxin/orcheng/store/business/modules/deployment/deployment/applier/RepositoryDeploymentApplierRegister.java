@@ -25,6 +25,8 @@ import com.anyilanxin.orcheng.store.business.modules.deployment.bytearray.applie
 import com.anyilanxin.orcheng.store.business.modules.deployment.bytearray.applier.impl.RocksdbRepositoryDeletedResourceDefinitionApplierImpl;
 import com.anyilanxin.orcheng.store.business.modules.deployment.deployment.applier.impl.RocksdbRepositoryDeploymentCreateApplierImpl;
 import com.anyilanxin.orcheng.store.business.modules.deployment.deployment.applier.impl.RocksdbRepositoryDeploymentDeleteApplierImpl;
+import com.anyilanxin.orcheng.store.business.modules.deployment.templatedefinition.applier.impl.RocksdbRepositoryCreateTemplateDefinitionApplierImpl;
+import com.anyilanxin.orcheng.store.business.modules.deployment.templatedefinition.applier.impl.RocksdbRepositoryFromDistributeCreateTemplateDefinitionApplierImpl;
 
 /**
  * 部署域应用器注册器。
@@ -49,6 +51,9 @@ public class RepositoryDeploymentApplierRegister {
         .register(new RocksdbRepositoryDeleteProcessDefinitionApplierImpl(repository))
         .register(new RocksdbRepositoryDeploymentCreateApplierImpl(repository))
         .register(new RocksdbRepositoryDeploymentDeleteApplierImpl(repository))
-        .register(new RocksdbRepositorySuspendProcessDefinitionApplierImpl(repository));
+        .register(new RocksdbRepositorySuspendProcessDefinitionApplierImpl(repository))
+        .register(new RocksdbRepositoryCreateTemplateDefinitionApplierImpl(repository))
+        .register(
+            new RocksdbRepositoryFromDistributeCreateTemplateDefinitionApplierImpl(repository));
   }
 }

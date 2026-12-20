@@ -25,6 +25,7 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.D
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.DecisionRequirementDefinitionRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.ProcessDefinitionRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.ResourceDefinitionRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.TemplateDefinitionRecord;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.deployment.create.*;
 import com.anyilanxin.orcheng.protocol.common.TenantOwned;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
@@ -68,9 +69,12 @@ public class DeploymentCreateResponseRecord
           7, "DECISION_DEFINITIONS", DeploymentDecisionDefinitionResponseRecord::new);
   private final StringProperty tenantIdProp =
       new StringProperty(9, TENANT_ID, TenantOwned.DEFAULT_TENANT_IDENTIFIER);
+  private final ArrayProperty<DeploymentTemplateDefinitionResponseRecord> templateDefinitionsProp =
+      new ArrayProperty<>(
+          10, "TEMPLATE_DEFINITIONS", DeploymentTemplateDefinitionResponseRecord::new);
 
   public DeploymentCreateResponseRecord() {
-    super(9);
+    super(10);
     declareProperty(deploymentIdProp)
         .declareProperty(deploymentNameProp)
         .declareProperty(deploymentTimeProp)
@@ -79,7 +83,8 @@ public class DeploymentCreateResponseRecord
         .declareProperty(processDefinitionsProp)
         .declareProperty(decisionRequirementDefinitionsProp)
         .declareProperty(decisionDefinitionsProp)
-        .declareProperty(tenantIdProp);
+        .declareProperty(tenantIdProp)
+        .declareProperty(templateDefinitionsProp);
   }
 
   @Override
@@ -241,6 +246,33 @@ public class DeploymentCreateResponseRecord
     final List<DeploymentDecisionDefinitionResponseRecordValue> list =
         new ArrayList<>(decisionDefinitionsProp.size());
     for (final DeploymentDecisionDefinitionResponseRecord record : decisionDefinitionsProp) {
+      list.add(record);
+    }
+    return list;
+  }
+
+  /** 追加一个模板定义(从命令侧 {@link TemplateDefinitionRecord} 复制字段) */
+  public DeploymentCreateResponseRecord addTemplateDefinition(
+      final TemplateDefinitionRecord record) {
+    final DirectBuffer checksumBuffer = record.getChecksumBuffer();
+    templateDefinitionsProp
+        .add()
+        .setTemplateDefinitionId(record.getTemplateDefinitionId())
+        .setTemplateDefinitionKey(record.getTemplateDefinitionKeyBuffer())
+        .setTemplateDefinitionName(record.getTemplateDefinitionNameBuffer())
+        .setTemplateDefinitionVersion(record.getTemplateDefinitionVersion())
+        .setVersionTag(record.getVersionTagBuffer())
+        .setResourceDefinitionId(record.getResourceDefinitionId())
+        .setResourceDefinitionName(record.getResourceDefinitionNameBuffer())
+        .setChecksum(checksumBuffer, 0, checksumBuffer.capacity());
+    return this;
+  }
+
+  @Override
+  public List<DeploymentTemplateDefinitionResponseRecordValue> getTemplateDefinitions() {
+    final List<DeploymentTemplateDefinitionResponseRecordValue> list =
+        new ArrayList<>(templateDefinitionsProp.size());
+    for (final DeploymentTemplateDefinitionResponseRecord record : templateDefinitionsProp) {
       list.add(record);
     }
     return list;
