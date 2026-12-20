@@ -1,0 +1,20 @@
+diff --git a/dist/index.js b/dist/index.js
+index 13dde45c1a803ba8f1ebf7adc302e18b857fe7fc..1d43448816cf7181437d9d171023ecac03f204cf 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -40,8 +40,13 @@ var require_equal = /* @__PURE__ */ __commonJSMin(((exports) => {
+ 	exports.default = equal;
+ }));
+ // tmp/standaloneOrchengValidator.js
+-module.exports = validate14;
+-module.exports.default = validate14;
++// patched: rolldown 将 CJS 入口垫片以 .js 混入 type:module 包的 ESM 产物，
++// 用块级作用域隔离 module，避免浏览器报 ReferenceError: module is not defined
++{
++	const module = { exports: {} };
++	module.exports = validate14;
++	module.exports.default = validate14;
++}
+ var schema17 = {
+ 	"type": "object",
+ 	"allOf": [

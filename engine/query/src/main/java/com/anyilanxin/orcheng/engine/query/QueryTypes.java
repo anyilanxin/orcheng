@@ -57,5 +57,8 @@ public final class QueryTypes {
   /** 已部署模版列表（任意分区可执行——字节资源随部署分发全分区可得；资源定义 id 倒序游标续扫） */
   public static final String TEMPLATE_LIST = "template-list";
 
+  /** 已部署模版详情（任意分区可执行——同取值；按资源定义 id 单查，行含模版 JSON 内容与扩展元数据） */
+  public static final String TEMPLATE_DETAIL = "template-detail";
+
   private QueryTypes() {}
 }

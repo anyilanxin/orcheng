@@ -57,8 +57,8 @@ interface InstanceDiagramProps {
   className?: string;
 }
 
-/** 未着色元素（定义预览、泳池、注释等）的明暗双档渲染基色 */
-const RENDER_THEMES = {
+/** 未着色元素（定义预览、泳池、注释等）的明暗双档渲染基色（模版预览页同用，保持同一套观感） */
+export const RENDER_THEMES = {
   light: { defaultStrokeColor: '#52607a', defaultFillColor: '#ffffff', labelColor: '#1f2b3d' },
   dark: { defaultStrokeColor: '#8d99ae', defaultFillColor: '#1f242c', labelColor: '#d9e0ea' },
 } as const;

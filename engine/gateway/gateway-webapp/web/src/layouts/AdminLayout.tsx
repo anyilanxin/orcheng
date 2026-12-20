@@ -99,13 +99,22 @@ export default function AdminLayout({ user, onLoggedOut }: { user: MeInfo; onLog
   const logicalPartitions = new Set(partitions.map((item) => `${item.group}-${item.id}`)).size;
   const unhealthy = partitions.filter((item) => item.health !== 'HEALTHY');
 
-  const activeMenuPath = location.pathname.startsWith('/instances/') ? '/instances' : location.pathname;
+  // 独立详情页（/instances/:id、/templates/:id）归属各自的列表菜单
+  const activeMenuPath = /^\/(instances|templates)\/[^/]+$/.test(location.pathname)
+    ? location.pathname.slice(0, location.pathname.lastIndexOf('/'))
+    : location.pathname;
 
   const currentRoute = useMemo(() => {
     if (location.pathname.startsWith('/instances/')) {
       return {
         title: t('biz.bpm.detailPageTitle'),
         subtitle: 'Process instance diagram, activities & variables',
+      };
+    }
+    if (location.pathname.startsWith('/templates/')) {
+      return {
+        title: t('biz.template.previewPageTitle'),
+        subtitle: 'Template JSON, element & properties',
       };
     }
     const route = ROUTES.find((item) => item.path === location.pathname) ?? ROUTES[0];

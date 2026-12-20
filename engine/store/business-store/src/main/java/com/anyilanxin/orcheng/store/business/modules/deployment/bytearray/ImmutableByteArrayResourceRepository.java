@@ -43,6 +43,14 @@ public interface ImmutableByteArrayResourceRepository extends ShardDataSplit {
    */
   TemplateListPage listTemplates(String tenantId, long afterResourceDefinitionId, int limit);
 
+  /**
+   * 按资源定义 id 取单个已部署模版资源。
+   *
+   * @param resourceDefinitionId 资源定义 id
+   * @return 模版行；id 不存在或该资源不是模版时为 null
+   */
+  TemplateRow getTemplate(long resourceDefinitionId);
+
   record TemplateListPage(List<TemplateRow> rows, Long nextCursor) {}
 
   record TemplateRow(

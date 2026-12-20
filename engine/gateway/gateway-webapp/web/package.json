@@ -16,14 +16,25 @@
     },
     "version": "1.0.0",
     "dependencies": {
-        "antd": "6.7.2",
+        "@orcheng/element-template-icon-renderer": "2026.12.3",
         "react-dom": "^18.3.1",
-        "react-router-dom": "^6.28.0",
         "@ant-design/icons": "6.3.4",
+        "@orcheng/bpmn-js-element-templates": "2026.12.3",
+        "@orcheng/element-template-preview": "2026.12.3",
+        "@orcheng/bpmn-js-properties-panel": "2026.12.3",
+        "react": "^18.3.1",
+        "antd": "6.7.2",
+        "@orcheng/properties-panel": "2026.12.3",
+        "react-router-dom": "^6.28.0",
         "echarts": "^5.6.0",
         "i18next": "^24.2.3",
-        "react": "^18.3.1",
         "@orcheng/bpmn-js": "2026.12.3",
-        "react-i18next": "^15.4.1"
-    }
+        "react-i18next": "^15.4.1",
+        "@orcheng/bpm-i18n": "2026.12.3"
+    },
+    "pnpm": {"patchedDependencies": {
+        "@orcheng/bpmn-js@2026.12.3": "patches/@orcheng__bpmn-js@2026.12.3.patch",
+        "@orcheng/bpmn-js-element-templates@2026.12.3": "patches/@orcheng__bpmn-js-element-templates@2026.12.3.patch",
+        "@orcheng/element-templates-validator@2026.12.3": "patches/@orcheng__element-templates-validator@2026.12.3.patch"
+    }}
 }

@@ -1434,33 +1434,55 @@ html[data-theme='dark'] .rf-links use { stroke: rgba(126, 166, 224, 0.4); }
   height: 200px;
 }
 
-/* 模版管理详情抽屉：模版描述段落 + JSON 代码块（明暗走令牌，暗色块自动翻转） */
-.biz-template-description {
-  margin: 12px 0 0;
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--text-2);
-}
-
-.biz-template-json {
-  max-height: 60vh;
-  margin: 0;
-  padding: 12px 14px;
-  overflow: auto;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 12px;
+/* 模版独立预览页：顶栏模版元信息 + 通栏三栏预览（只读 JSON / 元素图形 / 属性面板，由
+   @orcheng/element-template-preview 渲染）。预览包的外框配色在这里映射到控制台令牌，明暗随
+   html[data-theme] 自动翻转；画布与属性面板内部的暗色由预览包按自身 data-theme 处理。
+   预览区撑满页头以下剩余高度，小屏保底 420px 后页面自滚（fill 布局三件套） */
+.biz-template-page__desc {
+  margin-top: 4px;
+  color: var(--text-3);
+  font-size: 12.5px;
   line-height: 1.55;
-  color: var(--text);
-  white-space: pre-wrap;
-  word-break: break-all;
-  background: var(--surface-soft);
-  border: 1px solid var(--line);
-  border-radius: 8px;
 }
 
-.biz-template-json__copy {
-  margin-left: 8px;
-  font-weight: 400;
+.biz-template-preview {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 420px;
+}
+
+.biz-template-preview__stage {
+  --etp-border: var(--border);
+  --etp-title-bg: var(--bpm-popover-soft);
+  --etp-title-color: var(--text-2);
+  --etp-panel-bg: var(--panel);
+  --etp-canvas-bg: var(--bpm-canvas-bg);
+  --etp-text: var(--text);
+
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.biz-template-preview__state {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+
+.biz-template-preview__state--error {
+  place-items: start center;
+  padding-top: 48px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
 }
 
 .biz-variable-value {

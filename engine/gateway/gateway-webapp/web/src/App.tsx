@@ -14,7 +14,7 @@
  *   You should have received a copy of the GNU Affero General Public License
  *   along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Spin } from 'antd';
 import { useTranslation } from 'react-i18next';
@@ -31,6 +31,8 @@ import DispatchGraphPage from './pages/DispatchGraphPage';
 import GatewaysPage from './pages/GatewaysPage';
 import DefinitionsPage from './pages/DefinitionsPage';
 import TemplatesPage from './pages/TemplatesPage';
+// 模版预览页按需加载：属性面板与模版包体积大，只有进入预览页才下载，不拖慢其余页面
+const TemplatePreviewPage = lazy(() => import('./pages/TemplatePreviewPage'));
 import ProcessInstancesPage from './pages/ProcessInstancesPage';
 import ProcessInstanceDetailPage from './pages/ProcessInstanceDetailPage';
 import UserTasksPage from './pages/UserTasksPage';
@@ -87,6 +89,22 @@ export default function App() {
           <Route path="/gateways" element={<GatewaysPage />} />
           <Route path="/definitions" element={<DefinitionsPage />} />
           <Route path="/templates" element={<TemplatesPage />} />
+          <Route
+            path="/templates/:resourceDefinitionId"
+            element={
+              <Suspense
+                fallback={
+                  <div style={{ minHeight: '60vh', display: 'grid', placeItems: 'center' }}>
+                    <Spin size="large" description={t('app.common.loading')}>
+                      <div style={{ width: 120, height: 60 }} />
+                    </Spin>
+                  </div>
+                }
+              >
+                <TemplatePreviewPage />
+              </Suspense>
+            }
+          />
           <Route path="/instances" element={<ProcessInstancesPage />} />
           <Route path="/instances/:partitionId/:instanceId" element={<ProcessInstanceDetailPage />} />
           <Route path="/user-tasks" element={<UserTasksPage />} />

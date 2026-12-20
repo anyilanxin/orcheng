@@ -233,9 +233,14 @@ export function queryDefinitionDetail(definitionId: number): Promise<DefinitionD
   return api<DefinitionDetail>(`/business/definitions/${definitionId}`);
 }
 
-/** 已部署模版分页（资源定义 id 降序 cursor 续扫；行含模版 JSON 内容，供详情抽屉直接展示） */
+/** 已部署模版分页（资源定义 id 降序 cursor 续扫；行含模版 JSON 内容） */
 export function queryTemplates(query: TemplateQuery): Promise<TemplatePage> {
   return api<TemplatePage>(`/business/templates?after=${query.afterResourceDefinitionId}&limit=${query.limit}&${filterString({ tenantId: query.tenantId })}`);
+}
+
+/** 已部署模版详情（按资源定义 id 单查，供独立预览页直达与刷新） */
+export function queryTemplateDetail(resourceDefinitionId: number): Promise<TemplateRow> {
+  return api<TemplateRow>(`/business/templates/${resourceDefinitionId}`);
 }
 
 /** 流程实例分页（显式分区） */

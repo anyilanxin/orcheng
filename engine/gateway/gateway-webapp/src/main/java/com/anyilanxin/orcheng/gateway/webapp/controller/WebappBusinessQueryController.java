@@ -26,6 +26,7 @@ import com.anyilanxin.orcheng.engine.query.business.instance.ProcessInstancePage
 import com.anyilanxin.orcheng.engine.query.business.instance.ProcessInstanceQueryVo;
 import com.anyilanxin.orcheng.engine.query.business.job.JobPageVo;
 import com.anyilanxin.orcheng.engine.query.business.job.JobQueryVo;
+import com.anyilanxin.orcheng.engine.query.business.template.TemplateDetailQueryVo;
 import com.anyilanxin.orcheng.engine.query.business.template.TemplateListQueryVo;
 import com.anyilanxin.orcheng.engine.query.business.template.TemplateListVo;
 import com.anyilanxin.orcheng.engine.query.business.usertask.UserTaskPageVo;
@@ -114,6 +115,20 @@ public class WebappBusinessQueryController {
                 queryService.templates(
                     new TemplateListQueryVo(
                         DEPLOYMENT_PARTITION, tenantId, afterResourceDefinitionId, limit),
+                    resolveLanguage(languageHeader)))
+        .map(WebappResult::ok);
+  }
+
+  /** 模版详情（按资源定义 id 单查，供独立预览页直达与刷新） */
+  @GetMapping("/templates/{resourceDefinitionId}")
+  public Mono<WebappResult<TemplateListVo.Row>> templateDetail(
+      @PathVariable final long resourceDefinitionId,
+      @RequestHeader(name = LanguageConstant.X_ORCHENG_LANGUAGE, required = false)
+          final String languageHeader) {
+    return Mono.fromSupplier(
+            () ->
+                queryService.templateDetail(
+                    new TemplateDetailQueryVo(DEPLOYMENT_PARTITION, resourceDefinitionId),
                     resolveLanguage(languageHeader)))
         .map(WebappResult::ok);
   }

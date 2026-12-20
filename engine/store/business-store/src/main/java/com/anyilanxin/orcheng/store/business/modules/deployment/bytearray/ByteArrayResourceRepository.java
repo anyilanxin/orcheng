@@ -151,6 +151,21 @@ public final class ByteArrayResourceRepository implements MutableByteArrayResour
     if (tenantId != null && !tenantId.isEmpty() && !tenantId.equals(rowTenant)) {
       return true;
     }
+    out.add(toTemplateRow(id, entity));
+    return out.size() <= limit;
+  }
+
+  @Override
+  public TemplateRow getTemplate(final long resourceDefinitionId) {
+    resourceDefinitionIdDbKey.wrapLong(resourceDefinitionId);
+    if (deploymentAndDefinitionFamily.get(resourceDefinitionIdDbKey) == null
+        || entityDbValue.getResourceType() != ResourceType.TEMPLATE) {
+      return null;
+    }
+    return toTemplateRow(resourceDefinitionId, entityDbValue);
+  }
+
+  private TemplateRow toTemplateRow(final long id, final ResourceDefinitionEntity entity) {
     final Map<String, String> extendedData =
         entity.getExtendedData().entrySet().stream()
             .collect(
@@ -158,16 +173,14 @@ public final class ByteArrayResourceRepository implements MutableByteArrayResour
                     Map.Entry::getKey,
                     entry -> String.valueOf(entry.getValue()),
                     (left, right) -> left));
-    out.add(
-        new TemplateRow(
-            id,
-            entity.getDeploymentId(),
-            entity.getResourceDefinitionName(),
-            entity.getDefinitionVersion(),
-            rowTenant,
-            new String(entity.getResource(), StandardCharsets.UTF_8),
-            extendedData));
-    return out.size() <= limit;
+    return new TemplateRow(
+        id,
+        entity.getDeploymentId(),
+        entity.getResourceDefinitionName(),
+        entity.getDefinitionVersion(),
+        entity.getTenantId(),
+        new String(entity.getResource(), StandardCharsets.UTF_8),
+        extendedData);
   }
 
   @Override
