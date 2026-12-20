@@ -20,7 +20,7 @@
         "react-dom": "^18.3.1",
         "@ant-design/icons": "6.3.4",
         "@orcheng/bpmn-js-element-templates": "2026.12.3",
-        "@orcheng/element-template-preview": "2026.12.3",
+        "@orcheng/element-template-preview": "2026.12.5",
         "@orcheng/bpmn-js-properties-panel": "2026.12.3",
         "react": "^18.3.1",
         "antd": "6.7.2",
