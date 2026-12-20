@@ -24,6 +24,7 @@ import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.Mut
 import com.anyilanxin.orcheng.store.business.modules.deployment.bytearray.MutableByteArrayResourceRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.deployment.MutableDeploymentRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.dmnresource.MutableDmnResourceRepository;
+import com.anyilanxin.orcheng.store.business.modules.deployment.templatedefinition.MutableTemplateDefinitionRepository;
 import com.anyilanxin.orcheng.store.business.modules.distribute.parallel.MutableDistributeParallelRepository;
 import com.anyilanxin.orcheng.store.business.modules.distribute.serial.MutableDistributeSerialRepository;
 import com.anyilanxin.orcheng.store.business.modules.historyarchive.MutableHistoryArchiveRepository;
@@ -66,6 +67,8 @@ public interface MutableBusinessRepository {
   MutableDeploymentRepository deploymentRepository();
 
   MutableDmnResourceRepository dmnResourceRepository();
+
+  MutableTemplateDefinitionRepository templateDefinitionRepository();
 
   MutableDistributeParallelRepository distributeParallelRepository();
 

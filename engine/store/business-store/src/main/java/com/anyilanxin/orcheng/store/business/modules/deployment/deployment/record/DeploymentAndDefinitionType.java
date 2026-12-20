@@ -27,4 +27,6 @@ public enum DeploymentAndDefinitionType {
   DECISION_REQUIREMENT_DEFINITION,
   PROCESS_DEFINITION,
   RESOURCE_DEFINITION,
+  // EnumType 按 ordinal 持久化，新类型只允许追加末尾
+  TEMPLATE_DEFINITION,
 }

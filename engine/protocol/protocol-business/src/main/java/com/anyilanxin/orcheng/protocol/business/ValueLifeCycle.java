@@ -62,6 +62,7 @@ public interface ValueLifeCycle {
           ResourceDefinitionLifeCycle.class,
           DecisionDefinitionLifeCycle.class,
           DecisionRequirementDefinitionLifeCycle.class,
+          TemplateDefinitionLifeCycle.class,
           CommandApiDeploymentValueLifeCycle.class,
           DeploymentLifeCycle.class,
           UnknownState.class,
@@ -124,6 +125,7 @@ public interface ValueLifeCycle {
       case PROCESS_DEFINITION -> ProcessDefinitionLifeCycle.from(state);
       case DECISION_DEFINITION -> DecisionDefinitionLifeCycle.from(state);
       case DECISION_REQUIREMENTS -> DecisionRequirementDefinitionLifeCycle.from(state);
+      case TEMPLATE_DEFINITION -> TemplateDefinitionLifeCycle.from(state);
       case FORM_DEFINITION -> FormDefinitionState.from(state);
       case RESOURCE_DEFINITION -> ResourceDefinitionLifeCycle.from(state);
       case PROCESS_INSTANCE_API -> CommandApiProcessInstanceValueLifeCycle.from(state);

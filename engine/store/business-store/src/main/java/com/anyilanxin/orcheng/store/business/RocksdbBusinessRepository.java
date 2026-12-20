@@ -37,6 +37,8 @@ import com.anyilanxin.orcheng.store.business.modules.deployment.deployment.Mutab
 import com.anyilanxin.orcheng.store.business.modules.deployment.deployment.RepositoryDeploymentRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.dmnresource.DmnResourceRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.dmnresource.MutableDmnResourceRepository;
+import com.anyilanxin.orcheng.store.business.modules.deployment.templatedefinition.MutableTemplateDefinitionRepository;
+import com.anyilanxin.orcheng.store.business.modules.deployment.templatedefinition.TemplateDefinitionRepository;
 import com.anyilanxin.orcheng.store.business.modules.distribute.parallel.DistributeParallelRepository;
 import com.anyilanxin.orcheng.store.business.modules.distribute.parallel.MutableDistributeParallelRepository;
 import com.anyilanxin.orcheng.store.business.modules.distribute.serial.DistributeSerialRepository;
@@ -94,6 +96,7 @@ final class RocksdbBusinessRepository implements BusinessRepository {
   private final ByteArrayResourceRepository byteArrayResourceRepository;
   private final RepositoryDeploymentRepository deploymentRepository;
   private final DmnResourceRepository dmnResourceRepository;
+  private final TemplateDefinitionRepository templateDefinitionRepository;
   private final DistributeParallelRepository distributeParallelRepository;
   private final DistributeSerialRepository distributeSerialRepository;
   private final SinkRepository sinkRepository;
@@ -143,6 +146,7 @@ final class RocksdbBusinessRepository implements BusinessRepository {
         new RepositoryDeploymentRepository(
             db, transaction, splitRegister, beanFactory, meterRegistry);
     dmnResourceRepository = new DmnResourceRepository(db, transaction, splitRegister);
+    templateDefinitionRepository = new TemplateDefinitionRepository(db, transaction, splitRegister);
     distributeParallelRepository = new DistributeParallelRepository(db, transaction, splitRegister);
     distributeSerialRepository = new DistributeSerialRepository(db, transaction, splitRegister);
     sinkRepository = new SinkRepository(db, transaction, splitRegister);
@@ -249,6 +253,11 @@ final class RocksdbBusinessRepository implements BusinessRepository {
   @Override
   public MutableDmnResourceRepository dmnResourceRepository() {
     return dmnResourceRepository;
+  }
+
+  @Override
+  public MutableTemplateDefinitionRepository templateDefinitionRepository() {
+    return templateDefinitionRepository;
   }
 
   @Override

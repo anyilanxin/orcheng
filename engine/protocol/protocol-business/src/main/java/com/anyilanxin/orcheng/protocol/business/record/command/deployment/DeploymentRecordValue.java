@@ -49,4 +49,7 @@ public interface DeploymentRecordValue extends TenantOwned, RecordValue {
 
   /** 决策定义 */
   List<DecisionDefinitionRecordValue> getDecisionDefinitions();
+
+  /** 模板定义 */
+  List<TemplateDefinitionRecordValue> getTemplateDefinitions();
 }

@@ -51,6 +51,7 @@ dependencies {
     implementation 'org.apache.commons:commons-lang3'
     implementation "com.github.ben-manes.caffeine:caffeine"
     implementation 'com.fasterxml.jackson.core:jackson-annotations'
+    implementation 'tools.jackson.core:jackson-databind'
 
     testImplementation 'org.openjdk.jmh:jmh-core'
     testAnnotationProcessor platform(project(':bom:dependency'))

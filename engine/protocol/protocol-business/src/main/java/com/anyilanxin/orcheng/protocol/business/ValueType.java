@@ -68,6 +68,9 @@ public enum ValueType {
   // 密钥存储（部署族资源，全局列族分发到全分区）
   SECRET_API((short) 54),
   SECRET((short) 55),
+
+  // 模板定义（与流程/决策定义同构的部署定义层）
+  TEMPLATE_DEFINITION((short) 56),
   ;
 
   private final short value;

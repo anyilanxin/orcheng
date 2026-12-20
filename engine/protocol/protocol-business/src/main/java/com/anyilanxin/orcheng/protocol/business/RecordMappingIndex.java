@@ -122,8 +122,10 @@ public interface RecordMappingIndex {
   short RECORD_INDEX_101 = 101;
   short RECORD_INDEX_102 = 102;
   short RECORD_INDEX_103 = 103;
+  // 模板定义域（2026-12-20 feat/template-definition-deployment 申号）
+  short RECORD_INDEX_104 = 104;
 
   static short size() {
-    return RECORD_INDEX_103 + 1;
+    return RECORD_INDEX_104 + 1;
   }
 }

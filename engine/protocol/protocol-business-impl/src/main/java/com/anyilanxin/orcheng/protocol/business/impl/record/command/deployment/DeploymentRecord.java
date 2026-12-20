@@ -59,9 +59,11 @@ public class DeploymentRecord extends UnifiedRecordValue<DeploymentRecord>
       new ArrayProperty<>(7, "DECISION_DEFINITIONS", DecisionDefinitionRecord::new);
   private final StringProperty tenantIdProp =
       new StringProperty(9, TENANT_ID, TenantOwned.DEFAULT_TENANT_IDENTIFIER);
+  private final ArrayProperty<TemplateDefinitionRecord> templateDefinitionsProp =
+      new ArrayProperty<>(10, "TEMPLATE_DEFINITIONS", TemplateDefinitionRecord::new);
 
   public DeploymentRecord() {
-    super(9);
+    super(10);
     declareProperty(deploymentIdProp)
         .declareProperty(deploymentNameProp)
         .declareProperty(deploymentTimeProp)
@@ -70,7 +72,8 @@ public class DeploymentRecord extends UnifiedRecordValue<DeploymentRecord>
         .declareProperty(processDefinitionsProp)
         .declareProperty(decisionRequirementDefinitionsProp)
         .declareProperty(decisionDefinitionsProp)
-        .declareProperty(tenantIdProp);
+        .declareProperty(tenantIdProp)
+        .declareProperty(templateDefinitionsProp);
   }
 
   @Override
@@ -178,6 +181,21 @@ public class DeploymentRecord extends UnifiedRecordValue<DeploymentRecord>
     final List<DecisionDefinitionRecordValue> list =
         new ArrayList<>(decisionDefinitionsProp.size());
     for (final DecisionDefinitionRecord record : decisionDefinitionsProp) {
+      list.add(record);
+    }
+    return list;
+  }
+
+  /** 模板定义列表(原始数组访问,引擎处理器使用) */
+  public ArrayProperty<TemplateDefinitionRecord> templateDefinitions() {
+    return templateDefinitionsProp;
+  }
+
+  @Override
+  public List<TemplateDefinitionRecordValue> getTemplateDefinitions() {
+    final List<TemplateDefinitionRecordValue> list =
+        new ArrayList<>(templateDefinitionsProp.size());
+    for (final TemplateDefinitionRecord record : templateDefinitionsProp) {
       list.add(record);
     }
     return list;

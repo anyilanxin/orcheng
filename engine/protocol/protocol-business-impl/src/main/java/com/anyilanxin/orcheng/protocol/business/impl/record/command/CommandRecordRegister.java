@@ -75,6 +75,7 @@ public class CommandRecordRegister {
         .register(SecretLifeCycle.NULL_VAL, SecretRecord::new)
         .register(ProcessDefinitionLifeCycle.NULL_VAL, ProcessDefinitionRecord::new)
         .register(DecisionDefinitionLifeCycle.NULL_VAL, DecisionDefinitionRecord::new)
+        .register(TemplateDefinitionLifeCycle.NULL_VAL, TemplateDefinitionRecord::new)
         .register(
             DecisionRequirementDefinitionLifeCycle.NULL_VAL,
             DecisionRequirementDefinitionRecord::new)

@@ -24,6 +24,7 @@ import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.Imm
 import com.anyilanxin.orcheng.store.business.modules.deployment.bytearray.ImmutableByteArrayResourceRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.deployment.ImmutableDeploymentRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.dmnresource.ImmutableDmnResourceRepository;
+import com.anyilanxin.orcheng.store.business.modules.deployment.templatedefinition.ImmutableTemplateDefinitionRepository;
 import com.anyilanxin.orcheng.store.business.modules.distribute.parallel.ImmutableDistributeParallelRepository;
 import com.anyilanxin.orcheng.store.business.modules.distribute.serial.ImmutableDistributeSerialRepository;
 import com.anyilanxin.orcheng.store.business.modules.historyarchive.ImmutableHistoryArchiveRepository;
@@ -66,6 +67,8 @@ public interface ImmutableBusinessRepository {
   ImmutableDeploymentRepository deploymentRepository();
 
   ImmutableDmnResourceRepository dmnResourceRepository();
+
+  ImmutableTemplateDefinitionRepository templateDefinitionRepository();
 
   ImmutableDistributeParallelRepository distributeParallelRepository();
 
