@@ -8,8 +8,7 @@ services:
     image: orcheng:${ORCHENG_VERSION:-2026.12.1-alpha3}
     #restart: always
     environment:
-      - ORCHENG_CLUSTER_NODEROLES=gateway
-      - START_TYPE=gateway
+      - ORCHENG_CLUSTER_TYPE=gateway
       - ORCHENG_GATEWAY_ALLOWCLIENTDISCOVERY=true
       - ORCHENG_LOG_LEVEL=debug
       - ORCHENG_CLUSTER_NODEID=gateway
@@ -34,10 +33,9 @@ services:
     image: orcheng:${ORCHENG_VERSION:-2026.12.1-alpha3}
     #restart: always
     environment:
-      - START_TYPE=broker
+      - ORCHENG_CLUSTER_TYPE=broker
       - ORCHENG_LOG_LEVEL=debug
       - ORCHENG_CLUSTER_NODEID=broker1
-      - ORCHENG_CLUSTER_NODEROLES=broker
       - ORCHENG_CLUSTER_SEEDNODES=broker1:24109
       - ORCHENG_BROKER_GATEWAY_ENABLE=false
       - ORCHENG_BROKER_RAFT_PARTITIONING_PARTITIONSCOUNT=4
@@ -63,10 +61,9 @@ services:
     image: orcheng:${ORCHENG_VERSION:-2026.12.1-alpha3}
     #restart: always
     environment:
-      - START_TYPE=broker
+      - ORCHENG_CLUSTER_TYPE=broker
       - ORCHENG_LOG_LEVEL=debug
       - ORCHENG_CLUSTER_NODEID=broker2
-      - ORCHENG_CLUSTER_NODEROLES=broker
       - ORCHENG_CLUSTER_SEEDNODES=broker1:24109
       - ORCHENG_BROKER_GATEWAY_ENABLE=false
       - ORCHENG_BROKER_RAFT_PARTITIONING_PARTITIONSCOUNT=4
@@ -91,10 +88,9 @@ services:
     image: orcheng:${ORCHENG_VERSION:-2026.12.1-alpha3}
     #restart: always
     environment:
-      - START_TYPE=broker
+      - ORCHENG_CLUSTER_TYPE=broker
       - ORCHENG_LOG_LEVEL=debug
       - ORCHENG_CLUSTER_NODEID=broker3
-      - ORCHENG_CLUSTER_NODEROLES=broker
       - ORCHENG_CLUSTER_SEEDNODES=broker1:24109
       - ORCHENG_BROKER_GATEWAY_ENABLE=false
       - ORCHENG_BROKER_RAFT_PARTITIONING_PARTITIONSCOUNT=4

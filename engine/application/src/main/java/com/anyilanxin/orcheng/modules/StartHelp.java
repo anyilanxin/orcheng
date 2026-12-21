@@ -16,6 +16,7 @@
  */
 package com.anyilanxin.orcheng.modules;
 
+import com.anyilanxin.orcheng.configuration.StartType;
 import com.anyilanxin.orcheng.modules.broker.BrokerModuleConfiguration;
 import com.anyilanxin.orcheng.modules.broker.health.BrokerHealthConfigurationInitializer;
 import com.anyilanxin.orcheng.modules.gateway.GatewayModuleConfiguration;
@@ -48,7 +49,8 @@ public class StartHelp {
   }
 
   public static StartHelp builder(final String[] args) {
-    final StartType startType = bindArgs(args, "start.type", StartType.class, StartType.BROKER);
+    final StartType startType =
+        bindArgs(args, "orcheng.cluster.type", StartType.class, StartType.BROKER);
     setDefaultGlobalConfiguration(args, startType);
     final SpringApplication application;
     if (startType == StartType.GATEWAY) {

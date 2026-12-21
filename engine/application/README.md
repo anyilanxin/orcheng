@@ -42,20 +42,20 @@
 
 ## 启动形态
 
-同一个发行包支持三种启动形态，由 `start.type` 与内嵌 gateway 开关（`orcheng.broker.gateway.enable`，默认 `true`）决定：
+同一个发行包支持三种启动形态，由 `orcheng.cluster.type` 与内嵌 gateway 开关（`orcheng.broker.gateway.enable`，默认 `true`）决定：
 
 | 形态 | 启动方式 | 说明 |
 |------|----------|------|
-| broker + gateway 一起启动（默认） | 不设 `start.type` 或 `-Dstart.type=broker` | 单进程，broker 内嵌 gateway，同时提供引擎能力与 gRPC 客户端接入 |
-| 单独启动 broker | `-Dstart.type=broker -Dorcheng.broker.gateway.enable=false` | 关闭内嵌 gateway，纯引擎/存储节点，客户端接入走独立 gateway |
-| 单独启动 gateway | `-Dstart.type=gateway` | 独立接入层进程，加入已有 broker 集群，转发客户端请求 |
+| broker + gateway 一起启动（默认） | 不设 `orcheng.cluster.type` 或 `-Dorcheng.cluster.type=broker` | 单进程，broker 内嵌 gateway，同时提供引擎能力与 gRPC 客户端接入 |
+| 单独启动 broker | `-Dorcheng.cluster.type=broker -Dorcheng.broker.gateway.enable=false` | 关闭内嵌 gateway，纯引擎/存储节点，客户端接入走独立 gateway |
+| 单独启动 gateway | `-Dorcheng.cluster.type=gateway` | 独立接入层进程，加入已有 broker 集群，转发客户端请求 |
 
-`start.type` 三种指定方式按 Spring 优先级取值（命令行参数 > 系统属性 > 环境变量）：
+`orcheng.cluster.type` 三种指定方式按 Spring 优先级取值（命令行参数 > 系统属性 > 环境变量）：
 
 ```bash
-java ... --start.type=gateway -jar orcheng-<version>.jar   # 命令行参数
-java -Dstart.type=gateway ... -jar orcheng-<version>.jar   # 系统属性
-START_TYPE=gateway java ... -jar orcheng-<version>.jar     # 环境变量
+java ... --orcheng.cluster.type=gateway -jar orcheng-<version>.jar   # 命令行参数
+java -Dorcheng.cluster.type=gateway ... -jar orcheng-<version>.jar   # 系统属性
+ORCHENG_CLUSTER_TYPE=gateway java ... -jar orcheng-<version>.jar     # 环境变量
 ```
 
 ### 1. broker + gateway 一起启动（默认形态）
@@ -69,7 +69,7 @@ java --add-opens=java.base/jdk.internal.misc=ALL-UNNAMED --add-opens=java.base/j
 ### 2. 单独启动 broker
 
 ```bash
-java -Dstart.type=broker -Dorcheng.broker.gateway.enable=false \
+java -Dorcheng.cluster.type=broker -Dorcheng.broker.gateway.enable=false \
   --add-opens=java.base/jdk.internal.misc=ALL-UNNAMED --add-opens=java.base/java.util.zip=ALL-UNNAMED \
   -jar orcheng-<version>.jar
 ```
@@ -81,7 +81,7 @@ java -Dstart.type=broker -Dorcheng.broker.gateway.enable=false \
 需要已有 broker 集群；gateway 复用 `orcheng.cluster.*` 配置（node-id、seed-nodes、start-port）加入集群。与 broker 同机部署时错开 `start-port` 即可，gRPC 端口随 `start-port − port-offset` 自动推导：
 
 ```bash
-java -Dstart.type=gateway \
+java -Dorcheng.cluster.type=gateway \
   -Dserver.port=2025 -Dmanagement.server.port=9601 \
   -Dorcheng.cluster.node-id=gateway01 \
   -Dorcheng.cluster.start-port=24219 \
@@ -161,7 +161,7 @@ docker run -d --name orcheng \
 
 | 配置项 | 默认值 | 说明 |
 |--------|--------|------|
-| `start.type` | `broker` | 启动类型：`broker` / `gateway` |
+| `orcheng.cluster.type` | `broker` | 启动类型：`broker` / `gateway` |
 | `server.port` | `2024` | HTTP 端口（REST / OpenAPI） |
 | `management.server.port` | `9600` | Actuator 端口 |
 | `orcheng.cluster.node-id` | `node01` | 节点 ID，集群内唯一 |

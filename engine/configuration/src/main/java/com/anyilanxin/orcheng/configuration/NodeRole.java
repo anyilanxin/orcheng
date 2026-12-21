@@ -23,8 +23,8 @@ import java.util.stream.Collectors;
 /**
  * 节点类型词表。
  *
- * <p>只在上层（配置绑定、按角色取成员的调用点）使用：cluster 模块本身不依赖本枚举，成员角色在 cluster 里是纯字符串集合（{@code Member.roles()}），随
- * SWIM 成员记录传播。新增角色在此登记即可，cluster 无需改动。
+ * <p>只在启动装配（由 orcheng.cluster.type 与内嵌网关开关推导）与按角色取成员的调用点使用：cluster 模块本身不依赖本枚举，成员角色在 cluster
+ * 里是纯字符串集合（{@code Member.roles()}），随 SWIM 成员记录传播。新增角色在此登记即可，cluster 无需改动。
  *
  * @author zxuanhong
  * @since 2026.9.0

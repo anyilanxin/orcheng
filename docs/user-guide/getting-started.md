@@ -79,15 +79,15 @@ gateway gRPC        = start-port − offset   (24108)   ← symmetric to the bus
 
 ## 5. Startup Forms
 
-The same distribution supports three forms, selected by `start.type` and the embedded gateway switch (`orcheng.broker.gateway.enable`, default `true`):
+The same distribution supports three forms, selected by `orcheng.cluster.type` and the embedded gateway switch (`orcheng.broker.gateway.enable`, default `true`):
 
 | Form | How to start | Notes |
 |------|--------------|-------|
-| broker + gateway together (default) | no `start.type`, or `-Dstart.type=broker` | Single process, broker with embedded gateway: engine capabilities plus gRPC client access |
-| broker only | `-Dstart.type=broker -Dorcheng.broker.gateway.enable=false` | Disables the embedded gateway; pure engine/storage node, clients connect via standalone gateways |
-| gateway only | `-Dstart.type=gateway` | Standalone access-layer process joining an existing broker cluster, forwarding client requests |
+| broker + gateway together (default) | no `orcheng.cluster.type`, or `-Dorcheng.cluster.type=broker` | Single process, broker with embedded gateway: engine capabilities plus gRPC client access; node roles `[broker, gateway]` |
+| broker only | `-Dorcheng.cluster.type=broker -Dorcheng.broker.gateway.enable=false` | Disables the embedded gateway; pure engine/storage node, clients connect via standalone gateways; node roles `[broker]` |
+| gateway only | `-Dorcheng.cluster.type=gateway` | Standalone access-layer process joining an existing broker cluster, forwarding client requests; node roles `[gateway]` |
 
-`start.type` accepts a command-line argument (`--start.type=gateway`), a system property (`-Dstart.type=gateway`), or an environment variable (`START_TYPE=gateway`), resolved by Spring precedence.
+`orcheng.cluster.type` accepts a command-line argument (`--orcheng.cluster.type=gateway`), a system property (`-Dorcheng.cluster.type=gateway`), or an environment variable (`ORCHENG_CLUSTER_TYPE=gateway`), resolved by Spring precedence. Node roles are derived automatically from `orcheng.cluster.type` and `orcheng.broker.gateway.enable` and do not need to be configured.
 
 ### 5.1 Default Form (broker + embedded gateway)
 
@@ -99,20 +99,19 @@ java --add-opens=java.base/jdk.internal.misc=ALL-UNNAMED --add-opens=java.base/j
 ### 5.2 Broker Only
 
 ```bash
-java -Dstart.type=broker -Dorcheng.broker.gateway.enable=false \
+java -Dorcheng.cluster.type=broker -Dorcheng.broker.gateway.enable=false \
   --add-opens=java.base/jdk.internal.misc=ALL-UNNAMED --add-opens=java.base/java.util.zip=ALL-UNNAMED \
   -jar orcheng-<version>.jar
 ```
 
 ### 5.3 Gateway Only
 
-Requires an existing broker cluster; the gateway reuses `orcheng.cluster.*` config (node-id, node-roles, seed-nodes, start-port) to join. When co-located with brokers on one machine, just pick a distinct `start-port` — the gRPC port derives automatically as `start-port − offset`:
+Requires an existing broker cluster; the gateway reuses `orcheng.cluster.*` config (node-id, seed-nodes, start-port) to join. When co-located with brokers on one machine, just pick a distinct `start-port` — the gRPC port derives automatically as `start-port − offset`:
 
 ```bash
-java -Dstart.type=gateway \
+java -Dorcheng.cluster.type=gateway \
   -Dserver.port=2025 -Dmanagement.server.port=9601 \
   -Dorcheng.cluster.node-id=gateway01 \
-  -Dorcheng.cluster.node-roles=gateway \
   -Dorcheng.cluster.start-port=24219 \
   --add-opens=java.base/jdk.internal.misc=ALL-UNNAMED --add-opens=java.base/java.util.zip=ALL-UNNAMED \
   -jar orcheng-<version>.jar
@@ -256,11 +255,10 @@ Configuration can be set via `config/application-*.yml`, `-D` system properties,
 
 | Config | Default | Notes |
 |--------|---------|-------|
-| `start.type` | `broker` | Startup type: `broker` / `gateway` |
+| `orcheng.cluster.type` | `broker` | Startup type: `broker` / `gateway`; together with `orcheng.broker.gateway.enable` it derives node roles automatically (`[broker, gateway]` / `[broker]` / `[gateway]`), propagated cluster-wide via SWIM membership |
 | `server.port` | `2024` | HTTP port (REST / OpenAPI) |
 | `management.server.port` | `9600` | Actuator port |
 | `orcheng.cluster.node-id` | `node01` | Node ID, unique across the cluster (gateways included); must not contain `@` |
-| `orcheng.cluster.node-roles` | broker distribution default: `broker` | Node roles, multi-select: `broker` / `gateway`. Broker apps must include `broker`, gateway apps `gateway`; a node may carry both (broker with embedded gateway). Roles propagate cluster-wide via SWIM membership — required (missing/empty fails startup) |
 | `orcheng.cluster.cluster-name` | `orcheng-cluster` | Cluster name |
 | `orcheng.cluster.seed-nodes` | `127.0.0.1:24109` | Seed node addresses (host:membership port) |
 | `orcheng.cluster.start-port` | `24109` | Anchor port: membership = start-port |

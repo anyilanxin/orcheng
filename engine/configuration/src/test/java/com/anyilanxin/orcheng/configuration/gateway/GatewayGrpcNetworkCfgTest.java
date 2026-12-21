@@ -18,10 +18,8 @@ package com.anyilanxin.orcheng.configuration.gateway;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.anyilanxin.orcheng.configuration.NodeRole;
 import com.anyilanxin.orcheng.configuration.SecurityCfg;
 import com.anyilanxin.orcheng.configuration.cluster.ClusterCfg;
-import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -38,7 +36,6 @@ class GatewayGrpcNetworkCfgTest {
   @BeforeEach
   void setUp() {
     clusterCfg = new ClusterCfg();
-    clusterCfg.setNodeRoles(List.of(NodeRole.GATEWAY));
     clusterCfg.init("build/gateway-network-test");
   }
 

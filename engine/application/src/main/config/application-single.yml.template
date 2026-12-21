@@ -1,7 +1,7 @@
 # ==============================================================================
 # 单节点全量配置模板：一个 broker + 内嵌 gateway（默认形态，客户端 gRPC 直连 127.0.0.1:24108）
 #
-# 启动：java -jar orcheng-xxx.jar（start.type 缺省即 broker；内嵌网关默认开启）
+# 启动：java -jar orcheng-xxx.jar（orcheng.cluster.type 缺省即 broker；内嵌网关默认开启）
 # 使用：复制为 jar 同级 config/application-broker.yml（或直接并入 config/application.yml）后按需删改；
 #       所列值均为默认值（注释掉的项为空默认或需按环境填写）
 #       基础配置（HTTP/actuator/日志）见 application.yml.template
@@ -13,9 +13,6 @@ orcheng:
   cluster:
     # 节点 ID，集群内唯一
     node-id: node01
-    # 本节点承担的角色（单节点形态为 broker，内嵌网关随 broker 启用，无需声明 gateway）
-    node-roles:
-      - broker
     # 集群名称
     cluster-name: orcheng-cluster
     # 种子节点（host:membership 端口）。单节点自举，指向自身 start-port

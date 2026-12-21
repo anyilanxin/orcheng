@@ -14,10 +14,12 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
-package com.anyilanxin.orcheng.modules;
+package com.anyilanxin.orcheng.configuration;
+
+import java.util.List;
 
 /**
- * 启动类型枚举：区分 broker 与 gateway 两种发行形态。
+ * 启动类型枚举（配置键 {@code orcheng.cluster.type}）：区分 broker 与 gateway 两种发行形态，并据此推导集群成员角色。
  *
  * @author zxuanhong
  * @since 2026.9.0
@@ -35,6 +37,17 @@ public enum StartType {
 
   public String getId() {
     return id;
+  }
+
+  /**
+   * 按启动类型与内嵌网关开关推导集群成员角色：独立网关 {@code [gateway]}；broker 内嵌网关开启 {@code [broker, gateway]}、关闭 {@code
+   * [broker]}
+   */
+  public List<NodeRole> deriveRoles(final boolean embeddedGateway) {
+    if (this == GATEWAY) {
+      return List.of(NodeRole.GATEWAY);
+    }
+    return embeddedGateway ? List.of(NodeRole.BROKER, NodeRole.GATEWAY) : List.of(NodeRole.BROKER);
   }
 
   @Override

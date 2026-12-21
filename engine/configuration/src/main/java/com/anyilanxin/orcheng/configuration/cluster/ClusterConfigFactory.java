@@ -59,13 +59,14 @@ public final class ClusterConfigFactory {
     return (int) bytes;
   }
 
-  public ClusterConfig mapConfiguration(final ClusterCfg cluster, final NodeRole requiredRole) {
+  /** 映射集群运行时配置。成员角色不开放用户配置，由集群启动类型（{@code orcheng.cluster.type}）与内嵌网关开关推导，避免配了角色却不具备对应能力。 */
+  public ClusterConfig mapConfiguration(final ClusterCfg cluster, final boolean embeddedGateway) {
     final var name = cluster.getClusterName();
     final var discovery = discoveryConfig(cluster.getSeedNodes());
     final var membership = membershipConfig(cluster.getMembership());
     final var network = cluster.getNetwork();
     final var member =
-        memberConfig(network, cluster.getNodeId(), cluster.getNodeRoles(), requiredRole);
+        memberConfig(network, cluster.getNodeId(), cluster.getType().deriveRoles(embeddedGateway));
     final MessagingConfig messagingConfig = memberMessagingConfig(network);
 
     // Aeron 传输面仅开放自寻址 IPC 短路开关（同实例自发自收，业务面单边接收不参与），其余参数维持内置默认；驱动每实例独占
@@ -102,23 +103,17 @@ public final class ClusterConfigFactory {
   }
 
   private MemberConfig memberConfig(
-      final MembershipNetworkCfg network,
-      final String nodeId,
-      final List<NodeRole> nodeRoles,
-      final NodeRole requiredRole) {
-    if (!nodeRoles.contains(requiredRole)) {
+      final MembershipNetworkCfg network, final String nodeId, final List<NodeRole> roles) {
+    if (roles == null || roles.isEmpty()) {
       throw new IllegalArgumentException(
-          "nodeRoles must contain ["
-              + requiredRole.getType()
-              + "] for this application, but was: "
-              + nodeRoles);
+          "roles must not be empty (derived from orcheng.cluster.type and embedded gateway switch)");
     }
     final var memberAddress = Address.from(network.getHost(), network.getPort());
-    // 裸 node-id：节点类型判断走成员角色（cluster.node-roles 属性随 SWIM 传播），不再拼 zone 前缀
+    // 裸 node-id：节点类型判断走成员角色（随 SWIM 传播），不再拼 zone 前缀
     return new MemberConfig()
         .setId(nodeId)
         .setAddress(memberAddress)
-        .setRoles(NodeRole.roleNamesOf(nodeRoles));
+        .setRoles(NodeRole.roleNamesOf(roles));
   }
 
   private SwimMembershipProtocolConfig membershipConfig(final MembershipCfg config) {
