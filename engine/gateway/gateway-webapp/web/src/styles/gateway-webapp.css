@@ -2840,12 +2840,14 @@ html[data-theme='dark'] .dg-pdelta__chip--move { color: #b9a3ef; }
   width: calc(100% - 24px);
 }
 
-/* 折叠/展开切换会重挂菜单，重挂瞬间三组 inline 子菜单同时播 appear 高度动画（height 0→auto），
-   内容从零撑开的观感就是"菜单文字瞬间堆积"——短路成全高直接就位；!important 覆盖 rc-motion
-   的 inline height。点击分组标题展开走的是 enter 动画（.ant-menu-motion-enter*），不受影响 */
-.navigation-menu ul.ant-menu-sub.ant-menu-motion-appear,
-.navigation-menu ul.ant-menu-sub.ant-menu-motion-appear-active,
-.navigation-menu ul.ant-menu-sub.ant-menu-motion-appear-start {
+/* 折叠→展开会重挂菜单，antd 对三组全开的 inline 子菜单重放 collapse-enter 高度动画：
+   先把已全高的内容压回 height:0/opacity:0 再同时撑开（实测 98/290/242px → 0 → 撑开），
+   这个"先压瘪再展开"就是展开瞬间大量菜单文字堆积的来源。重挂窗口内（nav-menu-wrap--remount，
+   由 AdminLayout 在展开瞬间挂 350ms）短路成全高直接就位，!important 覆盖 rc-motion 的 inline
+   height/opacity；窗口之外（用户点击分组标题）enter 动画照常，手风琴不受影响 */
+.nav-menu-wrap--remount ul.ant-menu-sub.ant-motion-collapse-enter,
+.nav-menu-wrap--remount ul.ant-menu-sub.ant-motion-collapse-enter-active,
+.nav-menu-wrap--remount ul.ant-menu-sub.ant-motion-collapse-enter-start {
   height: auto !important;
   opacity: 1 !important;
 }

@@ -173,6 +173,28 @@ export default function AdminLayout({ user, onLoggedOut }: { user: MeInfo; onLog
     };
   }, [activeMenuPath, collapsed, openKeys, t, alignIndicator]);
 
+  /** 折叠→展开的菜单重挂窗口：antd 会对三组全开的 inline 子菜单重放 collapse-enter（先压瘪再撑开，
+   *  观感即"文字堆积后展开"），窗口内用 CSS 短路成全高直接就位；窗口外的点击展开走正常手风琴。
+   *  窗口撤除要等 motion 类移除（动画真正结束）——中途撤除会把还在动画的内容压回 0 */
+  const [navRemount, setNavRemount] = useState(false);
+  const remountTimer = useRef<number | undefined>(undefined);
+  const clearRemountWhenSettled = useCallback(() => {
+    const animating = menuWrapRef.current?.querySelector(
+      'ul.ant-menu-sub[class*="ant-motion-collapse-enter"], ul.ant-menu-sub[class*="ant-motion-collapse-appear"]',
+    );
+    if (animating) {
+      remountTimer.current = window.setTimeout(clearRemountWhenSettled, 120);
+      return;
+    }
+    setNavRemount(false);
+  }, []);
+  useEffect(() => {
+    if (collapsed) return;
+    setNavRemount(true);
+    remountTimer.current = window.setTimeout(clearRemountWhenSettled, 350);
+    return () => window.clearTimeout(remountTimer.current);
+  }, [collapsed, clearRemountWhenSettled]);
+
   /** 手风琴 stagger 只在用户点分组标题展开时播一次；折叠/恢复重挂不播（重挂重播是堆叠感来源） */
   const [navStagger, setNavStagger] = useState(false);
   const staggerTimer = useRef<number | undefined>(undefined);
@@ -215,7 +237,14 @@ export default function AdminLayout({ user, onLoggedOut }: { user: MeInfo; onLog
 
   const navigateFromMenu: MenuProps['onClick'] = ({ key }) => navigate(key);
   const navigation = (
-    <div className={`nav-menu-wrap${navStagger ? ' nav-menu-wrap--stagger' : ''}`} ref={menuWrapRef}>
+    <div
+      className={[
+        'nav-menu-wrap',
+        navRemount ? 'nav-menu-wrap--remount' : '',
+        navStagger ? 'nav-menu-wrap--stagger' : '',
+      ].filter(Boolean).join(' ')}
+      ref={menuWrapRef}
+    >
       {!collapsed && <span className="nav-indicator" ref={indicatorRef} aria-hidden="true" />}
       <Menu
         mode="inline"
