@@ -2852,6 +2852,14 @@ html[data-theme='dark'] .dg-pdelta__chip--move { color: #b9a3ef; }
   white-space: nowrap;
 }
 
+/* 堆积的最终根因（2026-12-21 用户截图 + IAB 复现帧确认）：模式切回 inline 时 antd 把三组
+   子菜单高度压到 0 再撑开，过渡中的 ul 没有 overflow 裁切，13 个子项溢出到 ul 外堆叠显示，
+   直到动画走完才归位——即"展开瞬间大量菜单文字堆积"。高度过渡期间一律裁掉溢出内容，
+   撑开即标准手风琴（逐渐露出），点击分组展开的 enter 动画不受影响 */
+.navigation-menu ul.ant-menu-sub[class*="ant-motion-collapse-"] {
+  overflow: hidden !important;
+}
+
 /* 手风琴：展开分组时子项依次进场，箭头随 antd 默认过渡旋转 */
 @keyframes nav-sub-item-in {
   from { opacity: 0; transform: translateX(-4px); }
