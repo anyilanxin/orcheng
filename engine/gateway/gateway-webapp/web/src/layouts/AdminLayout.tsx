@@ -60,9 +60,9 @@ const ROUTES: { path: string; labelKey: string; subtitle: string }[] = [
   { path: '/nodes', labelKey: 'app.menu.nodes', subtitle: 'Broker nodes' },
   { path: '/partitions', labelKey: 'app.menu.partitions', subtitle: 'Business raft partitions' },
   { path: '/admin-partitions', labelKey: 'app.menu.adminPartitions', subtitle: 'Admin partitions' },
-  { path: '/workers', labelKey: 'app.menu.workers', subtitle: 'Job orchestration' },
   { path: '/dispatch-graph', labelKey: 'app.menu.dispatch', subtitle: 'Dispatch graph & replica landing' },
   { path: '/gateways', labelKey: 'app.menu.gateways', subtitle: 'Gateway discovery & load' },
+  { path: '/workers', labelKey: 'app.menu.workers', subtitle: 'Job orchestration' },
   { path: '/definitions', labelKey: 'app.menu.definitions', subtitle: 'Process definitions & BPMN preview' },
   { path: '/templates', labelKey: 'app.menu.templates', subtitle: 'Global template resources' },
   { path: '/instances', labelKey: 'app.menu.instances', subtitle: 'Process instances & history archive' },
@@ -76,9 +76,9 @@ const MENU_ICONS: Record<string, ReactNode> = {
   '/nodes': <ClusterOutlined />,
   '/partitions': <PartitionOutlined />,
   '/admin-partitions': <ControlOutlined />,
-  '/workers': <ApiOutlined />,
   '/dispatch-graph': <NodeIndexOutlined />,
   '/gateways': <GatewayOutlined />,
+  '/workers': <ApiOutlined />,
   '/definitions': <ApartmentOutlined />,
   '/templates': <AppstoreOutlined />,
   '/instances': <DeploymentUnitOutlined />,
@@ -86,9 +86,17 @@ const MENU_ICONS: Record<string, ReactNode> = {
   '/jobs': <ThunderboltOutlined />,
 };
 
+/** 侧栏分组（默认全部展开；侧栏折叠时由 AntD 自动切换为分组图标悬浮子菜单） */
+const MENU_GROUPS: { key: string; labelKey: string; icon: ReactNode; paths: string[] }[] = [
+  { key: 'group-overview', labelKey: 'app.menu.groupOverview', icon: <DashboardOutlined />, paths: ['/', '/overview'] },
+  { key: 'group-cluster', labelKey: 'app.menu.groupCluster', icon: <ClusterOutlined />, paths: ['/nodes', '/partitions', '/admin-partitions', '/dispatch-graph', '/gateways', '/workers'] },
+  { key: 'group-business', labelKey: 'app.menu.groupBusiness', icon: <DeploymentUnitOutlined />, paths: ['/definitions', '/templates', '/instances', '/user-tasks', '/jobs'] },
+];
+
 export default function AdminLayout({ user, onLoggedOut }: { user: MeInfo; onLoggedOut: () => void }) {
   const { t } = useTranslation();
   const [collapsed, setCollapsed] = useState(false);
+  const [openKeys, setOpenKeys] = useState<string[]>(MENU_GROUPS.map((group) => group.key));
   const [mobileOpen, setMobileOpen] = useState(false);
   const [search, setSearch] = useState('');
   const inputRef = useRef<InputRef>(null);
@@ -121,10 +129,14 @@ export default function AdminLayout({ user, onLoggedOut }: { user: MeInfo; onLog
     return { title: t(route.labelKey), subtitle: route.subtitle };
   }, [location.pathname, t]);
 
-  const menuItems = useMemo<NonNullable<MenuProps['items']>>(() => ROUTES.map((route) => ({
-    key: route.path,
-    icon: MENU_ICONS[route.path],
-    label: t(route.labelKey),
+  const menuItems = useMemo<NonNullable<MenuProps['items']>>(() => MENU_GROUPS.map((group) => ({
+    key: group.key,
+    icon: group.icon,
+    label: t(group.labelKey),
+    children: group.paths.map((path) => {
+      const route = ROUTES.find((item) => item.path === path)!;
+      return { key: route.path, icon: MENU_ICONS[route.path], label: t(route.labelKey) };
+    }),
   })), [t]);
 
   /** 页面搜索选项：label 用当前语言，导航查表随语言重建 */
@@ -157,6 +169,8 @@ export default function AdminLayout({ user, onLoggedOut }: { user: MeInfo; onLog
     <Menu
       mode="inline"
       items={menuItems}
+      openKeys={collapsed ? [] : openKeys}
+      onOpenChange={(keys) => setOpenKeys(keys as string[])}
       selectedKeys={[activeMenuPath]}
       onClick={navigateFromMenu}
       className="navigation-menu"
@@ -197,7 +211,6 @@ export default function AdminLayout({ user, onLoggedOut }: { user: MeInfo; onLog
       >
         <div className="sider-inner">
           <ClusterBrand compact={collapsed} />
-          {!collapsed && <div className="sider-section-label">{t('app.menu.console')}</div>}
           {navigation}
           <div className="sider-bottom">
             {!collapsed && clusterCard}
@@ -220,7 +233,6 @@ export default function AdminLayout({ user, onLoggedOut }: { user: MeInfo; onLog
       >
         <div className="mobile-navigation__inner">
           <ClusterBrand />
-          <div className="sider-section-label">{t('app.menu.console')}</div>
           {navigation}
           {clusterCard}
         </div>

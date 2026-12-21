@@ -2726,3 +2726,60 @@ html[data-theme='dark'] .dg-pdelta__chip--move { color: #b9a3ef; }
   .dg-nrow--live .dg-nrow__rail, .dg-core-glow,
   .biz-hv-tpl-card__field i::after, .biz-hv-tpl-target { animation: none; }
 }
+
+/* ===== 侧栏分组子菜单（概览 / 集群运维 / 业务监管）：默认展开，折叠态走分组悬浮 ===== */
+.navigation-menu {
+  flex: 1;
+  min-height: 0;
+  margin-top: 6px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.navigation-menu::-webkit-scrollbar { display: none; }
+
+.navigation-menu .ant-menu-submenu-title {
+  padding-inline: 16px !important;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: color 0.2s ease, background 0.2s ease;
+}
+.navigation-menu .ant-menu-submenu-title:hover {
+  color: var(--primary) !important;
+  background: var(--surface-soft) !important;
+}
+.navigation-menu .ant-menu-submenu-selected > .ant-menu-submenu-title {
+  color: var(--primary) !important;
+  font-weight: 600;
+}
+.navigation-menu .ant-menu-sub {
+  background: transparent !important;
+}
+.navigation-menu .ant-menu-sub .ant-menu-item {
+  margin-block: 2px;
+  padding-inline-start: 38px !important;
+  font-size: 12.5px;
+}
+.navigation-menu .ant-menu-sub .ant-menu-item-selected::before {
+  left: 22px;
+}
+
+/* 折叠态（82px）：一级分组图标居中，隐藏分组文字与箭头，悬浮展开子菜单 */
+.navigation-menu.ant-menu-inline-collapsed .ant-menu-submenu-title {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  margin-block: 6px;
+  padding-inline: 0 !important;
+}
+.navigation-menu.ant-menu-inline-collapsed .ant-menu-submenu-title .ant-menu-title-content {
+  display: none;
+}
+.navigation-menu.ant-menu-inline-collapsed .ant-menu-submenu-title .anticon {
+  margin-inline: 0;
+  font-size: 18px;
+  line-height: 1;
+}
