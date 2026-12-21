@@ -2728,14 +2728,11 @@ html[data-theme='dark'] .dg-pdelta__chip--move { color: #b9a3ef; }
 }
 
 /* ===== 侧栏分组子菜单（概览 / 集群运维 / 业务监管）：默认展开，折叠态走分组悬浮 ===== */
+/* 滚动容器 = nav-menu-wrap（与指示器的定位容器合一）：指示器 absolute 挂 wrap 内，
+   随内容一起滚，菜单滚动不会把选中高亮错位到别的项上；menu 本身不滚 */
 .navigation-menu {
-  height: 100%;
   margin-top: 6px;
-  overflow-x: hidden;
-  overflow-y: auto;
-  scrollbar-width: none;
 }
-.navigation-menu::-webkit-scrollbar { display: none; }
 
 .navigation-menu .ant-menu-submenu-title {
   padding-inline: 16px !important;
@@ -2788,7 +2785,11 @@ html[data-theme='dark'] .dg-pdelta__chip--move { color: #b9a3ef; }
   position: relative;
   flex: 1;
   min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
 }
+.nav-menu-wrap::-webkit-scrollbar { display: none; }
 
 /* 共享选中指示层：accent-soft 背景 + 左缘竖条随选中项平滑滑动（接管 item 自身选中背景） */
 .nav-indicator {

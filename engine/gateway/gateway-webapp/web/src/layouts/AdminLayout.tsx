@@ -141,7 +141,8 @@ export default function AdminLayout({ user, onLoggedOut }: { user: MeInfo; onLog
     }),
   })), [t]);
 
-  /** 滑动选中指示器：把指示层对齐到当前选中项（选中切换、分组展开收起、菜单内滚动后重测） */
+  /** 滑动选中指示器：把指示层对齐到当前选中项（选中切换、分组展开收起后重测）。
+   *  top 存内容坐标（滚动容器 = wrap 自身，指示器随内容滚），滚动菜单不需要也不会改变对齐 */
   const alignIndicator = useCallback(() => {
     const indicator = indicatorRef.current;
     const wrap = menuWrapRef.current;
@@ -152,9 +153,7 @@ export default function AdminLayout({ user, onLoggedOut }: { user: MeInfo; onLog
       return;
     }
     const wrapRect = wrap.getBoundingClientRect();
-    const menu = wrap.querySelector<HTMLElement>('.navigation-menu');
-    const scrollTop = menu?.scrollTop ?? 0;
-    indicator.style.top = `${active.getBoundingClientRect().top - wrapRect.top + scrollTop}px`;
+    indicator.style.top = `${active.getBoundingClientRect().top - wrapRect.top + wrap.scrollTop}px`;
     indicator.style.height = `${active.offsetHeight}px`;
     indicator.classList.add('nav-indicator--ready');
   }, []);
@@ -223,7 +222,6 @@ export default function AdminLayout({ user, onLoggedOut }: { user: MeInfo; onLog
         triggerSubMenuAction="click"
         selectedKeys={[activeMenuPath]}
         onClick={navigateFromMenu}
-        onScroll={alignIndicator}
         className="navigation-menu"
       />
     </div>
