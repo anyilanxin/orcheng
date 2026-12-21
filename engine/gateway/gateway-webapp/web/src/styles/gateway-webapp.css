@@ -2832,6 +2832,16 @@ html[data-theme='dark'] .dg-pdelta__chip--move { color: #b9a3ef; }
   width: calc(100% - 24px);
 }
 
+/* 折叠/展开切换会重挂菜单，重挂瞬间三组 inline 子菜单同时播 appear 高度动画（height 0→auto），
+   内容从零撑开的观感就是"菜单文字瞬间堆积"——短路成全高直接就位；!important 覆盖 rc-motion
+   的 inline height。点击分组标题展开走的是 enter 动画（.ant-menu-motion-enter*），不受影响 */
+.navigation-menu ul.ant-menu-sub.ant-menu-motion-appear,
+.navigation-menu ul.ant-menu-sub.ant-menu-motion-appear-active,
+.navigation-menu ul.ant-menu-sub.ant-menu-motion-appear-start {
+  height: auto !important;
+  opacity: 1 !important;
+}
+
 /* 手风琴：展开分组时子项依次进场，箭头随 antd 默认过渡旋转 */
 @keyframes nav-sub-item-in {
   from { opacity: 0; transform: translateX(-4px); }
