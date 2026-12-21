@@ -2828,7 +2828,13 @@ html[data-theme='dark'] .dg-pdelta__chip--move { color: #b9a3ef; }
    折叠态 popup 原地渲染在同一容器内，不带限定的写法会把 popup 的选中背景/竖条一并清掉 */
 .navigation-menu li.ant-menu-submenu-inline .ant-menu-item-selected { background: transparent !important; }
 .navigation-menu li.ant-menu-submenu-inline .ant-menu-item-selected::before { display: none; }
-.navigation-menu .ant-menu-item { z-index: 1; }
+/* 两个合成层陷阱（2026-12-21 用户视频实证：压高度/overflow:hidden 裁切全部无效、文字穿透堆叠）：
+   1) 不得给菜单项加 z-index——相对定位+正 z-index 会把 13 个菜单项全部提升为独立 GPU 合成层，
+      直接穿透非合成父容器（ul / sider）的 overflow 裁切；指示层在 DOM 中位于 Menu 之前，
+      未选中/未悬停项背景透明，天然在指示层之上，无需 z-index
+   2) 覆盖 verbatim 的 transition: all——宽度/外边距过渡会同样把全部菜单项推入合成层并触发
+      整个 sticky 侧栏重绘错乱（右半屏重影）；只过渡颜色与背景色 */
+.navigation-menu .ant-menu-item { transition: color 0.2s ease, background-color 0.2s ease; }
 
 /* 子项高亮块与展开态指示器同款左右 12px 内缩（竖条相对块 left 5px，与指示器竖条同位）：
    inline 子项 antd 默认 margin-inline 4px，hover 背景比指示器宽 8px/边（用户截图实证）；

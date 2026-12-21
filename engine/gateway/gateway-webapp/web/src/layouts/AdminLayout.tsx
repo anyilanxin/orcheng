@@ -247,6 +247,9 @@ export default function AdminLayout({ user, onLoggedOut }: { user: MeInfo; onLog
         selectedKeys={[activeMenuPath]}
         onClick={navigateFromMenu}
         inlineCollapsed={menuCollapsed}
+        // 关闭 antd 的 collapse 高度动画：它会把子菜单压到 height:0 再撑开，过渡中子项极易在
+        // 宽度/模式切换时溢出堆叠；子菜单直接全高就位，点击展开由 nav-sub-item-in 子项渐显呈现
+        motion={{ motionName: '' }}
         className="navigation-menu"
       />
     </div>
