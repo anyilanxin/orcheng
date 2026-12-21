@@ -22,13 +22,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.anyilanxin.orcheng.cluster.cluster.MemberConfig;
-import com.anyilanxin.orcheng.configuration.NodeRole;
-import java.util.List;
+import com.anyilanxin.orcheng.configuration.StartType;
 import org.junit.jupiter.api.Test;
 
 /**
  * {@link ClusterConfigFactory} 集群配置映射测试：钉住已开放用户配置项到运行时 {@code AeronMessagingConfig} 的传递，
- * 与节点身份映射（裸 node-id + 角色名集合）及配置校验（角色必配、node-id 禁 {@code @}）。
+ * 与节点身份映射（裸 node-id + 启动装配传入的角色名集合）及内部校验（角色非空、node-id 禁 {@code @}）。
  *
  * @author zxuanhong
  * @since 2026.9.0
@@ -37,7 +36,6 @@ class ClusterConfigFactoryTest {
 
   private ClusterCfg brokerCfg() {
     final ClusterCfg cfg = new ClusterCfg();
-    cfg.setNodeRoles(List.of(NodeRole.BROKER));
     cfg.init("build/configuration-test");
     return cfg;
   }
@@ -47,13 +45,13 @@ class ClusterConfigFactoryTest {
     final ClusterCfg disabled = brokerCfg();
     disabled.setLocalIpcEnabled(false);
     assertFalse(
-        new ClusterConfigFactory().mapConfiguration(disabled, NodeRole.BROKER).getAeronConfig()
+        new ClusterConfigFactory().mapConfiguration(disabled, false).getAeronConfig()
             .isLocalIpcEnabled(),
         "orcheng.cluster.local-ipc-enabled=false 应映射到集群面 Aeron 配置");
 
     final ClusterCfg defaults = brokerCfg();
     assertTrue(
-        new ClusterConfigFactory().mapConfiguration(defaults, NodeRole.BROKER).getAeronConfig()
+        new ClusterConfigFactory().mapConfiguration(defaults, false).getAeronConfig()
             .isLocalIpcEnabled(),
         "缺省应保持开启");
   }
@@ -61,47 +59,36 @@ class ClusterConfigFactoryTest {
   @Test
   void memberCarriesBareIdAndRoleProperty() {
     final ClusterCfg cfg = brokerCfg();
-    final var config = new ClusterConfigFactory().mapConfiguration(cfg, NodeRole.BROKER);
+    final var config = new ClusterConfigFactory().mapConfiguration(cfg, false);
     final MemberConfig member = (MemberConfig) config.getNodeConfig();
     assertThat(member.getId().id()).isEqualTo(cfg.getNodeId());
     assertThat(member.getId().isBare()).as("成员 id 应为裸 node-id").isTrue();
     assertThat(member.getId().zone()).isNull();
     assertThat(member.getZoneId()).as("不再设置 zone").isNull();
-    assertThat(member.getRoles()).as("角色以字符串集合显式传入 cluster 成员配置").containsExactly("broker");
+    assertThat(member.getRoles()).as("纯 broker 只携带 broker 角色").containsExactly("broker");
   }
 
   @Test
-  void multiRolesEncodedInDeclarationOrder() {
+  void embeddedGatewayBrokerCarriesBothRoles() {
     final ClusterCfg cfg = brokerCfg();
-    cfg.setNodeRoles(List.of(NodeRole.GATEWAY, NodeRole.BROKER));
-    final var member =
-        (MemberConfig) new ClusterConfigFactory().mapConfiguration(cfg, NodeRole.BROKER)
-            .getNodeConfig();
+    final var member = (MemberConfig) new ClusterConfigFactory().mapConfiguration(cfg, true).getNodeConfig();
     assertThat(member.getRoles())
-        .as("多角色全部以角色名传入 cluster 成员配置")
+        .as("内嵌网关开启时 broker 同时携带 broker 与 gateway 角色")
         .containsExactlyInAnyOrder("broker", "gateway");
   }
 
   @Test
-  void requiredRoleMissingRejected() {
-    assertThatThrownBy(() -> new ClusterConfigFactory().mapConfiguration(brokerCfg(), NodeRole.GATEWAY))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("gateway");
-  }
-
-  @Test
-  void emptyRolesRejectedAtInit() {
-    final ClusterCfg cfg = new ClusterCfg();
-    assertThatThrownBy(() -> cfg.init("build/configuration-test"))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("nodeRoles");
+  void standaloneGatewayCarriesGatewayRole() {
+    final ClusterCfg cfg = brokerCfg();
+    cfg.setType(StartType.GATEWAY);
+    final var member = (MemberConfig) new ClusterConfigFactory().mapConfiguration(cfg, false).getNodeConfig();
+    assertThat(member.getRoles()).containsExactly("gateway");
   }
 
   @Test
   void zonedNodeIdRejectedAtInit() {
     final ClusterCfg cfg = new ClusterCfg();
     cfg.setNodeId("broker@node01");
-    cfg.setNodeRoles(List.of(NodeRole.BROKER));
     assertThatThrownBy(() -> cfg.init("build/configuration-test"))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("@");

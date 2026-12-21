@@ -17,8 +17,8 @@
 package com.anyilanxin.orcheng.configuration.cluster;
 
 import com.anyilanxin.orcheng.cluster.utils.net.Address;
-import com.anyilanxin.orcheng.configuration.NodeRole;
 import com.anyilanxin.orcheng.configuration.SecurityCfg;
+import com.anyilanxin.orcheng.configuration.StartType;
 import com.anyilanxin.orcheng.protocol.common.LanguageType;
 import java.util.ArrayList;
 import java.util.List;
@@ -53,11 +53,10 @@ public class ClusterCfg {
   private String nodeId = "node-1";
 
   /**
-   * 节点角色列表（一个节点可承担多个角色，如 broker 内嵌网关即 [broker,gateway]）。
-   *
-   * <p>无默认值：漏配在 {@link #init(String)} 即抛异常——漏配的网关被默认成 broker 会污染 Raft 组成员集， 不做默认值顶替。
+   * 启动类型（{@code broker} 或 {@code gateway}）：决定进程加载的模块与集群成员角色——独立网关为 {@code [gateway]}；broker 内嵌网关开启为
+   * {@code [broker,gateway]}、关闭为 {@code [broker]}。角色不单独开放配置，避免配了角色却不具备对应能力。
    */
-  private List<NodeRole> nodeRoles = new ArrayList<>();
+  private StartType type = StartType.BROKER;
 
   private String clusterName = DEFAULT_CLUSTER_NAME;
 
@@ -109,10 +108,6 @@ public class ClusterCfg {
     if (nodeId.indexOf('@') >= 0) {
       throw new IllegalArgumentException(
           "nodeId must not contain '@' (reserved zone separator in member ids): " + nodeId);
-    }
-    if (nodeRoles.isEmpty()) {
-      throw new IllegalArgumentException(
-          "nodeRoles must not be empty, e.g. [broker] or [broker,gateway]");
     }
     security.init(base);
     if (startPort <= 0 || (startPort + portOffset) >= 65535) {

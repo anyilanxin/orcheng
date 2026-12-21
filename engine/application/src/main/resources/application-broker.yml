@@ -6,8 +6,6 @@ spring:
 orcheng:
   cluster:
     node-id: node01
-    node-roles:
-      - broker
     seed-nodes:
       - 127.0.0.1:24109
   broker:

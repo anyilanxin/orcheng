@@ -17,7 +17,6 @@
 package com.anyilanxin.orcheng.modules.broker.configuration;
 
 import com.anyilanxin.orcheng.cluster.cluster.ClusterConfig;
-import com.anyilanxin.orcheng.configuration.NodeRole;
 import com.anyilanxin.orcheng.configuration.cluster.ClusterConfigFactory;
 import com.anyilanxin.orcheng.configuration.gateway.GatewayCfg;
 import com.anyilanxin.orcheng.modules.common.actor.ActorSchedulerConfiguration;
@@ -57,7 +56,9 @@ public class BrokerBaseConfiguration {
   @Bean
   public ClusterConfig clusterConfig() {
     final var configFactory = new ClusterConfigFactory();
-    return configFactory.mapConfiguration(clusterProperties, NodeRole.BROKER);
+    // 节点角色由 orcheng.cluster.type 与内嵌网关开关推导，不作为配置项暴露
+    return configFactory.mapConfiguration(
+        clusterProperties, brokerProperties.getGateway().isEnable());
   }
 
   /** 内嵌网关配置透出为 GatewayCfg bean（orcheng.broker.gateway.*），网关面共享件装配统一按此类型注入 */
