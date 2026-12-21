@@ -524,6 +524,7 @@
             "archiveCaption": "完結增量歸檔",
             "instanceBadge": "執行態 · 歷史歸檔",
             "taskBadge": "審批派發中",
+            "templateBadge": "模版定義 · 元素綁定複用",
             "jobBadge": "分區佇列派發",
             "jobWorkerCaption": "任務執行器"
         },

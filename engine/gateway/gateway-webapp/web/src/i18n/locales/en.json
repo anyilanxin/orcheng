@@ -524,6 +524,7 @@
             "archiveCaption": "Incremental archive",
             "instanceBadge": "Active · History Archive",
             "taskBadge": "Dispatching tasks",
+            "templateBadge": "Template catalog · Element binding",
             "jobBadge": "Partition job dispatch",
             "jobWorkerCaption": "Task executor"
         },

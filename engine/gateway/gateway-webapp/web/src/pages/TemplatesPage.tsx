@@ -20,7 +20,7 @@ import type { ColumnsType } from 'antd/es/table';
 import { EyeOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { DefinitionFlowVisual } from '../business/BusinessHeroVisuals';
+import { TemplateCatalogVisual } from '../business/BusinessHeroVisuals';
 import { queryTemplates, type TemplateRow } from '../business/queryApi';
 import { deploymentText, shortType, summarizeTemplate } from '../business/templateModel';
 import { useCursorPage } from '../business/useCursorPage';
@@ -186,7 +186,7 @@ export default function TemplatesPage() {
         eyebrow={t('biz.header.eyebrow')}
         title={t('biz.template.title')}
         description={t('biz.template.description')}
-        visual={<DefinitionFlowVisual />}
+        visual={<TemplateCatalogVisual />}
         compact
       />
       {pager.error && <ErrorAlert message={pager.error} />}

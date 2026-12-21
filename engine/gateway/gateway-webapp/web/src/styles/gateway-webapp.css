@@ -1978,6 +1978,144 @@ html[data-theme='dark'] .djs-element.biz-failed .djs-visual > :nth-child(1) {
   white-space: nowrap;
 }
 
+/* 模版管理：模版定义卡字段绑定 → BPMN 元素槽 */
+.biz-hv-flows--tpl use {
+  stroke: url(#biz-tpl-grad);
+}
+
+.biz-hv-anchor {
+  fill: #8a76df;
+}
+
+.biz-hv-badge--tpl {
+  left: 4px;
+  right: auto;
+  bottom: 0;
+}
+
+.biz-hv-tpl-card {
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  z-index: 2;
+  width: 144px;
+  height: 80px;
+  padding: 7px 9px;
+  background: var(--surface);
+  border: 1px solid var(--accent-line);
+  border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(49, 86, 137, 0.12);
+}
+
+.biz-hv-tpl-card__head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.biz-hv-tpl-card__icon {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 4px;
+  color: #7a4fd1;
+  background: var(--violet-soft);
+  font-size: 11px;
+}
+
+.biz-hv-tpl-card__head strong {
+  overflow: hidden;
+  color: var(--text);
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 10px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.biz-hv-tpl-card__head em {
+  margin-left: auto;
+  padding: 0 5px;
+  color: #7a4fd1;
+  background: var(--violet-soft);
+  border-radius: 4px;
+  font-size: 8.5px;
+  font-style: normal;
+  font-weight: 600;
+  line-height: 14px;
+}
+
+.biz-hv-tpl-card__field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  height: 11px;
+}
+
+.biz-hv-tpl-card__field span {
+  width: 38px;
+  flex: none;
+  color: var(--text-2);
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 8.5px;
+}
+
+.biz-hv-tpl-card__field i {
+  position: relative;
+  display: block;
+  height: 6px;
+  overflow: hidden;
+  background: var(--violet-soft);
+  border-radius: 3px;
+}
+
+.biz-hv-tpl-card__field i::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+  background: linear-gradient(90deg, transparent, rgba(122, 79, 209, 0.38), transparent);
+  transform: translateX(-100%);
+  animation: biz-hv-tpl-shine 2.8s ease-in-out infinite;
+}
+
+@keyframes biz-hv-tpl-shine {
+  0% { transform: translateX(-100%); }
+  55%, 100% { transform: translateX(100%); }
+}
+
+.biz-hv-tpl-target {
+  position: absolute;
+  left: 236px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 116px;
+  height: 24px;
+  padding: 0 8px;
+  color: var(--text-2);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 4px 10px rgba(49, 86, 137, 0.07);
+  font-size: 9.5px;
+  font-weight: 600;
+  animation: biz-hv-tpl-bind 2.8s ease-in-out infinite;
+}
+
+.biz-hv-tpl-target__icon {
+  color: #2a9fb0;
+  font-size: 11px;
+}
+
+@keyframes biz-hv-tpl-bind {
+  0%, 100% { border-color: var(--line); background: var(--surface); }
+  45% { border-color: rgba(53, 182, 198, 0.6); background: var(--cyan-soft); }
+}
+
 /* 暗色模式下的业务动画流线与语义提亮 */
 html[data-theme='dark'] .biz-hv-links use { stroke: rgba(140, 165, 200, 0.45); }
 html[data-theme='dark'] .biz-hv-pill--done { color: var(--primary-dark); border-color: rgba(75, 157, 247, 0.45); }
@@ -1987,6 +2125,10 @@ html[data-theme='dark'] .biz-hv-node--gw { stroke: #e2a866; }
 html[data-theme='dark'] .biz-hv-gw-x { stroke: #e2a866; }
 html[data-theme='dark'] .biz-hv-node--end { stroke: #b9a3ef; }
 html[data-theme='dark'] .biz-hv-end-inner { fill: #b9a3ef; }
+html[data-theme='dark'] .biz-hv-anchor { fill: #b9a3ef; }
+html[data-theme='dark'] .biz-hv-tpl-card__icon,
+html[data-theme='dark'] .biz-hv-tpl-card__head em { color: #b9a3ef; }
+html[data-theme='dark'] .biz-hv-tpl-target__icon { color: #3fc5d4; }
 
 /* ===== 集群大屏 hero 视觉（MonitoringVisual）：时序波形 × 雷达扫描观测台，纯示意死数据 ===== */
 .monitoring-visual { position: relative; width: 170px; height: 118px; margin: 0 auto; }
@@ -2581,5 +2723,6 @@ html[data-theme='dark'] .dg-pdelta__chip--move { color: #b9a3ef; }
 @media (prefers-reduced-motion: reduce) {
   .dg-live-badge, .dg-legend__pulse, .dg-pdelta__dot, .dg-step--now .dg-step__dot,
   .dg-branch--live, .dg-particle__glow, .dg-chip--landing,
-  .dg-nrow--live .dg-nrow__rail, .dg-core-glow { animation: none; }
+  .dg-nrow--live .dg-nrow__rail, .dg-core-glow,
+  .biz-hv-tpl-card__field i::after, .biz-hv-tpl-target { animation: none; }
 }

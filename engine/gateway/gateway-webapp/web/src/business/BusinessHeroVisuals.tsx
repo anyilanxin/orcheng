@@ -18,6 +18,8 @@ import {
   ApiOutlined,
   CheckCircleOutlined,
   DatabaseOutlined,
+  LayoutOutlined,
+  SendOutlined,
   UserOutlined,
 } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
@@ -97,6 +99,83 @@ export function DefinitionFlowVisual() {
       <span className="biz-hv-badge biz-hv-badge--def">
         <i className="live-dot" />
         {t('biz.visuals.definitionBadge')}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * 模版管理 hero 动画（概念示意死数据）：
+ * 左侧模版定义卡（字段槽位依次扫光）经字段绑定曲线分发至右侧三类 BPMN 元素槽（错峰激活呼吸），底部独立徽章零遮挡。
+ */
+export function TemplateCatalogVisual() {
+  const { t } = useTranslation();
+  return (
+    <div className="biz-hero-visual biz-hero-visual--tpl" aria-hidden="true">
+      <svg viewBox="0 0 360 108">
+        <defs>
+          <linearGradient id="biz-tpl-grad" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stopColor="#8a76df" />
+            <stop offset="1" stopColor="#35b6c6" />
+          </linearGradient>
+          <path id="biz-tpl-p1" d="M148 20 C182 20 202 16 234 16" />
+          <path id="biz-tpl-p2" d="M148 44 L234 44" />
+          <path id="biz-tpl-p3" d="M148 68 C182 68 202 72 234 72" />
+        </defs>
+        <g className="biz-hv-links">
+          <use href="#biz-tpl-p1" />
+          <use href="#biz-tpl-p2" />
+          <use href="#biz-tpl-p3" />
+        </g>
+        <g className="biz-hv-flows biz-hv-flows--tpl">
+          <use href="#biz-tpl-p1" />
+          <use href="#biz-tpl-p2" />
+          <use href="#biz-tpl-p3" />
+        </g>
+        <circle className="biz-hv-anchor" cx="148" cy="20" r="2.5" />
+        <circle className="biz-hv-anchor" cx="148" cy="44" r="2.5" />
+        <circle className="biz-hv-anchor" cx="148" cy="68" r="2.5" />
+        <circle className="biz-hv-particle biz-hv-particle--violet" r="2.6">
+          <animateMotion dur="2.2s" repeatCount="indefinite"><mpath href="#biz-tpl-p1" /></animateMotion>
+        </circle>
+        <circle className="biz-hv-particle biz-hv-particle--cyan" r="2.6">
+          <animateMotion dur="1.9s" begin=".6s" repeatCount="indefinite"><mpath href="#biz-tpl-p2" /></animateMotion>
+        </circle>
+        <circle className="biz-hv-particle biz-hv-particle--violet" r="2.6">
+          <animateMotion dur="2.4s" begin="1.1s" repeatCount="indefinite"><mpath href="#biz-tpl-p3" /></animateMotion>
+        </circle>
+      </svg>
+      <div className="biz-hv-tpl-card">
+        <div className="biz-hv-tpl-card__head">
+          <span className="biz-hv-tpl-card__icon"><LayoutOutlined /></span>
+          <strong>http-request</strong>
+          <em>v3</em>
+        </div>
+        <div className="biz-hv-tpl-card__field" style={{ animationDelay: '0s' }}>
+          <span>url</span><i style={{ width: '68%' }} />
+        </div>
+        <div className="biz-hv-tpl-card__field" style={{ animationDelay: '.7s' }}>
+          <span>method</span><i style={{ width: '44%' }} />
+        </div>
+        <div className="biz-hv-tpl-card__field" style={{ animationDelay: '1.4s' }}>
+          <span>headers</span><i style={{ width: '56%' }} />
+        </div>
+      </div>
+      <div className="biz-hv-tpl-target" style={{ top: 4, animationDelay: '0s' }}>
+        <span className="biz-hv-tpl-target__icon"><ApiOutlined /></span>
+        <span>Service Task</span>
+      </div>
+      <div className="biz-hv-tpl-target" style={{ top: 32, animationDelay: '.7s' }}>
+        <span className="biz-hv-tpl-target__icon"><UserOutlined /></span>
+        <span>User Task</span>
+      </div>
+      <div className="biz-hv-tpl-target" style={{ top: 60, animationDelay: '1.4s' }}>
+        <span className="biz-hv-tpl-target__icon"><SendOutlined /></span>
+        <span>Notify</span>
+      </div>
+      <span className="biz-hv-badge biz-hv-badge--tpl">
+        <i className="live-dot" />
+        {t('biz.visuals.templateBadge')}
       </span>
     </div>
   );
