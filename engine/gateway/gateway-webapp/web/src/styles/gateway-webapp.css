@@ -2729,8 +2729,7 @@ html[data-theme='dark'] .dg-pdelta__chip--move { color: #b9a3ef; }
 
 /* ===== 侧栏分组子菜单（概览 / 集群运维 / 业务监管）：默认展开，折叠态走分组悬浮 ===== */
 .navigation-menu {
-  flex: 1;
-  min-height: 0;
+  height: 100%;
   margin-top: 6px;
   overflow-x: hidden;
   overflow-y: auto;
@@ -2783,3 +2782,70 @@ html[data-theme='dark'] .dg-pdelta__chip--move { color: #b9a3ef; }
   font-size: 18px;
   line-height: 1;
 }
+
+/* ===== 侧栏菜单动效（2026-12-21）：滑动选中指示器 / 手风琴子菜单 / 平滑折叠 ===== */
+.nav-menu-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+/* 共享选中指示层：accent-soft 背景 + 左缘竖条随选中项平滑滑动（接管 item 自身选中背景） */
+.nav-indicator {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  top: 0;
+  height: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--accent-soft);
+  border-radius: 8px;
+  opacity: 0;
+  transition: top 0.24s cubic-bezier(0.33, 0, 0.2, 1), height 0.24s cubic-bezier(0.33, 0, 0.2, 1), opacity 0.18s ease;
+}
+.nav-indicator--ready { opacity: 1; }
+.nav-indicator::before {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 50%;
+  width: 3px;
+  height: 18px;
+  background: var(--primary);
+  border-radius: 4px;
+  transform: translateY(-50%);
+}
+
+/* 内联菜单项让出选中背景与静态竖条（popup 悬浮子菜单不受影响，仍走 AntD 默认） */
+.navigation-menu .ant-menu-item-selected { background: transparent !important; }
+.navigation-menu .ant-menu-item-selected::before { display: none; }
+.navigation-menu .ant-menu-item { z-index: 1; }
+
+/* 手风琴：展开分组时子项依次进场，箭头随 antd 默认过渡旋转 */
+@keyframes nav-sub-item-in {
+  from { opacity: 0; transform: translateX(-4px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.nav-menu-wrap--stagger .navigation-menu .ant-menu-sub .ant-menu-item { animation: nav-sub-item-in 0.16s ease-out both; }
+.nav-menu-wrap--stagger .navigation-menu .ant-menu-sub .ant-menu-item:nth-child(1) { animation-delay: 0s; }
+.nav-menu-wrap--stagger .navigation-menu .ant-menu-sub .ant-menu-item:nth-child(2) { animation-delay: 0.03s; }
+.nav-menu-wrap--stagger .navigation-menu .ant-menu-sub .ant-menu-item:nth-child(3) { animation-delay: 0.06s; }
+.nav-menu-wrap--stagger .navigation-menu .ant-menu-sub .ant-menu-item:nth-child(4) { animation-delay: 0.09s; }
+.nav-menu-wrap--stagger .navigation-menu .ant-menu-sub .ant-menu-item:nth-child(5) { animation-delay: 0.12s; }
+.nav-menu-wrap--stagger .navigation-menu .ant-menu-sub .ant-menu-item:nth-child(6) { animation-delay: 0.15s; }
+.navigation-menu .ant-menu-submenu-arrow { transition: opacity 0.2s ease, transform 0.2s ease; }
+
+/* 平滑折叠：折叠/恢复的平滑感全部由 Sider 宽度过渡承担，菜单本体不挂任何入场动画——
+   重挂 + animation 会在切换瞬间从 opacity 0 重播（渲染一卡就呈现"菜单闪没/堆叠"） */
+.navigation-menu { animation: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-indicator { transition: opacity 0.18s ease; }
+  .navigation-menu .ant-menu-sub .ant-menu-item { animation: none; }
+}
+
+/* 折叠态残留的 inline 子菜单（vertical 模式仍渲染全高 sub，撑出隐藏滚动高度）：
+   只隐藏未弹开的——antd6 折叠态 popup 原地渲染在同一菜单容器内，开着的 popup 带submenu-open，不能误杀 */
+.navigation-menu.ant-menu-inline-collapsed li.ant-menu-submenu:not(.ant-menu-submenu-open) > ul.ant-menu-sub { display: none !important; }

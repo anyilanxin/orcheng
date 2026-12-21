@@ -14,7 +14,7 @@
  *   You should have received a copy of the GNU Affero General Public License
  *   along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { AutoComplete, Avatar, Badge, Button, Drawer, Dropdown, Input, Layout, Menu } from 'antd';
 import type { InputRef, MenuProps } from 'antd';
@@ -97,6 +97,8 @@ export default function AdminLayout({ user, onLoggedOut }: { user: MeInfo; onLog
   const { t } = useTranslation();
   const [collapsed, setCollapsed] = useState(false);
   const [openKeys, setOpenKeys] = useState<string[]>(MENU_GROUPS.map((group) => group.key));
+  const indicatorRef = useRef<HTMLSpanElement>(null);
+  const menuWrapRef = useRef<HTMLDivElement>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [search, setSearch] = useState('');
   const inputRef = useRef<InputRef>(null);
@@ -139,6 +141,51 @@ export default function AdminLayout({ user, onLoggedOut }: { user: MeInfo; onLog
     }),
   })), [t]);
 
+  /** 滑动选中指示器：把指示层对齐到当前选中项（选中切换、分组展开收起、菜单内滚动后重测） */
+  const alignIndicator = useCallback(() => {
+    const indicator = indicatorRef.current;
+    const wrap = menuWrapRef.current;
+    if (!indicator || !wrap) return;
+    const active = wrap.querySelector<HTMLElement>('.navigation-menu .ant-menu-item-selected');
+    if (!active) {
+      indicator.classList.remove('nav-indicator--ready');
+      return;
+    }
+    const wrapRect = wrap.getBoundingClientRect();
+    const menu = wrap.querySelector<HTMLElement>('.navigation-menu');
+    const scrollTop = menu?.scrollTop ?? 0;
+    indicator.style.top = `${active.getBoundingClientRect().top - wrapRect.top + scrollTop}px`;
+    indicator.style.height = `${active.offsetHeight}px`;
+    indicator.classList.add('nav-indicator--ready');
+  }, []);
+
+  // 选中切换/分组展开收起/语言切换后对齐；子菜单高度动画 ~0.2s，结束后复测一次终态位置
+  useEffect(() => {
+    if (collapsed) return;
+    alignIndicator();
+    const raf = requestAnimationFrame(alignIndicator);
+    const timer = window.setTimeout(alignIndicator, 260);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(timer);
+    };
+  }, [activeMenuPath, collapsed, openKeys, t, alignIndicator]);
+
+  /** 手风琴 stagger 只在用户点分组标题展开时播一次；折叠/恢复重挂不播（重挂重播是堆叠感来源） */
+  const [navStagger, setNavStagger] = useState(false);
+  const staggerTimer = useRef<number | undefined>(undefined);
+  const handleOpenChange: MenuProps['onOpenChange'] = (keys) => {
+    if (collapsed) return;
+    setOpenKeys(keys as string[]);
+    const opened = MENU_GROUPS.some(
+      (group) => !openKeys.includes(group.key) && keys.includes(group.key),
+    );
+    if (!opened) return;
+    setNavStagger(true);
+    window.clearTimeout(staggerTimer.current);
+    staggerTimer.current = window.setTimeout(() => setNavStagger(false), 420);
+  };
+
   /** 页面搜索选项：label 用当前语言，导航查表随语言重建 */
   const searchRoutes = useMemo(() => Object.fromEntries(ROUTES.map((route) => [t(route.labelKey), route.path])), [t]);
   const pageSuffix = t('app.common.pageSuffix');
@@ -166,15 +213,20 @@ export default function AdminLayout({ user, onLoggedOut }: { user: MeInfo; onLog
 
   const navigateFromMenu: MenuProps['onClick'] = ({ key }) => navigate(key);
   const navigation = (
-    <Menu
-      mode="inline"
-      items={menuItems}
-      openKeys={collapsed ? [] : openKeys}
-      onOpenChange={(keys) => setOpenKeys(keys as string[])}
-      selectedKeys={[activeMenuPath]}
-      onClick={navigateFromMenu}
-      className="navigation-menu"
-    />
+    <div className={`nav-menu-wrap${navStagger ? ' nav-menu-wrap--stagger' : ''}`} ref={menuWrapRef}>
+      {!collapsed && <span className="nav-indicator" ref={indicatorRef} aria-hidden="true" />}
+      <Menu
+        mode="inline"
+        items={menuItems}
+        openKeys={collapsed ? undefined : openKeys}
+        onOpenChange={handleOpenChange}
+        triggerSubMenuAction="click"
+        selectedKeys={[activeMenuPath]}
+        onClick={navigateFromMenu}
+        onScroll={alignIndicator}
+        className="navigation-menu"
+      />
+    </div>
   );
 
   const clusterCard = (

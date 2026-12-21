@@ -14,6 +14,7 @@
  *   You should have received a copy of the GNU Affero General Public License
  *   along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import type { ServerResponse } from 'node:http';
 import { defineConfig } from 'vite';
 import type { Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -170,9 +171,104 @@ function dispatchMockPlugin(): Plugin {
   };
 }
 
+/**
+ * 前端全壳预览 mock（WEBAPP_MOCK=1 启用，仅 dev server）：无引擎依赖地预览整个控制台——
+ * 登录会话、单节点两分区集群拓扑、worker/网关空表、SSE 心跳、监控空快照、业务查询空分页。
+ * dispatch 页复用 dispatchMockPlugin 的数据。不启用时走真实代理（server.proxy）。
+ * 陷阱：mock 分支 res.end() 后必须 return，否则二次写响应打挂 dev server。
+ */
+function webappMockPlugin(): Plugin {
+  const envelope = (data: unknown) => ({ code: 0, success: true, message: 'ok', data, timestamp: Date.now() });
+  const me = { username: 'admin', roles: ['admin'] };
+  const broker = {
+    memberId: 'node01',
+    address: '127.0.0.1:26502',
+    nodeSourceId: 1,
+    state: 'ONLINE',
+    partitions: [1, 2].map((id) => ({
+      group: 'raft-partition',
+      id,
+      role: 'LEADER',
+      health: 'HEALTHY',
+      term: 1,
+      shardId: id,
+      proxiedShardIds: [],
+    })),
+  };
+  const sseHeartbeat = (res: ServerResponse) => {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+    const timer = setInterval(() => res.write(': ping\n\n'), 15000);
+    res.on('close', () => clearInterval(timer));
+  };
+  return {
+    name: 'webapp-mock',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const path = new URL(req.url ?? '/', 'http://localhost').pathname;
+        if (!path.startsWith('/api/v1/webapp')) {
+          next();
+          return;
+        }
+        const json = (data: unknown) => {
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify(envelope(data)));
+        };
+        if (req.method === 'POST' && path === '/api/v1/webapp/login') {
+          json(me);
+          return;
+        }
+        if (req.method === 'POST' && path === '/api/v1/webapp/logout') {
+          json(null);
+          return;
+        }
+        if (req.method === 'GET' && path === '/api/v1/webapp/me') {
+          json(me);
+          return;
+        }
+        if (req.method === 'GET' && path === '/api/v1/webapp/cluster/events') {
+          sseHeartbeat(res);
+          return;
+        }
+        if (req.method === 'GET' && path === '/api/v1/webapp/gateways/load/stream') {
+          sseHeartbeat(res);
+          return;
+        }
+        if (req.method === 'GET' && path === '/api/v1/webapp/cluster/brokers') {
+          json([broker]);
+          return;
+        }
+        if (req.method === 'GET' && path === '/api/v1/webapp/cluster/workers') {
+          json([]);
+          return;
+        }
+        if (req.method === 'GET' && path === '/api/v1/webapp/gateways') {
+          json([{ nodeId: 'node01', version: 'mock-dev', grpcAddress: '127.0.0.1:26500', allowClientDiscovery: true }]);
+          return;
+        }
+        if (req.method === 'GET' && path === '/api/v1/webapp/monitoring') {
+          json({ nodeId: 'node01', sampledAt: Date.now(), windowSize: 1800, summary: [], series: [] });
+          return;
+        }
+        if (req.method === 'GET' && path.startsWith('/api/v1/webapp/business/')) {
+          // 游标分页查询统一空页；单查（/business/xxx/{id}）返回 null，详情页自身有空态
+          json(path.match(/\/business\/[^/]+\/[^/]+\/?$/) && !path.includes('?') ? null : { rows: [], nextCursor: null });
+          return;
+        }
+        json(null);
+      });
+    },
+  };
+}
+
 export default defineConfig({
   base: '/webapp/',
-  plugins: [react(), licenseHeaderPlugin(), ...(process.env.DISPATCH_MOCK ? [dispatchMockPlugin()] : [])],
+  plugins: [
+    react(),
+    licenseHeaderPlugin(),
+    // WEBAPP_MOCK 全壳预览时 dispatch 页也一并 mock（webappMockPlugin 兜其余端点）
+    ...((process.env.DISPATCH_MOCK || process.env.WEBAPP_MOCK) === '1' ? [dispatchMockPlugin()] : []),
+    ...(process.env.WEBAPP_MOCK === '1' ? [webappMockPlugin()] : []),
+  ],
   build: {
     outDir: '../src/main/resources/static/webapp',
     emptyOutDir: true,
