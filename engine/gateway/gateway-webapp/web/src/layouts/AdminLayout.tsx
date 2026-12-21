@@ -153,7 +153,10 @@ export default function AdminLayout({ user, onLoggedOut }: { user: MeInfo; onLog
       return;
     }
     const wrapRect = wrap.getBoundingClientRect();
-    indicator.style.top = `${active.getBoundingClientRect().top - wrapRect.top + wrap.scrollTop}px`;
+    const rect = active.getBoundingClientRect();
+    indicator.style.left = `${rect.left - wrapRect.left}px`;
+    indicator.style.width = `${rect.width}px`;
+    indicator.style.top = `${rect.top - wrapRect.top + wrap.scrollTop}px`;
     indicator.style.height = `${active.offsetHeight}px`;
     indicator.classList.add('nav-indicator--ready');
   }, []);

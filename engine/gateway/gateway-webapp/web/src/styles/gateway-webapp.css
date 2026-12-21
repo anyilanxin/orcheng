@@ -2791,12 +2791,14 @@ html[data-theme='dark'] .dg-pdelta__chip--move { color: #b9a3ef; }
 }
 .nav-menu-wrap::-webkit-scrollbar { display: none; }
 
-/* 共享选中指示层：accent-soft 背景 + 左缘竖条随选中项平滑滑动（接管 item 自身选中背景） */
+/* 共享选中指示层：accent-soft 背景 + 左缘竖条随选中项平滑滑动（接管 item 自身选中背景）。
+   left/width/top/height 全部由 JS 量选中项 rect 设置（item 有自己的水平缩进，固定值必然错位），
+   指示器与 hover 背景块因此天然同宽同位 */
 .nav-indicator {
   position: absolute;
-  left: 12px;
-  right: 12px;
+  left: 0;
   top: 0;
+  width: 0;
   height: 0;
   z-index: 0;
   overflow: hidden;
@@ -2804,7 +2806,8 @@ html[data-theme='dark'] .dg-pdelta__chip--move { color: #b9a3ef; }
   background: var(--accent-soft);
   border-radius: 8px;
   opacity: 0;
-  transition: top 0.24s cubic-bezier(0.33, 0, 0.2, 1), height 0.24s cubic-bezier(0.33, 0, 0.2, 1), opacity 0.18s ease;
+  transition: top 0.24s cubic-bezier(0.33, 0, 0.2, 1), height 0.24s cubic-bezier(0.33, 0, 0.2, 1),
+    left 0.24s cubic-bezier(0.33, 0, 0.2, 1), width 0.24s cubic-bezier(0.33, 0, 0.2, 1), opacity 0.18s ease;
 }
 .nav-indicator--ready { opacity: 1; }
 .nav-indicator::before {
@@ -2825,8 +2828,13 @@ html[data-theme='dark'] .dg-pdelta__chip--move { color: #b9a3ef; }
 .navigation-menu li.ant-menu-submenu-inline .ant-menu-item-selected::before { display: none; }
 .navigation-menu .ant-menu-item { z-index: 1; }
 
-/* 折叠态 popup 子项：hover/选中高亮块与展开态指示器同款左右 12px 内缩
-   （竖条相对块 left 5px，与指示器竖条同位）；inline 子项不走此规则，由指示器统一承担 */
+/* 子项高亮块与展开态指示器同款左右 12px 内缩（竖条相对块 left 5px，与指示器竖条同位）：
+   inline 子项 antd 默认 margin-inline 4px，hover 背景比指示器宽 8px/边（用户截图实证）；
+   折叠态 popup 子项同理——两处统一 12px，hover/选中/指示器三者完全同宽 */
+.navigation-menu li.ant-menu-submenu-inline ul.ant-menu-sub .ant-menu-item {
+  margin-inline: 12px;
+  width: calc(100% - 24px);
+}
 .navigation-menu li.ant-menu-submenu-vertical ul.ant-menu-sub .ant-menu-item {
   margin-inline: 12px;
   width: calc(100% - 24px);
