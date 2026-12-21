@@ -2760,7 +2760,7 @@ html[data-theme='dark'] .dg-pdelta__chip--move { color: #b9a3ef; }
   padding-inline-start: 38px !important;
   font-size: 12.5px;
 }
-.navigation-menu .ant-menu-sub .ant-menu-item-selected::before {
+.navigation-menu li.ant-menu-submenu-inline .ant-menu-sub .ant-menu-item-selected::before {
   left: 22px;
 }
 
@@ -2818,10 +2818,18 @@ html[data-theme='dark'] .dg-pdelta__chip--move { color: #b9a3ef; }
   transform: translateY(-50%);
 }
 
-/* 内联菜单项让出选中背景与静态竖条（popup 悬浮子菜单不受影响，仍走 AntD 默认） */
-.navigation-menu .ant-menu-item-selected { background: transparent !important; }
-.navigation-menu .ant-menu-item-selected::before { display: none; }
+/* 内联子菜单项让出选中背景与静态竖条，交给 nav-indicator；限定 submenu-inline——
+   折叠态 popup 原地渲染在同一容器内，不带限定的写法会把 popup 的选中背景/竖条一并清掉 */
+.navigation-menu li.ant-menu-submenu-inline .ant-menu-item-selected { background: transparent !important; }
+.navigation-menu li.ant-menu-submenu-inline .ant-menu-item-selected::before { display: none; }
 .navigation-menu .ant-menu-item { z-index: 1; }
+
+/* 折叠态 popup 子项：hover/选中高亮块与展开态指示器同款左右 12px 内缩
+   （竖条相对块 left 5px，与指示器竖条同位）；inline 子项不走此规则，由指示器统一承担 */
+.navigation-menu li.ant-menu-submenu-vertical ul.ant-menu-sub .ant-menu-item {
+  margin-inline: 12px;
+  width: calc(100% - 24px);
+}
 
 /* 手风琴：展开分组时子项依次进场，箭头随 antd 默认过渡旋转 */
 @keyframes nav-sub-item-in {
