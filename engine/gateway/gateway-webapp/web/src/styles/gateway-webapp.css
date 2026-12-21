@@ -742,6 +742,8 @@
    侧栏通高贴左（上/下/左三边贴边），顶栏贴顶、左缘紧挨侧栏以竖线分隔，高度与菜单 logo 区(57px)对齐 */
 .desktop-sider {
   padding: 0;
+  /* 宽度动画期间菜单内容按全宽布局，收窄时横向裁切——文字随宽度自然退场/进场而非溢出盖住主区 */
+  overflow: hidden;
 }
 
 .sider-inner {
@@ -2840,16 +2842,14 @@ html[data-theme='dark'] .dg-pdelta__chip--move { color: #b9a3ef; }
   width: calc(100% - 24px);
 }
 
-/* 折叠→展开会重挂菜单，antd 对三组全开的 inline 子菜单重放 collapse-enter 高度动画：
-   先把已全高的内容压回 height:0/opacity:0 再同时撑开（实测 98/290/242px → 0 → 撑开），
-   这个"先压瘪再展开"就是展开瞬间大量菜单文字堆积的来源。重挂窗口内（nav-menu-wrap--remount，
-   由 AdminLayout 在展开瞬间挂 350ms）短路成全高直接就位，!important 覆盖 rc-motion 的 inline
-   height/opacity；窗口之外（用户点击分组标题）enter 动画照常，手风琴不受影响 */
-.nav-menu-wrap--remount ul.ant-menu-sub.ant-motion-collapse-enter,
-.nav-menu-wrap--remount ul.ant-menu-sub.ant-motion-collapse-enter-active,
-.nav-menu-wrap--remount ul.ant-menu-sub.ant-motion-collapse-enter-start {
-  height: auto !important;
-  opacity: 1 !important;
+/* 宽度动画期间的文字裁切保护：菜单内容按全宽布局，Sider 收窄时若允许换行/挤压，
+   文字会叠成几行（观感即"堆积"）——nowrap + ellipsis 让文字随宽度自然退场/进场 */
+.navigation-menu .ant-menu-submenu-title,
+.navigation-menu .ant-menu-item { white-space: nowrap; }
+.navigation-menu .ant-menu-title-content {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* 手风琴：展开分组时子项依次进场，箭头随 antd 默认过渡旋转 */
@@ -2865,10 +2865,6 @@ html[data-theme='dark'] .dg-pdelta__chip--move { color: #b9a3ef; }
 .nav-menu-wrap--stagger .navigation-menu .ant-menu-sub .ant-menu-item:nth-child(5) { animation-delay: 0.12s; }
 .nav-menu-wrap--stagger .navigation-menu .ant-menu-sub .ant-menu-item:nth-child(6) { animation-delay: 0.15s; }
 .navigation-menu .ant-menu-submenu-arrow { transition: opacity 0.2s ease, transform 0.2s ease; }
-
-/* 平滑折叠：折叠/恢复的平滑感全部由 Sider 宽度过渡承担，菜单本体不挂任何入场动画——
-   重挂 + animation 会在切换瞬间从 opacity 0 重播（渲染一卡就呈现"菜单闪没/堆叠"） */
-.navigation-menu { animation: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .nav-indicator { transition: opacity 0.18s ease; }

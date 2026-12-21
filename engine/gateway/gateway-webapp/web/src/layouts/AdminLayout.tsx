@@ -95,7 +95,22 @@ const MENU_GROUPS: { key: string; labelKey: string; icon: ReactNode; paths: stri
 
 export default function AdminLayout({ user, onLoggedOut }: { user: MeInfo; onLoggedOut: () => void }) {
   const { t } = useTranslation();
-  const [collapsed, setCollapsed] = useState(false);
+  // 侧栏宽度动画与菜单模式切换解耦：mode 切换（inline ↔ 图标）的重挂/动画重放瞬态一旦
+  // 落在宽度过渡中就会以"文字堆积"呈现——折叠时先收窄、收完再切图标模式；展开时先切回
+  // inline（窄宽度下瞬时挂载、被裁切不可见），随后再播宽度展开。动画全程只有宽度在动
+  const [siderCollapsed, setSiderCollapsed] = useState(false);
+  const [menuCollapsed, setMenuCollapsed] = useState(false);
+  const modeTimer = useRef<number | undefined>(undefined);
+  const toggleCollapsed = useCallback(() => {
+    window.clearTimeout(modeTimer.current);
+    if (!siderCollapsed) {
+      setSiderCollapsed(true);
+      modeTimer.current = window.setTimeout(() => setMenuCollapsed(true), 260);
+    } else {
+      setMenuCollapsed(false);
+      modeTimer.current = window.setTimeout(() => setSiderCollapsed(false), 30);
+    }
+  }, [siderCollapsed]);
   const [openKeys, setOpenKeys] = useState<string[]>(MENU_GROUPS.map((group) => group.key));
   const indicatorRef = useRef<HTMLSpanElement>(null);
   const menuWrapRef = useRef<HTMLDivElement>(null);
@@ -163,7 +178,7 @@ export default function AdminLayout({ user, onLoggedOut }: { user: MeInfo; onLog
 
   // 选中切换/分组展开收起/语言切换后对齐；子菜单高度动画 ~0.2s，结束后复测一次终态位置
   useEffect(() => {
-    if (collapsed) return;
+    if (menuCollapsed) return;
     alignIndicator();
     const raf = requestAnimationFrame(alignIndicator);
     const timer = window.setTimeout(alignIndicator, 260);
@@ -171,35 +186,13 @@ export default function AdminLayout({ user, onLoggedOut }: { user: MeInfo; onLog
       cancelAnimationFrame(raf);
       window.clearTimeout(timer);
     };
-  }, [activeMenuPath, collapsed, openKeys, t, alignIndicator]);
-
-  /** 折叠→展开的菜单重挂窗口：antd 会对三组全开的 inline 子菜单重放 collapse-enter（先压瘪再撑开，
-   *  观感即"文字堆积后展开"），窗口内用 CSS 短路成全高直接就位；窗口外的点击展开走正常手风琴。
-   *  窗口撤除要等 motion 类移除（动画真正结束）——中途撤除会把还在动画的内容压回 0 */
-  const [navRemount, setNavRemount] = useState(false);
-  const remountTimer = useRef<number | undefined>(undefined);
-  const clearRemountWhenSettled = useCallback(() => {
-    const animating = menuWrapRef.current?.querySelector(
-      'ul.ant-menu-sub[class*="ant-motion-collapse-enter"], ul.ant-menu-sub[class*="ant-motion-collapse-appear"]',
-    );
-    if (animating) {
-      remountTimer.current = window.setTimeout(clearRemountWhenSettled, 120);
-      return;
-    }
-    setNavRemount(false);
-  }, []);
-  useEffect(() => {
-    if (collapsed) return;
-    setNavRemount(true);
-    remountTimer.current = window.setTimeout(clearRemountWhenSettled, 350);
-    return () => window.clearTimeout(remountTimer.current);
-  }, [collapsed, clearRemountWhenSettled]);
+  }, [activeMenuPath, menuCollapsed, openKeys, t, alignIndicator]);
 
   /** 手风琴 stagger 只在用户点分组标题展开时播一次；折叠/恢复重挂不播（重挂重播是堆叠感来源） */
   const [navStagger, setNavStagger] = useState(false);
   const staggerTimer = useRef<number | undefined>(undefined);
   const handleOpenChange: MenuProps['onOpenChange'] = (keys) => {
-    if (collapsed) return;
+    if (menuCollapsed) return;
     setOpenKeys(keys as string[]);
     const opened = MENU_GROUPS.some(
       (group) => !openKeys.includes(group.key) && keys.includes(group.key),
@@ -240,20 +233,20 @@ export default function AdminLayout({ user, onLoggedOut }: { user: MeInfo; onLog
     <div
       className={[
         'nav-menu-wrap',
-        navRemount ? 'nav-menu-wrap--remount' : '',
         navStagger ? 'nav-menu-wrap--stagger' : '',
       ].filter(Boolean).join(' ')}
       ref={menuWrapRef}
     >
-      {!collapsed && <span className="nav-indicator" ref={indicatorRef} aria-hidden="true" />}
+      {!siderCollapsed && <span className="nav-indicator" ref={indicatorRef} aria-hidden="true" />}
       <Menu
         mode="inline"
         items={menuItems}
-        openKeys={collapsed ? undefined : openKeys}
+        openKeys={menuCollapsed ? undefined : openKeys}
         onOpenChange={handleOpenChange}
         triggerSubMenuAction="click"
         selectedKeys={[activeMenuPath]}
         onClick={navigateFromMenu}
+        inlineCollapsed={menuCollapsed}
         className="navigation-menu"
       />
     </div>
@@ -288,17 +281,17 @@ export default function AdminLayout({ user, onLoggedOut }: { user: MeInfo; onLog
         theme="light"
         width={236}
         collapsedWidth={82}
-        collapsed={collapsed}
+        collapsed={siderCollapsed}
         trigger={null}
       >
         <div className="sider-inner">
-          <ClusterBrand compact={collapsed} />
+          <ClusterBrand compact={siderCollapsed} />
           {navigation}
           <div className="sider-bottom">
-            {!collapsed && clusterCard}
-            <button className="collapse-button" onClick={() => setCollapsed((value) => !value)} aria-label={collapsed ? t('app.menu.expandNav') : t('app.menu.collapseNav')}>
-              {collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-              {!collapsed && <span>{t('app.menu.collapseNav')}</span>}
+            {!siderCollapsed && clusterCard}
+            <button className="collapse-button" onClick={toggleCollapsed} aria-label={siderCollapsed ? t('app.menu.expandNav') : t('app.menu.collapseNav')}>
+              {siderCollapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+              {!siderCollapsed && <span>{t('app.menu.collapseNav')}</span>}
             </button>
           </div>
         </div>
