@@ -16,6 +16,7 @@
  */
 package com.anyilanxin.orcheng.gateway.webapp;
 
+import java.net.URI;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.ClassPathResource;
@@ -33,7 +34,7 @@ import org.springframework.web.reactive.function.server.ServerResponse;
  * /api/v1/webapp/...}）；SPA 构建产物挂 {@code /webapp/**}（hash 路由，无服务端 fallback 需要）。
  *
  * <p>WebFlux 资源处理器不自动补目录首页（无 MVC welcome page 机制），{@code /webapp} 与 {@code /webapp/} 由路由函数转发到
- * {@code /webapp/index.html}。
+ * {@code /webapp/index.html}；根路径 {@code GET /} 302 重定向到 {@code /webapp/}（临时重定向，浏览器不缓存入口）。
  *
  * @author zxuanhong
  * @since 2026.9.0
@@ -56,7 +57,10 @@ public class WebappWebFluxConfiguration implements WebFluxConfigurer {
         .resourceChain(true);
   }
 
-  /** 控制台首页转发：{@code /webapp}、{@code /webapp/} → 静态壳 index.html */
+  /**
+   * 控制台首页转发：{@code /webapp}、{@code /webapp/} → 静态壳 index.html；根路径 {@code GET /} 302 到 {@code
+   * /webapp/}
+   */
   @Bean
   RouterFunction<ServerResponse> webappWelcomePage() {
     final ClassPathResource index = new ClassPathResource("static/webapp/index.html");
@@ -67,6 +71,7 @@ public class WebappWebFluxConfiguration implements WebFluxConfigurer {
         .GET(
             "/webapp/",
             request -> ServerResponse.ok().contentType(MediaType.TEXT_HTML).bodyValue(index))
+        .GET("/", request -> ServerResponse.temporaryRedirect(URI.create("/webapp/")).build())
         .build();
   }
 }
