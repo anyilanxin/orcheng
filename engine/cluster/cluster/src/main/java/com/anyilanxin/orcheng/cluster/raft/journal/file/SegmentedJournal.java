@@ -49,6 +49,8 @@ public final class SegmentedJournal implements Journal {
   private final JournalIndex journalIndex;
   private final SegmentedJournalWriter writer;
   private final StampedLock rwlock = new StampedLock();
+  // 串行化并发 flush()（如 DelayedFlusher 与 forceFlush），锁顺序恒为 rwlock -> flushLock -> indexLock
+  private final Object flushLock = new Object();
   private final SegmentsManager segments;
   private final JournalMetaStore metaStore;
   private final boolean verifyReadChecksum;
@@ -164,30 +166,26 @@ public final class SegmentedJournal implements Journal {
 
   @Override
   public void flush() throws FlushException {
-    if (!isOpen() || isEmpty()) {
-      LOGGER.debug("Skipped journal flush as it is either closed or empty");
+    if (!isOpen()) {
+      LOGGER.debug("Skipped journal flush as it is closed");
       return;
     }
 
     try (final var ignored = journalMetrics.observeJournalFlush()) {
       // grabbing the read lock here will prevent write-exclusive operations such as deleteAfter and
       // reset from modifying the segments, allowing us to properly determine which segments must be
-      // flushed. contention is quite low as it only contends with deleteAfter, deleteUntil, and
-      // reset, all operations which do not run often, and not on the hot path. in the case where
-      // flushing is synchronous on the raft thread (the default), then all these operations run
-      // sequentially anyway, meaning there is virtually no contention
+      // flushed. flushLock serializes concurrent flush() calls so SegmentIndexFile and
+      // metaStore.storeLastFlushedIndex() are never mutated concurrently or out of order.
       final var stamp = rwlock.readLock();
       try {
-        writer.flush();
-        // log 数据已 fsync，此时落索引才能保证其中 position 均指向已持久化的记录；
-        // 索引写失败只降级为重启后扫描重建，不影响 flush 结果
-        segments.persistActiveSegmentIndex();
+        synchronized (flushLock) {
+          writer.flush();
+          // log 数据已 fsync，此时落索引才能保证其中 position 均指向已持久化的记录；
+          // 索引写失败只降级为重启后扫描重建，不影响 flush 结果
+          segments.persistActiveSegmentIndex();
+        }
       } finally {
         rwlock.unlockRead(stamp);
-      }
-    } finally {
-      if (writer.getLastFlushedIndex() > 0) {
-        metaStore.storeLastFlushedIndex((writer.getLastFlushedIndex()));
       }
     }
   }

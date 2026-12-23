@@ -124,6 +124,8 @@ final class DefaultConstructableSnapshot implements ConstructableSnapshot {
           new SnapshotNotFoundException("Snapshot may have been already deleted."));
       return;
     }
+    Path backup = null;
+    boolean movedNew = false;
     try {
       // 元数据文件写入镜像目录并计入校验集
       final var metadata = SnapshotMetadata.of(snapshotId, metaInfo);
@@ -134,20 +136,53 @@ final class DefaultConstructableSnapshot implements ConstructableSnapshot {
 
       final Path destination = store.getPath().resolve(snapshotId.asString());
       if (Files.exists(destination)) {
-        // 启动不清理磁盘残留（如提交中断缺 .sfc），这里覆盖以允许同 id 重新提交；走到此处时该 id 未登记，必为残留
-        LOGGER.warn("Overwriting unregistered snapshot residue at {}", destination);
-        FilePersistedSnapshot.deleteRecursively(destination);
+        // 先将旧目录移至临时备份，待新目录原子就位且 .sfc 提交成功后再删除，避免中途失败丢掉已提交镜像
+        LOGGER.warn(
+            "Moving existing snapshot directory at {} aside before committing {}",
+            destination,
+            snapshotId);
+        backup = store.newTemporaryDirectory();
+        Files.move(destination, backup, StandardCopyOption.ATOMIC_MOVE);
       }
       Files.move(directory, destination, StandardCopyOption.ATOMIC_MOVE);
+      movedNew = true;
       snapshot = store.persistNewSnapshot(destination, snapshotId, fileInfos, metadata);
+      if (backup != null) {
+        FilePersistedSnapshot.deleteRecursively(backup);
+      }
       future.complete(snapshot);
     } catch (final AtomicMoveNotSupportedException e) {
+      rollbackAndAbort(backup, store.getPath().resolve(snapshotId.asString()), movedNew);
       future.completeExceptionally(
           new SnapshotException("Atomic move is not supported by the file system", e));
     } catch (final Exception e) {
+      rollbackAndAbort(backup, store.getPath().resolve(snapshotId.asString()), movedNew);
       future.completeExceptionally(e);
     } finally {
       store.removePending(this);
+    }
+  }
+
+  private void rollbackAndAbort(final Path backup, final Path destination, final boolean movedNew) {
+    if (backup != null) {
+      try {
+        if (movedNew && Files.exists(destination)) {
+          // persistNewSnapshot 失败时新目录已占住 destination，必须先删掉未提交新目录再恢复旧备份
+          FilePersistedSnapshot.deleteRecursively(destination);
+        }
+        if (!Files.exists(destination)) {
+          Files.move(backup, destination, StandardCopyOption.ATOMIC_MOVE);
+        }
+      } catch (final IOException restoreError) {
+        LOGGER.error(
+            "Failed to restore previous snapshot backup {} to {}",
+            backup,
+            destination,
+            restoreError);
+      }
+    }
+    if (!movedNew) {
+      abortInternal();
     }
   }
 

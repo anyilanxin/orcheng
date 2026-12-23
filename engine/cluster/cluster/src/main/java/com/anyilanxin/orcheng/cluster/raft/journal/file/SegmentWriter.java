@@ -71,6 +71,8 @@ final class SegmentWriter {
    */
   SegmentWriter(
       final ByteBuffer initBuffer,
+      final int initBufferBaseOffset,
+      final java.util.function.Supplier<ByteBuffer> fullBufferSupplier,
       final Segment segment,
       final JournalIndex index,
       final long lastWrittenAsqn,
@@ -90,12 +92,25 @@ final class SegmentWriter {
           lastEntryPosition,
           segment.descriptor().lastIndex());
       // jump to last entry
-      jumpToLastEntry(initBuffer, lastEntryPosition, segment.descriptor().lastIndex());
+      jumpToLastEntry(
+          initBuffer,
+          initBufferBaseOffset,
+          lastEntryPosition,
+          segment.descriptor().lastIndex(),
+          fullBufferSupplier);
     } else {
       LOG.trace(
           "Found not info about last entry in descriptor. Scanning the segment to reset the writer.");
       // iterate over all entries
-      reset(initBuffer, 0, false);
+      final ByteBuffer fullBuffer =
+          initBufferBaseOffset == 0
+              ? initBuffer
+              : java.util.Objects.requireNonNull(fullBufferSupplier).get();
+      reset(fullBuffer, 0, false);
+    }
+    // 拷贝末条记录为独立小切片，避免 lastEntry 钉住整段 32–128 MiB 的 initBuffer 堆数组
+    if (lastEntry != null) {
+      lastEntry = compactCopy(lastEntry);
     }
   }
 
@@ -269,7 +284,6 @@ final class SegmentWriter {
 
     final var record =
         updateLastWrittenEntry(startPosition, frameLength, metadataLength, recordLength);
-    FrameUtil.writeVersion(buffer, startPosition);
 
     final int entryLength = frameLength + metadataLength + recordLength;
     buffer.position(startPosition + entryLength);
@@ -285,8 +299,11 @@ final class SegmentWriter {
       final int recordLength) {
     final var metadata = serializer.readMetadata(writeBuffer, startPosition + frameLength);
     final var data = serializer.readData(writeBuffer, startPosition + frameLength + metadataLength);
+    verifyAsqnIsIncreasing(data.asqn());
     verifyNoIndexGap(data.index(), getNextIndex());
 
+    // 先写帧版本字节，再发布 volatile lastEntry，确保观察到新 lastIndex 的读线程必能看到有效帧版本
+    FrameUtil.writeVersion(buffer, startPosition);
     lastEntry =
         new PersistedJournalRecord(
             metadata,
@@ -326,21 +343,30 @@ final class SegmentWriter {
   }
 
   private void jumpToLastEntry(
-      final ByteBuffer initBuffer, final int lastPosition, final long lastIndex) {
+      final ByteBuffer initBuffer,
+      final int baseOffset,
+      final int lastPosition,
+      final long lastIndex,
+      final java.util.function.Supplier<ByteBuffer> fullBufferSupplier) {
     try {
-      initBuffer.position(lastPosition);
+      final int relativePosition = lastPosition - baseOffset;
+      if (relativePosition < 0 || relativePosition >= initBuffer.limit()) {
+        reset(fullBufferOrSelf(initBuffer, baseOffset, fullBufferSupplier), 0, false);
+        return;
+      }
+      initBuffer.position(relativePosition);
       initBuffer.mark();
       if (!FrameUtil.hasValidVersion(initBuffer)) {
         // last position in the descriptor and last entry in the segment does not match. This might
         // be a corruption or a race condition between updating the description and flushing the
         // segment. To simplify the handling, we switch to scanning the whole segment.
-        reset(initBuffer, 0, false);
+        reset(fullBufferOrSelf(initBuffer, baseOffset, fullBufferSupplier), 0, false);
       } else {
         // Here normally we expect to jump to last entry directly. But to handle the case where new
         // entries where written after descriptor was updated, iterate until the end.
         long nextIndex = lastIndex;
         while (FrameUtil.hasValidVersion(initBuffer)) {
-          advanceToNextEntry(initBuffer, nextIndex);
+          advanceToNextEntry(initBuffer, baseOffset, nextIndex);
           nextIndex++;
         }
       }
@@ -356,20 +382,40 @@ final class SegmentWriter {
               + "Scanning the segment to reset the writer.",
           lastPosition,
           e);
-      reset(initBuffer, 0, false);
+      reset(fullBufferOrSelf(initBuffer, baseOffset, fullBufferSupplier), 0, false);
     }
   }
 
+  private static ByteBuffer fullBufferOrSelf(
+      final ByteBuffer initBuffer,
+      final int baseOffset,
+      final java.util.function.Supplier<ByteBuffer> fullBufferSupplier) {
+    return baseOffset == 0
+        ? initBuffer
+        : java.util.Objects.requireNonNull(fullBufferSupplier).get();
+  }
+
   // Reads the current entry and advance the buffer position to the start of next entry.
-  private void advanceToNextEntry(final ByteBuffer initBuffer, final long nextIndex) {
-    final int position = initBuffer.position();
+  private void advanceToNextEntry(
+      final ByteBuffer initBuffer, final int baseOffset, final long nextIndex) {
+    final int position = baseOffset + initBuffer.position();
     FrameUtil.readVersion(initBuffer);
     lastEntry = recordUtil.read(initBuffer, nextIndex, FrameUtil.getLength());
     updateLastAsqn(lastEntry.asqn());
     lastEntryPosition = position;
     index.index(lastEntry, position);
     initBuffer.mark();
-    syncAppendedBytes(initBuffer);
+    syncAppendedBytes(initBuffer, baseOffset);
+  }
+
+  private JournalRecord compactCopy(final JournalRecord source) {
+    final var rawSource = source.serializedRecord();
+    final byte[] rawBytes = new byte[rawSource.capacity()];
+    rawSource.getBytes(0, rawBytes);
+    final var compactRaw = new UnsafeBuffer(rawBytes);
+    final var metadata = new JournalRecordMetadata(source.checksum(), rawBytes.length);
+    final var data = serializer.readData(compactRaw, 0);
+    return new PersistedJournalRecord(metadata, data, compactRaw, source.size());
   }
 
   private void reset(
@@ -381,7 +427,7 @@ final class SegmentWriter {
     int position = initBuffer.position();
     try {
       while ((index == 0 || nextIndex <= index) && FrameUtil.hasValidVersion(initBuffer)) {
-        advanceToNextEntry(initBuffer, nextIndex);
+        advanceToNextEntry(initBuffer, 0, nextIndex);
         nextIndex++;
         position = initBuffer.position();
       }
@@ -394,7 +440,7 @@ final class SegmentWriter {
       resetPartiallyWrittenEntry(initBuffer, e, position);
     } finally {
       initBuffer.reset();
-      syncAppendedBytes(initBuffer);
+      syncAppendedBytes(initBuffer, 0);
     }
   }
 
@@ -407,12 +453,12 @@ final class SegmentWriter {
     FrameUtil.markAsIgnored(initBuffer, position);
     initBuffer.position(position);
     initBuffer.mark();
-    syncAppendedBytes(initBuffer);
+    syncAppendedBytes(initBuffer, 0);
   }
 
-  /** 把初始化缓冲游标同步到 volatile 镜像（追加字节 = 当前位置 − 描述符长度） */
-  private void syncAppendedBytes(final ByteBuffer initBuffer) {
-    appendedBytes = initBuffer.position() - descriptorLength;
+  /** 把初始化缓冲游标同步到 volatile 镜像（追加字节 = 文件绝对偏移 − 描述符长度） */
+  private void syncAppendedBytes(final ByteBuffer initBuffer, final int baseOffset) {
+    appendedBytes = baseOffset + initBuffer.position() - descriptorLength;
   }
 
   /** 把写映射游标同步到 volatile 镜像，必须在每次移动 buffer 游标后调用（attach 后的写路径专用）。 */
@@ -437,15 +483,22 @@ final class SegmentWriter {
       buffer.position(descriptorLength);
       syncAppendedBytes();
       invalidateNextEntry(descriptorLength);
+      segment.markTruncated(0);
     } else {
-      if (lastEntryPosition > 0) {
+      final int previousLastPosition = lastEntryPosition;
+      if (previousLastPosition > 0) {
         // There can be race condition between truncating the segment, updating the descriptor, and
         // flushing to disk. For safety, invalidate entry so that after a restart if the descriptor
         // contains the old entry then we switch to whole segment scan.
-        invalidateNextEntry(lastEntryPosition);
+        invalidateNextEntry(previousLastPosition);
       }
       reset(buffer, index, true);
-      invalidateNextEntry(buffer.position());
+      final int truncatedPosition = buffer.position();
+      invalidateNextEntry(truncatedPosition);
+      segment.markTruncated(
+          previousLastPosition > 0
+              ? Math.min(previousLastPosition, truncatedPosition)
+              : truncatedPosition);
     }
   }
 }

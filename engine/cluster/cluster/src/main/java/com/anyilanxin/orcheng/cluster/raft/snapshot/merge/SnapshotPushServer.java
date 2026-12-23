@@ -31,6 +31,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 
@@ -65,6 +67,9 @@ public final class SnapshotPushServer {
   /** 合并完成等待主题前缀：{@value #AWAIT_SUBJECT_PREFIX}{分区名}。 */
   static final String AWAIT_SUBJECT_PREFIX = "snapshot-merge-await-";
 
+  /** 已完成合并结果在 serveAwait 未消费时的最短保留时间（消除快合并先完成导致的 TOCTOU）。 */
+  private static final long COMPLETED_MERGE_TTL_NANOS = TimeUnit.SECONDS.toNanos(60);
+
   private static final Function<byte[], byte[]> IDENTITY = Function.identity();
 
   private final ClusterCommunicationService communicator;
@@ -74,8 +79,26 @@ public final class SnapshotPushServer {
   // 合并流触发器：末批提交后调用，返回的 future 完成即整个合并流完成
   private final MergeFlowRunner mergeFlowRunner;
   private final AtomicReference<PushSession> session = new AtomicReference<>();
-  // 镜像 id → 合并流完成 future（完成等待请求据此应答）
-  private final Map<String, CompletableFuture<Void>> pendingMerges = new ConcurrentHashMap<>();
+  // 镜像 id → 合并流完成 future（完成等待请求据此应答；完成后保留至被消费或超过 TTL）
+  private final Map<String, MergeEntry> pendingMerges = new ConcurrentHashMap<>();
+
+  private static final class MergeEntry {
+    private final CompletableFuture<Void> future;
+    private final AtomicLong completedAtNanos = new AtomicLong(-1L);
+
+    private MergeEntry(final CompletableFuture<Void> future) {
+      this.future = future;
+    }
+
+    private void markCompleted() {
+      completedAtNanos.set(System.nanoTime());
+    }
+
+    private boolean isExpired(final long nowNanos) {
+      final long completedAt = completedAtNanos.get();
+      return completedAt >= 0 && nowNanos - completedAt > COMPLETED_MERGE_TTL_NANOS;
+    }
+  }
 
   /** 合并流触发器：接收完成后执行目标端合并全流程。 */
   @FunctionalInterface
@@ -204,31 +227,45 @@ public final class SnapshotPushServer {
       final PersistedSnapshot persisted,
       final PartitionId sourcePartition,
       final Map<String, String> parameters) {
+    evictExpiredMerges();
+    final String snapshotId = persisted.snapshotId().asString();
     final var mergeFuture = new CompletableFuture<Void>();
-    pendingMerges.put(persisted.snapshotId().asString(), mergeFuture);
+    final var entry = new MergeEntry(mergeFuture);
+    pendingMerges.put(snapshotId, entry);
     mergeFlowRunner
         .run(persisted, sourcePartition, parameters)
         .whenComplete(
             (v, error) -> {
-              pendingMerges.remove(persisted.snapshotId().asString());
               if (error != null) {
                 mergeFuture.completeExceptionally(error);
               } else {
                 mergeFuture.complete(null);
               }
+              // 保留已完成记录直到 serveAwait 消费或 TTL 过期，避免快合并先完成导致 serveAwait 报错
+              entry.markCompleted();
+              evictExpiredMerges();
             });
   }
 
-  /** 完成等待应答：对应镜像的合并流完成（或已无记录时立即失败）后回复。 */
+  /** 完成等待应答：对应镜像的合并流完成（或已无记录时立即失败）后回复，并在消费完成结果后移除条目。 */
   private CompletableFuture<byte[]> serveAwait(final byte[] payload) {
+    evictExpiredMerges();
     final String snapshotId = new String(payload, StandardCharsets.UTF_8);
-    final var mergeFuture = pendingMerges.get(snapshotId);
-    if (mergeFuture == null) {
+    final var entry = pendingMerges.get(snapshotId);
+    if (entry == null) {
       // 目标端重启/清理后原合并不再推进：源分区整体重推
       return CompletableFuture.failedFuture(
           new SnapshotException("No merge in progress for snapshot " + snapshotId));
     }
-    return mergeFuture.thenApply(ignored -> new byte[0]);
+    return entry
+        .future
+        .whenComplete((ignored, error) -> pendingMerges.remove(snapshotId, entry))
+        .thenApply(ignored -> new byte[0]);
+  }
+
+  private void evictExpiredMerges() {
+    final long now = System.nanoTime();
+    pendingMerges.values().removeIf(entry -> entry.isExpired(now));
   }
 
   /** info 批的 chunkName 承载镜像 id；含 '@' 的是内容分片名（文件名@偏移），直接排除后再校验 id 格式。 */

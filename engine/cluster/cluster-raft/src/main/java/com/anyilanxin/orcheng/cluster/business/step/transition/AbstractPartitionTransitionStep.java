@@ -45,9 +45,28 @@ public abstract class AbstractPartitionTransitionStep<CONTENT extends PartitionS
               if (failure == null) {
                 context.getRaftPartition().removeRoleStateListener(partitionTransition);
                 context.setPartitionTransition(null);
-                result.complete(context);
+                context
+                    .getConcurrencyControl()
+                    .runOnCompletion(
+                        partitionTransition.closeAsync(),
+                        (closed, closeFailure) -> {
+                          if (closeFailure == null) {
+                            result.complete(context);
+                          } else {
+                            result.completeExceptionally(closeFailure);
+                          }
+                        });
               } else {
-                result.completeExceptionally(failure);
+                context
+                    .getConcurrencyControl()
+                    .runOnCompletion(
+                        partitionTransition.closeAsync(),
+                        (closed, closeFailure) -> {
+                          if (closeFailure != null) {
+                            failure.addSuppressed(closeFailure);
+                          }
+                          result.completeExceptionally(failure);
+                        });
               }
             });
     return result;

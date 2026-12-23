@@ -112,7 +112,7 @@ public class SimpleVoteQuorum implements VoteQuorum {
     if (yes >= quorumSize) {
       return Boolean.TRUE;
     }
-    if (no >= quorumSize) {
+    if (no >= quorumSize || yes + outstanding.size() < quorumSize) {
       return Boolean.FALSE;
     }
     return null;

@@ -532,8 +532,10 @@ public final class ReconfigurationHelper {
         .whenCompleteAsync(
             (response, error) -> {
               if (error != null) {
+                raftContext.removeLeaderElectionListener(electionListener);
                 result.completeExceptionally(error);
               } else if (response.status() == Status.ERROR) {
+                raftContext.removeLeaderElectionListener(electionListener);
                 result.completeExceptionally(response.error().createException());
               } else {
                 raftContext.transition(Role.CANDIDATE);

@@ -162,12 +162,17 @@ public final class FlowController implements LogFlowControl, EventStore.AppendLi
       final boolean windowTaken,
       final int frameBytes) {
     if (windowTaken) {
-      // 兜底（窗口上限 ≥ 环容量等极端配置）: 同槽覆盖驱逐而非失败, 被驱逐者占位与字节预留保守归还
-      final long displaced = inflight.add(lastPosition, nanoClock.getAsLong(), frameBytes);
+      final long displaced;
+      final int displacedBytes;
+      synchronized (inflight) {
+        // 兜底（窗口上限 ≥ 环容量等极端配置）: 同槽覆盖驱逐而非失败, 被驱逐者占位与字节预留保守归还
+        displaced = inflight.add(lastPosition, nanoClock.getAsLong(), frameBytes);
+        displacedBytes = displaced >= 0 ? inflight.lastDisplacedBytes() : 0;
+      }
       if (displaced >= 0) {
         metrics.incEvicted(1);
         window.release();
-        refundBytes(inflight.lastDisplacedBytes());
+        refundBytes(displacedBytes);
       }
     }
     if (window != null) {
@@ -188,14 +193,18 @@ public final class FlowController implements LogFlowControl, EventStore.AppendLi
 
   @Override
   public void onWrite(final long index, final long lastPosition) {
-    inflight.markWritten(lastPosition);
+    synchronized (inflight) {
+      inflight.markWritten(lastPosition);
+    }
     maxCas(lastWritten, lastPosition);
     metrics.lastWritten(lastWritten.get());
   }
 
   @Override
   public void onCommit(final long index, final long lastPosition) {
-    inflight.markCommitted(lastPosition);
+    synchronized (inflight) {
+      inflight.markCommitted(lastPosition);
+    }
     maxCas(lastCommitted, lastPosition);
     metrics.lastCommitted(lastCommitted.get());
     metrics.incCommit();
@@ -204,8 +213,29 @@ public final class FlowController implements LogFlowControl, EventStore.AppendLi
 
   @Override
   public void onFailure(final long lastPosition, final Throwable cause) {
-    releaseUpTo(lastPosition, false);
+    // 仅精确释放失败单批（避免误杀 < lastPosition 尚未处理的正常在途批）
+    final boolean released;
+    final int bytes;
+    synchronized (inflight) {
+      released = inflight.isActive(lastPosition);
+      if (released) {
+        bytes = inflight.frameBytesOf(lastPosition);
+        inflight.release(lastPosition);
+      } else {
+        bytes = 0;
+      }
+    }
+    if (released && window != null) {
+      window.release();
+      refundBytes(bytes);
+    }
     metrics.incBurned(1);
+    if (window != null) {
+      metrics.inflight(window.inflight());
+    }
+    if (byteCeiling > 0) {
+      metrics.inflightBytes(reservedBytes.get());
+    }
   }
 
   // ===== 消费侧 =====
@@ -254,17 +284,25 @@ public final class FlowController implements LogFlowControl, EventStore.AppendLi
 
   /** 释放 position 之前所有在途批（环内仅含窗口批次，逐批归还占位与字节预留; processed 时采样 RTT） */
   private void releaseUpTo(final long position, final boolean processed) {
-    long next = inflight.nextActive(Long.MIN_VALUE);
-    while (next != Long.MAX_VALUE && next <= position) {
-      if (processed) {
-        final long appendedAt = inflight.appendedAt(next);
-        window.onSuccess(appendedAt < 0 ? 0 : nanoClock.getAsLong() - appendedAt);
-      } else {
-        window.release();
+    synchronized (inflight) {
+      long next = inflight.nextActive(Long.MIN_VALUE);
+      while (next != Long.MAX_VALUE && next <= position) {
+        if (window != null) {
+          if (processed) {
+            final long appendedAt = inflight.appendedAt(next);
+            window.onSuccess(appendedAt < 0 ? 0 : nanoClock.getAsLong() - appendedAt);
+          } else {
+            window.release();
+          }
+        }
+        refundBytes(inflight.frameBytesOf(next));
+        inflight.release(next);
+        inflight.advanceReleasedBelow(next);
+        next = inflight.nextActive(next + 1);
       }
-      refundBytes(inflight.frameBytesOf(next));
-      inflight.release(next);
-      next = inflight.nextActive(next + 1);
+      if (position > Long.MIN_VALUE && position != Long.MAX_VALUE) {
+        inflight.advanceReleasedBelow(position);
+      }
     }
     if (byteCeiling > 0) {
       metrics.inflightBytes(reservedBytes.get());

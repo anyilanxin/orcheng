@@ -45,9 +45,9 @@ public record FlowControlParams(
     return new FlowControlParams(Integer.MAX_VALUE, 1, Integer.MAX_VALUE, 0.0, 0);
   }
 
-  /** AIMD 窗口是否生效（窗口上限 > 1 视为开启） */
+  /** AIMD 窗口是否生效（窗口上限 ≥ 1 视为开启；0 或负值关闭） */
   public boolean aimdEnabled() {
-    return requestWindowMax > 1;
+    return requestWindowMax >= 1;
   }
 
   /** 在途字节维度是否生效（上限为正才开启） */

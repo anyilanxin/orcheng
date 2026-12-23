@@ -19,6 +19,7 @@ package com.anyilanxin.orcheng.cluster.raft.rebalance;
 import com.anyilanxin.orcheng.cluster.cluster.MemberId;
 import com.anyilanxin.orcheng.cluster.raft.LeadershipTransferResult;
 import com.anyilanxin.orcheng.cluster.raft.RebalanceConfiguration;
+import com.anyilanxin.orcheng.cluster.raft.cluster.RaftMember;
 import com.anyilanxin.orcheng.cluster.raft.impl.RaftContext;
 import java.util.Optional;
 import java.util.function.BooleanSupplier;
@@ -91,7 +92,9 @@ final class LeadershipTransferAdmission {
       return Optional.of(LeadershipTransferResult.CONFIGURATION_CHANGE_IN_PROGRESS);
     }
     final var desiredContext = raft.getCluster().getMemberContext(desiredLeader);
-    if (desiredContext == null || !raft.getCluster().isMember(desiredLeader)) {
+    if (desiredContext == null
+        || !raft.getCluster().isMember(desiredLeader)
+        || desiredContext.getMember().getType() != RaftMember.Type.ACTIVE) {
       return Optional.of(LeadershipTransferResult.NOT_MEMBER);
     }
     if (!desiredContext.hasAckedAppend()) {

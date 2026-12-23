@@ -30,4 +30,7 @@ sealed interface TransferPhase permits CatchUpWait, TimeoutNowPromotion {
 
   /** The transfer freeze ended. */
   default void onPauseCleared() {}
+
+  /** Cancels timers and listeners when the transfer is abandoned. */
+  default void cancel() {}
 }

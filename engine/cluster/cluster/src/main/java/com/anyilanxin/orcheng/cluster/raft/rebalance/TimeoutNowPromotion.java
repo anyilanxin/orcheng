@@ -96,6 +96,18 @@ final class TimeoutNowPromotion implements TransferPhase {
     }
   }
 
+  @Override
+  public void cancel() {
+    if (retryTimer != null) {
+      retryTimer.cancel();
+      retryTimer = null;
+    }
+    if (leaderListener != null) {
+      raft.removeLeaderElectionListener(leaderListener);
+      leaderListener = null;
+    }
+  }
+
   private void attemptTimeoutNow() {
     raft.checkThread();
     if (result.isDone() || !leaderRunning.getAsBoolean()) {

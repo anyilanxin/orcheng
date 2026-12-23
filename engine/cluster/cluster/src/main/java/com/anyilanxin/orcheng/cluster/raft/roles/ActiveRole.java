@@ -44,17 +44,14 @@ public abstract class ActiveRole extends PassiveRole {
       // A new leader was elected; the previous leader will no longer complete any in-progress
       // snapshot replication, so we must abort it to avoid waiting forever.
       abortPendingSnapshots();
+      raft.transition(RaftServer.Role.FOLLOWER);
+      if (raft.getRaftRole() != this) {
+        return raft.getRaftRole().onAppend(request);
+      }
     }
 
     // Handle the append request.
-    final CompletableFuture<AppendResponse> future = handleAppend(request);
-
-    // If a transition is required then transition back to the follower state.
-    // If the node is already a follower then the transition will be ignored.
-    if (transition) {
-      raft.transition(RaftServer.Role.FOLLOWER);
-    }
-    return future;
+    return handleAppend(request);
   }
 
   @Override

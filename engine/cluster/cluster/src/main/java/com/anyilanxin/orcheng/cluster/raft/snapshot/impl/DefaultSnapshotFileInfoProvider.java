@@ -60,7 +60,7 @@ public final class DefaultSnapshotFileInfoProvider implements SnapshotFileInfoPr
   public static long crc32Of(final Path file) {
     final var crc = new CRC32();
     try (final var input = Files.newInputStream(file)) {
-      final var buffer = new byte[8192];
+      final var buffer = new byte[128 * 1024];
       int read;
       while ((read = input.read(buffer)) != -1) {
         crc.update(buffer, 0, read);

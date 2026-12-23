@@ -106,8 +106,12 @@ final class JournalRecordDataCodec {
     final long index = buffer.getLong(offset + OFFSET_INDEX, ENDIANNESS);
     final long asqn = buffer.getLong(offset + OFFSET_ASQN, ENDIANNESS);
     final int length = buffer.getInt(offset + OFFSET_LENGTH, ENDIANNESS);
-    final DirectBuffer payload =
-        new UnsafeBuffer(buffer, offset + OFFSET_PAYLOAD, Math.max(0, length));
+    if (length < 0 || (long) offset + OFFSET_PAYLOAD + length > buffer.capacity()) {
+      throw new CorruptedJournalException(
+          "Cannot read record data: invalid payload length %d at offset %d (capacity %d)"
+              .formatted(length, offset, buffer.capacity()));
+    }
+    final DirectBuffer payload = new UnsafeBuffer(buffer, offset + OFFSET_PAYLOAD, length);
     return new JournalRecordData(index, asqn, payload);
   }
 }

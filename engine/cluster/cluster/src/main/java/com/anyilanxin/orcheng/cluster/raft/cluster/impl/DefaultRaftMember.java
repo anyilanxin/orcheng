@@ -147,6 +147,10 @@ public final class DefaultRaftMember implements RaftMember, AutoCloseable {
 
   /** Recursively reconfigures the cluster. */
   private void configure(final RaftMember.Type type, final CompletableFuture<Void> future) {
+    if (future.isDone()) {
+      return;
+    }
+    cancelConfigureTimer();
     // Set a timer to retry the attempt to leave the cluster.
     configureTimeout =
         cluster

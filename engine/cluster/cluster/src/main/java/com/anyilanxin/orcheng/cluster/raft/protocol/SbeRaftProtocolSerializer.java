@@ -58,6 +58,7 @@ public final class SbeRaftProtocolSerializer implements Serializer {
   private static final long NULL_LONG = Long.MIN_VALUE;
   private static final long NULL_NANOS = -1L;
   private static final int NULL_INT = Integer.MIN_VALUE;
+  private static final int MAX_RETAINED_ENCODE_BUFFER_BYTES = 256 * 1024;
   private static final byte[] EMPTY_BYTES = new byte[0];
 
   private static final ThreadLocal<EncodeContext> ENCODE =
@@ -72,7 +73,11 @@ public final class SbeRaftProtocolSerializer implements Serializer {
     ctx.header.wrap(buffer, 0);
     ctx.header.schemaId(SCHEMA_ID).version(0);
     final int limit = encode(ctx, buffer, object);
-    return Arrays.copyOf(buffer.byteArray(), limit);
+    final byte[] result = Arrays.copyOf(buffer.byteArray(), limit);
+    if (buffer.capacity() > MAX_RETAINED_ENCODE_BUFFER_BYTES) {
+      ctx.buffer = new ExpandableArrayBuffer(512);
+    }
+    return result;
   }
 
   private int encode(
@@ -895,7 +900,7 @@ public final class SbeRaftProtocolSerializer implements Serializer {
   }
 
   private static final class EncodeContext {
-    final ExpandableArrayBuffer buffer = new ExpandableArrayBuffer(512);
+    ExpandableArrayBuffer buffer = new ExpandableArrayBuffer(512);
     final MessageHeaderEncoder header = new MessageHeaderEncoder();
     final AppendRequestEncoder appendRequest = new AppendRequestEncoder();
     final VersionedAppendRequestEncoder versionedAppendRequest =

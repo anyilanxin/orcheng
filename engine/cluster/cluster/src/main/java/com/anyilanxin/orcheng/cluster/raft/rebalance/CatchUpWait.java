@@ -88,6 +88,14 @@ final class CatchUpWait implements TransferPhase {
     failWith(LeadershipTransferResult.PAUSE_FAILED);
   }
 
+  @Override
+  public void cancel() {
+    if (pollTimer != null) {
+      pollTimer.cancel();
+      pollTimer = null;
+    }
+  }
+
   private void poll() {
     if (result.isDone()) {
       return;

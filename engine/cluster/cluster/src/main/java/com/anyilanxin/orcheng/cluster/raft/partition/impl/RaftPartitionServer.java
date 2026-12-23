@@ -64,6 +64,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -521,10 +522,15 @@ public class RaftPartitionServer implements HealthMonitorable {
         .appendBusinessMeta(entries)
         .thenApply(BusinessMetaUpdateResponse::ok)
         .exceptionally(
-            error ->
-                error instanceof RaftException.NoLeader
-                    ? BusinessMetaUpdateResponse.noLeader()
-                    : BusinessMetaUpdateResponse.error("append failed: " + error.getMessage()));
+            error -> {
+              final Throwable cause =
+                  error instanceof CompletionException && error.getCause() != null
+                      ? error.getCause()
+                      : error;
+              return cause instanceof RaftException.NoLeader
+                  ? BusinessMetaUpdateResponse.noLeader()
+                  : BusinessMetaUpdateResponse.error("append failed: " + cause.getMessage());
+            });
   }
 
   /** 非 leader 路径：把更新转发到 leader 所在成员（forwarded=true 防环）。 */

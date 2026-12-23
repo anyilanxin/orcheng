@@ -83,6 +83,9 @@ final class SegmentsManager implements AutoCloseable {
    */
   private @Nullable SegmentIndexFile activeIndexFile;
 
+  /** 串行化 activeIndexFile 的打开/持久化/关闭，防止切段 unmap 与并发 flush() 互踩。 */
+  private final Object indexLock = new Object();
+
   // 磁盘占用增量账本：segment 建段时即预分配到 segmentSizeLimit，长度不随写入变化，
   // 因此加减即可维持精确值，不必每次全量汇总
   private final AtomicLong diskUsageBytes = new AtomicLong();
@@ -215,20 +218,22 @@ final class SegmentsManager implements AutoCloseable {
    * @throws IllegalStateException 尚未 open、没有写入段可用
    */
   Segment getNextSegment() {
-    // 滚动前先封存旧段的索引，把崩溃时的索引损失限制在单段之内
-    final Segment tail = getLastSegment();
-    persistActiveSegmentIndex();
-    closeIndexFile();
+    synchronized (indexLock) {
+      // 滚动前先封存旧段的索引，把崩溃时的索引损失限制在单段之内
+      final Segment tail = getLastSegment();
+      persistActiveSegmentIndexLocked();
+      closeIndexFileLocked();
 
-    final long inheritedAsqn = tail == null ? EMPTY_LOG_ASQN : tail.lastAsqn();
-    final Segment writing = requireNonNull(activeSegment, "journal 尚未打开，无法滚动 segment");
-    final long nextStart = writing.lastIndex() + 1;
-    final long nextId = tail == null ? SEGMENT_ID_ORIGIN : tail.descriptor().id() + 1;
+      final long inheritedAsqn = tail == null ? EMPTY_LOG_ASQN : tail.lastAsqn();
+      final Segment writing = requireNonNull(activeSegment, "journal 尚未打开，无法滚动 segment");
+      final long nextStart = writing.lastIndex() + 1;
+      final long nextId = tail == null ? SEGMENT_ID_ORIGIN : tail.descriptor().id() + 1;
 
-    activeSegment = createSegment(nextId, nextStart, inheritedAsqn);
-    segmentsByIndex.put(nextStart, activeSegment);
-    trackSegmentAdded(activeSegment);
-    return activeSegment;
+      activeSegment = createSegment(nextId, nextStart, inheritedAsqn);
+      segmentsByIndex.put(nextStart, activeSegment);
+      trackSegmentAdded(activeSegment);
+      return activeSegment;
+    }
   }
 
   /**
@@ -319,8 +324,9 @@ final class SegmentsManager implements AutoCloseable {
     final Segment tail = getLastSegment();
     if (tail != null) {
       activeSegment = tail;
-      // 指回的是已封存段：续接其提交点，若日志截断使条目收缩，下次持久化时全量重写自愈
+      // 指回的是已封存段：打开后标记强制重写，避免截断再追写时残留陈旧索引条目
       openActiveIndexFile(tail);
+      markActiveIndexNeedsRewrite();
       return;
     }
 
@@ -463,6 +469,12 @@ final class SegmentsManager implements AutoCloseable {
    * active 段由此获得运行期落盘点，重启后免于扫描重建。追加式更新只写新增条目， 条目收缩（日志截断）时全量重写自愈。
    */
   void persistActiveSegmentIndex() {
+    synchronized (indexLock) {
+      persistActiveSegmentIndexLocked();
+    }
+  }
+
+  private void persistActiveSegmentIndexLocked() {
     final Segment segment = activeSegment;
     if (segment == null) {
       return;
@@ -475,30 +487,41 @@ final class SegmentsManager implements AutoCloseable {
     }
 
     try {
-      ensureActiveIndexFile(segment).persist(entries);
+      ensureActiveIndexFileLocked(segment).persist(entries);
     } catch (final Exception e) {
       // 索引只是读路径的加速缓存，写不进去不影响正确性；下次落盘重试，重启后扫描重建
       LOG.warn("segment {} 的索引落盘失败", segment, e);
-      closeIndexFile();
+      closeIndexFileLocked();
+    }
+  }
+
+  /** 标记 active 段索引需在下次持久化时全量重写（截断或回退段时调用）。 */
+  void markActiveIndexNeedsRewrite() {
+    synchronized (indexLock) {
+      if (activeIndexFile != null) {
+        activeIndexFile.markNeedsRewrite();
+      }
     }
   }
 
   /** 为 active 段打开（或新建）索引写入映射；先关闭旧映射。 */
   private void openActiveIndexFile(final Segment segment) {
-    closeIndexFile();
-    try {
-      activeIndexFile =
-          SegmentIndexFile.openOrCreate(
-              segment.file().indexFile().toPath(), indexEntryCapacity(segment));
-    } catch (final IOException e) {
-      LOG.warn("segment {} 的索引文件打开失败，本段索引暂退化为仅内存", segment, e);
+    synchronized (indexLock) {
+      closeIndexFileLocked();
+      try {
+        activeIndexFile =
+            SegmentIndexFile.openOrCreate(
+                segment.file().indexFile().toPath(), indexEntryCapacity(segment));
+      } catch (final IOException e) {
+        LOG.warn("segment {} 的索引文件打开失败，本段索引暂退化为仅内存", segment, e);
+      }
     }
   }
 
   /**
    * @return active 段的索引写入映射，缺失时延迟打开
    */
-  private SegmentIndexFile ensureActiveIndexFile(final Segment segment) throws IOException {
+  private SegmentIndexFile ensureActiveIndexFileLocked(final Segment segment) throws IOException {
     if (activeIndexFile == null) {
       activeIndexFile =
           SegmentIndexFile.openOrCreate(
@@ -514,6 +537,12 @@ final class SegmentsManager implements AutoCloseable {
   }
 
   private void closeIndexFile() {
+    synchronized (indexLock) {
+      closeIndexFileLocked();
+    }
+  }
+
+  private void closeIndexFileLocked() {
     if (activeIndexFile != null) {
       activeIndexFile.close();
       activeIndexFile = null;

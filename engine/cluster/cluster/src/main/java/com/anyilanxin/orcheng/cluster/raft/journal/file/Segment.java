@@ -58,6 +58,11 @@ final class Segment implements AutoCloseable, FlushableSegment {
   private final FileChannel channel;
   private final JournalMetrics metrics;
 
+  // 范围刷盘水位（绝对文件偏移，已刷盘至该位置之前）；flush() 由 SegmentedJournal#flushLock 串行化
+  private static final int FLUSH_PAGE_SIZE = 4096;
+  private volatile int lastFlushedPosition;
+  private volatile boolean descriptorDirty = true;
+
   // This needs to be volatile in case the flushing is asynchronous
   private volatile boolean open = true;
   // This need to be volatile because both the writer and the readers access it concurrently
@@ -68,6 +73,8 @@ final class Segment implements AutoCloseable, FlushableSegment {
       final SegmentDescriptor descriptor,
       final SegmentDescriptorSerializer descriptorSerializer,
       final ByteBuffer initBuffer,
+      final int initBufferBaseOffset,
+      final java.util.function.Supplier<ByteBuffer> fullBufferSupplier,
       final FileChannel channel,
       final long lastWrittenAsqn,
       final JournalIndex index,
@@ -78,7 +85,15 @@ final class Segment implements AutoCloseable, FlushableSegment {
     this.channel = channel;
     this.index = index;
     this.metrics = metrics;
-    this.writer = new SegmentWriter(initBuffer, this, index, lastWrittenAsqn, metrics);
+    this.writer =
+        new SegmentWriter(
+            initBuffer,
+            initBufferBaseOffset,
+            fullBufferSupplier,
+            this,
+            index,
+            lastWrittenAsqn,
+            metrics);
   }
 
   /** 确保写映射就绪（懒建：装载后首次读写时按描述符声明容量映射并挂接 writer）。 建好后常驻直至关闭或显式释放。 */
@@ -164,7 +179,24 @@ final class Segment implements AutoCloseable, FlushableSegment {
     final long lastIndex = lastIndex();
 
     try (final var ignored = metrics.observeSegmentFlush()) {
-      ensureMapped().force();
+      final MappedByteBuffer mapped = ensureMapped();
+      final int descriptorLength = descriptor.encodingLength();
+      final int writeEnd =
+          Math.min(
+              mapped.capacity(),
+              descriptorLength + writer.getAppendedBytes() + FrameUtil.getLength());
+      final int prevFlushed = lastFlushedPosition;
+      final boolean flushDataRange = writeEnd > prevFlushed;
+      final int flushStart = (prevFlushed / FLUSH_PAGE_SIZE) * FLUSH_PAGE_SIZE;
+      final boolean dataRangeCoversDescriptor = flushDataRange && flushStart == 0;
+      if (descriptorDirty && !dataRangeCoversDescriptor) {
+        mapped.force(0, descriptorLength);
+      }
+      if (flushDataRange) {
+        mapped.force(flushStart, writeEnd - flushStart);
+        lastFlushedPosition = writeEnd;
+      }
+      descriptorDirty = false;
     } catch (final UncheckedIOException e) {
       if (isOpen()) {
         throw new FlushException(e.getCause());
@@ -349,6 +381,7 @@ final class Segment implements AutoCloseable, FlushableSegment {
     descriptor =
         descriptor.withUpdatedIndices(writer.getLastIndex(), writer.getLastEntryPosition());
     descriptorSerializer.writeTo(descriptor, ensureMapped());
+    descriptorDirty = true;
   }
 
   void resetLastEntryInDescriptor() {
@@ -357,6 +390,13 @@ final class Segment implements AutoCloseable, FlushableSegment {
     descriptorSerializer.writeTo(descriptor, mapped);
     // flush immediately to prevent inconsistencies between descriptor and actual last written entry
     mapped.force(0, descriptor.encodingLength());
+    descriptorDirty = false;
+  }
+
+  /** 截断后回退刷盘水位并标记描述符脏，确保下次 flush() 会强制刷盘无效标记字节与描述符。 */
+  void markTruncated(final int position) {
+    lastFlushedPosition = Math.min(lastFlushedPosition, Math.max(0, position));
+    descriptorDirty = true;
   }
 
   private void closeChannelQuietly() {

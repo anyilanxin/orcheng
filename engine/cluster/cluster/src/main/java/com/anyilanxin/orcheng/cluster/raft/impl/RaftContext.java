@@ -57,6 +57,7 @@ import com.anyilanxin.orcheng.cluster.raft.storage.system.BusinessMetaStore;
 import com.anyilanxin.orcheng.cluster.raft.storage.system.Configuration;
 import com.anyilanxin.orcheng.cluster.raft.storage.system.MetaStore;
 import com.anyilanxin.orcheng.cluster.raft.utils.StateUtil;
+import com.anyilanxin.orcheng.cluster.utils.concurrent.Scheduled;
 import com.anyilanxin.orcheng.cluster.utils.concurrent.ThreadContext;
 import com.anyilanxin.orcheng.cluster.utils.health.FailureListener;
 import com.anyilanxin.orcheng.cluster.utils.health.HealthMonitorable;
@@ -101,6 +102,10 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
 
   /** 本地发起 leader 转移的 correlationId 序列（结果通知按 id 回配发起方，须逐次唯一） */
   private final AtomicLong localTransferCorrelationIds = new AtomicLong();
+
+  /** 在途本地 leader 转移：按 correlationId 回配结果通知，异常/拒绝/超时/关闭时统一清理。 */
+  private final Map<Long, CompletableFuture<Void>> pendingLocalTransfers =
+      new ConcurrentHashMap<>();
 
   protected final String name;
   protected final ThreadContext threadContext;
@@ -148,7 +153,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
   private volatile MemberId leader;
   private volatile long term;
   private MemberId lastVotedFor;
-  private long commitIndex;
+  private volatile long commitIndex;
 
   /** 合并窗口内已达 quorum 的最高提交目标；fsync 完成后才真正推进 commitIndex（仅 raft 线程访问）。 */
   private long pendingCommitIndex;
@@ -422,6 +427,18 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
                 request,
                 () -> role.onLeadershipTransferInitiate(request),
                 LeadershipTransferInitiateResponse::builder));
+    protocol.registerLeadershipTransferResultHandler(
+        request -> {
+          final CompletableFuture<LeadershipTransferResultResponse> responseFuture =
+              new CompletableFuture<>();
+          threadContext.execute(
+              () -> {
+                handleLocalLeadershipTransferResult(request);
+                responseFuture.complete(
+                    LeadershipTransferResultResponse.builder().withStatus(Status.OK).build());
+              });
+          return responseFuture;
+        });
     protocol.registerAppendV1Handler(
         request ->
             handleRequestOnContext(
@@ -1106,6 +1123,8 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
 
     MDC.put(RAFT_ROLE_KEY, role.name());
 
+    final boolean wasActive = this.role.role().active();
+
     // Force state transitions to occur synchronously in order to prevent race conditions.
     try {
       final RaftRole newRole = createRole(role);
@@ -1119,7 +1138,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
       throw new IllegalStateException("failed to initialize Raft state", e);
     }
 
-    if (!this.role.role().active() && role.active()) {
+    if (!wasActive && this.role.role().active()) {
       health = HealthReport.healthy(this);
       failureListeners.forEach(l -> l.onRecovered(health));
     }
@@ -1251,6 +1270,10 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     // Unregister protocol listeners.
     unregisterHandlers(protocol);
 
+    final var closedError = new IllegalStateException("RaftContext closed");
+    pendingLocalTransfers.forEach((id, pending) -> pending.completeExceptionally(closedError));
+    pendingLocalTransfers.clear();
+
     // Stop the current role before closing the log. A running role may have queued tasks on the
     // thread context that append to the log, for example a leader coming out of joint consensus.
     // Such tasks bail out once the role is no longer running, but if they run against a closed
@@ -1297,6 +1320,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     protocol.unregisterTransferHandler();
     protocol.unregisterTimeoutNowHandler();
     protocol.unregisterLeadershipTransferInitiateHandler();
+    protocol.unregisterLeadershipTransferResultHandler();
     protocol.unregisterAppendHandler();
     protocol.unregisterPollHandler();
     protocol.unregisterVoteHandler();
@@ -1834,6 +1858,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
   private void dispatchLocalLeadershipTransfer(
       final MemberId targetMember, final CompletableFuture<Void> result) {
     final var localMemberId = getCluster().getLocalMember().memberId();
+    final long correlationId = localTransferCorrelationIds.incrementAndGet();
 
     final Consumer<RaftMember> electionListener =
         new Consumer<>() {
@@ -1851,13 +1876,34 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
           }
         };
     addLeaderElectionListener(electionListener);
-    result.whenComplete((ignored, error) -> removeLeaderElectionListener(electionListener));
+    pendingLocalTransfers.put(correlationId, result);
+
+    final var rebalanceConfig = getRebalanceConfiguration();
+    final Duration timeout =
+        rebalanceConfig
+            .replicationTimeout()
+            .plus(getHeartbeatInterval().multipliedBy(rebalanceConfig.maxTransferAttempts()))
+            .plus(Duration.ofSeconds(10));
+    final Scheduled timeoutTask =
+        threadContext.schedule(
+            timeout,
+            () ->
+                result.completeExceptionally(
+                    new ProtocolException(
+                        "Leadership transfer to %s timed out after %s"
+                            .formatted(targetMember, timeout))));
+    result.whenComplete(
+        (ignored, error) -> {
+          removeLeaderElectionListener(electionListener);
+          pendingLocalTransfers.remove(correlationId);
+          timeoutTask.cancel();
+        });
 
     final var request =
         LeadershipTransferInitiateRequest.builder()
             .withDesiredLeader(targetMember)
             .withCoordinator(localMemberId)
-            .withCorrelationId(localTransferCorrelationIds.incrementAndGet())
+            .withCorrelationId(correlationId)
             .withCoordinatorConfigVersion(
                 Optional.ofNullable(getCluster().getConfiguration())
                     .map(Configuration::index)
@@ -1895,6 +1941,21 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
         .whenCompleteAsync(onResponse, threadContext);
   }
 
+  private void handleLocalLeadershipTransferResult(final LeadershipTransferResultRequest request) {
+    final var pending = pendingLocalTransfers.remove(request.correlationId());
+    if (pending == null) {
+      return;
+    }
+    if (request.result() == LeadershipTransferResult.TRANSFERRED) {
+      pending.complete(null);
+    } else {
+      pending.completeExceptionally(
+          new ProtocolException(
+              "Leadership transfer to %s failed: %s"
+                  .formatted(request.desiredLeader(), request.result())));
+    }
+  }
+
   public int getPartitionId() {
     return partitionId.id();
   }
@@ -1914,8 +1975,12 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     final var fut = new CompletableFuture<SegmentInfo>();
     threadContext.execute(
         () -> {
-          final var segments = raftLog.getTailSegments(index);
-          fut.complete(segments);
+          try {
+            final var segments = raftLog.getTailSegments(index);
+            fut.complete(segments);
+          } catch (final Exception e) {
+            fut.completeExceptionally(e);
+          }
         });
     return fut;
   }

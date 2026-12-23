@@ -125,6 +125,13 @@ public class RaftFollowerFlushCoalescingTest {
     System.out.printf(
         "TEST OUTPUT: burst=%d finalIndex=%d perNodeFlushes=%s%n", BURST, finalIndex, perNodeFlushes);
 
+    // 3 节点只需多数派（leader + 1 follower）即提交；先等落后的 follower 追完刷盘，再校验每个 follower 都合并了 fsync
+    for (final var followerId : followerIds) {
+      Awaitility.await("follower " + followerId + " flushed burst")
+          .atMost(30, TimeUnit.SECONDS)
+          .until(() -> recorder.flushCount(followerId) >= 1L);
+    }
+
     // 验证：follower 的 fsync 次数应少于突发条目数（真刷盘耗时迫使后续请求并入同一合并窗口）；
     // leader 侧 in-flight 门控 + 批量构建通常还会把多条目并入同一 AppendRequest，进一步压低次数
     for (final var followerId : followerIds) {

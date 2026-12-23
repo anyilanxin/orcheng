@@ -77,8 +77,9 @@ public final class JournalRecordReaderUtil {
     final int recordOffset = buffer.position();
 
     final UnsafeBuffer recordView = new UnsafeBuffer(buffer.slice());
-    final var header = readHeader(buffer, recordView, recordOffset);
-    final int headerLength = serializer.getMetadataLength(recordView, 0);
+    final int headerLength = serializer.getMetadataLength();
+    final var header =
+        readHeader(recordView, recordOffset, headerLength, buffer.limit() - recordOffset);
     final int bodyLength = header.length();
 
     if (verifyChecksum) {
@@ -101,17 +102,24 @@ public final class JournalRecordReaderUtil {
 
   /** 解码头部并完成两级边界判定：剩余空间须先装下定长头部，头部声明的体部长度加上头部后 不得越出缓冲末尾。两级失败均视为日志损坏（调用方理论上已通过 hasNext() 预检过）。 */
   private JournalRecordMetadata readHeader(
-      final ByteBuffer buffer, final UnsafeBuffer recordView, final int recordOffset) {
-    final int remaining = buffer.limit() - recordOffset;
-    final int fixedHeaderLength = serializer.getMetadataLength();
-    if (remaining < fixedHeaderLength) {
+      final UnsafeBuffer recordView,
+      final int recordOffset,
+      final int headerLength,
+      final int remaining) {
+    if (remaining < headerLength) {
       throw new CorruptedJournalException(
-          "剩余 %d 字节不足以容纳 %d 字节的记录头，日志已损坏".formatted(remaining, fixedHeaderLength));
+          "剩余 %d 字节不足以容纳 %d 字节的记录头，日志已损坏".formatted(remaining, headerLength));
     }
 
     final var header = serializer.readMetadata(recordView, 0);
+    final int bodyLength = header.length();
+    if (bodyLength < JournalRecordDataCodec.HEADER_LENGTH) {
+      throw new CorruptedJournalException(
+          "偏移 %d 处的记录体部长度 %d 小于最小数据帧头长度 %d，日志已损坏"
+              .formatted(recordOffset, bodyLength, JournalRecordDataCodec.HEADER_LENGTH));
+    }
 
-    final int declaredTotal = serializer.getMetadataLength(recordView, 0) + header.length();
+    final long declaredTotal = (long) headerLength + bodyLength;
     if (declaredTotal > remaining) {
       throw new CorruptedJournalException(
           "偏移 %d 处的记录声明共 %d 字节（头部信息 %s），超出剩余 %d 字节，记录不完整"
