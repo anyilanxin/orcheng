@@ -35,18 +35,22 @@ import com.anyilanxin.orcheng.cluster.raft.utils.SimpleVoteQuorum;
 import com.anyilanxin.orcheng.cluster.raft.utils.VoteQuorum;
 import com.google.common.collect.Comparators;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
-import java.util.Comparator;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.ToLongFunction;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -54,12 +58,15 @@ import org.slf4j.LoggerFactory;
 /** Manages the persistent state of the Raft cluster from the perspective of a single server. */
 public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   private static final Logger LOGGER = LoggerFactory.getLogger(RaftClusterContext.class);
+  private static final RaftMemberContext[] EMPTY_MEMBER_CONTEXTS = new RaftMemberContext[0];
 
   private final RaftContext raft;
   private final DefaultRaftMember localMember;
   private final Map<MemberId, RaftMemberContext> remoteMemberContexts = new HashMap<>();
   private final Set<RaftMemberContext> replicationTargets = new HashSet<>();
   private final Set<RaftMemberContext> remoteActiveMembers = new HashSet<>();
+  private RaftMemberContext[] activeRemoteContexts = EMPTY_MEMBER_CONTEXTS;
+  private long[] quorumScratch = new long[0];
   private boolean hasRemoteActiveMembers = false;
   private Configuration configuration;
 
@@ -186,7 +193,86 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
       }
     }
 
-    return getQuorumFor(configuration.newMembers(), calculateMemberValue);
+    return getQuorumFor(
+        activeRemoteContexts, localMember.getType() == Type.ACTIVE, calculateMemberValue);
+  }
+
+  /**
+   * 原始 {@code long} 版多数派值计算：使用缓存的 {@code activeRemoteContexts[]} 与复用 {@code long[]}
+   * 缓冲排序，避免装箱与临时集合分配（仅 raft 线程调用）。
+   */
+  public OptionalLong getQuorumForLong(
+      final ToLongFunction<RaftMemberContext> calculateMemberValue) {
+    if (configuration.requiresJointConsensus()) {
+      final var oldQuorum = getQuorumForLong(configuration.oldMembers(), calculateMemberValue);
+      final var newQuorum = getQuorumForLong(configuration.newMembers(), calculateMemberValue);
+      if (oldQuorum.isPresent() && newQuorum.isPresent()) {
+        return OptionalLong.of(Math.min(oldQuorum.getAsLong(), newQuorum.getAsLong()));
+      } else if (oldQuorum.isPresent()) {
+        return oldQuorum;
+      } else {
+        return newQuorum;
+      }
+    }
+
+    return getQuorumForLong(
+        activeRemoteContexts, localMember.getType() == Type.ACTIVE, calculateMemberValue);
+  }
+
+  private OptionalLong getQuorumForLong(
+      final Collection<RaftMember> members,
+      final ToLongFunction<RaftMemberContext> calculateMemberValue) {
+    final int capacity = members.size();
+    if (quorumScratch.length < capacity) {
+      quorumScratch = new long[capacity];
+    }
+    int count = 0;
+    boolean localMemberVoting = false;
+    final MemberId localId = localMember.memberId();
+    for (final RaftMember member : members) {
+      if (member.getType() != Type.ACTIVE) {
+        continue;
+      }
+      if (member.memberId().equals(localId)) {
+        localMemberVoting = true;
+      } else {
+        final RaftMemberContext ctx = remoteMemberContexts.get(member.memberId());
+        if (ctx != null) {
+          quorumScratch[count++] = calculateMemberValue.applyAsLong(ctx);
+        }
+      }
+    }
+    if (count == 0) {
+      return OptionalLong.empty();
+    }
+    return OptionalLong.of(selectQuorumLong(quorumScratch, count, localMemberVoting));
+  }
+
+  private OptionalLong getQuorumForLong(
+      final RaftMemberContext[] contexts,
+      final boolean localMemberVoting,
+      final ToLongFunction<RaftMemberContext> calculateMemberValue) {
+    final int count = contexts.length;
+    if (count == 0) {
+      return OptionalLong.empty();
+    }
+    if (quorumScratch.length < count) {
+      quorumScratch = new long[count];
+    }
+    for (int i = 0; i < count; i++) {
+      quorumScratch[i] = calculateMemberValue.applyAsLong(contexts[i]);
+    }
+    return OptionalLong.of(selectQuorumLong(quorumScratch, count, localMemberVoting));
+  }
+
+  private static long selectQuorumLong(
+      final long[] values, final int count, final boolean localMemberVoting) {
+    Arrays.sort(values, 0, count);
+    final int votingSetSize = count + (localMemberVoting ? 1 : 0);
+    final int majority = Quorum.majorityOf(votingSetSize);
+    final int neededRemote = majority - (localMemberVoting ? 1 : 0);
+    final int idx = Math.max(0, count - neededRemote);
+    return values[idx];
   }
 
   private <T extends Comparable<T>> Optional<T> getQuorumFor(
@@ -195,46 +281,53 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
     // Under joint consensus, `remoteMemberContexts` is not authoritative, because it contains
     // entries from old and new configurations. So filter for members that actually are in the
     // configuration.
-    final var activeMembers =
-        members.stream().filter(member -> member.getType() == Type.ACTIVE).toList();
-    final boolean localMemberVoting =
-        activeMembers.stream().anyMatch(member -> member.memberId().equals(localMember.memberId()));
-    final var reportedValues =
-        activeMembers.stream()
-            .filter(member -> !member.memberId().equals(localMember.memberId()))
-            .map(member -> remoteMemberContexts.get(member.memberId()))
-            .filter(Objects::nonNull)
-            .map(calculateMemberValue)
-            .toList();
-
-    if (reportedValues.isEmpty()) {
-      return Optional.empty();
-    }
-
-    // Ballot-style acknowledgement counting (jraft Ballot/Configuration#quorum): try candidate
-    // values from the largest down and count how many members reported at least that value. The
-    // local member, which by assumption always holds the highest value, counts as an
-    // acknowledgement for every candidate when it is a voting member.
-    final int votingSetSize = reportedValues.size() + (localMemberVoting ? 1 : 0);
-    final int majority = Quorum.majorityOf(votingSetSize);
-    final int localAcks = localMemberVoting ? 1 : 0;
-
-    for (final T candidate :
-        reportedValues.stream().distinct().sorted(Comparator.reverseOrder()).toList()) {
-      int acknowledgements = localAcks;
-      for (final T value : reportedValues) {
-        if (value.compareTo(candidate) >= 0) {
-          acknowledgements++;
+    final List<T> reportedValues = new ArrayList<>(members.size());
+    boolean localMemberVoting = false;
+    final MemberId localId = localMember.memberId();
+    for (final RaftMember member : members) {
+      if (member.getType() != Type.ACTIVE) {
+        continue;
+      }
+      if (member.memberId().equals(localId)) {
+        localMemberVoting = true;
+      } else {
+        final RaftMemberContext ctx = remoteMemberContexts.get(member.memberId());
+        if (ctx != null) {
+          reportedValues.add(calculateMemberValue.apply(ctx));
         }
       }
-      if (acknowledgements >= majority) {
-        return Optional.of(candidate);
-      }
     }
 
-    // Unreachable: the smallest reported value is held by at least one member, which alone forms
-    // a majority in a set of one. Retained as a safety net.
-    return reportedValues.stream().min(Comparator.naturalOrder());
+    return selectQuorum(reportedValues, localMemberVoting);
+  }
+
+  private <T extends Comparable<T>> Optional<T> getQuorumFor(
+      final RaftMemberContext[] contexts,
+      final boolean localMemberVoting,
+      final Function<RaftMemberContext, T> calculateMemberValue) {
+    final int count = contexts.length;
+    if (count == 0) {
+      return Optional.empty();
+    }
+    final List<T> reportedValues = new ArrayList<>(count);
+    for (int i = 0; i < count; i++) {
+      reportedValues.add(calculateMemberValue.apply(contexts[i]));
+    }
+    return selectQuorum(reportedValues, localMemberVoting);
+  }
+
+  private static <T extends Comparable<T>> Optional<T> selectQuorum(
+      final List<T> reportedValues, final boolean localMemberVoting) {
+    final int count = reportedValues.size();
+    if (count == 0) {
+      return Optional.empty();
+    }
+    Collections.sort(reportedValues);
+    final int votingSetSize = count + (localMemberVoting ? 1 : 0);
+    final int majority = Quorum.majorityOf(votingSetSize);
+    final int neededRemote = majority - (localMemberVoting ? 1 : 0);
+    final int idx = Math.max(0, count - neededRemote);
+    return Optional.of(reportedValues.get(idx));
   }
 
   /**
@@ -447,6 +540,14 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
       updateMemberContext(member, time);
     }
     this.configuration = configuration;
+    refreshActiveRemoteContexts();
+  }
+
+  private void refreshActiveRemoteContexts() {
+    activeRemoteContexts =
+        remoteActiveMembers.isEmpty()
+            ? EMPTY_MEMBER_CONTEXTS
+            : remoteActiveMembers.toArray(EMPTY_MEMBER_CONTEXTS);
   }
 
   private void removeMemberContext(final RaftMember member) {
@@ -458,6 +559,7 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
       remoteActiveMembers.remove(context);
       replicationTargets.remove(context);
       hasRemoteActiveMembers = !remoteActiveMembers.isEmpty();
+      refreshActiveRemoteContexts();
     }
   }
 
@@ -497,6 +599,8 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
 
     if (member.getType() != Type.INACTIVE) {
       replicationTargets.add(context);
+    } else {
+      replicationTargets.remove(context);
     }
   }
 

@@ -20,6 +20,7 @@ import static java.util.Objects.requireNonNull;
 
 import com.anyilanxin.orcheng.cluster.raft.journal.CorruptedJournalException;
 import com.anyilanxin.orcheng.cluster.raft.journal.JournalException;
+import com.anyilanxin.orcheng.cluster.raft.journal.record.BinaryJournalRecordSerializer;
 import com.anyilanxin.orcheng.utils.FilePreallocator;
 import com.anyilanxin.orcheng.utils.FileUtil;
 import java.io.IOException;
@@ -33,6 +34,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import org.agrona.IoUtil;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -54,6 +56,9 @@ final class SegmentLoader {
 
   /** 建段时同名残留文件“删除后重建”的最大尝试次数；目录锁已排除并发写者，超限视为病态场景直接失败。 */
   private static final int MAX_RECREATE_ATTEMPTS = 3;
+
+  /** 已知 lastPosition 的历史段尾部初始读缓冲大小（64 KiB），大记录按需扩容。 */
+  private static final int TAIL_READ_INITIAL_BYTES = 64 * 1024;
 
   private final long minFreeDiskBytes;
   private final JournalMetrics metrics;
@@ -88,6 +93,8 @@ final class SegmentLoader {
             descriptor,
             serializer,
             ByteBuffer.allocate(serializer.encodingLength()).order(SEGMENT_BYTE_ORDER),
+            0,
+            null,
             channel,
             lastWrittenAsqn,
             journalIndex,
@@ -105,9 +112,9 @@ final class SegmentLoader {
   Segment loadExistingSegment(
       final Path segmentFile, final long lastWrittenAsqn, final JournalIndex journalIndex) {
     final var serializer = SegmentDescriptorSerializer.currentSerializer();
+    FileChannel channel = null;
     try {
-      final var channel =
-          FileChannel.open(segmentFile, StandardOpenOption.READ, StandardOpenOption.WRITE);
+      channel = FileChannel.open(segmentFile, StandardOpenOption.READ, StandardOpenOption.WRITE);
       final ByteBuffer header = ByteBuffer.allocate(Math.max(512, serializer.encodingLength()));
       readFully(channel, header, 0);
       header.flip();
@@ -118,14 +125,23 @@ final class SegmentLoader {
       }
       final var descriptor = decodeDescriptor(serializer, header, fileNameOf(segmentFile));
 
-      // 装载缓冲：从文件头读到 min(声明容量, 文件尾)，与原整段映射同构——writer 初始化里的
-      // lastPosition/appendedBytes 均为绝对文件偏移，缓冲起点必须是 0
       final long fileSize = Files.size(segmentFile);
-      final int length = (int) Math.min(descriptor.maxSegmentSize(), fileSize);
-      final ByteBuffer initBuffer =
-          ByteBuffer.allocate(Math.max(length, 1)).order(SEGMENT_BYTE_ORDER);
-      readFully(channel, initBuffer, 0);
-      initBuffer.flip();
+      final int maxReadLength = (int) Math.min(descriptor.maxSegmentSize(), fileSize);
+      final int lastPosition = descriptor.lastPosition();
+      final ByteBuffer initBuffer;
+      final int initBufferBaseOffset;
+      final FileChannel readChannel = channel;
+      final java.util.function.Supplier<ByteBuffer> fullBufferSupplier;
+      if (lastPosition > 0 && lastPosition < maxReadLength) {
+        // 历史段已知尾部位置：仅读取尾部记录（默认 64 KiB，大记录按需扩容），避免为每段分配 32–128 MiB
+        initBuffer = readTailBuffer(channel, lastPosition, maxReadLength);
+        initBufferBaseOffset = lastPosition;
+        fullBufferSupplier = () -> readFullBuffer(readChannel, maxReadLength, segmentFile);
+      } else {
+        initBuffer = readFullBuffer(channel, maxReadLength, segmentFile);
+        initBufferBaseOffset = 0;
+        fullBufferSupplier = null;
+      }
 
       final var segmentFileObj = new SegmentFile(segmentFile.toFile());
       return new Segment(
@@ -133,12 +149,116 @@ final class SegmentLoader {
           descriptor,
           serializer,
           initBuffer,
+          initBufferBaseOffset,
+          fullBufferSupplier,
           channel,
           lastWrittenAsqn,
           journalIndex,
           metrics);
     } catch (final IOException e) {
+      closeQuietly(channel, segmentFile);
       throw new JournalException("打开既有 segment %s 失败".formatted(segmentFile), e);
+    } catch (final Throwable t) {
+      closeQuietly(channel, segmentFile);
+      throw t;
+    }
+  }
+
+  private static ByteBuffer readFullBuffer(
+      final FileChannel channel, final int maxReadLength, final Path segmentFile) {
+    final ByteBuffer full =
+        ByteBuffer.allocate(Math.max(maxReadLength, 1)).order(SEGMENT_BYTE_ORDER);
+    try {
+      readFully(channel, full, 0);
+    } catch (final IOException e) {
+      throw new JournalException("读取既有 segment %s 失败".formatted(segmentFile), e);
+    }
+    full.flip();
+    return full;
+  }
+
+  /**
+   * 从 {@code tailOffset} 起读取尾部记录到小缓冲（初始 64 KiB）；若记录超过当前缓冲则按元数据长度扩容补读， 直到碰到无效帧标记、损坏头部或 {@code
+   * maxReadLength}。
+   */
+  private static ByteBuffer readTailBuffer(
+      final FileChannel channel, final int tailOffset, final int maxReadLength) throws IOException {
+    final int available = maxReadLength - tailOffset;
+    final int frameLength = FrameUtil.getLength();
+    final var recordSerializer = new BinaryJournalRecordSerializer();
+    final int metadataLength = recordSerializer.getMetadataLength();
+
+    ByteBuffer tail =
+        ByteBuffer.allocate(Math.min(TAIL_READ_INITIAL_BYTES, available)).order(SEGMENT_BYTE_ORDER);
+    readFully(channel, tail, tailOffset);
+    tail.flip();
+    int limit = tail.limit();
+    int pos = 0;
+
+    while (pos < limit) {
+      if (tail.get(pos) == 0) {
+        // 碰到无效帧标记，尾部记录已全部读入
+        break;
+      }
+      final int headerEnd = pos + frameLength + metadataLength;
+      if (headerEnd > limit) {
+        if (limit >= available) {
+          break;
+        }
+        final int newCap = (int) Math.min(available, Math.max(limit * 2L, headerEnd));
+        tail = growAndRead(channel, tail, tailOffset, limit, newCap);
+        limit = tail.limit();
+        continue;
+      }
+      final int bodyLength;
+      try {
+        bodyLength =
+            recordSerializer.readMetadata(new UnsafeBuffer(tail), pos + frameLength).length();
+      } catch (final CorruptedJournalException e) {
+        // 头部损坏：交由 SegmentWriter.jumpToLastEntry 回退整段扫描
+        break;
+      }
+      if (bodyLength < 0) {
+        break;
+      }
+      final long nextPos = (long) headerEnd + bodyLength;
+      if (nextPos > available) {
+        break;
+      }
+      if (nextPos > limit || (nextPos == limit && limit < available)) {
+        final int desired = (int) Math.min(available, nextPos + TAIL_READ_INITIAL_BYTES);
+        tail = growAndRead(channel, tail, tailOffset, limit, desired);
+        limit = tail.limit();
+      }
+      pos = (int) nextPos;
+    }
+
+    tail.position(0);
+    return tail;
+  }
+
+  private static ByteBuffer growAndRead(
+      final FileChannel channel,
+      final ByteBuffer existing,
+      final int tailOffset,
+      final int currentLimit,
+      final int newCapacity)
+      throws IOException {
+    final ByteBuffer grown = ByteBuffer.allocate(newCapacity).order(SEGMENT_BYTE_ORDER);
+    existing.position(0).limit(currentLimit);
+    grown.put(existing);
+    readFully(channel, grown, tailOffset + currentLimit);
+    grown.flip();
+    return grown;
+  }
+
+  private static void closeQuietly(final FileChannel channel, final Path segmentFile) {
+    if (channel != null) {
+      try {
+        channel.close();
+      } catch (final IOException closeError) {
+        LOG.debug("关闭失败的 segment 通道 {} 时出错", segmentFile, closeError);
+      }
     }
   }
 
@@ -212,10 +332,10 @@ final class SegmentLoader {
       }
     }
 
+    FileChannel channel = null;
     try {
       reserveSpace(segmentPath, segmentBytes);
-      final var channel =
-          FileChannel.open(segmentPath, StandardOpenOption.READ, StandardOpenOption.WRITE);
+      channel = FileChannel.open(segmentPath, StandardOpenOption.READ, StandardOpenOption.WRITE);
       final MappedByteBuffer mapped = mapSegment(channel, segmentBytes);
       try {
         SegmentDescriptorSerializer.currentSerializer().writeTo(descriptor, mapped);
@@ -230,8 +350,12 @@ final class SegmentLoader {
       syncDirectory(segmentPath);
       return channel;
     } catch (final IOException e) {
+      closeQuietly(channel, segmentPath);
       throw new JournalException(
           "segment 文件 %s 预分配空间失败（目标 %d 字节）".formatted(segmentPath, segmentBytes), e);
+    } catch (final Throwable t) {
+      closeQuietly(channel, segmentPath);
+      throw t;
     }
   }
 

@@ -20,6 +20,8 @@ import com.anyilanxin.orcheng.eventlog.CommitAwaitable;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.atomic.AtomicLong;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * 有序提交位置门：按目标 position 有序组织的等待者表；提交水位推进一步、目标 ≤ 水位的等待者前缀批量触发（登记序）。
@@ -35,6 +37,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * @since 2026.12.0
  */
 final class OrderedCommitGate {
+
+  private static final Logger LOG = LoggerFactory.getLogger(OrderedCommitGate.class);
 
   private final AtomicLong committedWatermark;
   private final ConcurrentSkipListMap<Long, ConcurrentLinkedQueue<Waiter>> waiters =
@@ -52,9 +56,21 @@ final class OrderedCommitGate {
     }
     final Waiter waiter = new Waiter(action);
     if (position > committedWatermark.get()) {
-      waiters.computeIfAbsent(position, key -> new ConcurrentLinkedQueue<>()).add(waiter);
-      // 双检：注册与推进竞态时推进侧可能已越过（跳表快照迭代看不见刚加入的注册），注册侧自查补触发
+      final var queue = waiters.computeIfAbsent(position, key -> new ConcurrentLinkedQueue<>());
+      queue.add(waiter);
+      if (closed) {
+        queue.remove(waiter);
+        if (queue.isEmpty()) {
+          waiters.remove(position, queue);
+        }
+        throw new IllegalStateException("commit gate already closed");
+      }
+      // 双检：注册与推进竞态时推进侧可能已越过（跳表快照迭代看不见刚加入的注册），注册侧自查补触发并清理残留
       if (position <= committedWatermark.get()) {
+        queue.remove(waiter);
+        if (queue.isEmpty()) {
+          waiters.remove(position, queue);
+        }
         waiter.tryRun();
       }
       return waiter;
@@ -63,18 +79,23 @@ final class OrderedCommitGate {
     return waiter;
   }
 
-  /** 提交水位推进（存储回调线程，提交序调用）：触发目标 ≤ 水位的全部等待者 */
+  /** 提交水位推进（存储回调线程，提交序调用）：触发目标 ≤ 水位的全部等待者，单回调异常不阻断后续等待者 */
   void advance(final long committedPosition) {
     if (waiters.isEmpty()) {
       return;
     }
-    var snapshot = waiters.headMap(committedPosition, true);
+    final var snapshot = waiters.headMap(committedPosition, true);
     for (final var entry : snapshot.entrySet()) {
       final var queue = entry.getValue();
-      for (final Waiter waiter : queue) {
-        waiter.tryRun();
+      Waiter waiter;
+      while ((waiter = queue.poll()) != null) {
+        try {
+          waiter.tryRun();
+        } catch (final RuntimeException e) {
+          LOG.error("提交等待回调执行异常 [position: {}]", entry.getKey(), e);
+        }
       }
-      waiters.remove(entry.getKey());
+      waiters.remove(entry.getKey(), queue);
     }
   }
 

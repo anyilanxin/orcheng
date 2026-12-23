@@ -83,6 +83,10 @@ final class LeadershipTransferPauseGuard {
    */
   long pause(final Duration resumeTimeout, final long pausedSinceMs) {
     raft.checkThread();
+    if (!leaderRunning.getAsBoolean()) {
+      throw new IllegalStateException(
+          "Cannot pause for leadership transfer: leader is no longer running");
+    }
     if (paused) {
       throw new IllegalStateException("Cannot pause for leadership transfer: already paused");
     }

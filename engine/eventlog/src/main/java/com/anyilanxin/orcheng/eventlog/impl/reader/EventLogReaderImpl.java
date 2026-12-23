@@ -103,12 +103,15 @@ public final class EventLogReaderImpl implements EventLogReader {
       return true; // 恰好命中下一条
     }
     // 落点越过 next（烧毁 gap）或无更晚条目（尾部追平）:
-    // 请求的 position 自身存在即视为定位成功——等待新事件即可（与旧实现
-    // getNextEventPosition()==next || getCurrentPosition()==position 等价）
-    final boolean exists =
-        seekTo(position, false) && peekNext() != null && peekNext().getPosition() == position;
-    peeked = false; // 存在性校验用: position 视为已越过, 不作为下一条返回（防重复处理）
-    return exists;
+    // 请求的 position 自身存在即视为定位成功——越过它并等待新事件（防重复处理）
+    if (seekTo(position, false) && peekNext() != null && peekNext().getPosition() == position) {
+      lastPosition = position;
+      peeked = false;
+      return true;
+    }
+    // 请求的 position 不存在（被裁剪或位于 gap 中）: 清空游标状态，避免返回 false 却残留半前进游标跳过有效记录
+    resetCursor();
+    return false;
   }
 
   @Override

@@ -36,7 +36,7 @@ final class SegmentedJournalWriter {
   private final SegmentsManager segments;
   private final JournalMetaStore metaStore;
   private final JournalMetrics journalMetrics;
-  private long lastFlushedIndex;
+  private volatile long lastFlushedIndex;
 
   private Segment currentSegment;
   private SegmentWriter currentWriter;
@@ -133,6 +133,8 @@ final class SegmentedJournalWriter {
     // Truncate down to the current index, such that the last index is `index`, and the next index
     // `index + 1`
     currentWriter.truncate(index);
+    // 截断后新追加的条目数可能追上甚至超过旧 committedCount，必须强制全量重写 .idx
+    segments.markActiveIndexNeedsRewrite();
   }
 
   void flush() throws FlushException {
@@ -164,14 +166,18 @@ final class SegmentedJournalWriter {
         flushedIndex = lastSegmentIndex;
       }
     } finally {
-      // store whatever we managed to flush to avoid doing it again
-      if (flushedIndex > lastFlushedIndex) {
+      // store whatever we managed to flush to avoid doing it again (still under rwlock + flushLock)
+      final long previousFlushedIndex = lastFlushedIndex;
+      if (flushedIndex > previousFlushedIndex) {
         lastFlushedIndex = flushedIndex;
+        if (flushedIndex > 0) {
+          metaStore.storeLastFlushedIndex(flushedIndex);
+        }
 
         LOGGER.trace(
             "Flushed {} segment(s), from index {} to index {}",
             segmentsCount,
-            lastFlushedIndex,
+            previousFlushedIndex,
             flushedIndex);
       }
     }

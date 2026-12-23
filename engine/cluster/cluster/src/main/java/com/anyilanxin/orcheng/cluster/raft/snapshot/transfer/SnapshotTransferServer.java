@@ -82,7 +82,7 @@ public final class SnapshotTransferServer {
   /** 注销拉取处理器（分区停止或离开 leader 时调用）。 */
   public void unregister() {
     communicator.unsubscribe(subject);
-    sessions.values().forEach(session -> session.batcher.close());
+    sessions.values().forEach(PullSession::closeBatcher);
     sessions.clear();
   }
 
@@ -93,7 +93,7 @@ public final class SnapshotTransferServer {
       case COMPLETE -> {
         final var session = sessions.remove(request.requestId());
         if (session != null) {
-          session.batcher.close();
+          session.closeBatcher();
         }
         yield CompletableFuture.completedFuture(new byte[0]);
       }
@@ -103,13 +103,15 @@ public final class SnapshotTransferServer {
 
   private byte[] servePull(final String transferId) {
     final var session = sessions.computeIfAbsent(transferId, id -> newSession());
-    if (!session.infoSent) {
-      // 首个 PULL：应答信息分片（chunkName 承载镜像 id，content 为空）
-      session.infoSent = true;
-      return SnapshotTransferCodec.encodeChunk(
-          new SnapshotChunkImpl(session.snapshotId, 0, 0, 0, ByteBuffer.allocate(0), 0));
+    synchronized (session) {
+      if (!session.infoSent) {
+        // 首个 PULL：应答信息分片（chunkName 承载镜像 id，content 为空）
+        session.infoSent = true;
+        return SnapshotTransferCodec.encodeChunk(
+            new SnapshotChunkImpl(session.snapshotId, 0, 0, 0, ByteBuffer.allocate(0), 0));
+      }
+      return SnapshotTransferCodec.encodeChunkBatch(session.nextBatch(maxBatchSize));
     }
-    return SnapshotTransferCodec.encodeChunkBatch(session.batcher.nextBatch(maxBatchSize));
   }
 
   private PullSession newSession() {
@@ -125,11 +127,26 @@ public final class SnapshotTransferServer {
   private static final class PullSession {
     private final String snapshotId;
     private final SnapshotChunkBatcher batcher;
-    private boolean infoSent;
+    private volatile boolean infoSent;
+    private boolean closed;
 
     private PullSession(final String snapshotId, final SnapshotChunkReader reader) {
       this.snapshotId = snapshotId;
       batcher = new SnapshotChunkBatcher(reader);
+    }
+
+    private synchronized SnapshotChunkBatch nextBatch(final int maxBatchSize) {
+      if (closed) {
+        throw new SnapshotException("Transfer session for snapshot " + snapshotId + " is closed");
+      }
+      return batcher.nextBatch(maxBatchSize);
+    }
+
+    private synchronized void closeBatcher() {
+      if (!closed) {
+        closed = true;
+        batcher.close();
+      }
     }
   }
 }

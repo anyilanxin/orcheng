@@ -67,6 +67,7 @@ public final class SnapshotPullServer {
   private final int maxBatchSize;
   // transferId → 拉取会话（引用计数的最小单元：一个 transferId 即一个请求方）
   private final Map<String, PullSession> sessions = new ConcurrentHashMap<>();
+  private final Object sessionLock = new Object();
 
   public SnapshotPullServer(
       final ClusterCommunicationService communicator,
@@ -106,8 +107,10 @@ public final class SnapshotPullServer {
   public void unregister() {
     communicator.unsubscribe(subject);
     communicator.unsubscribe(resultSubject);
-    sessions.values().forEach(session -> session.batcher.close());
-    sessions.clear();
+    synchronized (sessionLock) {
+      sessions.values().forEach(PullSession::closeBatcher);
+      sessions.clear();
+    }
   }
 
   private CompletableFuture<byte[]> serve(final byte[] payload) {
@@ -133,11 +136,13 @@ public final class SnapshotPullServer {
    */
   private CompletableFuture<byte[]> serveTransferBegin(
       final String transferId, final Map<String, String> parameters) {
-    final var existing = sessions.get(transferId);
-    if (existing != null) {
-      // 同 transferId 重试：直接重发信息分片，不重拍
-      existing.infoSent = true;
-      return CompletableFuture.completedFuture(infoChunk(existing.snapshotId.asString()));
+    synchronized (sessionLock) {
+      final var existing = sessions.get(transferId);
+      if (existing != null) {
+        // 同 transferId 重试：直接重发信息分片，不重拍
+        existing.infoSent = true;
+        return CompletableFuture.completedFuture(infoChunk(existing.snapshotId.asString()));
+      }
     }
     final long commitIndex = commitIndexSupplier.getAsLong();
     final long term = termSupplier.getAsLong();
@@ -160,12 +165,23 @@ public final class SnapshotPullServer {
             snapshot -> {
               final PullSession session = newSession(snapshot);
               session.infoSent = true;
-              sessions.put(transferId, session);
-              LOGGER.info(
-                  "Merge snapshot {} taken for pull transfer {}",
-                  snapshot.snapshotId(),
-                  transferId);
-              return infoChunk(snapshot.snapshotId().asString());
+              final PullSession registered;
+              synchronized (sessionLock) {
+                final var existing = sessions.putIfAbsent(transferId, session);
+                registered = existing != null ? existing : session;
+                if (existing != null) {
+                  existing.infoSent = true;
+                }
+              }
+              if (registered != session) {
+                session.closeBatcher();
+              } else {
+                LOGGER.info(
+                    "Merge snapshot {} taken for pull transfer {}",
+                    snapshot.snapshotId(),
+                    transferId);
+              }
+              return infoChunk(registered.snapshotId.asString());
             });
   }
 
@@ -180,7 +196,7 @@ public final class SnapshotPullServer {
       session.infoSent = true;
       return infoChunk(session.snapshotId.asString());
     }
-    return SnapshotTransferCodec.encodeChunkBatch(session.batcher.nextBatch(maxBatchSize));
+    return SnapshotTransferCodec.encodeChunkBatch(session.nextBatch(maxBatchSize));
   }
 
   /**
@@ -214,13 +230,18 @@ public final class SnapshotPullServer {
 
   /** 引用释放：只剩当前一个请求方时真正删除镜像，否则仅移除该请求标识。 */
   private void release(final String transferId) {
-    final var session = sessions.remove(transferId);
-    if (session == null) {
-      return;
+    final PullSession session;
+    final boolean lastReference;
+    synchronized (sessionLock) {
+      session = sessions.remove(transferId);
+      if (session == null) {
+        return;
+      }
+      lastReference =
+          sessions.values().stream()
+              .noneMatch(other -> other.snapshotId.equals(session.snapshotId));
     }
-    session.batcher.close();
-    final boolean lastReference =
-        sessions.values().stream().noneMatch(other -> other.snapshotId.equals(session.snapshotId));
+    session.closeBatcher();
     if (lastReference) {
       LOGGER.info("Last reference of merge snapshot {} released, deleting it", session.snapshotId);
       mergeSnapshotStore
@@ -239,10 +260,14 @@ public final class SnapshotPullServer {
     }
   }
 
+  /**
+   * COMPLETE 仅关闭读取器以释放文件句柄，不移除 session 引用——引用必须保留至 {@link #serveResult} 收到成功回告或显式 {@link #release}
+   * 才释放并删除源端合并快照。
+   */
   private void closeSession(final String transferId) {
-    final var session = sessions.remove(transferId);
+    final var session = sessions.get(transferId);
     if (session != null) {
-      session.batcher.close();
+      session.closeBatcher();
     }
   }
 
@@ -260,10 +285,26 @@ public final class SnapshotPullServer {
     private final SnapshotId snapshotId;
     private final SnapshotChunkBatcher batcher;
     private volatile boolean infoSent;
+    private boolean closed;
 
     private PullSession(final SnapshotId snapshotId, final SnapshotChunkReader reader) {
       this.snapshotId = snapshotId;
       batcher = new SnapshotChunkBatcher(reader);
+    }
+
+    private synchronized com.anyilanxin.orcheng.cluster.raft.snapshot.SnapshotChunkBatch nextBatch(
+        final int maxBatchSize) {
+      if (closed) {
+        throw new SnapshotException("Pull session for snapshot " + snapshotId + " is closed");
+      }
+      return batcher.nextBatch(maxBatchSize);
+    }
+
+    private synchronized void closeBatcher() {
+      if (!closed) {
+        closed = true;
+        batcher.close();
+      }
     }
   }
 }

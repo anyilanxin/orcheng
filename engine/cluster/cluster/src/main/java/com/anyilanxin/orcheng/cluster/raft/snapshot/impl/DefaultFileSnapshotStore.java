@@ -149,10 +149,19 @@ public final class DefaultFileSnapshotStore implements FileSnapshotStore {
 
     final var persisted =
         new FilePersistedSnapshot(destination, verificationInfo, snapshotId, metadata);
-    // 同 id 强制重拍覆盖提交：先移除旧登记，避免保留策略按相等的 id 任意排序时误删新镜像
-    availableSnapshots.removeIf(existing -> existing.snapshotId().equals(snapshotId));
+    // 按 (index, term) 语义去重（compareTo == 0），避免不同 nodeId 的同位置镜像并存或被保留策略误删新镜像
+    final var superseded =
+        availableSnapshots.stream()
+            .filter(existing -> existing.snapshotId().compareTo(snapshotId) == 0)
+            .toList();
+    availableSnapshots.removeAll(superseded);
     currentSnapshot.set(persisted);
     availableSnapshots.add(persisted);
+    for (final var old : superseded) {
+      if (!old.getPath().equals(destination)) {
+        deleteSnapshotFiles(old);
+      }
+    }
     enforceRetention();
     LOGGER.debug("Committed new snapshot {} at {}", snapshotId, destination);
     // 镜像已登记即持久化成功: 监听器异常只告警不回传, 否则调用方会把半提交误报为失败
@@ -176,18 +185,35 @@ public final class DefaultFileSnapshotStore implements FileSnapshotStore {
     if (availableSnapshots.size() <= keepCount) {
       return;
     }
+    final var current = currentSnapshot.get();
     final var retained =
         availableSnapshots.stream()
             .sorted(Comparator.comparing(FilePersistedSnapshot::snapshotId).reversed())
             .toList();
-    retained.subList(keepCount, retained.size()).forEach(this::deleteSnapshot);
+    int kept = 0;
+    for (final var candidate : retained) {
+      final boolean isCurrent =
+          current != null
+              && (candidate.equals(current)
+                  || candidate.snapshotId().compareTo(current.snapshotId()) == 0);
+      if (kept < keepCount || isCurrent) {
+        kept++;
+        continue;
+      }
+      deleteSnapshot(candidate);
+    }
   }
 
   private void deleteSnapshot(final FilePersistedSnapshot snapshot) {
     availableSnapshots.remove(snapshot);
-    FilePersistedSnapshot.deleteRecursively(snapshot.getPath());
-    simpleFileVerificationStore.delete(snapshot.getPath());
+    deleteSnapshotFiles(snapshot);
     LOGGER.debug("Deleted snapshot {} exceeding the retention policy", snapshot.snapshotId());
+  }
+
+  /** 先删除 .sfc 提交标记，再删除镜像目录——确保崩溃在中途时不会留下看似完整的半删镜像。 */
+  private void deleteSnapshotFiles(final FilePersistedSnapshot snapshot) {
+    simpleFileVerificationStore.delete(snapshot.getPath());
+    FilePersistedSnapshot.deleteRecursively(snapshot.getPath());
   }
 
   private void loadSnapshots() {
@@ -342,10 +368,7 @@ public final class DefaultFileSnapshotStore implements FileSnapshotStore {
   public ActorFuture<Void> deleteAllSnapshots() {
     return actor.call(
         () -> {
-          availableSnapshots.forEach(
-              snapshot -> FilePersistedSnapshot.deleteRecursively(snapshot.getPath()));
-          availableSnapshots.forEach(
-              snapshot -> simpleFileVerificationStore.delete(snapshot.getPath()));
+          availableSnapshots.forEach(this::deleteSnapshotFiles);
           availableSnapshots.clear();
           currentSnapshot.set(null);
           return null;

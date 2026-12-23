@@ -977,36 +977,65 @@ public final class RaftPartition implements Partition, HealthMonitorable {
    */
   private SnapshotBound snapshotBound(final RaftPartitionServer current, final boolean force) {
     final long commitIndex = current.getCommitIndex();
-    final long currentTerm = current.getTerm();
     final long floor = snapshotProvider.getCompactionFloorPosition();
-    if (floor == Long.MAX_VALUE) {
-      return new SnapshotBound(commitIndex, currentTerm);
-    }
 
     long index = commitIndex;
-    long term = currentTerm;
-    try (final var reader = current.openReader()) {
-      reader.seekToAsqn(floor);
-      if (reader.hasNext()) {
-        final var entry = reader.next();
-        index = Math.min(commitIndex, entry.index());
-        term = entry.term();
-      } else {
-        LOG.debug(
-            "Partition {} found no entry at or below compaction floor position {}; "
-                + "snapshot bound unconstrained this round",
-            partitionId,
-            floor);
+    long term = -1L;
+    if (floor != Long.MAX_VALUE) {
+      try (final var reader = current.openReader()) {
+        reader.seekToAsqn(floor);
+        if (reader.hasNext()) {
+          final var entry = reader.next();
+          if (entry.index() <= commitIndex) {
+            index = entry.index();
+            term = entry.term();
+          }
+        } else {
+          LOG.debug(
+              "Partition {} found no entry at or below compaction floor position {}; "
+                  + "snapshot bound unconstrained this round",
+              partitionId,
+              floor);
+        }
       }
     }
 
     if (force) {
-      final long currentSnapshotIndex = snapshotStore.getCurrentSnapshotIndex();
-      if (index < currentSnapshotIndex) {
-        return new SnapshotBound(currentSnapshotIndex, currentTerm);
+      final var latestSnapshot = snapshotStore.getLatestSnapshot().orElse(null);
+      if (latestSnapshot != null && index < latestSnapshot.snapshotId().index()) {
+        return new SnapshotBound(
+            latestSnapshot.snapshotId().index(), latestSnapshot.snapshotId().term());
       }
     }
+
+    if (term < 0) {
+      term = resolveTermAtIndex(current, index);
+    }
     return new SnapshotBound(index, term);
+  }
+
+  private long resolveTermAtIndex(final RaftPartitionServer current, final long index) {
+    if (index <= 0) {
+      return 0L;
+    }
+    final var latestSnapshot = snapshotStore.getLatestSnapshot().orElse(null);
+    if (latestSnapshot != null && latestSnapshot.snapshotId().index() == index) {
+      return latestSnapshot.snapshotId().term();
+    }
+    try (final var reader = current.openReader()) {
+      reader.seek(index);
+      if (reader.hasNext()) {
+        final var entry = reader.next();
+        if (entry.index() == index) {
+          return entry.term();
+        }
+      }
+    }
+    if (latestSnapshot != null && index < latestSnapshot.snapshotId().index()) {
+      return latestSnapshot.snapshotId().term();
+    }
+    throw new IllegalStateException(
+        "Partition " + partitionId + " cannot resolve log term for snapshot index " + index);
   }
 
   /** 快照边界二元组：镜像标识比较只看 {@code (index, term)}。 */

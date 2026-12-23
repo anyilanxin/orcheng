@@ -44,7 +44,7 @@ final class AimdWindow {
     this.min = min;
     this.max = max;
     this.tolerance = tolerance;
-    this.enabled = max > 1;
+    this.enabled = max >= 1;
     this.window = Math.max(min, Math.min(max, initial));
   }
 

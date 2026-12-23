@@ -28,7 +28,12 @@ final class RttEstimator {
 
   private static final double ALPHA = 0.2;
 
+  /** 周期性滚动 minRtt 窗口样本数：避免早期偶发极小异常样本永久锁死 AIMD 窗口 */
+  private static final int MIN_RTT_RESET_SAMPLES = 10_000;
+
   private long minRttNanos = Long.MAX_VALUE;
+  private long windowMinRttNanos = Long.MAX_VALUE;
+  private int samplesInWindow;
   private double emaRttNanos = Double.NaN;
 
   void sample(final long rttNanos) {
@@ -37,6 +42,14 @@ final class RttEstimator {
     }
     if (rttNanos < minRttNanos) {
       minRttNanos = rttNanos;
+    }
+    if (rttNanos < windowMinRttNanos) {
+      windowMinRttNanos = rttNanos;
+    }
+    if (++samplesInWindow >= MIN_RTT_RESET_SAMPLES) {
+      minRttNanos = windowMinRttNanos;
+      windowMinRttNanos = Long.MAX_VALUE;
+      samplesInWindow = 0;
     }
     emaRttNanos =
         Double.isNaN(emaRttNanos) ? rttNanos : emaRttNanos + ALPHA * (rttNanos - emaRttNanos);

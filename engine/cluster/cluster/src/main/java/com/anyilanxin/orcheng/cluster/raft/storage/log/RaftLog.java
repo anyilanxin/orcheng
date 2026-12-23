@@ -190,8 +190,7 @@ public final class RaftLog implements Closeable {
   public IndexedRaftLogEntry append(final ReplicatableJournalRecord entry) {
     final var writtenRecord = journal.append(entry.checksum(), entry.serializedJournalRecord());
 
-    final RaftLogEntry raftEntry = serializer.readRaftLogEntry(writtenRecord.data());
-    lastAppendedEntry = new IndexedRaftLogEntryImpl(entry.term(), raftEntry.entry(), writtenRecord);
+    lastAppendedEntry = IndexedRaftLogEntryImpl.lazy(entry.term(), writtenRecord);
     return lastAppendedEntry;
   }
 
@@ -224,8 +223,8 @@ public final class RaftLog implements Closeable {
     journal.deleteAfter(index);
     lastAppendedEntry = null;
 
-    // we have to flush here to ensure the truncated log is represented properly
-    flush();
+    // we have to force-flush here to ensure the truncated log is durably represented on disk
+    forceFlush();
   }
 
   /**
@@ -254,8 +253,8 @@ public final class RaftLog implements Closeable {
   public void close() {
     CloseHelper.closeAll(
         error -> LOGGER.warn("Unexpected error while closing the Raft log", error),
-        journal,
-        flusher);
+        flusher,
+        journal);
   }
 
   @Override

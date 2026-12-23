@@ -147,15 +147,25 @@ public final class FollowerRole extends ActiveRole {
                   }
                 });
 
-    // First, load the last log entry to get its term. We load the entry
-    // by its index since the index is required by the protocol.
-    final IndexedRaftLogEntry lastEntry = raft.getLog().getLastEntry();
+    // First, load the last log entry to get its index and term, falling back to the current
+    // snapshot when the log is empty so compacted entries still protect election safety.
+    final IndexedRaftLogEntry lastEntry =
+        raft.getLog().isEmpty() ? null : raft.getLog().getLastEntry();
 
+    final long lastIndex;
     final long lastTerm;
     if (lastEntry != null) {
+      lastIndex = lastEntry.index();
       lastTerm = lastEntry.term();
     } else {
-      lastTerm = 0;
+      final var currentSnapshot = raft.getCurrentSnapshot();
+      if (currentSnapshot != null) {
+        lastIndex = currentSnapshot.snapshotId().index();
+        lastTerm = currentSnapshot.snapshotId().term();
+      } else {
+        lastIndex = 0;
+        lastTerm = 0;
+      }
     }
 
     // Once we got the last log term, iterate through each current member
@@ -166,7 +176,7 @@ public final class FollowerRole extends ActiveRole {
           PollRequest.builder()
               .withTerm(raft.getTerm())
               .withCandidate(raft.getCluster().getLocalMember().memberId())
-              .withLastLogIndex(lastEntry != null ? lastEntry.index() : 0)
+              .withLastLogIndex(lastIndex)
               .withLastLogTerm(lastTerm)
               .build();
       raft.getProtocol()

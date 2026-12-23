@@ -23,9 +23,10 @@ import com.anyilanxin.orcheng.cluster.raft.snapshot.SnapshotFileInfo;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -49,6 +50,8 @@ public final class FileSnapshotChunkReader implements SnapshotChunkReader {
   private int maximumChunkSize = DEFAULT_CHUNK_SIZE;
   private List<ChunkDescriptor> chunks;
   private int position;
+  private String openFileName;
+  private FileChannel openChannel;
 
   public FileSnapshotChunkReader(
       final Path directory, final SimpleFileVerificationChecksums checksums) {
@@ -95,8 +98,7 @@ public final class FileSnapshotChunkReader implements SnapshotChunkReader {
     position++;
 
     final SnapshotFileInfo fileInfo = fileInfos.get(descriptor.fileName());
-    final byte[] content =
-        readBlock(directory.resolve(descriptor.fileName()), descriptor.offset(), maximumChunkSize);
+    final byte[] content = readBlock(descriptor.fileName(), descriptor.offset(), maximumChunkSize);
     final var crc = new CRC32();
     crc.update(content);
 
@@ -121,8 +123,56 @@ public final class FileSnapshotChunkReader implements SnapshotChunkReader {
         return;
       }
     }
-    throw new UncheckedIOException(
-        new IOException("Expected to seek to chunk " + chunkName + ", but it does not exist"));
+    // preferredChunkSize 变更（如不整除 1 MiB）后精确分片名可能不在重建表中；按 file@offset 直接定位
+    final int sep = chunkName.lastIndexOf('@');
+    if (sep <= 0 || sep == chunkName.length() - 1) {
+      throw new UncheckedIOException(
+          new IOException("Expected to seek to chunk " + chunkName + ", but it does not exist"));
+    }
+    final String targetFileName = chunkName.substring(0, sep);
+    final long targetOffset;
+    try {
+      targetOffset = Long.parseLong(chunkName.substring(sep + 1));
+    } catch (final NumberFormatException e) {
+      throw new UncheckedIOException(new IOException("Invalid offset in chunk " + chunkName, e));
+    }
+    final SnapshotFileInfo info = fileInfos.get(targetFileName);
+    if (info == null
+        || targetOffset < 0
+        || (info.size() > 0 && targetOffset >= info.size())
+        || (info.size() == 0 && targetOffset != 0)) {
+      throw new UncheckedIOException(
+          new IOException("Expected to seek to chunk " + chunkName + ", but it does not exist"));
+    }
+    rebuildFrom(targetFileName, targetOffset);
+  }
+
+  private void rebuildFrom(final String targetFileName, final long targetOffset) {
+    final List<ChunkDescriptor> descriptors = new ArrayList<>();
+    int seekIndex = 0;
+    for (final String fileName : fileNames) {
+      final long fileSize = fileInfos.get(fileName).size();
+      if (fileName.equals(targetFileName)) {
+        seekIndex = descriptors.size();
+        if (fileSize == 0) {
+          descriptors.add(new ChunkDescriptor(fileName, 0));
+        } else {
+          for (long offset = targetOffset; offset < fileSize; offset += maximumChunkSize) {
+            descriptors.add(new ChunkDescriptor(fileName, offset));
+          }
+        }
+      } else {
+        if (fileSize == 0) {
+          descriptors.add(new ChunkDescriptor(fileName, 0));
+        } else {
+          for (long offset = 0; offset < fileSize; offset += maximumChunkSize) {
+            descriptors.add(new ChunkDescriptor(fileName, offset));
+          }
+        }
+      }
+    }
+    chunks = List.copyOf(descriptors);
+    position = seekIndex;
   }
 
   @Override
@@ -141,11 +191,13 @@ public final class FileSnapshotChunkReader implements SnapshotChunkReader {
 
   @Override
   public void close() {
-    // 无状态读取器，无需释放资源
+    closeOpenChannel();
   }
 
-  private static byte[] readBlock(final Path file, final long offset, final int limit) {
-    try (final var channel = Files.newByteChannel(file)) {
+  private byte[] readBlock(final String fileName, final long offset, final int limit) {
+    final Path file = directory.resolve(fileName);
+    try {
+      final FileChannel channel = getOrOpenChannel(fileName, file);
       final int length = (int) Math.min(channel.size() - offset, limit);
       if (length < 0) {
         throw new UncheckedIOException(
@@ -154,8 +206,7 @@ public final class FileSnapshotChunkReader implements SnapshotChunkReader {
       final var buffer = ByteBuffer.allocate(length);
       int read = 0;
       while (read < length) {
-        channel.position(offset + read);
-        final int n = channel.read(buffer);
+        final int n = channel.read(buffer, offset + read);
         if (n < 0) {
           throw new UncheckedIOException(new IOException("Unexpected end of file " + file));
         }
@@ -163,7 +214,31 @@ public final class FileSnapshotChunkReader implements SnapshotChunkReader {
       }
       return buffer.array();
     } catch (final IOException e) {
+      closeOpenChannel();
       throw new UncheckedIOException(e);
+    }
+  }
+
+  private FileChannel getOrOpenChannel(final String fileName, final Path file) throws IOException {
+    if (openChannel != null && fileName.equals(openFileName)) {
+      return openChannel;
+    }
+    closeOpenChannel();
+    openChannel = FileChannel.open(file, StandardOpenOption.READ);
+    openFileName = fileName;
+    return openChannel;
+  }
+
+  private void closeOpenChannel() {
+    if (openChannel != null) {
+      try {
+        openChannel.close();
+      } catch (final IOException ignored) {
+        // 读取器关闭/切换文件时尽力释放
+      } finally {
+        openChannel = null;
+        openFileName = null;
+      }
     }
   }
 

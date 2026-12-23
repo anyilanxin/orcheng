@@ -71,8 +71,12 @@ final class SegmentIndexFile implements AutoCloseable {
   /** 已提交前缀的增量 CRC 状态；追加条目后续算，无需全量重算。 */
   private final CRC32C crc = new CRC32C();
 
+  /** 复用的单条索引编码缓冲（12B），调用方通过外部锁保证串行访问。 */
+  private final ByteBuffer entryBuffer = ByteBuffer.allocate(ENTRY_LENGTH).order(ENDIANNESS);
+
   private final int capacity;
   private int committedCount;
+  private boolean needsRewrite;
 
   private SegmentIndexFile(final MappedByteBuffer buffer, final int capacity) {
     this.buffer = buffer;
@@ -165,13 +169,17 @@ final class SegmentIndexFile implements AutoCloseable {
    *
    * @param entries 该段按索引升序的全量条目
    */
+  /** 标记在下次 {@link #persist(List)} 时强制全量重写（截断或回退段后防止残留陈旧偏移）。 */
+  void markNeedsRewrite() {
+    needsRewrite = true;
+  }
+
   void persist(final List<IndexInfo> entries) {
-    if (entries.size() < committedCount) {
+    if (needsRewrite || entries.size() < committedCount) {
       rewrite(entries);
       return;
     }
 
-    final var entryBuffer = ByteBuffer.allocate(ENTRY_LENGTH).order(ENDIANNESS);
     final int newCount = Math.min(entries.size(), capacity);
     for (var i = committedCount; i < newCount; i++) {
       final var entry = entries.get(i);
@@ -185,7 +193,6 @@ final class SegmentIndexFile implements AutoCloseable {
 
   /** 全量重写（截断自愈）：从零重放全部条目。 */
   private void rewrite(final List<IndexInfo> entries) {
-    final var entryBuffer = ByteBuffer.allocate(ENTRY_LENGTH).order(ENDIANNESS);
     final int newCount = Math.min(entries.size(), capacity);
     crc.reset();
     for (var i = 0; i < newCount; i++) {
@@ -196,6 +203,7 @@ final class SegmentIndexFile implements AutoCloseable {
       crc.update(entryBuffer.array(), 0, ENTRY_LENGTH);
     }
     committedCount = 0;
+    needsRewrite = false;
     commitHeader(newCount);
   }
 
@@ -258,7 +266,8 @@ final class SegmentIndexFile implements AutoCloseable {
     }
 
     final var entryCount = buffer.getInt(COUNT_OFFSET);
-    if (entryCount < 0 || content.length < HEADER_LENGTH + entryCount * ENTRY_LENGTH) {
+    final long expectedBytes = HEADER_LENGTH + (long) entryCount * ENTRY_LENGTH;
+    if (entryCount < 0 || content.length < expectedBytes) {
       return null;
     }
 

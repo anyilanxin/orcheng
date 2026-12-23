@@ -32,7 +32,10 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -48,7 +51,7 @@ import org.slf4j.LoggerFactory;
 public class MetaStore implements JournalMetaStore, AutoCloseable {
 
   private final Logger log = LoggerFactory.getLogger(getClass());
-  private final FileChannel configurationChannel;
+  private final File directory;
   private final File confFile;
   private final MetaStoreSerializer serializer = new MetaStoreSerializer();
   private final FileChannel metaFileChannel;
@@ -65,11 +68,12 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
           String.format("Can't create storage directory [%s].", storage.directory()));
     }
 
+    directory = storage.directory();
     metrics = new MetaStoreMetrics(String.valueOf(storage.partitionId()), meterRegistry);
 
     // Note that for raft safety, irrespective of the storage level, <term, vote> metadata is always
     // persisted on disk.
-    final File metaFile = new File(storage.directory(), String.format("%s.meta", storage.prefix()));
+    final File metaFile = new File(directory, String.format("%s.meta", storage.prefix()));
     MetaStoreRecord record = null;
     final var initFromFile = metaFile.exists();
     if (!initFromFile) {
@@ -79,7 +83,7 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
           StandardOpenOption.CREATE_NEW,
           StandardOpenOption.WRITE,
           StandardOpenOption.SYNC);
-      fsyncDirectory(storage.directory());
+      fsyncDirectory(directory);
 
       // initialize the lastFlushedIndex to its null value; otherwise it will read it as 0 since
       // all bytes in the empty file are now 0
@@ -88,36 +92,42 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
       record = new MetaStoreRecord(0, lastFlushedIndex, commitIndex, "");
     }
 
-    metaFileChannel =
+    final FileChannel openedMetaChannel =
         FileChannel.open(
             metaFile.toPath(),
             StandardOpenOption.READ,
             StandardOpenOption.WRITE,
             StandardOpenOption.DSYNC);
+    try {
+      // Read existing meta info if the file was present
+      if (initFromFile) {
+        readMetaInto(openedMetaChannel, serializer.metaByteBuffer());
+        record = serializer.readRecord();
+        lastFlushedIndex = record.lastFlushedIndex();
+        commitIndex = record.commitIndex();
+      }
+      metaFileChannel = openedMetaChannel;
+      // rewrite meta file with current schema
+      initializeMetaBuffer(record);
 
-    // Read existing meta info if the file was present
-    if (initFromFile) {
-      readMetaFromFile();
-      record = serializer.readRecord();
-      lastFlushedIndex = record.lastFlushedIndex();
-      commitIndex = record.commitIndex();
+      confFile = new File(directory, String.format("%s.conf", storage.prefix()));
+      if (!confFile.exists()) {
+        Files.write(
+            confFile.toPath(),
+            new byte[32], // write zeros to prevent reading junk values
+            StandardOpenOption.CREATE_NEW,
+            StandardOpenOption.WRITE,
+            StandardOpenOption.SYNC);
+        fsyncDirectory(directory);
+      }
+    } catch (final Throwable t) {
+      try {
+        openedMetaChannel.close();
+      } catch (final IOException closeError) {
+        log.debug("Failed to close meta file channel after constructor error", closeError);
+      }
+      throw t;
     }
-    // rewrite meta file with current schema
-    initializeMetaBuffer(record);
-
-    confFile = new File(storage.directory(), String.format("%s.conf", storage.prefix()));
-
-    if (!confFile.exists()) {
-      Files.write(
-          confFile.toPath(),
-          new byte[32], // write zeros to prevent reading junk values
-          StandardOpenOption.CREATE_NEW,
-          StandardOpenOption.WRITE,
-          StandardOpenOption.SYNC);
-      fsyncDirectory(storage.directory());
-    }
-    configurationChannel =
-        FileChannel.open(confFile.toPath(), StandardOpenOption.READ, StandardOpenOption.WRITE);
   }
 
   /**
@@ -137,8 +147,9 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
    * @return The stored server term.
    */
   public synchronized long loadTerm() {
-    readMetaFromFile();
-    return serializer.readTerm();
+    final ByteBuffer buffer = ByteBuffer.allocate(256).order(MetaStoreSerializer.ENDIANESS);
+    readMetaInto(metaFileChannel, buffer);
+    return serializer.readTerm(buffer);
   }
 
   /**
@@ -159,8 +170,9 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
    * @return The last vote for the server.
    */
   public synchronized MemberId loadVote() {
-    readMetaFromFile();
-    final String id = serializer.readVotedFor();
+    final ByteBuffer buffer = ByteBuffer.allocate(256).order(MetaStoreSerializer.ENDIANESS);
+    readMetaInto(metaFileChannel, buffer);
+    final String id = serializer.readVotedFor(buffer);
     return id.isEmpty() ? null : MemberId.from(id);
   }
 
@@ -226,7 +238,31 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
   public synchronized void storeConfiguration(final Configuration configuration) {
     log.trace("Store configuration {}", configuration);
     final var buffer = serializer.writeConfiguration(configuration);
-    writeToFile(buffer, configurationChannel, true);
+    final Path target = confFile.toPath();
+    final Path temp = target.resolveSibling(confFile.getName() + ".tmp");
+    try (final FileChannel tempChannel =
+        FileChannel.open(
+            temp,
+            StandardOpenOption.CREATE,
+            StandardOpenOption.WRITE,
+            StandardOpenOption.TRUNCATE_EXISTING)) {
+      writeFully(buffer, tempChannel, 0);
+      tempChannel.force(true);
+    } catch (final IOException e) {
+      throw new StorageException(e);
+    }
+    try {
+      Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+    } catch (final AtomicMoveNotSupportedException e) {
+      try {
+        Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+      } catch (final IOException ex) {
+        throw new StorageException(ex);
+      }
+    } catch (final IOException e) {
+      throw new StorageException(e);
+    }
+    fsyncDirectory(directory);
   }
 
   /**
@@ -235,10 +271,10 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
    * @return The current cluster configuration.
    */
   public synchronized Configuration loadConfiguration() {
-    try {
-      configurationChannel.position(0);
-      final ByteBuffer buffer = ByteBuffer.allocate((int) confFile.length());
-      configurationChannel.read(buffer);
+    try (final FileChannel channel = FileChannel.open(confFile.toPath(), StandardOpenOption.READ)) {
+      final long size = channel.size();
+      final ByteBuffer buffer = ByteBuffer.allocate((int) size);
+      readFully(channel, buffer, 0);
       buffer.position(0);
       return serializer.readConfiguration(buffer);
     } catch (final IOException e) {
@@ -256,7 +292,6 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
         log.warn("Failed to write to metaStore before closing", e);
       }
       metaFileChannel.close();
-      configurationChannel.close();
     } catch (final IOException e) {
       log.warn("Failed to close metastore", e);
     }
@@ -277,10 +312,12 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
     writeToFile(serializer.metaByteBuffer(), metaFileChannel, true);
   }
 
-  /** Load the Meta file into metaBuffer */
-  private void readMetaFromFile() {
+  /** Load the Meta file into the given target buffer without clobbering unflushed state. */
+  private void readMetaInto(final FileChannel channel, final ByteBuffer target) {
     try {
-      metaFileChannel.read(serializer.metaByteBuffer(), 0);
+      target.clear();
+      readFully(channel, target, 0);
+      target.position(0);
     } catch (final IOException e) {
       throw new StorageException(e);
     }
@@ -289,12 +326,32 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
   private void writeToFile(final ByteBuffer buffer, final FileChannel file, final boolean force) {
     try {
       buffer.position(0);
-      file.write(buffer, 0);
+      writeFully(buffer, file, 0);
       if (force) {
         file.force(true);
       }
     } catch (final IOException e) {
       throw new StorageException(e);
+    }
+  }
+
+  private static void readFully(
+      final FileChannel channel, final ByteBuffer buffer, final long position) throws IOException {
+    long read = 0;
+    while (buffer.hasRemaining()) {
+      final int n = channel.read(buffer, position + read);
+      if (n < 0) {
+        break;
+      }
+      read += n;
+    }
+  }
+
+  private static void writeFully(
+      final ByteBuffer buffer, final FileChannel channel, final long position) throws IOException {
+    long written = 0;
+    while (buffer.hasRemaining()) {
+      written += channel.write(buffer, position + written);
     }
   }
 

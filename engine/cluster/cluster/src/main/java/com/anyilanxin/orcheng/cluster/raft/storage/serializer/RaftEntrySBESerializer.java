@@ -302,14 +302,14 @@ public class RaftEntrySBESerializer implements RaftEntrySerializer {
     final String id = raftMember.memberId().id();
     return NewMembersDecoder.sbeBlockLength()
         + NewMembersDecoder.memberIdHeaderLength()
-        + ((null == id || id.isEmpty()) ? 0 : id.length());
+        + ((null == id || id.isEmpty()) ? 0 : id.getBytes(StandardCharsets.UTF_8).length);
   }
 
   private int getOldMemberEntryLength(final RaftMember raftMember) {
     final String id = raftMember.memberId().id();
     return OldMembersDecoder.sbeBlockLength()
         + OldMembersDecoder.memberIdHeaderLength()
-        + ((null == id || id.isEmpty()) ? 0 : id.length());
+        + ((null == id || id.isEmpty()) ? 0 : id.getBytes(StandardCharsets.UTF_8).length);
   }
 
   private int writeRaftFrame(

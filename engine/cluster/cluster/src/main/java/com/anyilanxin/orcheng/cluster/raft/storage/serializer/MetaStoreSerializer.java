@@ -88,9 +88,7 @@ public class MetaStoreSerializer {
 
     final int totalLength =
         VERSION_LENGTH + headerEncoder.encodedLength() + configurationEncoder.encodedLength();
-    final ByteBuffer bb = ByteBuffer.allocateDirect(totalLength);
-    buffer.getBytes(0, bb, totalLength);
-    return bb;
+    return ByteBuffer.wrap(buffer.byteArray(), 0, totalLength);
   }
 
   public Configuration readConfiguration(final ByteBuffer bb) {
@@ -137,6 +135,11 @@ public class MetaStoreSerializer {
     return metaDecoder.term();
   }
 
+  public long readTerm(final ByteBuffer bb) {
+    metaDecoder.wrapAndApplyHeader(new UnsafeBuffer(bb), VERSION_LENGTH, headerDecoder);
+    return metaDecoder.term();
+  }
+
   public void writeVotedFor(final String memberId) {
     metaEncoder.wrapAndApplyHeader(metaBuffer, VERSION_LENGTH, headerEncoder);
     metaEncoder.votedFor(memberId);
@@ -144,6 +147,11 @@ public class MetaStoreSerializer {
 
   public String readVotedFor() {
     metaDecoder.wrapAndApplyHeader(metaBuffer, VERSION_LENGTH, headerDecoder);
+    return metaDecoder.votedFor();
+  }
+
+  public String readVotedFor(final ByteBuffer bb) {
+    metaDecoder.wrapAndApplyHeader(new UnsafeBuffer(bb), VERSION_LENGTH, headerDecoder);
     return metaDecoder.votedFor();
   }
 

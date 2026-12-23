@@ -66,22 +66,12 @@ public final class BatchFrame {
       final long sourcePosition,
       final long timestamp,
       final List<AppendEntry> entries) {
-    int body =
-        uint64Length(firstPosition)
-            + uint32Length(entries.size())
-            + int64Length(sourcePosition)
-            + uint64Length(timestamp);
-    for (final AppendEntry entry : entries) {
-      body +=
-          int64Length(entry.key())
-              + 1
-              + int32Length(entry.sourceIndex())
-              + uint32Length(entry.metadata().getLength())
-              + entry.metadata().getLength()
-              + uint32Length(entry.value().getLength())
-              + entry.value().getLength();
-    }
-    return FIXED_HEADER_BYTES + uint32Length(body) + body;
+    return frameLengthForBody(bodyLength(firstPosition, sourcePosition, timestamp, entries));
+  }
+
+  /** 根据已算出的 bodyLength 计算完整批帧字节数（避免临界区内重复遍历 entries） */
+  public static int frameLengthForBody(final int bodyLength) {
+    return FIXED_HEADER_BYTES + uint32Length(bodyLength) + bodyLength;
   }
 
   /**
@@ -102,13 +92,25 @@ public final class BatchFrame {
    */
   public static int serialize(
       final MutableDirectBuffer buffer,
-      int offset,
+      final int offset,
       final long firstPosition,
       final long sourcePosition,
       final long timestamp,
       final List<AppendEntry> entries) {
     final int bodyLength = bodyLength(firstPosition, sourcePosition, timestamp, entries);
+    return serializeWithBodyLength(
+        buffer, offset, bodyLength, firstPosition, sourcePosition, timestamp, entries);
+  }
 
+  /** 使用预计算的 {@code bodyLength} 编码批帧（避免定序临界区内重复遍历 entries） */
+  public static int serializeWithBodyLength(
+      final MutableDirectBuffer buffer,
+      int offset,
+      final int bodyLength,
+      final long firstPosition,
+      final long sourcePosition,
+      final long timestamp,
+      final List<AppendEntry> entries) {
     buffer.putByte(offset++, (byte) MAGIC_1);
     buffer.putByte(offset++, (byte) MAGIC_2);
     buffer.putByte(offset++, (byte) VERSION);
@@ -144,7 +146,7 @@ public final class BatchFrame {
     return offset + payload.getLength();
   }
 
-  private static int bodyLength(
+  public static int bodyLength(
       final long firstPosition,
       final long sourcePosition,
       final long timestamp,
@@ -155,14 +157,18 @@ public final class BatchFrame {
             + int64Length(sourcePosition)
             + uint64Length(timestamp);
     for (final AppendEntry entry : entries) {
+      final var metadata = entry.metadata();
+      final int metadataLen = metadata == null ? 0 : metadata.getLength();
+      final var value = entry.value();
+      final int valueLen = value == null ? 0 : value.getLength();
       body +=
           int64Length(entry.key())
               + 1
               + int32Length(entry.sourceIndex())
-              + uint32Length(entry.metadata().getLength())
-              + entry.metadata().getLength()
-              + uint32Length(entry.value().getLength())
-              + entry.value().getLength();
+              + uint32Length(metadataLen)
+              + metadataLen
+              + uint32Length(valueLen)
+              + valueLen;
     }
     return body;
   }

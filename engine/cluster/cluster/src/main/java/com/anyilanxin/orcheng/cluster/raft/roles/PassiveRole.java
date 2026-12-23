@@ -71,6 +71,9 @@ public class PassiveRole extends InactiveRole {
   /** 是否已有 flush+ack 合并任务排队。 */
   private boolean flushAckPending;
 
+  /** 复用的未提交日志读取器（仅 raft 线程访问，truncation/reset/stop 时关闭）。 */
+  private RaftLogReader uncommittedReader;
+
   /** 一条待确认的 Append 请求：flush 成功后依次 commit、ack。 */
   private record PendingAppendAck(
       CompletableFuture<AppendResponse> future,
@@ -97,6 +100,7 @@ public class PassiveRole extends InactiveRole {
   @Override
   public CompletableFuture<Void> stop() {
     failPendingAcks();
+    closeUncommittedReader();
 
     abortPendingSnapshots();
 
@@ -115,7 +119,22 @@ public class PassiveRole extends InactiveRole {
 
   private void truncateUncommittedEntries() throws CheckedJournalException {
     if (role() == RaftServer.Role.PASSIVE && raft.getLog().getLastIndex() > raft.getCommitIndex()) {
+      closeUncommittedReader();
       raft.getLog().deleteAfter(raft.getCommitIndex());
+    }
+  }
+
+  private RaftLogReader getUncommittedReader() {
+    if (uncommittedReader == null) {
+      uncommittedReader = raft.getLog().openUncommittedReader();
+    }
+    return uncommittedReader;
+  }
+
+  private void closeUncommittedReader() {
+    if (uncommittedReader != null) {
+      uncommittedReader.close();
+      uncommittedReader = null;
     }
   }
 
@@ -475,23 +494,33 @@ public class PassiveRole extends InactiveRole {
 
   /** Returns a boolean value indicating whether the given candidate's log is up-to-date. */
   boolean isLogUpToDate(final long lastIndex, final long lastTerm, final RaftRequest request) {
-    // If the log is empty then vote for the candidate.
-    if (raft.getLog().isEmpty()) {
-      log.debug("Accepted {}: candidate's log is up-to-date", request);
-      return true;
-    }
+    final IndexedRaftLogEntry lastEntry =
+        raft.getLog().isEmpty() ? null : raft.getLog().getLastEntry();
 
-    // Read the last entry from the log.
-    final IndexedRaftLogEntry lastEntry = raft.getLog().getLastEntry();
+    final long localLastIndex;
+    final long localLastTerm;
+    if (lastEntry != null) {
+      localLastIndex = lastEntry.index();
+      localLastTerm = lastEntry.term();
+    } else {
+      final var currentSnapshot = raft.getCurrentSnapshot();
+      // If both log and snapshot are empty then vote for the candidate.
+      if (currentSnapshot == null) {
+        log.debug("Accepted {}: candidate's log is up-to-date", request);
+        return true;
+      }
+      localLastIndex = currentSnapshot.snapshotId().index();
+      localLastTerm = currentSnapshot.snapshotId().term();
+    }
 
     // If the candidate's last log term is lower than the local log's last entry term, reject the
     // request.
-    if (lastTerm < lastEntry.term()) {
+    if (lastTerm < localLastTerm) {
       log.debug(
           "Rejected {}: candidate's last log entry ({}) is at a lower term than the local log ({})",
           request,
           lastTerm,
-          lastEntry.term());
+          localLastTerm);
       return false;
     }
 
@@ -502,12 +531,12 @@ public class PassiveRole extends InactiveRole {
     // greater than the local log's last term then it's considered up to date, and if both have the
     // same term
     // then the candidate's last index must be greater than the local log's last index.
-    if (lastTerm == lastEntry.term() && lastIndex < lastEntry.index()) {
+    if (lastTerm == localLastTerm && lastIndex < localLastIndex) {
       log.debug(
           "Rejected {}: candidate's last log entry ({}) is at a lower index than the local log ({})",
           request,
           lastIndex,
-          lastEntry.index());
+          localLastIndex);
       return false;
     }
 
@@ -860,26 +889,25 @@ public class PassiveRole extends InactiveRole {
 
     // If the previous log index is less than the last written entry index, look up the entry.
     if (request.prevLogIndex() < lastEntryIndex) {
-      try (final RaftLogReader reader = raft.getLog().openUncommittedReader()) {
-        // Reset the reader to the previous log index.
-        reader.seek(request.prevLogIndex());
+      final RaftLogReader reader = getUncommittedReader();
+      // Reset the reader to the previous log index.
+      reader.seek(request.prevLogIndex());
 
-        // The previous entry should exist in the log if we've gotten this far.
-        if (!reader.hasNext()) {
-          log.debug("Rejected {}: Previous entry does not exist in the local log", request);
-          return failAppend(lastEntryIndex, future);
-        }
+      // The previous entry should exist in the log if we've gotten this far.
+      if (!reader.hasNext()) {
+        log.debug("Rejected {}: Previous entry does not exist in the local log", request);
+        return failAppend(lastEntryIndex, future);
+      }
 
-        // Read the previous entry and validate that the term matches the request previous log term.
-        final IndexedRaftLogEntry previousEntry = reader.next();
-        if (request.prevLogTerm() != previousEntry.term()) {
-          log.debug(
-              "Rejected {}: Previous entry term ({}) does not match local log's term for the same entry ({})",
-              request,
-              request.prevLogTerm(),
-              previousEntry.term());
-          return failAppend(request.prevLogIndex() - 1, future);
-        }
+      // Read the previous entry and validate that the term matches the request previous log term.
+      final IndexedRaftLogEntry previousEntry = reader.next();
+      if (request.prevLogTerm() != previousEntry.term()) {
+        log.debug(
+            "Rejected {}: Previous entry term ({}) does not match local log's term for the same entry ({})",
+            request,
+            request.prevLogTerm(),
+            previousEntry.term());
+        return failAppend(request.prevLogIndex() - 1, future);
       }
     }
     // If the previous log term doesn't equal the last entry term, fail the append, sending the
@@ -914,6 +942,7 @@ public class PassiveRole extends InactiveRole {
       // Reset the log to the previous index plus one.
       if (request.prevLogTerm() == 0) {
         log.debug("Reset first index to {}", request.prevLogIndex() + 1);
+        closeUncommittedReader();
         raft.getLog().reset(request.prevLogIndex() + 1);
       }
 
@@ -960,7 +989,34 @@ public class PassiveRole extends InactiveRole {
       return;
     }
 
-    // 心跳（无新条目）：维持原同步路径。
+    // 心跳（无新条目）：若存在待刷盘批次或日志末端越过已刷盘水位，必须并入合并刷盘队列，
+    // 确保 ack 发出时 lastLogIndex 已真实 fsync（防止未刷盘条目被心跳提前确认为已持久）。
+    final boolean hasUnflushed;
+    final long durableWatermark;
+    if (!pendingAcks.isEmpty()) {
+      hasUnflushed = true;
+      durableWatermark = request.prevLogIndex();
+    } else if (lastLogIndex > 0) {
+      final var metaStore = raft.getMetaStore();
+      final boolean hasMetaFlushed = metaStore.hasLastFlushedIndex();
+      final long lastFlushedIndex = metaStore.loadLastFlushedIndex();
+      hasUnflushed = !hasMetaFlushed || lastLogIndex > lastFlushedIndex;
+      durableWatermark =
+          Math.max(raft.getCommitIndex(), hasMetaFlushed ? Math.max(0L, lastFlushedIndex) : 0L);
+    } else {
+      hasUnflushed = false;
+      durableWatermark = 0L;
+    }
+    if (hasUnflushed) {
+      pendingAcks.add(new PendingAppendAck(future, lastLogIndex, commitIndex, durableWatermark));
+      if (!flushAckPending) {
+        flushAckPending = true;
+        raft.getThreadContext().execute(this::flushAndAckPending);
+      }
+      return;
+    }
+
+    // 心跳（无新条目且无未刷盘条目）：维持原同步路径。
     try {
       //     Make sure all entries are flushed before ack to ensure we have persisted what we
       //     acknowledge
@@ -985,11 +1041,10 @@ public class PassiveRole extends InactiveRole {
   }
 
   /**
-   * 合并 flush 任务：一次 fsync 覆盖合并窗口内全部新条目，之后按序统一 commit + ack（ack 发出时必已持久化）。
+   * 合并 flush 任务：一次 fsync 覆盖合并窗口内全部新条目，之后按最高提交水位推进一次 commitIndex 并统一 ack（ack 发出时必已持久化）。
    *
-   * <p>flush 失败时整批以 {@code min(prevLogIndex)}（即上一次成功刷盘的持久化水位）失败应答，而非各自的 {@code
-   * lastLogIndex}：合并窗口内后继请求的 prevLogIndex 依赖前继请求刷盘成功，若按 lastLogIndex 应答，leader 会把 nextIndex
-   * 推进到未持久化位置，随后的心跳将无刷盘地 ack 该位置。
+   * <p>flush 失败时先将未刷盘尾部截断至 {@code max(commitIndex, min(prevLogIndex))}（避免后续心跳匹配幽灵未刷盘条目）， 再整批以
+   * {@code min(prevLogIndex)}（即上一次成功刷盘的持久化水位）失败应答，交由 leader 重试。
    */
   private void flushAndAckPending() {
     flushAckPending = false;
@@ -999,15 +1054,31 @@ public class PassiveRole extends InactiveRole {
     final var acks = List.copyOf(pendingAcks);
     pendingAcks.clear();
     long failReportIndex = Long.MAX_VALUE;
+    long maxCommitIndex = 0L;
     for (final var ack : acks) {
       failReportIndex = Math.min(failReportIndex, ack.prevLogIndex());
+      if (ack.commitIndex() > maxCommitIndex) {
+        maxCommitIndex = ack.commitIndex();
+      }
     }
     try {
       // 提交路径强制直刷：ack 发出即持久（即使底层配置了 DelayedFlusher）
       raft.getLog().forceFlush();
     } catch (final Exception e) {
       // 捕获 Exception 而非仅 FlushException：任一运行时异常逃逸都会让整批 future 悬空、
-      // leader 的 in-flight 永远等不到应答；整批按持久化水位失败应答交由 leader 重试
+      // leader 的 in-flight 永远等不到应答；先截断未刷盘尾部再整批按持久化水位失败应答交由 leader 重试
+      final long truncateTo = Math.max(raft.getCommitIndex(), failReportIndex);
+      if (raft.getLog().getLastIndex() > truncateTo) {
+        try {
+          closeUncommittedReader();
+          raft.getLog().deleteAfter(truncateTo);
+        } catch (final Exception truncateError) {
+          log.error(
+              "Failed to truncate unflushed entries after index {} following flush failure",
+              truncateTo,
+              truncateError);
+        }
+      }
       log.warn(
           "Failed to flush {} pending appends, failing them at durable watermark {} for leader retry",
           acks.size(),
@@ -1018,13 +1089,13 @@ public class PassiveRole extends InactiveRole {
       }
       return;
     }
-    for (final var ack : acks) {
-      // Update the context commit and global indices.
-      final long previousCommitIndex = raft.setCommitIndex(ack.commitIndex());
-      if (previousCommitIndex < ack.commitIndex()) {
-        log.trace("Committed entries up to index {}", ack.commitIndex());
+    if (maxCommitIndex > 0) {
+      final long previousCommitIndex = raft.setCommitIndex(maxCommitIndex);
+      if (previousCommitIndex < maxCommitIndex) {
+        log.trace("Committed entries up to index {}", maxCommitIndex);
       }
-
+    }
+    for (final var ack : acks) {
       // Return a successful append response.
       succeedAppend(ack.lastLogIndex(), ack.future());
     }
@@ -1074,6 +1145,7 @@ public class PassiveRole extends InactiveRole {
         // the log and append the leader's entry.
         if (lastEntry.term() != entry.term()) {
           try {
+            closeUncommittedReader();
             raft.getLog().deleteAfter(index - 1);
           } catch (final FlushException e) {
             return !failAppend(index - 1, future);
@@ -1115,33 +1187,33 @@ public class PassiveRole extends InactiveRole {
       final ReplicatableRaftRecord entry,
       final long index) {
 
-    try (final RaftLogReader reader = raft.getLog().openUncommittedReader()) {
-      // Reset the reader to the current entry index.
-      reader.seek(index);
+    final RaftLogReader reader = getUncommittedReader();
+    // Reset the reader to the current entry index.
+    reader.seek(index);
 
-      // If the reader does not have any next entry, that indicates an inconsistency between
-      // the reader and writer.
-      if (!reader.hasNext()) {
-        throw new IllegalStateException("Log reader inconsistent with log writer");
-      }
-
-      // Read the existing entry from the log.
-      final IndexedRaftLogEntry existingEntry = reader.next();
-
-      // If the existing entry term doesn't match the leader's term for the same entry,
-      // truncate
-      // the log and append the leader's entry.
-      if (existingEntry.term() != entry.term()) {
-        try {
-          raft.getLog().deleteAfter(index - 1);
-        } catch (final FlushException e) {
-          return failAppend(index - 1, future);
-        }
-
-        return appendEntry(index, entry, future);
-      }
-      return true;
+    // If the reader does not have any next entry, that indicates an inconsistency between
+    // the reader and writer.
+    if (!reader.hasNext()) {
+      throw new IllegalStateException("Log reader inconsistent with log writer");
     }
+
+    // Read the existing entry from the log.
+    final IndexedRaftLogEntry existingEntry = reader.next();
+
+    // If the existing entry term doesn't match the leader's term for the same entry,
+    // truncate
+    // the log and append the leader's entry.
+    if (existingEntry.term() != entry.term()) {
+      try {
+        closeUncommittedReader();
+        raft.getLog().deleteAfter(index - 1);
+      } catch (final FlushException e) {
+        return failAppend(index - 1, future);
+      }
+
+      return appendEntry(index, entry, future);
+    }
+    return true;
   }
 
   /**
@@ -1249,6 +1321,7 @@ public class PassiveRole extends InactiveRole {
         raftLog.getLastIndex(),
         snapshotIndex,
         snapshotIndex + 1);
+    closeUncommittedReader();
     raftLog.reset(snapshotIndex + 1);
   }
 }

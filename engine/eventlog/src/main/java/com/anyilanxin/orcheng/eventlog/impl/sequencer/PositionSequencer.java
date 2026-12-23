@@ -62,7 +62,7 @@ public final class PositionSequencer implements EventLogWriter {
   private final int maxBatchSize;
   private final Clock wallClock;
 
-  private long nextWritePosition; // 临界区独占; 提交点前失败不消耗
+  private volatile long nextWritePosition; // 临界区独占写; 提交点前失败不消耗; volatile 供无锁读
   private volatile boolean closed;
   private volatile boolean frozen;
 
@@ -147,6 +147,9 @@ public final class PositionSequencer implements EventLogWriter {
   public boolean canAppend(
       final WriteContext context, final int entryCount, final int batchSizeBytes) {
     return !closed
+        && (!frozen
+            || context == WriteContext.PROCESSING_RESULT
+            || context == WriteContext.INTERNAL)
         && batchSizeBytes <= maxBatchSize
         && flowControl.canAcquire(context, batchSizeBytes);
   }
@@ -163,11 +166,16 @@ public final class PositionSequencer implements EventLogWriter {
       metrics.incRejected(context, RejectionReason.CLOSED);
       return new Rejected(RejectionReason.CLOSED);
     }
+    if (frozen && context != WriteContext.PROCESSING_RESULT && context != WriteContext.INTERNAL) {
+      metrics.incRejected(context, RejectionReason.FROZEN);
+      return new Rejected(RejectionReason.FROZEN);
+    }
     final int count = entries.size();
     final long first = nextWritePosition;
     final long last = first + count - 1;
     final long timestamp = wallClock.millis();
-    final int frameLength = BatchFrame.calculateLength(first, sourcePosition, timestamp, entries);
+    final int bodyLength = BatchFrame.bodyLength(first, sourcePosition, timestamp, entries);
+    final int frameLength = BatchFrame.frameLengthForBody(bodyLength);
     if (frameLength > maxBatchSize) {
       metrics.incRejectedInvalid();
       metrics.incRejected(context, RejectionReason.INVALID_ARGUMENT);
@@ -182,7 +190,8 @@ public final class PositionSequencer implements EventLogWriter {
     }
     final ExpandableArrayBuffer frameBytes = new ExpandableArrayBuffer(frameLength);
     try {
-      BatchFrame.serialize(frameBytes, 0, first, sourcePosition, timestamp, entries);
+      BatchFrame.serializeWithBodyLength(
+          frameBytes, 0, bodyLength, first, sourcePosition, timestamp, entries);
     } catch (final RuntimeException e) {
       LOG.warn("批帧序列化失败, 本批未入日志: [{}, {}]", first, last, e);
       if (flowControlled) {

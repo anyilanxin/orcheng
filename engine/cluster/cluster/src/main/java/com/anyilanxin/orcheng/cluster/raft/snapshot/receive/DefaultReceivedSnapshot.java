@@ -105,11 +105,20 @@ final class DefaultReceivedSnapshot implements ReceivedSnapshot {
 
     final ByteBuffer buffer = chunk.getContent();
     final int length = buffer.remaining();
-    if (receivedBytes + length > expectedFileSize) {
+    final long offset = chunk.getOffset();
+    if (offset < 0 || offset != receivedBytes) {
+      throw new SnapshotException(
+          "Unexpected chunk offset for file "
+              + currentFileName
+              + ": expected "
+              + receivedBytes
+              + " but got "
+              + offset);
+    }
+    if (offset + length > expectedFileSize) {
       throw new SnapshotException("Received more bytes than declared for file " + currentFileName);
     }
 
-    final long offset = chunk.getOffset();
     try {
       int written = 0;
       while (buffer.hasRemaining()) {
@@ -150,17 +159,28 @@ final class DefaultReceivedSnapshot implements ReceivedSnapshot {
     if (!file.startsWith(directory)) {
       throw new SnapshotException("Chunk file escapes target directory: " + fileName);
     }
+    FileChannel opened = null;
     try {
       Files.createDirectories(file.getParent());
-      channel =
+      opened =
           FileChannel.open(
               file, StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE);
+      channel = opened;
       currentFileName = fileName;
       expectedFileSize = firstChunk.getTotalLength();
       expectedFileChecksum = firstChunk.getSnapshotChecksum();
       receivedBytes = 0;
       preAllocate();
     } catch (final IOException e) {
+      if (opened != null) {
+        try {
+          opened.close();
+        } catch (final IOException closeError) {
+          LOGGER.debug("Failed to close file channel of {}", file, closeError);
+        }
+      }
+      channel = null;
+      currentFileName = null;
       throw new UncheckedIOException("Failed to open file " + file, e);
     }
   }
@@ -191,7 +211,21 @@ final class DefaultReceivedSnapshot implements ReceivedSnapshot {
               + expectedFileSize
               + " bytes");
     }
-    closeChannelQuietly();
+    final FileChannel toClose = channel;
+    final String fileName = currentFileName;
+    channel = null;
+    currentFileName = null;
+    try {
+      toClose.force(true);
+    } catch (final IOException e) {
+      throw new UncheckedIOException("Failed to fsync snapshot file " + fileName, e);
+    } finally {
+      try {
+        toClose.close();
+      } catch (final IOException e) {
+        LOGGER.debug("Failed to close file channel of {}", fileName, e);
+      }
+    }
   }
 
   /** 关闭当前文件通道（abort 路径用，不做完整性检查）。 */
@@ -226,30 +260,63 @@ final class DefaultReceivedSnapshot implements ReceivedSnapshot {
       future.complete(snapshot);
       return;
     }
+    Path backup = null;
+    boolean movedNew = false;
+    final Path destination = store.getPath().resolve(snapshotId.asString());
     try {
       closed = true;
-      // 收尾：最后一个文件未收齐会在这里抛出
+      // 收尾：最后一个文件未收齐或 fsync 失败会在这里抛出
       closeCurrentFile();
       // 元数据文件随分片一并传输，缺失/不可解析即接收内容不完整
       final var metadata = SnapshotMetadata.readFrom(directory, snapshotId);
-      final Path destination = store.getPath().resolve(snapshotId.asString());
       if (Files.exists(destination)) {
-        // 启动不清理磁盘残留（如提交中断缺 .sfc），这里覆盖以允许同 id 重新提交；走到此处时该 id 未登记，必为残留
-        LOGGER.warn("Overwriting unregistered snapshot residue at {}", destination);
-        FilePersistedSnapshot.deleteRecursively(destination);
+        // 先将旧目录移至临时备份，待新目录原子就位且 .sfc 提交成功后再删除，避免中途失败丢掉已提交镜像
+        LOGGER.warn(
+            "Moving existing snapshot directory at {} aside before committing {}",
+            destination,
+            snapshotId);
+        backup = store.newTemporaryDirectory();
+        Files.move(destination, backup, StandardCopyOption.ATOMIC_MOVE);
       }
       Files.move(directory, destination, StandardCopyOption.ATOMIC_MOVE);
+      movedNew = true;
       snapshot = store.persistNewSnapshot(destination, snapshotId, fileInfos, metadata);
+      if (backup != null) {
+        FilePersistedSnapshot.deleteRecursively(backup);
+      }
       future.complete(snapshot);
     } catch (final AtomicMoveNotSupportedException e) {
+      restoreBackup(backup, destination, movedNew);
       abortInternal();
       future.completeExceptionally(
           new SnapshotException("Atomic move is not supported by the file system", e));
     } catch (final Exception e) {
+      restoreBackup(backup, destination, movedNew);
       abortInternal();
       future.completeExceptionally(e);
     } finally {
       store.removePending(this);
+    }
+  }
+
+  private static void restoreBackup(
+      final Path backup, final Path destination, final boolean movedNew) {
+    if (backup != null) {
+      try {
+        if (movedNew && Files.exists(destination)) {
+          // persistNewSnapshot 失败时新目录已占住 destination，必须先删掉未提交新目录再恢复旧备份
+          FilePersistedSnapshot.deleteRecursively(destination);
+        }
+        if (!Files.exists(destination)) {
+          Files.move(backup, destination, StandardCopyOption.ATOMIC_MOVE);
+        }
+      } catch (final IOException restoreError) {
+        LOGGER.error(
+            "Failed to restore previous snapshot backup {} to {}",
+            backup,
+            destination,
+            restoreError);
+      }
     }
   }
 

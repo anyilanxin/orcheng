@@ -31,7 +31,7 @@ import com.anyilanxin.orcheng.cluster.raft.protocol.LeadershipTransferInitiateRe
 import com.anyilanxin.orcheng.cluster.raft.protocol.LeadershipTransferResultRequest;
 import com.anyilanxin.orcheng.cluster.raft.protocol.LeadershipTransferResultResponse;
 import com.anyilanxin.orcheng.cluster.raft.protocol.RaftResponse.Status;
-import com.anyilanxin.orcheng.cluster.utils.serializer.Serializer;
+import com.anyilanxin.orcheng.cluster.raft.protocol.SbeRaftProtocolSerializer;
 import com.anyilanxin.orcheng.cluster.utils.SocketUtil;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -80,7 +80,7 @@ final class LeadershipTransferClientTest {
         new RaftServerCommunicator(
             subjects,
             List.of(subjects),
-            Serializer.using(RaftNamespaces.RAFT_PROTOCOL),
+            new SbeRaftProtocolSerializer(),
             leaderNode.getCommunicationService(),
             TIMEOUT,
             TIMEOUT,

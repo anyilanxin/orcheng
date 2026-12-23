@@ -24,6 +24,7 @@ import com.anyilanxin.orcheng.cluster.raft.protocol.LeadershipTransferInitiateRe
 import com.anyilanxin.orcheng.cluster.raft.protocol.LeadershipTransferInitiateResponse;
 import com.anyilanxin.orcheng.cluster.raft.protocol.LeadershipTransferResultRequest;
 import com.anyilanxin.orcheng.cluster.raft.protocol.LeadershipTransferResultResponse;
+import com.anyilanxin.orcheng.cluster.raft.protocol.SbeRaftProtocolSerializer;
 import com.anyilanxin.orcheng.cluster.utils.serializer.Serializer;
 import java.time.Duration;
 import java.util.Set;
@@ -41,7 +42,7 @@ public final class LeadershipTransferClient implements AutoCloseable {
 
   private final ClusterCommunicationService communicationService;
   private final Duration requestTimeout;
-  private final Serializer serializer = Serializer.using(RaftNamespaces.RAFT_PROTOCOL);
+  private final Serializer serializer = new SbeRaftProtocolSerializer();
   private final Set<String> subscriptions = new CopyOnWriteArraySet<>();
 
   public LeadershipTransferClient(

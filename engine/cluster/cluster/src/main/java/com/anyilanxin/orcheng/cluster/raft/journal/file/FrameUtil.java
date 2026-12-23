@@ -46,7 +46,7 @@ final class FrameUtil {
    * buffer will be unchanged.
    */
   static boolean hasValidVersion(final ByteBuffer buffer) {
-    if (buffer.capacity() < buffer.position() + LENGTH) {
+    if (buffer.limit() < buffer.position() + LENGTH) {
       return false;
     }
     return buffer.get(buffer.position()) != IGNORE;

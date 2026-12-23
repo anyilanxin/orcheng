@@ -23,6 +23,7 @@ import com.anyilanxin.orcheng.cluster.raft.impl.RaftContext;
 import com.anyilanxin.orcheng.cluster.raft.protocol.LeadershipTransferInitiateRequest;
 import com.anyilanxin.orcheng.cluster.raft.protocol.LeadershipTransferResultRequest;
 import com.anyilanxin.orcheng.cluster.raft.roles.LeaderRole;
+import com.anyilanxin.orcheng.cluster.utils.concurrent.ThreadContext;
 import com.google.common.base.Throwables;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
@@ -140,6 +141,26 @@ final class LeadershipTransferAttempt {
                 finish(result);
                 return;
               }
+              if (finished || !leader.isRunning()) {
+                LOG.warn(
+                    "Leader stopped while freezing partition writes for transfer to {}, unfreezing"
+                        + " and reporting LEADER_CHANGED",
+                    desiredLeader);
+                raft.getLeadershipTransferWriteBarrier()
+                    .unfreeze()
+                    .whenComplete(
+                        (ignored, unfreezeError) -> {
+                          if (unfreezeError != null) {
+                            LOG.error(
+                                "Failed to unfreeze partition after leader stopped during transfer"
+                                    + " to {}",
+                                desiredLeader,
+                                unfreezeError);
+                          }
+                        });
+                finish(LeadershipTransferResult.LEADER_CHANGED);
+                return;
+              }
               armRaftPause(writesFrozenSinceMs);
             },
             raft.getThreadContext());
@@ -243,6 +264,11 @@ final class LeadershipTransferAttempt {
 
   private void abandon(final LeadershipTransferResult result) {
     finished = true;
+    if (activePhase != null) {
+      final var phase = activePhase;
+      activePhase = null;
+      phase.cancel();
+    }
     finishListener.run();
     observeDuration(result);
     reportResult(result);
@@ -286,23 +312,32 @@ final class LeadershipTransferAttempt {
   }
 
   /**
-   * Undoes the pause in reverse order on the terminal paths this leader survives: clear the
-   * Raft-side pause first, then reopen the broker's writes. Both sides tolerate a pause that failed
-   * partway. A resume that fails steps the leader down where it is detected, so the partition is
-   * rebuilt rather than left frozen.
+   * Undoes the pause in reverse order on the terminal paths this leader survives: reopen the
+   * broker's writes first, and clear the Raft-side pause (cancelling the step-down watchdog) only
+   * once unfreeze succeeds. If unfreeze fails, the watchdog stays armed so the leader steps down
+   * instead of leaving the partition permanently frozen.
    */
   private CompletableFuture<Void> resume() {
-    leader.resumeFromTransfer();
     return raft.getLeadershipTransferWriteBarrier()
         .unfreeze()
         .whenComplete(
             (ignored, error) -> {
-              if (error != null) {
-                LOG.error(
-                    "Failed to resume partition after leadership transfer to {}; relying on the "
-                        + "pause watchdog to recover if still frozen",
-                    desiredLeader,
-                    error);
+              final Runnable action =
+                  () -> {
+                    if (error != null) {
+                      LOG.error(
+                          "Failed to resume partition after leadership transfer to {}; leaving the"
+                              + " pause watchdog armed to step down",
+                          desiredLeader,
+                          error);
+                    } else if (leader.isRunning()) {
+                      leader.resumeFromTransfer();
+                    }
+                  };
+              if (ThreadContext.currentContext() == raft.getThreadContext()) {
+                action.run();
+              } else {
+                raft.getThreadContext().execute(action);
               }
             });
   }

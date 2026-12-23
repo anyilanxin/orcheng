@@ -26,6 +26,10 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.HashMap;
 import java.util.Map;
@@ -49,11 +53,11 @@ public final class BusinessMetaStore implements AutoCloseable {
   public static final byte VERSION = 1;
   private static final Logger LOGGER = LoggerFactory.getLogger(BusinessMetaStore.class);
 
-  private final FileChannel channel;
+  private final File directory;
   private final File file;
 
-  private BusinessMetaStore(final FileChannel channel, final File file) {
-    this.channel = channel;
+  private BusinessMetaStore(final File directory, final File file) {
+    this.directory = directory;
     this.file = file;
   }
 
@@ -62,15 +66,11 @@ public final class BusinessMetaStore implements AutoCloseable {
       throws IOException {
     FileUtil.ensureDirectory(directory.toPath());
     final File file = new File(directory, String.format("%s.state", prefix));
-    final FileChannel channel =
-        FileChannel.open(
-            file.toPath(),
-            StandardOpenOption.CREATE,
-            StandardOpenOption.READ,
-            StandardOpenOption.WRITE,
-            StandardOpenOption.DSYNC);
-    fsyncDirectory(directory);
-    return new BusinessMetaStore(channel, file);
+    if (!file.exists()) {
+      Files.createFile(file.toPath());
+      fsyncDirectory(directory);
+    }
+    return new BusinessMetaStore(directory, file);
   }
 
   /** 文件路径（快照与诊断使用）。 */
@@ -141,38 +141,48 @@ public final class BusinessMetaStore implements AutoCloseable {
     }
   }
 
-  /** 整体重写文件并强制落盘。 */
+  /** 经临时文件写入、单次 force(true) 并原子替换目标文件。 */
   public synchronized void store(
       final long index, final long term, final Map<String, String> entries) throws IOException {
     final byte[] data = encode(index, term, entries);
-    final ByteBuffer buffer = ByteBuffer.wrap(data);
-    channel.position(0);
-    while (buffer.hasRemaining()) {
-      channel.write(buffer);
+    final Path target = file.toPath();
+    final Path temp = target.resolveSibling(file.getName() + ".tmp");
+    try (final FileChannel tempChannel =
+        FileChannel.open(
+            temp,
+            StandardOpenOption.CREATE,
+            StandardOpenOption.WRITE,
+            StandardOpenOption.TRUNCATE_EXISTING)) {
+      final ByteBuffer buffer = ByteBuffer.wrap(data);
+      while (buffer.hasRemaining()) {
+        tempChannel.write(buffer);
+      }
+      tempChannel.force(true);
     }
-    channel.truncate(data.length);
-    channel.force(true);
+    try {
+      Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+    } catch (final AtomicMoveNotSupportedException e) {
+      Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+    }
+    fsyncDirectory(directory);
   }
 
   /** 加载已持久化状态：空/损坏文件返回 empty（由日志重放或快照重建）。 */
   public synchronized Optional<BusinessMetaState> load() throws IOException {
-    final long size = channel.size();
+    final Path path = file.toPath();
+    if (!Files.exists(path)) {
+      return Optional.empty();
+    }
+    final long size = Files.size(path);
     if (size <= VERSION_LENGTH) {
       return Optional.empty();
     }
-    final ByteBuffer data = ByteBuffer.allocate((int) size);
-    channel.position(0);
-    while (data.hasRemaining()) {
-      if (channel.read(data) < 0) {
-        break;
-      }
-    }
-    return decode(data.array());
+    return decode(Files.readAllBytes(path));
   }
 
   @Override
   public void close() throws IOException {
-    channel.close();
+    // 每次 store 通过临时文件原子替换，无常驻通道需关闭
   }
 
   /** 目录条目落盘（参照 MetaStore：失败仅记录，不阻断启动）。 */

@@ -208,6 +208,14 @@ public class DefaultSnapshotTransfer extends Actor implements SnapshotTransfer {
                   .onComplete(
                       (pending, receiveError) -> {
                         if (receiveError != null) {
+                          if (doneCommand == RequestCommand.RELEASE) {
+                            communicator.unicast(
+                                subject,
+                                SnapshotTransferCodec.encodeRequest(transferId, doneCommand),
+                                IDENTITY,
+                                target,
+                                true);
+                          }
                           future.completeExceptionally(receiveError);
                           return;
                         }

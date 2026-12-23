@@ -250,6 +250,15 @@ public final class LeaderRole extends ActiveRole implements LogAppender {
     configure(updatedMembers, currentMembers)
         .whenComplete(
             (jointConsensusIndex, jointConsensusError) -> {
+              if (!isRunning()) {
+                ongoingReconfigurationRequestFuture.complete(
+                    logResponse(
+                        ReconfigureResponse.builder()
+                            .withStatus(RaftResponse.Status.ERROR)
+                            .withError(RaftError.Type.NO_LEADER)
+                            .build()));
+                return;
+              }
               if (jointConsensusError == null) {
                 leaveJointConsensus(updatedMembers, configuration);
               } else {
@@ -364,6 +373,15 @@ public final class LeaderRole extends ActiveRole implements LogAppender {
 
   private void leaveJointConsensus(
       final Collection<RaftMember> updatedMembers, final Configuration configuration) {
+    if (!isRunning()) {
+      ongoingReconfigurationRequestFuture.complete(
+          logResponse(
+              ReconfigureResponse.builder()
+                  .withStatus(Status.ERROR)
+                  .withError(Type.NO_LEADER)
+                  .build()));
+      return;
+    }
     configure(updatedMembers, List.of())
         .whenComplete(
             (leftJointConsensusIndex, leftJointConsensusError) -> {
@@ -373,9 +391,16 @@ public final class LeaderRole extends ActiveRole implements LogAppender {
                         ReconfigureResponse.builder()
                             .withStatus(Status.OK)
                             .withIndex(leftJointConsensusIndex)
-                            .withTerm(configuration.term())
+                            .withTerm(raft.getTerm())
                             .withTime(configuration.time())
                             .withMembers(updatedMembers)
+                            .build()));
+              } else if (!isRunning()) {
+                ongoingReconfigurationRequestFuture.complete(
+                    logResponse(
+                        ReconfigureResponse.builder()
+                            .withStatus(Status.ERROR)
+                            .withError(Type.NO_LEADER)
                             .build()));
               } else {
                 ongoingReconfigurationRequestFuture.complete(
@@ -686,9 +711,12 @@ public final class LeaderRole extends ActiveRole implements LogAppender {
   public CompletableFuture<AppendResponse> onAppend(final InternalAppendRequest request) {
     raft.checkThread();
     if (updateTermAndLeader(request.term(), request.leader())) {
-      final CompletableFuture<AppendResponse> future = super.onAppend(request);
+      abortPendingSnapshots();
       raft.transition(RaftServer.Role.FOLLOWER);
-      return future;
+      if (raft.getRaftRole() != this) {
+        return raft.getRaftRole().onAppend(request);
+      }
+      return super.onAppend(request);
     } else if (request.term() < raft.getTerm()) {
       logRequest(request);
       return CompletableFuture.completedFuture(
@@ -703,6 +731,9 @@ public final class LeaderRole extends ActiveRole implements LogAppender {
     } else {
       raft.setLeader(request.leader());
       raft.transition(RaftServer.Role.FOLLOWER);
+      if (raft.getRaftRole() != this) {
+        return raft.getRaftRole().onAppend(request);
+      }
       return super.onAppend(request);
     }
   }
@@ -801,9 +832,18 @@ public final class LeaderRole extends ActiveRole implements LogAppender {
    */
   public CompletableFuture<Long> appendBusinessMetaEntry(final BusinessMetaEntry entry) {
     raft.checkThread();
+    if (!isRunning()) {
+      return CompletableFuture.failedFuture(
+          new NoLeader("LeaderRole is closed and cannot be used as appender"));
+    }
+    if (isPausedForTransfer()) {
+      return CompletableFuture.failedFuture(
+          new IllegalStateException(
+              "Cannot append business meta while the partition is paused for a leadership transfer"));
+    }
     final IndexedRaftLogEntry indexed;
     try {
-      indexed = append(new RaftLogEntry(raft.getTerm(), entry));
+      indexed = appendEntry(new RaftLogEntry(raft.getTerm(), entry));
     } catch (final Exception e) {
       return CompletableFuture.failedFuture(e);
     }
@@ -816,9 +856,18 @@ public final class LeaderRole extends ActiveRole implements LogAppender {
    */
   public CompletableFuture<Long> appendMergeRecordEntry(final MergeRecordEntry entry) {
     raft.checkThread();
+    if (!isRunning()) {
+      return CompletableFuture.failedFuture(
+          new NoLeader("LeaderRole is closed and cannot be used as appender"));
+    }
+    if (isPausedForTransfer()) {
+      return CompletableFuture.failedFuture(
+          new IllegalStateException(
+              "Cannot append merge record while the partition is paused for a leadership transfer"));
+    }
     final IndexedRaftLogEntry indexed;
     try {
-      indexed = append(new RaftLogEntry(raft.getTerm(), entry));
+      indexed = appendEntry(new RaftLogEntry(raft.getTerm(), entry));
     } catch (final Exception e) {
       return CompletableFuture.failedFuture(e);
     }
@@ -902,32 +951,22 @@ public final class LeaderRole extends ActiveRole implements LogAppender {
   private void replicate(final IndexedRaftLogEntry indexed, final AppendListener appendListener) {
     raft.checkThread();
     final var appendEntriesFuture = appender.appendEntries(indexed.index());
+    final var isApplicationEntry = indexed.isApplicationEntry();
     final var committedPosition =
-        indexed.isApplicationEntry() ? indexed.getApplicationEntry().highestPosition() : -1;
+        isApplicationEntry ? indexed.getApplicationEntry().highestPosition() : -1;
 
-    if (indexed.isApplicationEntry()) {
-      // We have some services which are waiting for the application records, especially position
-      // to be committed. This is our glue code to notify them, instead of
-      // passing the complete object (IndexedRaftLogEntry) threw the listeners and
-      // keep them in heap until they are committed. This had the risk of going out of OOM
-      // if records can't be committed, see https://github.com/camunda/camunda/issues/14275
-      appendEntriesFuture.whenCompleteAsync(
-          (commitIndex, commitError) -> {
-            if (isRunning() && commitError == null) {
-              raft.notifyApplicationEntryCommittedPositionListeners(committedPosition);
-            }
-          },
-          raft.getThreadContext());
-    }
-
-    appendEntriesFuture.whenCompleteAsync(
+    // completeCommits 与 LeaderAppender.close 均在 raft 线程执行，合并为单次同步回调
+    appendEntriesFuture.whenComplete(
         (commitIndex, commitError) -> {
-
+          raft.checkThread();
           // have the state machine apply the index which should do nothing but ensures it keeps
           // up to date with the latest entries, so it can handle configuration and initial
           // entries properly on fail over
           if (commitError == null) {
             if (isRunning()) {
+              if (isApplicationEntry) {
+                raft.notifyApplicationEntryCommittedPositionListeners(committedPosition);
+              }
               appendListener.onCommit(commitIndex, committedPosition);
             }
           } else {
@@ -939,8 +978,7 @@ public final class LeaderRole extends ActiveRole implements LogAppender {
             // replicating the entry will be retried on the next append request
             log.warn("Failed to replicate entry: {}", commitIndex, commitError);
           }
-        },
-        raft.getThreadContext());
+        });
   }
 
   public synchronized void onInitialEntriesCommitted(final Runnable runnable) {

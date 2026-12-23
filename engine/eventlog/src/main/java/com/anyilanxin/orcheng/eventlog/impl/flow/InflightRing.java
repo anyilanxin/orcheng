@@ -69,7 +69,9 @@ final class InflightRing {
       // 被驱逐者是环内最老的在途批，其槽位已归新批：游标越过它，后续扫描不会把新批误认成它
       releasedBelow = displaced + 1;
     }
-    lastAdded = lastPosition;
+    if (lastPosition > lastAdded) {
+      lastAdded = lastPosition;
+    }
     return displaced;
   }
 
@@ -80,48 +82,62 @@ final class InflightRing {
 
   void markWritten(final long lastPosition) {
     final int slot = slot(lastPosition);
-    if (state[slot] == APPENDING) {
+    if (state[slot] == APPENDING && position[slot] == lastPosition) {
       state[slot] = WRITTEN;
     }
   }
 
   void markCommitted(final long lastPosition) {
     final int slot = slot(lastPosition);
-    if (state[slot] == APPENDING || state[slot] == WRITTEN) {
+    if ((state[slot] == APPENDING || state[slot] == WRITTEN) && position[slot] == lastPosition) {
       state[slot] = COMMITTED;
     }
   }
 
   boolean isActive(final long lastPosition) {
-    return state[slot(lastPosition)] != EMPTY;
+    final int slot = slot(lastPosition);
+    return state[slot] != EMPTY && position[slot] == lastPosition;
   }
 
   /** 该批追加时刻（RTT 采样）；不在途返回 -1 */
   long appendedAt(final long lastPosition) {
     final int slot = slot(lastPosition);
-    return state[slot] != EMPTY ? appendedAtNanos[slot] : -1;
+    return state[slot] != EMPTY && position[slot] == lastPosition ? appendedAtNanos[slot] : -1;
   }
 
-  /** 该批的登记字节数（字节预留归还）；槽位不活跃（已释放或被回绕覆盖）返回 0 */
+  /** 该批的登记字节数（字节预留归还）；槽位不活跃（已释放、未匹配身份或被回绕覆盖）返回 0 */
   int frameBytesOf(final long lastPosition) {
     final int slot = slot(lastPosition);
-    return state[slot] != EMPTY ? frameBytes[slot] : 0;
+    return state[slot] != EMPTY && position[slot] == lastPosition ? frameBytes[slot] : 0;
   }
 
-  /** 释放槽位（处理完成/失败/驱逐）；游标只前移 */
+  /** 精确释放单个槽位（处理完成/失败/驱逐）；仅在确实越过最老未释放游标时前移，避免乱序失败跳过更早活跃批 */
   void release(final long lastPosition) {
-    state[slot(lastPosition)] = EMPTY;
-    if (lastPosition >= releasedBelow) {
+    final int slot = slot(lastPosition);
+    if (state[slot] != EMPTY && position[slot] == lastPosition) {
+      state[slot] = EMPTY;
+    }
+    if (lastPosition == releasedBelow) {
       releasedBelow = lastPosition + 1;
+    }
+  }
+
+  /** 前移释放游标（仅由按序全量释放的 {@code releaseUpTo} 调用） */
+  void advanceReleasedBelow(final long positionInclusive) {
+    if (positionInclusive >= releasedBelow) {
+      releasedBelow = positionInclusive + 1;
     }
   }
 
   /** >= from 的最小活跃 position；无返回 {@link Long#MAX_VALUE} */
   long nextActive(final long from) {
-    for (long p = Math.max(Math.max(from, releasedBelow), lastAdded - SIZE + 1);
-        p <= lastAdded;
-        p++) {
-      if (p >= from && state[slot(p)] != EMPTY) {
+    if (lastAdded == Long.MIN_VALUE) {
+      return Long.MAX_VALUE;
+    }
+    final long floor = lastAdded - SIZE + 1;
+    for (long p = Math.max(Math.max(from, releasedBelow), floor); p <= lastAdded; p++) {
+      final int slot = slot(p);
+      if (p >= from && state[slot] != EMPTY && position[slot] == p) {
         return p;
       }
     }
