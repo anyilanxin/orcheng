@@ -17,7 +17,6 @@
 package com.anyilanxin.orcheng.actor.scheduling;
 
 import com.anyilanxin.orcheng.structpack.buffer.BufferWriter;
-import com.anyilanxin.orcheng.utils.Either;
 
 /**
  * 将命令缓冲进 {@link HeapCommandBatch}、并针对 {@link PendingCommandRegistry.Staging} 会话去重的 {@link
@@ -60,11 +59,13 @@ public final class BufferedCommandCollector<L> implements CommandCollector<L> {
       return true;
     }
 
-    final Either<RuntimeException, Void> appended =
-        batch.append(
+    final boolean appended =
+        batch.tryAppend(
             key, -1, envelopeFactory.newCommandMetadata(lifeCycle, operationReference), value);
-    appended.ifRight(ignored -> staged.add(lifeCycle, key));
-    return appended.isRight();
+    if (appended) {
+      staged.add(lifeCycle, key);
+    }
+    return appended;
   }
 
   @Override

@@ -94,6 +94,7 @@ public final class BoundedPendingCommandRegistry<L> implements PendingCommandReg
   private final class StagedRegistry implements Staging<L> {
 
     private final Map<L, LongHashSet> buffered = new HashMap<>();
+    private boolean committed;
 
     @Override
     public void add(final L lifeCycle, final long key) {
@@ -131,6 +132,7 @@ public final class BoundedPendingCommandRegistry<L> implements PendingCommandReg
 
     @Override
     public void commit() {
+      committed = true;
       for (final var entry : buffered.entrySet()) {
         final var set = sets.get(entry.getKey());
         if (set != null) {
@@ -141,6 +143,11 @@ public final class BoundedPendingCommandRegistry<L> implements PendingCommandReg
 
     @Override
     public void rollback() {
+      if (!committed) {
+        clear();
+        return;
+      }
+      committed = false;
       for (final var entry : buffered.entrySet()) {
         final var set = sets.get(entry.getKey());
         if (set != null) {

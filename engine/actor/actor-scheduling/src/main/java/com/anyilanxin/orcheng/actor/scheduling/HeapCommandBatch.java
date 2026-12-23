@@ -74,6 +74,21 @@ public final class HeapCommandBatch implements CommandBatch {
     return Either.right(null);
   }
 
+  /** 无分配快速追加：超出容量直接返回 false，不构造异常对象。 */
+  public boolean tryAppend(
+      final long key,
+      final int sourceIndex,
+      final BufferWriter metadata,
+      final BufferWriter valueWriter) {
+    final int recordLength = metadata.getLength() + valueWriter.getLength();
+    if (!capacityProbe.test(records.size() + 1, byteSize + recordLength)) {
+      return false;
+    }
+    records.add(CommandRecord.materialize(key, sourceIndex, metadata, valueWriter));
+    byteSize += recordLength;
+    return true;
+  }
+
   /** 返回批内记录的累计字节数。 */
   public int byteSize() {
     return byteSize;

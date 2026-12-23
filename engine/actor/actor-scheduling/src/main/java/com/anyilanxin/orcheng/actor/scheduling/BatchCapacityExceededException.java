@@ -28,6 +28,9 @@ public class BatchCapacityExceededException extends RuntimeException {
       final int recordLength, final int recordCount, final int batchBytes) {
     super(
         "Rejecting append of %d bytes; command batch capacity exhausted [records: %d, bytes: %d]"
-            .formatted(recordLength, recordCount, batchBytes));
+            .formatted(recordLength, recordCount, batchBytes),
+        null,
+        false,
+        false);
   }
 }

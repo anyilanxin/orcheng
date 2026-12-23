@@ -161,14 +161,26 @@ final class TimerWheel {
   /** 最近的 deadline（精确值；空容器 Long.MAX_VALUE）。供载体计算 park 时长——必须精确否则丢唤醒。 */
   long nextDeadline() {
     long min = deferred.isEmpty() ? Long.MAX_VALUE : deferred.peek().getDeadlineMillis();
-    // 从当前 tick 桶起顺时针找最近非空桶（含当前桶残留），桶内取最小 deadline；
-    // 桶间按时间序，第一个非空桶扫完即可（远期堆另行取堆顶）
+    // 从当前 tick 桶起顺时针找最近非空桶（含当前桶残留）：
+    // TICK_MILLIS=1 且游标与 currentTime 对齐，非当前桶内所有槽位 deadline 相同，取桶头即可 O(1)；
+    // 仅当前桶可能混装已过期残留，逐槽检并提前终止
     final int from = (int) ((currentTime / TICK_MILLIS) % BUCKETS);
     final int bucket = nextNonEmptyBucket(from);
     if (bucket >= 0) {
-      for (TimerSlot slot = heads[bucket]; slot != null; slot = slot.next) {
-        if (slot.getDeadlineMillis() < min) {
-          min = slot.getDeadlineMillis();
+      if (bucket != from) {
+        final long bucketDeadline = heads[bucket].getDeadlineMillis();
+        if (bucketDeadline < min) {
+          min = bucketDeadline;
+        }
+      } else {
+        for (TimerSlot slot = heads[bucket]; slot != null; slot = slot.next) {
+          final long d = slot.getDeadlineMillis();
+          if (d < min) {
+            min = d;
+            if (min <= currentTime) {
+              break;
+            }
+          }
         }
       }
     }
@@ -271,23 +283,28 @@ final class TimerWheel {
     return (int) ((currentTime / TICK_MILLIS) % BUCKETS);
   }
 
-  /** 自 from（含）起顺时针找最近非空桶；无返回 -1 */
+  /** 自 from（含）起顺时针找最近非空桶（位图 trailingZeros 单指令跳过空位）；无返回 -1 */
   private int nextNonEmptyBucket(int from) {
     if (from < 0) {
       from = 0;
     }
     final int start = from % BUCKETS;
-    for (int offset = 0; offset < BUCKETS; offset++) {
-      final int bucket = (start + offset) % BUCKETS;
-      final long word = nonEmpty[bucket / Long.SIZE];
-      if (word == 0L) {
-        // 整字为空，跳到下一字
-        offset += Long.SIZE - 1 - (bucket % Long.SIZE);
-        continue;
+    int scanned = 0;
+    int bucket = start;
+    while (scanned < BUCKETS) {
+      final int wordIndex = bucket / Long.SIZE;
+      final int bit = bucket % Long.SIZE;
+      final long masked = nonEmpty[wordIndex] >>> bit;
+      if (masked != 0L) {
+        final int offset = Long.numberOfTrailingZeros(masked);
+        if (scanned + offset < BUCKETS) {
+          return bucket + offset;
+        }
+        return -1;
       }
-      if ((word & (1L << (bucket % Long.SIZE))) != 0L) {
-        return bucket;
-      }
+      final int step = Long.SIZE - bit;
+      scanned += step;
+      bucket = (bucket + step) % BUCKETS;
     }
     return -1;
   }

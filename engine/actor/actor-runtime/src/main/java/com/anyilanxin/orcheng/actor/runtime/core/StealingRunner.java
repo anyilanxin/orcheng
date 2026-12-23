@@ -84,33 +84,36 @@ public final class StealingRunner implements CellRunner {
 
   private void runBody() {
     final var context = CarrierContext.bind(clock);
-    while (!stopping) {
-      callbacks.drain();
-      if (clock.update()) {
-        timers.pollExpired(clock.getTimeMillis(), ActorCell::wakeSignal);
-      }
-      ActorCell cell = queue.poll();
-      if (cell == null) {
-        cell = steal();
-      }
-      if (cell != null) {
-        // 取走瞬间原子接管: 关闭 poll→markRunning 窗口, 防 submitter 在窗口内再次入队产生第二份实例。
-        // 按门的不变量接管必然成功；失败即协议被破坏，静默丢弃只会让该 cell 无痕地永久停摆，这里直接抛出让载体线程失败
-        if (!cell.claimedBy(this)) {
-          throw new IllegalStateException(
-              "Polled cell '"
-                  + cell.getName()
-                  + "' is not claimable (gate="
-                  + cell.getGate().state()
-                  + "): scheduler gate invariant violated");
+    try {
+      while (!stopping) {
+        callbacks.drain();
+        if (clock.update()) {
+          timers.pollExpired(clock.getTimeMillis(), ActorCell::wakeSignal);
         }
-        execute(context, cell);
-        idle.reset();
-      } else {
-        idle.idle();
+        ActorCell cell = queue.poll();
+        if (cell == null) {
+          cell = steal();
+        }
+        if (cell != null) {
+          // 取走瞬间原子接管: 关闭 poll→markRunning 窗口, 防 submitter 在窗口内再次入队产生第二份实例。
+          // 按门的不变量接管必然成功；失败即协议被破坏，静默丢弃只会让该 cell 无痕地永久停摆，这里直接抛出让载体线程失败
+          if (!cell.claimedBy(this)) {
+            throw new IllegalStateException(
+                "Polled cell '"
+                    + cell.getName()
+                    + "' is not claimable (gate="
+                    + cell.getGate().state()
+                    + "): scheduler gate invariant violated");
+          }
+          execute(context, cell);
+          idle.reset();
+        } else {
+          idle.idle();
+        }
       }
+    } finally {
+      CarrierContext.unbind();
     }
-    CarrierContext.unbind();
   }
 
   private ActorCell steal() {
@@ -138,8 +141,11 @@ public final class StealingRunner implements CellRunner {
     try {
       cell.drain();
     } catch (final Throwable t) {
-      // drain 内部已按相位处理; 此处兜底
+      // drain 内部已按相位处理; 此处兜底并释放调度门
       cell.failNow(t);
+      if (cell.getGate().state() == SchedulingGate.RUNNING) {
+        cell.getGate().trySleep();
+      }
     } finally {
       context.setCurrentControl(null);
       clearMdc();

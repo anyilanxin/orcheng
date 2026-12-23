@@ -65,10 +65,13 @@ public final class BoundedKeySet {
     sizeReporter.accept(0);
   }
 
-  /** 存储 {@code key}；若已达容量则先淘汰任意牺牲者。 */
+  /** 存储 {@code key}；已存在则直接返回，满容时先淘汰任意牺牲者。 */
   public void add(final long key) {
     final long stamp = lock.writeLock();
     try {
+      if (keys.contains(key)) {
+        return;
+      }
       evictExcess(keys.size() + 1);
       keys.add(key);
       reportSize();
@@ -77,12 +80,30 @@ public final class BoundedKeySet {
     }
   }
 
-  /** 存储 {@code incoming} 中的所有 key，必要时先淘汰任意牺牲者。 */
+  /** 存储 {@code incoming} 中的所有 key，必要时先淘汰任意牺牲者；总数严格不超过 {@code capacity}，避免触发扩容。 */
   public void addAll(final LongHashSet incoming) {
     final long stamp = lock.writeLock();
     try {
-      evictExcess(keys.size() + incoming.size());
-      keys.addAll(incoming);
+      int newCount = 0;
+      final var countIt = incoming.iterator();
+      while (countIt.hasNext()) {
+        if (!keys.contains(countIt.nextValue())) {
+          newCount++;
+        }
+      }
+      if (newCount == 0) {
+        return;
+      }
+      if (incoming.size() > capacity) {
+        keys.clear();
+        final var it = incoming.iterator();
+        for (int added = 0; added < capacity && it.hasNext(); added++) {
+          keys.add(it.nextValue());
+        }
+      } else {
+        evictExcess(keys.size() + newCount);
+        keys.addAll(incoming);
+      }
       reportSize();
     } finally {
       lock.unlockWrite(stamp);

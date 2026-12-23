@@ -105,10 +105,9 @@ public final class TimerSlot extends SubscriptionSlot {
     this.onAbort = onAbort;
   }
 
-  /** 仅在 actor 终态清理时调用：取消并触发终止回调（普通 cancel() 不触发） */
+  /** 仅在 actor 终态清理时调用：原子取消并触发终止回调（与 handle.cancel() 共用 cancelled 状态，普通 cancel() 不触发 onAbort） */
   public void abort() {
-    if (!cancelled) {
-      cancelled = true;
+    if (cancelOnce()) {
       if (hub != null) {
         hub.cancelTimer(this);
       }

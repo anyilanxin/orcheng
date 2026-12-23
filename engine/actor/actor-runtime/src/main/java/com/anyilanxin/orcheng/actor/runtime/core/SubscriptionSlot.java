@@ -16,6 +16,9 @@
  */
 package com.anyilanxin.orcheng.actor.runtime.core;
 
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
+
 /**
  * 订阅槽：条件/定时器/future 完成的可轮询载体（owner 线程轮询, 到期执行绑定的动作）。
  *
@@ -23,6 +26,17 @@ package com.anyilanxin.orcheng.actor.runtime.core;
  * @since 2026.9.0
  */
 public abstract class SubscriptionSlot {
+
+  private static final VarHandle CANCELLED;
+
+  static {
+    try {
+      CANCELLED =
+          MethodHandles.lookup().findVarHandle(SubscriptionSlot.class, "cancelled", boolean.class);
+    } catch (final ReflectiveOperationException e) {
+      throw new ExceptionInInitializerError(e);
+    }
+  }
 
   protected final Runnable action;
   protected volatile boolean cancelled;
@@ -47,6 +61,11 @@ public abstract class SubscriptionSlot {
 
   public void cancel() {
     cancelled = true;
+  }
+
+  /** 原子取消：仅首次调用返回 true */
+  public boolean cancelOnce() {
+    return CANCELLED.compareAndSet(this, false, true);
   }
 
   public boolean isCancelled() {

@@ -77,6 +77,19 @@ public final class ActorControl implements ConcurrencyControl {
     return runBehind(action);
   }
 
+  /**
+   * 无返回值提交（fire-and-forget）：不分配返回 future，适合高频内部调度。
+   *
+   * <p>调用方需自行保证目标 actor 关闭/失败时的幂等语义。
+   */
+  public void runVoid(final Runnable action) {
+    if (isCalledFromWithinActor()) {
+      cell.submitInternal(ActorEnvelope.Kind.RUN, action, null);
+      return;
+    }
+    cell.submitVoid(action);
+  }
+
   public ActorFuture<Void> submit(final Runnable action) {
     return run(action);
   }

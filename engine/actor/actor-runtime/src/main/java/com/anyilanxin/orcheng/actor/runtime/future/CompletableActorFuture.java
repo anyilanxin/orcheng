@@ -27,7 +27,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BiConsumer;
@@ -265,25 +264,23 @@ public class CompletableActorFuture<V> implements ActorFuture<V> {
 
   @Override
   public void onComplete(final BiConsumer<V, Throwable> consumer, final Executor executor) {
-    // 注册前/后完成竞态: executedOnce 保证 exactly-once
-    final AtomicBoolean executedOnce = new AtomicBoolean(false);
-    final BiConsumer<V, Throwable> checkedConsumer =
-        (res, error) ->
-            executor.execute(
-                () -> {
-                  if (executedOnce.compareAndSet(false, true)) {
-                    consumer.accept(res, error);
-                  }
-                });
-
+    // 已完成快路径：STATE.getAcquire 保证 value/failureCause 可见，零锁零包装分配
+    if (isDone()) {
+      executor.execute(() -> consumer.accept(value, failureCause));
+      return;
+    }
+    final BiConsumer<V, Throwable> dispatched =
+        (res, error) -> executor.execute(() -> consumer.accept(res, error));
+    boolean registered = false;
     synchronized (completionSync) {
       if (!isDone()) {
-        addBlockedCallback(checkedConsumer);
+        addBlockedCallback(dispatched);
+        registered = true;
       }
     }
-    // monitor happens-before 保证: 若未入队则此刻必能读到完成态
-    if (isDone()) {
-      checkedConsumer.accept(value, failureCause);
+    // 同一把 completionSync 锁与 drainCallbacks 互斥，registered 保证严格执行一次（无 AtomicBoolean、无重复投递）
+    if (!registered) {
+      dispatched.accept(value, failureCause);
     }
   }
 
@@ -305,33 +302,31 @@ public class CompletableActorFuture<V> implements ActorFuture<V> {
       final BiFunction<V, Throwable, ActorFuture<U>> next, final Executor executor) {
     final CompletableActorFuture<U> result = new CompletableActorFuture<>();
     onComplete(
-        (v, e) ->
-            executor.execute(
-                () -> {
-                  try {
-                    final ActorFuture<U> nextFuture = next.apply(v, e);
-                    if (nextFuture == null) {
-                      result.complete(null);
-                      return;
-                    }
-                    // result 的完成不能经 executor 路由: next 的典型形态是 actor 自身的
-                    // closeFuture, 其完成发生在 runOnActorClosedAndCleanup 内(actor 已终态),
-                    // executor(=该 actor) 会静默拒绝 job → 完成丢失 → 外层链永挂。
-                    // CompletableActorFuture 完成本身线程安全, 内联完成即可。
-                    nextFuture.onComplete(
-                        (nv, ne) -> {
-                          if (ne != null) {
-                            result.completeExceptionally(ne);
-                          } else {
-                            result.complete(nv);
-                          }
-                        },
-                        Runnable::run);
-                  } catch (final Throwable t) {
-                    result.completeExceptionally(t);
+        (v, e) -> {
+          try {
+            final ActorFuture<U> nextFuture = next.apply(v, e);
+            if (nextFuture == null) {
+              result.complete(null);
+              return;
+            }
+            // result 的完成不能经 executor 路由: next 的典型形态是 actor 自身的
+            // closeFuture, 其完成发生在 runOnActorClosedAndCleanup 内(actor 已终态),
+            // executor(=该 actor) 会静默拒绝 job → 完成丢失 → 外层链永挂。
+            // CompletableActorFuture 完成本身线程安全, 内联完成即可。
+            nextFuture.onComplete(
+                (nv, ne) -> {
+                  if (ne != null) {
+                    result.completeExceptionally(ne);
+                  } else {
+                    result.complete(nv);
                   }
-                }),
-        Runnable::run);
+                },
+                Runnable::run);
+          } catch (final Throwable t) {
+            result.completeExceptionally(t);
+          }
+        },
+        executor);
     return result;
   }
 
@@ -352,20 +347,18 @@ public class CompletableActorFuture<V> implements ActorFuture<V> {
   public <U> ActorFuture<U> thenApply(final Function<V, U> next, final Executor executor) {
     final CompletableActorFuture<U> result = new CompletableActorFuture<>();
     onComplete(
-        (v, e) ->
-            executor.execute(
-                () -> {
-                  if (e != null) {
-                    result.completeExceptionally(e);
-                  } else {
-                    try {
-                      result.complete(next.apply(v));
-                    } catch (final Throwable t) {
-                      result.completeExceptionally(t);
-                    }
-                  }
-                }),
-        Runnable::run);
+        (v, e) -> {
+          if (e != null) {
+            result.completeExceptionally(e);
+          } else {
+            try {
+              result.complete(next.apply(v));
+            } catch (final Throwable t) {
+              result.completeExceptionally(t);
+            }
+          }
+        },
+        executor);
     return result;
   }
 

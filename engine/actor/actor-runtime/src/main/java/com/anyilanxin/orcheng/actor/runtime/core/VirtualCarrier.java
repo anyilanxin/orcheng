@@ -52,7 +52,10 @@ public final class VirtualCarrier implements CellRunner, Runnable {
 
   public void start() {
     if (started.compareAndSet(false, true)) {
-      thread = Thread.ofVirtual().name("orcheng-vt-actor-" + cell.getName()).start(this);
+      final Thread vt =
+          Thread.ofVirtual().name("orcheng-vt-actor-" + cell.getName()).unstarted(this);
+      thread = vt;
+      vt.start();
     }
   }
 
@@ -61,39 +64,56 @@ public final class VirtualCarrier implements CellRunner, Runnable {
     hint();
   }
 
+  void join() {
+    final Thread t = thread;
+    if (t != null) {
+      try {
+        t.join(30_000);
+      } catch (final InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
+    }
+  }
+
   @Override
   public void run() {
     final var context = CarrierContext.bind(clock);
-    while (!stopping) {
-      callbacks.drain();
-      if (clock.update()) {
-        timers.pollExpired(clock.getTimeMillis(), ActorCell::wakeSignal);
-      }
-      final int gate = cell.getGate().state();
-      if (gate == SchedulingGate.WAKING_UP && cell.claimedBy(this)) {
-        context.setCurrentControl(cell.getControl());
-        injectMdc();
-        try {
-          cell.drain();
-        } catch (final Throwable t) {
-          cell.failNow(t);
-        } finally {
-          context.setCurrentControl(null);
-          MDC.clear();
+    try {
+      while (!stopping) {
+        callbacks.drain();
+        if (clock.update()) {
+          timers.pollExpired(clock.getTimeMillis(), ActorCell::wakeSignal);
         }
-        final Phases phase = cell.getPhase();
-        if (phase.isTerminal() && cell.getGate().state() == SchedulingGate.WAITING) {
-          break; // CLOSED/FAILED 且已休眠 → 退线程
+        final int gate = cell.getGate().state();
+        if (gate == SchedulingGate.WAKING_UP && cell.claimedBy(this)) {
+          context.setCurrentControl(cell.getControl());
+          injectMdc();
+          try {
+            cell.drain();
+          } catch (final Throwable t) {
+            cell.failNow(t);
+            if (cell.getGate().state() == SchedulingGate.RUNNING) {
+              cell.getGate().trySleep();
+            }
+          } finally {
+            context.setCurrentControl(null);
+            MDC.clear();
+          }
+          final Phases phase = cell.getPhase();
+          if (phase.isTerminal() && cell.getGate().state() == SchedulingGate.WAITING) {
+            break; // CLOSED/FAILED 且已休眠 → 退线程
+          }
+          continue;
         }
-        continue;
+        parkUntilNextEvent();
       }
-      parkUntilNextEvent();
+    } finally {
+      CarrierContext.unbind();
+      // 退出即从池中移除, 否则 carriers 随历史 actor 无界增长, 且死载体无法重启;
+      // 移除后再复查调度门: 若此刻 gate 已被置 WAKING_UP（唤醒路由到了本垂死载体）,
+      // 该唤醒会随线程消亡而丢失——须重新路由让池创建新载体接手
+      pool.onCarrierExited(this);
     }
-    CarrierContext.unbind();
-    // 退出即从池中移除, 否则 carriers 随历史 actor 无界增长, 且死载体无法重启;
-    // 移除后再复查调度门: 若此刻 gate 已被置 WAKING_UP（唤醒路由到了本垂死载体）,
-    // 该唤醒会随线程消亡而丢失——须重新路由让池创建新载体接手
-    pool.onCarrierExited(this);
   }
 
   /**
