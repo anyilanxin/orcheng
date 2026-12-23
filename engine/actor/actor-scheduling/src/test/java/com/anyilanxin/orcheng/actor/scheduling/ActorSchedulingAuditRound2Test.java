@@ -215,4 +215,80 @@ class ActorSchedulingAuditRound2Test {
     final var ex = new BatchCapacityExceededException(100, 10, 500);
     assertThat(ex.getStackTrace()).isEmpty();
   }
+
+  @Test
+  @Timeout(10)
+  @DisplayName("OrderedTimerScheduler 跨线程 close 应串行到属主 actor 执行且不触发 PriorityQueue NPE 或指标漂移")
+  void crossThreadCloseSerializesOntoOwnerWithoutRaceOrMetricDrift() throws Exception {
+    scheduler =
+        ActorScheduler.newActorScheduler()
+            .setCpuBoundActorThreadCount(2)
+            .setIoBoundActorThreadCount(0)
+            .setSchedulerName("sched-close-race")
+            .build();
+    scheduler.start();
+
+    final var enqueued = new AtomicInteger();
+    final var dequeued = new AtomicInteger();
+    final var metrics =
+        new TimerMetrics() {
+          @Override
+          public void onEnqueue() {
+            enqueued.incrementAndGet();
+          }
+
+          @Override
+          public void onDequeue() {
+            dequeued.incrementAndGet();
+          }
+
+          @Override
+          public void observeLag(final long lagMillis) {}
+
+          @Override
+          public void observeRunTime(final long runTimeMillis) {}
+        };
+
+    final var registry =
+        BoundedPendingCommandRegistry.forIntents(
+            lifeCycle -> size -> {}, TestDomain.LifeCycle.TRIGGER);
+    final var timerScheduler =
+        new TimerSchedulerFactory<>(
+                () -> ExecutionPhase.RUNNING,
+                () -> false,
+                () -> mock(EventLogWriter.class),
+                registry,
+                TestDomain.ENVELOPE_FACTORY,
+                InstantSource.system(),
+                Duration.ofMillis(200),
+                metrics,
+                LoggerFactory.getLogger(ActorSchedulingAuditRound2Test.class))
+            .create();
+
+    final var actor = Actor.newActor().name("close-race").build();
+    scheduler.submitActor(actor).get(5, TimeUnit.SECONDS);
+    final var attached = new CountDownLatch(1);
+    actor.run(
+        () -> {
+          timerScheduler.attach(actor.getControl());
+          attached.countDown();
+        });
+    assertThat(attached.await(5, TimeUnit.SECONDS)).isTrue();
+
+    // 在测试线程连续并发提交大量 scheduleAfter/cancel 后立即跨线程 close()
+    final int count = 20_000;
+    for (int i = 0; i < count; i++) {
+      final var handle = timerScheduler.scheduleAfter(Duration.ofSeconds(60), () -> {});
+      if ((i & 1) == 0) {
+        handle.cancel();
+      }
+    }
+    timerScheduler.close();
+
+    // 等 actor 完全排空后校验：所有入队条目均已出队，零 NPE、零指标泄漏
+    final var drained = new CountDownLatch(1);
+    actor.run(drained::countDown);
+    assertThat(drained.await(5, TimeUnit.SECONDS)).isTrue();
+    assertThat(dequeued.get()).isEqualTo(enqueued.get());
+  }
 }

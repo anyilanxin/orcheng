@@ -27,6 +27,7 @@ import java.time.Duration;
 import java.time.InstantSource;
 import java.util.PriorityQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
@@ -56,7 +57,7 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
   private final TimerMetrics metrics;
 
   private final PriorityQueue<Entry> queue = new PriorityQueue<>();
-  private long nextSequence;
+  private final AtomicLong nextSequence = new AtomicLong();
   private int cancelledCount;
   private static final int COMPACT_THRESHOLD = 1024;
 
@@ -145,6 +146,16 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
 
   @Override
   public void close() {
+    final ActorControl current = carrier;
+    if (current != null && !current.isCalledFromWithinActor() && !current.isClosed()) {
+      // queue 仅属主 actor 线程可变：跨线程 close 投递到外部队列尾部，保证先前入队的 admit 完成后再串行清理
+      current.runBehind(this::closeOnOwner).join(5, TimeUnit.SECONDS);
+      return;
+    }
+    closeOnOwner();
+  }
+
+  private void closeOnOwner() {
     detach();
     Entry entry;
     while ((entry = queue.poll()) != null) {
@@ -179,7 +190,7 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
           "Ignoring timer scheduling request because the ordered timer scheduler is not attached yet");
       return () -> {};
     }
-    final Entry entry = new Entry(epochMilli, nextSequence++, shield(job));
+    final Entry entry = new Entry(epochMilli, nextSequence.getAndIncrement(), shield(job));
     current.runVoid(entry::admit);
     return entry;
   }
@@ -401,8 +412,8 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
     }
 
     private void admit() {
-      if (!live) {
-        return; // 排程请求入队前已被取消的 entry 不再入队，也不计入队列指标
+      if (!live || carrier == null) {
+        return; // 排程请求入队前已被取消，或调度器已解绑/关闭，不再入队也不计入队列指标
       }
       enqueued = true;
       metrics.onEnqueue();
