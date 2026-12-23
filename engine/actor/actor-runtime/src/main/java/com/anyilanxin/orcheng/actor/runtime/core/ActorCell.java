@@ -69,6 +69,7 @@ public final class ActorCell {
   private ActorControl control;
   private volatile CompletableActorFuture<Void> startingFuture;
   private volatile CompletableActorFuture<Void> closeFuture;
+  private boolean cleanupFinished;
   private boolean closeRequestedBeforeStarted;
   private boolean yieldRequested;
 
@@ -260,9 +261,10 @@ public final class ActorCell {
     };
   }
 
+  @SuppressWarnings("unchecked")
   public <T> void onFutureCompletion(
       final ActorFuture<T> future, final BiConsumer<T, Throwable> consumer) {
-    final FutureSlot slot = new FutureSlot(future, (v, e) -> consumer.accept((T) v, e));
+    final FutureSlot slot = new FutureSlot(future, (BiConsumer<Object, Throwable>) consumer);
     subscriptions.add(slot);
     future.block(this);
   }
@@ -274,25 +276,24 @@ public final class ActorCell {
       callback.accept(null);
       return;
     }
-    final AtomicInteger pending = new AtomicInteger(futures.size());
-    final List<Throwable> failure = new ArrayList<>(1);
+    // 消费方经 cell 轮询串行执行，普通数组即可，无需 AtomicInteger 与锁
+    final int[] pending = {futures.size()};
+    final Throwable[] failure = {null};
     for (final ActorFuture<?> future : futures) {
       onFutureCompletion(
           future,
           (v, e) -> {
-            if (e != null) {
-              synchronized (failure) {
-                failure.add(e);
-              }
+            if (e != null && failure[0] == null) {
+              failure[0] = e;
             }
-            if (pending.decrementAndGet() == 0) {
-              callback.accept(failure.isEmpty() ? null : failure.get(0));
+            if (--pending[0] == 0) {
+              callback.accept(failure[0]);
             }
           });
     }
   }
 
-  /** 首个完成者（成功或失败）触发 callback 恰一次; 其余完成交 closer 清理。空集合时 callback 永不触发。 */
+  /** 首个完成者（成功或失败）触发 callback 恰一次; 其余成功结果交 closer 清理。空集合时 callback 永不触发。 */
   public void onFirstCompletion(
       final List<? extends ActorFuture<?>> futures,
       final BiConsumer<Object, Throwable> callback,
@@ -306,7 +307,7 @@ public final class ActorCell {
             if (!completed[0]) {
               completed[0] = true;
               callback.accept(v, e);
-            } else if (closer != null) {
+            } else if (e == null && closer != null) {
               closer.accept(v);
             }
           });
@@ -379,8 +380,9 @@ public final class ActorCell {
           closeFuture = new CompletableActorFuture<>();
           if (phase == Phases.CREATED) {
             phase = Phases.CLOSED;
+            cleanupFinished = true;
             completeImmediately = true;
-          } else if (phase.isTerminal()) {
+          } else if (cleanupFinished) {
             completeImmediately = true;
           } else if (isOnOwnerThread()) {
             offerInternal(ActorEnvelope.Kind.CLOSE_REQUEST, this::requestClose, null);
@@ -392,7 +394,7 @@ public final class ActorCell {
         }
       }
       if (completeImmediately) {
-        // 未调度或已终态: 排空遗留外部任务并立即完成 closeFuture（锁外执行, 完成回调不进临界区）
+        // 未调度或终态清理已完成: 排空遗留外部任务并立即完成 closeFuture（锁外执行, 完成回调不进临界区）
         ActorEnvelope queued;
         while ((queued = submitted.poll()) != null) {
           failEnvelope(queued, new IllegalStateException("Actor 已关闭"));
@@ -461,51 +463,53 @@ public final class ActorCell {
   /** 排空执行循环：fastLane 优先 → submitted FIFO → 订阅轮询；全空后推进相位并收尾，预算耗尽让位时不推进相位。 */
   public void drain() {
     final int ticketsAtStart = wakeTickets.get();
-    int executed = 0;
-    boolean yielded = false;
-    while (true) {
-      ActorEnvelope envelope = fastLane.poll();
-      if (envelope == null) {
-        envelope = submitted.poll();
-      }
-      if (envelope != null) {
-        if (phase.isTerminal() && envelope.getKind() != ActorEnvelope.Kind.LIFECYCLE) {
-          // 关闭/失败窗口内漏过相位检查的提交（submitExternal 的相位检查与入队不原子，清理阶段的排空也可能先于入队）：
-          // 终态后除收尾钩子（LIFECYCLE）外不再执行任何任务——否则动作会晚于 onActorClosed 执行，
-          // 抛异常时还会把已 CLOSED 的 actor 翻成 FAILED。统一异常完成
-          failEnvelope(envelope, new IllegalStateException("Actor 已关闭"));
+    try {
+      int executed = 0;
+      boolean yielded = false;
+      while (true) {
+        ActorEnvelope envelope = fastLane.poll();
+        if (envelope == null) {
+          envelope = submitted.poll();
+        }
+        if (envelope != null) {
+          if (phase.isTerminal() && envelope.getKind() != ActorEnvelope.Kind.LIFECYCLE) {
+            // 关闭/失败窗口内漏过相位检查的提交（submitExternal 的相位检查与入队不原子，清理阶段的排空也可能先于入队）：
+            // 终态后除收尾钩子（LIFECYCLE）外不再执行任何任务——否则动作会晚于 onActorClosed 执行，
+            // 抛异常时还会把已 CLOSED 的 actor 翻成 FAILED。统一异常完成
+            failEnvelope(envelope, new IllegalStateException("Actor 已关闭"));
+            releaseIfDisposable(envelope);
+            continue;
+          }
+          if (!execute(envelope)) {
+            return;
+          }
+          jobExecuted(envelope);
+          // 主路径回池：fastLane 借出的信封执行完归还 selfPool（REPEAT/CLOSE_REQUEST 由方法内排除）
           releaseIfDisposable(envelope);
+          if (++executed >= DRAIN_BUDGET && hasPendingWork()) {
+            // 预算让位：仍有工作时不推进相位，休眠复查会自行重排，让出载体线程一轮
+            yielded = true;
+            break;
+          }
           continue;
         }
-        if (!execute(envelope)) {
-          // 死亡退出也必须走休眠收尾：VirtualCarrier 以 终态+WAITING 判定退线程，
-          // 跳过会令门停在 RUNNING、载体永久驻留
-          finishDrain(ticketsAtStart);
-          return;
+        if (pollSubscriptions()) {
+          if (++executed >= DRAIN_BUDGET && hasPendingWork()) {
+            yielded = true;
+            break;
+          }
+          continue;
         }
-        jobExecuted(envelope);
-        // 主路径回池：fastLane 借出的信封执行完归还 selfPool（REPEAT/CLOSE_REQUEST 由方法内排除）
-        releaseIfDisposable(envelope);
-        if (++executed >= DRAIN_BUDGET && hasPendingWork()) {
-          // 预算让位：仍有工作时不推进相位，休眠复查会自行重排，让出载体线程一轮
-          yielded = true;
-          break;
-        }
-        continue;
+        break;
       }
-      if (pollSubscriptions()) {
-        if (++executed >= DRAIN_BUDGET && hasPendingWork()) {
-          yielded = true;
-          break;
-        }
-        continue;
+      if (!yielded) {
+        advancePhase();
       }
-      break;
+    } finally {
+      // 任何退出路径（含死亡与未捕获 Error）都必须走休眠收尾：VirtualCarrier 以 终态+WAITING 判定退线程，
+      // 跳过会令门停在 RUNNING、载体永久驻留
+      finishDrain(ticketsAtStart);
     }
-    if (!yielded) {
-      advancePhase();
-    }
-    finishDrain(ticketsAtStart);
   }
 
   /**
@@ -538,7 +542,8 @@ public final class ActorCell {
     if (hasQueuedEnvelopes()) {
       return true;
     }
-    for (final SubscriptionSlot slot : subscriptions) {
+    for (int i = 0, size = subscriptions.size(); i < size; i++) {
+      final SubscriptionSlot slot = subscriptions.get(i);
       if (!slot.isCancelled() && slot.peekDue()) {
         return true;
       }
@@ -640,9 +645,6 @@ public final class ActorCell {
     if (startingFuture != null && !startingFuture.isDone()) {
       startingFuture.completeExceptionally(error);
     }
-    if (closeFuture != null && !closeFuture.isDone()) {
-      closeFuture.completeExceptionally(error);
-    }
     // 与关闭路径同一套订阅清理: 不清理的话虚拟池下载体已退线程, 挂起的 future 续接
     // 会静默丢失（外层链永挂）; 平台池下又仍会被轮询执行——两种池行为还不一致
     failAndClearSubscriptions("Actor '" + getName() + "' 已失败");
@@ -650,6 +652,15 @@ public final class ActorCell {
       actor.internalOnActorFailed();
     } catch (final Throwable t) {
       LOG.error("Actor '{}' 的 onActorFailed 钩子执行失败", getName(), t);
+    }
+    // 与 closeAsync() 互斥：保证 closeFuture 由唯一赢家线程完成一次，消除二次完成与永挂竞态
+    final CompletableActorFuture<Void> closeToFail;
+    synchronized (this) {
+      cleanupFinished = true;
+      closeToFail = closeFuture;
+    }
+    if (closeToFail != null && !closeToFail.isDone()) {
+      closeToFail.completeExceptionally(error);
     }
   }
 
@@ -671,7 +682,11 @@ public final class ActorCell {
         }
       }
       if (slot instanceof final TimerSlot timerSlot) {
-        timerSlot.abort();
+        try {
+          timerSlot.abort();
+        } catch (final RuntimeException e) {
+          LOG.error("终态清理时中止定时器订阅失败", e);
+        }
       } else {
         slot.cancel();
       }
@@ -739,8 +754,13 @@ public final class ActorCell {
       while ((envelope = submitted.poll()) != null) {
         failEnvelope(envelope, new IllegalStateException("Actor 已关闭"));
       }
-      if (closeFuture != null && !closeFuture.isDone()) {
-        closeFuture.complete(null);
+      final CompletableActorFuture<Void> closeToComplete;
+      synchronized (this) {
+        cleanupFinished = true;
+        closeToComplete = closeFuture;
+      }
+      if (closeToComplete != null && !closeToComplete.isDone()) {
+        closeToComplete.complete(null);
       }
     }
   }

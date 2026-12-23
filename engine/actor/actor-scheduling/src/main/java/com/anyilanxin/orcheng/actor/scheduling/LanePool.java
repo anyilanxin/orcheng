@@ -21,6 +21,7 @@ import com.anyilanxin.orcheng.actor.runtime.ConcurrencyControl;
 import com.anyilanxin.orcheng.actor.runtime.future.ActorFuture;
 import com.anyilanxin.orcheng.actor.runtime.future.ActorFutureCollector;
 import java.util.EnumMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,8 +40,11 @@ import org.slf4j.LoggerFactory;
 public final class LanePool<L> {
 
   private static final Logger LOG = LoggerFactory.getLogger(LanePool.class);
+  private static final int MAX_CONSECUTIVE_REBUILD_ATTEMPTS = 5;
 
   private final EnumMap<ExecutionLane, AtomicReference<LaneActor<L>>> actors =
+      new EnumMap<>(ExecutionLane.class);
+  private final EnumMap<ExecutionLane, AtomicInteger> consecutiveFailures =
       new EnumMap<>(ExecutionLane.class);
   private final ActorSchedulingService pool;
   private final TimerSchedulerFactory<L> factory;
@@ -57,6 +61,7 @@ public final class LanePool<L> {
     this.partitionId = partitionId;
     for (final ExecutionLane lane : ExecutionLane.values()) {
       actors.put(lane, new AtomicReference<>(createActor(lane)));
+      consecutiveFailures.put(lane, new AtomicInteger());
     }
   }
 
@@ -106,6 +111,14 @@ public final class LanePool<L> {
     if (shuttingDown) {
       return;
     }
+    final int attempt = consecutiveFailures.get(lane).incrementAndGet();
+    if (attempt > MAX_CONSECUTIVE_REBUILD_ATTEMPTS) {
+      LOG.error(
+          "Lane actor exceeded max consecutive rebuild attempts ({}); giving up until restart. [lane: {}]",
+          MAX_CONSECUTIVE_REBUILD_ATTEMPTS,
+          lane);
+      return;
+    }
     final var ref = actors.get(lane);
     // 仅当当前仍是失败实例时替换, 避免覆盖更新的重建
     if (!ref.compareAndSet(failed, createActor(lane))) {
@@ -122,6 +135,7 @@ public final class LanePool<L> {
                 LOG.error("Failed to submit rebuilt lane actor. [lane: {}]", lane, error);
                 return;
               }
+              consecutiveFailures.get(lane).set(0);
               LOG.info("Lane actor rebuilt successfully. [lane: {}]", rebuilt.getName());
               final var currentListener = failureListener;
               if (currentListener != null) {
@@ -129,5 +143,9 @@ public final class LanePool<L> {
               }
             },
             Runnable::run);
+    // 关闭并发复查：若提交瞬间 shutdown 已抢先遍历旧引用，立即补关重建实例避免泄漏
+    if (shuttingDown) {
+      rebuilt.closeAsync();
+    }
   }
 }

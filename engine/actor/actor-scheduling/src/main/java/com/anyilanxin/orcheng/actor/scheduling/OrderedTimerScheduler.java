@@ -56,6 +56,9 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
   private final TimerMetrics metrics;
 
   private final PriorityQueue<Entry> queue = new PriorityQueue<>();
+  private long nextSequence;
+  private int cancelledCount;
+  private static final int COMPACT_THRESHOLD = 1024;
 
   private volatile ActorControl carrier;
   private volatile EventLogWriter writer;
@@ -143,6 +146,14 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
   @Override
   public void close() {
     detach();
+    Entry entry;
+    while ((entry = queue.poll()) != null) {
+      if (entry.live && entry.enqueued) {
+        entry.live = false;
+        metrics.onDequeue();
+      }
+    }
+    cancelledCount = 0;
   }
 
   @Override
@@ -168,8 +179,8 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
           "Ignoring timer scheduling request because the ordered timer scheduler is not attached yet");
       return () -> {};
     }
-    final Entry entry = new Entry(epochMilli, shield(job));
-    current.run(entry::admit);
+    final Entry entry = new Entry(epochMilli, nextSequence++, shield(job));
+    current.runVoid(entry::admit);
     return entry;
   }
 
@@ -213,10 +224,13 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
     final CommandBatch batch;
     try {
       batch = job.run(collector);
-    } catch (final RuntimeException | Error e) {
+    } catch (final RuntimeException e) {
       staged.rollback();
       log.warn("Timer job execution failed; staged commands were rolled back", e);
       return;
+    } catch (final Error e) {
+      staged.rollback();
+      throw e;
     }
 
     staged.commit();
@@ -270,11 +284,12 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
     while ((entry = queue.peek()) != null && entry.deadline <= now) {
       queue.poll();
       if (!entry.live) {
+        cancelledCount--;
         continue;
       }
       entry.live = false;
       metrics.onDequeue();
-      current.submit(entry);
+      current.runVoid(entry);
     }
     ensureHeadWake();
   }
@@ -284,9 +299,18 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
    * drain；周期扫描只保留为时钟调整等情形的兜底校准。
    */
   private void ensureHeadWake() {
+    while (!queue.isEmpty() && !queue.peek().live) {
+      queue.poll();
+      cancelledCount--;
+    }
     final Entry head = queue.peek();
     final ActorControl current = carrier;
     if (head == null || current == null) {
+      if (headWake != null) {
+        headWake.cancel();
+        headWake = null;
+      }
+      wakeArmedFor = null;
       return;
     }
     if (head == wakeArmedFor) {
@@ -299,6 +323,13 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
     headWake =
         current.schedule(
             Duration.ofMillis(Math.max(head.deadline - clock.millis(), 0)), this::headWake);
+  }
+
+  private void compactIfNeeded() {
+    if (cancelledCount > COMPACT_THRESHOLD && cancelledCount * 2 > queue.size()) {
+      queue.removeIf(entry -> !entry.live);
+      cancelledCount = 0;
+    }
   }
 
   private void headWake() {
@@ -358,18 +389,22 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
   private final class Entry implements TimerHandle, Comparable<Entry>, Runnable {
 
     private final long deadline;
+    private final long sequence;
     private final Runnable shielded;
     private boolean live = true;
+    private boolean enqueued;
 
-    private Entry(final long deadline, final Runnable shielded) {
+    private Entry(final long deadline, final long sequence, final Runnable shielded) {
       this.deadline = deadline;
+      this.sequence = sequence;
       this.shielded = shielded;
     }
 
     private void admit() {
       if (!live) {
-        return; // 排程请求入队前已被取消的 entry 不再入队
+        return; // 排程请求入队前已被取消的 entry 不再入队，也不计入队列指标
       }
+      enqueued = true;
       metrics.onEnqueue();
       queue.add(this);
       ensureHeadWake();
@@ -379,16 +414,23 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
     public void cancel() {
       final ActorControl current = carrier;
       if (current != null) {
-        current.run(
+        current.runVoid(
             () -> {
-              if (live) {
-                live = false;
-                metrics.onDequeue();
-                if (queue.peek() == this) {
-                  // 被取消的是队首：立刻摘掉，否则排在它后面的条目只能等周期扫描
-                  queue.poll();
-                  ensureHeadWake();
-                }
+              if (!live) {
+                return;
+              }
+              live = false;
+              if (!enqueued) {
+                return;
+              }
+              metrics.onDequeue();
+              if (queue.peek() == this) {
+                // 被取消的是队首：立刻摘掉并连带清理后续死队首，否则排在它后面的条目只能等周期扫描
+                queue.poll();
+                ensureHeadWake();
+              } else {
+                cancelledCount++;
+                compactIfNeeded();
               }
             });
       }
@@ -408,7 +450,8 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
 
     @Override
     public int compareTo(final Entry other) {
-      return Long.compare(deadline, other.deadline);
+      final int cmp = Long.compare(deadline, other.deadline);
+      return cmp != 0 ? cmp : Long.compare(sequence, other.sequence);
     }
   }
 }

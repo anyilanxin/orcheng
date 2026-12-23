@@ -42,12 +42,10 @@ public final class TimerHub {
     this.metrics = metrics == null ? SchedulerMetrics.noop() : metrics;
   }
 
-  /** 定时器句柄：取消路由到 owner */
+  /** 定时器句柄：取消路由到 owner（与 TimerSlot.abort() 共用 cancelOnce 状态） */
   public final class TimerHandle implements ScheduledTimer {
 
     private final TimerSlot slot;
-    private final java.util.concurrent.atomic.AtomicBoolean cancelled =
-        new java.util.concurrent.atomic.AtomicBoolean();
 
     private TimerHandle(final TimerSlot slot) {
       this.slot = slot;
@@ -55,8 +53,7 @@ public final class TimerHub {
 
     @Override
     public void cancel() {
-      if (cancelled.compareAndSet(false, true)) {
-        slot.cancel();
+      if (slot.cancelOnce()) {
         cancelTimer(slot);
       }
     }
@@ -99,8 +96,9 @@ public final class TimerHub {
         nowMillis,
         slot -> {
           if (slot.isRecurring()) {
-            // 到期即重排下一轮（槽位与句柄保持同一身份）
-            slot.setDeadlineMillis(nowMillis + slot.getPeriodMillis(), sequence++);
+            // 到期即重排下一轮（以单调推进的 wheel.currentTime 为下界，防止 NTP 墙钟回拨引发 1ms 触发风暴）
+            final long baseMillis = Math.max(nowMillis, wheel.currentTime());
+            slot.setDeadlineMillis(baseMillis + slot.getPeriodMillis(), sequence++);
             wheel.offer(slot);
           }
           slot.fire();

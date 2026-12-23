@@ -19,8 +19,6 @@ package com.anyilanxin.orcheng.actor.runtime.retry;
 import com.anyilanxin.orcheng.actor.runtime.Actor;
 import com.anyilanxin.orcheng.actor.runtime.ActorControl;
 import com.anyilanxin.orcheng.actor.runtime.SchedulerLoggers;
-import com.anyilanxin.orcheng.actor.runtime.clock.ActorClock;
-import com.anyilanxin.orcheng.actor.runtime.future.ActorFuture;
 import com.anyilanxin.orcheng.actor.runtime.future.CompletableActorFuture;
 import java.time.Duration;
 import java.util.function.BooleanSupplier;
@@ -32,106 +30,31 @@ import org.slf4j.Logger;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public final class BackOffRetryStrategy implements RetryStrategy {
+public final class BackOffRetryStrategy extends AbstractRetryStrategy {
 
   private static final Logger LOG = SchedulerLoggers.ACTOR_LOGGER;
-
   private static final Duration INITIAL_BACKOFF = Duration.ofSeconds(1);
-
-  private final ActorControl actor;
-  private final Duration maxBackOff;
 
   public BackOffRetryStrategy(final Actor actor, final Duration maxBackOff) {
     this(actor.getControl(), maxBackOff);
   }
 
   public BackOffRetryStrategy(final ActorControl actor, final Duration maxBackOff) {
-    this.actor = actor;
-    this.maxBackOff = maxBackOff;
+    super(actor, INITIAL_BACKOFF, maxBackOff);
   }
 
   @Override
-  public ActorFuture<Boolean> runWithRetry(final OperationToRetry callable) {
-    return runWithRetry(callable, () -> false);
-  }
-
-  @Override
-  public ActorFuture<Boolean> runWithRetry(
-      final OperationToRetry callable, final BooleanSupplier terminateCondition) {
-    final CompletableActorFuture<Boolean> result = new CompletableActorFuture<>();
-    attempt(callable, terminateCondition, result, INITIAL_BACKOFF);
-    return result;
-  }
-
-  private void attempt(
+  protected void onAttemptException(
+      final Exception error,
       final OperationToRetry callable,
       final BooleanSupplier terminateCondition,
       final CompletableActorFuture<Boolean> result,
-      final Duration currentBackOff) {
-    runGuarded(
-        () -> {
-          boolean success;
-          try {
-            success = callable.run();
-          } catch (final Exception e) {
-            LOG.warn("重试操作失败，退避 {} 后重试", currentBackOff, e);
-            scheduleRetry(callable, terminateCondition, result, currentBackOff);
-            return;
-          }
-          if (success) {
-            result.complete(true);
-          } else if (terminateCondition.getAsBoolean()) {
-            result.complete(false);
-          } else {
-            scheduleRetry(callable, terminateCondition, result, currentBackOff);
-          }
-        },
-        result);
-  }
-
-  private void scheduleRetry(
-      final OperationToRetry callable,
-      final BooleanSupplier terminateCondition,
-      final CompletableActorFuture<Boolean> result,
-      final Duration currentBackOff) {
-    if (actor.isClosed()) {
-      completeIfPending(result, new IllegalStateException("Actor 已关闭，重试中止"));
+      final Duration backOff) {
+    LOG.warn("重试操作失败，退避 {} 后重试", backOff, error);
+    if (terminateCondition.getAsBoolean()) {
+      result.complete(false);
       return;
     }
-    final Duration next = nextBackOff(currentBackOff);
-    final long deadline = ActorClock.currentTimeMillis() + currentBackOff.toMillis();
-    actor
-        .getCell()
-        .scheduleTimer(
-            deadline,
-            () -> attempt(callable, terminateCondition, result, next),
-            false,
-            0,
-            () -> completeIfPending(result, new IllegalStateException("Actor 已关闭，重试中止")));
-  }
-
-  private Duration nextBackOff(final Duration current) {
-    final Duration doubled = current.multipliedBy(2);
-    return doubled.compareTo(maxBackOff) > 0 ? maxBackOff : doubled;
-  }
-
-  /** 提交被拒（actor 关闭/失败）或动作内逃逸 Error 使信封异常完成时转嫁给 result, 防止调用方在 result 上 join 永久阻塞。 */
-  private void runGuarded(final Runnable action, final CompletableActorFuture<Boolean> result) {
-    actor
-        .run(action)
-        .onComplete(
-            (v, e) -> {
-              if (e != null && !result.isDone()) {
-                result.completeExceptionally(e);
-              }
-            },
-            Runnable::run);
-  }
-
-  private static void completeIfPending(
-      final CompletableActorFuture<Boolean> result, final Throwable error) {
-    if (!result.isDone()) {
-      result.completeExceptionally(error);
-    }
+    scheduleRetry(callable, terminateCondition, result, backOff);
   }
 }

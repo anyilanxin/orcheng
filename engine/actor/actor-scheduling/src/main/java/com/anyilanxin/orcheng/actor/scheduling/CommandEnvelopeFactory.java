@@ -33,6 +33,8 @@ public interface CommandEnvelopeFactory<L> {
   /**
    * 构造 {@code lifeCycle} 命令记录的元数据。
    *
+   * <p>每次调用必须返回独立实例，禁止复用同一可变缓冲（{@link CommandRecord} 仅对 value 深拷贝，直接持有 metadata 引用）。
+   *
    * @param operationReference 后续操作的关联引用，无关联传 {@link CommandCollector#NO_OPERATION_REFERENCE}
    * @return 可写入批帧的记录元数据
    */

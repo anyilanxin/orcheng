@@ -73,7 +73,9 @@ public final class VirtualPool implements CellPool {
 
   public void stop() {
     stopped = true;
-    carriers.values().forEach(VirtualCarrier::signalStop);
+    final var snapshot = new java.util.ArrayList<>(carriers.values());
+    snapshot.forEach(VirtualCarrier::signalStop);
+    snapshot.forEach(VirtualCarrier::join);
   }
 
   /** 载体线程退出（终态退线程/池关停）时自移除; 移除后复查调度门, 丢失的唤醒重新路由到新载体 */
