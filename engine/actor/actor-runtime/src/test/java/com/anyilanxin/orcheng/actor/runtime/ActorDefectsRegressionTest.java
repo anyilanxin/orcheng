@@ -87,6 +87,7 @@ class ActorDefectsRegressionTest {
   void drainBudgetYieldInStartingDoesNotAdvancePhasePrematurely() throws Exception {
     startScheduler(null);
     final var startedAfterAllInit = new AtomicInteger();
+    final var startedLatch = new CountDownLatch(1);
     final int initTasks = 300;
     final var completedInit = new AtomicInteger();
     final var actor =
@@ -101,12 +102,12 @@ class ActorDefectsRegressionTest {
           @Override
           protected void onActorStarted() {
             startedAfterAllInit.set(completedInit.get());
+            startedLatch.countDown();
           }
         };
 
     scheduler.submitActor(actor).get(5, TimeUnit.SECONDS);
-    // 等待 onActorStarted 执行完成
-    actor.run(() -> {}).get(5, TimeUnit.SECONDS);
+    assertThat(startedLatch.await(5, TimeUnit.SECONDS)).isTrue();
     assertThat(startedAfterAllInit.get()).isEqualTo(initTasks);
   }
 
