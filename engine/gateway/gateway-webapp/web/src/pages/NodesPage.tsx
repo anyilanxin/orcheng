@@ -43,6 +43,26 @@ import { usePolling } from '../usePolling';
 
 type NodeTypeFilter = 'ALL' | 'BROKER' | 'GATEWAY';
 
+/** 后端 MonitoringSnapshotVo.DiskDirectory 镜像（cluster 模块跨进程 JSON 契约，仅取本页消费字段） */
+interface DiskDirectoryVo {
+  kind: string;
+  partition: number;
+  path: string;
+  bytes: number;
+}
+
+const fmtBytes = (v: number) => {
+  if (!Number.isFinite(v) || v <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let value = v;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value >= 10 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
+};
+
 function NodeTypeTags({ gateway }: { gateway: boolean }) {
   return <div className="node-role-tags"><span className="node-role-tag node-role-tag--broker"><CloudServerOutlined />Broker</span>{gateway && <span className="node-role-tag node-role-tag--gateway"><GatewayOutlined />Gateway</span>}</div>;
 }
@@ -73,6 +93,33 @@ export default function NodesPage() {
   const getNodeGateway = (memberId: string) => workers.find(({ gateway }) => gateway.memberId === memberId)?.gateway;
 
   useEffect(() => setKeyword(searchParams.get('keyword') ?? ''), [searchParams]);
+
+  /** 选中节点的磁盘目录占用：走监控快照通道（内嵌直读 / 独立网关单播 broker），离线节点不请求 */
+  const [diskDirs, setDiskDirs] = useState<DiskDirectoryVo[] | null>(null);
+  const [diskLoading, setDiskLoading] = useState(false);
+  const [diskFailed, setDiskFailed] = useState(false);
+  useEffect(() => {
+    const memberId = selectedNode?.memberId;
+    setDiskDirs(null);
+    setDiskFailed(false);
+    setDiskLoading(false);
+    if (!memberId || selectedNode?.state === 'OFFLINE') return;
+    let cancelled = false;
+    setDiskLoading(true);
+    api<{ directories?: DiskDirectoryVo[] | null }>(`/monitoring?node=${encodeURIComponent(memberId)}`)
+      .then((snapshot) => {
+        if (!cancelled) setDiskDirs(snapshot.directories ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) setDiskFailed(true);
+      })
+      .finally(() => {
+        if (!cancelled) setDiskLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedNode?.memberId, selectedNode?.state]);
 
   const nodes = useMemo(() => brokers.filter((broker) => {
     const matchesKeyword = `${broker.memberId} ${broker.address} ${broker.nodeSourceId}`.toLowerCase().includes(keyword.toLowerCase());
@@ -258,6 +305,26 @@ export default function NodesPage() {
                 { title: t('app.common.healthy'), dataIndex: 'health', width: 90, render: (value) => <HealthBadge health={value} /> },
               ]}
             />
+            <div className="drawer-section-title"><strong>{t('app.nodes.diskSection')}</strong><span>{selectedNode.state === 'OFFLINE' ? t('app.common.offline') : t('app.nodes.diskSectionDesc', { count: diskDirs?.length ?? 0 })}</span></div>
+            {selectedNode.state === 'OFFLINE' ? (
+              <p className="drawer-disk-hint">{t('app.nodes.diskOfflineHint')}</p>
+            ) : (
+              <Table
+                rowKey="path"
+                dataSource={diskDirs ?? []}
+                size="small"
+                pagination={false}
+                loading={diskLoading}
+                scroll={{ y: '32vh' }}
+                locale={{ emptyText: diskFailed ? t('app.nodes.diskFetchFailed') : t('app.common.none') }}
+                columns={[
+                  { title: t('app.nodes.diskColKind'), dataIndex: 'kind', width: 88, render: (kind: string) => <Tag className="id-tag">{kind}</Tag> },
+                  { title: t('app.nodes.diskColPartition'), dataIndex: 'partition', width: 72, render: (value: number) => (value >= 0 ? value : '—') },
+                  { title: t('app.nodes.diskColPath'), dataIndex: 'path', ellipsis: true, render: (value: string) => <code className="address-code">{value}</code> },
+                  { title: t('app.nodes.diskColBytes'), dataIndex: 'bytes', width: 96, align: 'right' as const, render: (value: number) => <span className="number-cell">{fmtBytes(value)}</span> },
+                ]}
+              />
+            )}
           </>
         )}
       </Drawer>

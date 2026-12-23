@@ -12,19 +12,20 @@
  * GNU Affero General Public License for more details.
  *
  * You should have received a copy of the GNU Affero General Public License
- * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-package com.anyilanxin.orcheng.broker.monitoring;
+package com.anyilanxin.orcheng.cluster.cluster.disk;
+
+import java.nio.file.Path;
 
 /**
- * 磁盘空间可用性监听器：磁盘不可用时停止向事件日志写入，恢复后继续。
+ * 监听目录的最后已知占用快照（webapp 聚合取数形态）。
  *
+ * @param directory 目录绝对路径
+ * @param kind 目录类别标签（business / admin / root 等）
+ * @param partitionId 分区 id（非分区组件为 -1）
+ * @param bytes 最后一次成功统计的占用字节数（目录尚未统计过为 0）
  * @author zxuanhong
- * @since 2026.9.0
+ * @since 2026.12.0
  */
-public interface DiskSpaceUsageListener {
-
-  void onDiskSpaceNotAvailable();
-
-  void onDiskSpaceAvailable();
-}
+public record DiskDirectoryInfo(Path directory, String kind, int partitionId, long bytes) {}

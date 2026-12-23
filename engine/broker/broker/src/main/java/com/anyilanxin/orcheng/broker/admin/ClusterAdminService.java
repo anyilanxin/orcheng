@@ -37,6 +37,7 @@ import com.anyilanxin.orcheng.cluster.cluster.AtomixCluster;
 import com.anyilanxin.orcheng.cluster.cluster.ClusterMembershipService;
 import com.anyilanxin.orcheng.cluster.cluster.MemberId;
 import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
+import com.anyilanxin.orcheng.cluster.cluster.disk.DiskDirectoryMonitor;
 import com.anyilanxin.orcheng.cluster.cluster.leaderfound.ClusterLeaderFoundService;
 import com.anyilanxin.orcheng.cluster.cluster.messaging.ClusterCommunicationService;
 import com.anyilanxin.orcheng.cluster.cluster.messaging.MessagingService;
@@ -104,6 +105,7 @@ public class ClusterAdminService extends Actor implements ClusterAdmin, AdminExe
   private final PartitionConfigChangeRecord configChangeRecord = new PartitionConfigChangeRecord();
   private final ClusterLeaderFoundService leaderFoundService;
   private final AdminCommandApiService commandApiService;
+  private final DiskDirectoryMonitor diskDirectoryMonitor;
   private final ClusterDispatchClient dispatchClient;
   private final TopologyManager brokerTopologyService;
   private final ClusterTopologyService clusterTopologyService;
@@ -123,7 +125,8 @@ public class ClusterAdminService extends Actor implements ClusterAdmin, AdminExe
       final ClusterMetaStore clusterMetaStore,
       final ClusterDispatchClient dispatchClient,
       final TopologyManager brokerTopologyService,
-      final ClusterTopologyService clusterTopologyService) {
+      final ClusterTopologyService clusterTopologyService,
+      final DiskDirectoryMonitor diskDirectoryMonitor) {
     this.timerClock = timerClock;
     this.brokerTopologyService = brokerTopologyService;
     this.clusterTopologyService = clusterTopologyService;
@@ -131,6 +134,7 @@ public class ClusterAdminService extends Actor implements ClusterAdmin, AdminExe
     this.clusterMetaStore = clusterMetaStore;
     this.brokerCfg = brokerCfg;
     this.commandApiService = commandApiService;
+    this.diskDirectoryMonitor = diskDirectoryMonitor;
     leaderFoundService = atomixCluster.getLeaderFoundService();
     membershipService = atomixCluster.getMembershipService();
     localMemberId = membershipService.getLocalMember().id();
@@ -268,6 +272,7 @@ public class ClusterAdminService extends Actor implements ClusterAdmin, AdminExe
         .onComplete(
             (_, throwable) -> {
               if (throwable == null) {
+                service.attachDiskMonitor(diskDirectoryMonitor);
                 final RaftPartition raftPartition = service.raftPartition();
                 addShardInfo(ADMIN_PARTITION_SHARD, raftPartition);
                 future.complete(null);
@@ -400,6 +405,7 @@ public class ClusterAdminService extends Actor implements ClusterAdmin, AdminExe
                 }
                 dispatchFailed(throwable);
               } else {
+                joining.attachDiskMonitor(diskDirectoryMonitor);
                 dispatchComplete(metadata);
               }
             });

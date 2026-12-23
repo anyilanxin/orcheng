@@ -26,6 +26,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -69,6 +70,7 @@ public class DefaultMonitoringSnapshotService implements MonitoringSnapshotServi
   private static final String M_QUEUE_DEPTH = "scheduler.queue.depth";
   private static final String M_CACHE_HIT = "orcheng.rocksdb.block.cache.hit";
   private static final String M_CACHE_MISS = "orcheng.rocksdb.block.cache.miss";
+  private static final String M_DISK_DIRECTORY = "orcheng.disk.directory.bytes";
 
   /** 消息载荷 JSON 编码（字段名即与消费方的跨进程契约） */
   private static final ObjectMapper JSON = new ObjectMapper();
@@ -133,7 +135,7 @@ public class DefaultMonitoringSnapshotService implements MonitoringSnapshotServi
     TIMER_MAX_MS
   }
 
-  /** 时序 catalog（C1–C13，sink 滞后与缓存命中率为派生序列见 appendDerived） */
+  /** 时序 catalog（C1–C14，sink 滞后与缓存命中率为派生序列见 appendDerived） */
   private static final List<Spec> SPECS =
       List.of(
           // C1 EL 三个水位
@@ -163,7 +165,9 @@ public class DefaultMonitoringSnapshotService implements MonitoringSnapshotServi
           new Spec("orcheng.rocksdb.bytes.written", Read.RATE),
           // C13 选举
           new Spec("atomix_election_triggered_count", Read.RATE),
-          new Spec("atomix_election_latency_in_ms", Read.GAUGE));
+          new Spec("atomix_election_latency_in_ms", Read.GAUGE),
+          // C14 磁盘目录占用（DiskDirectoryMonitor 按 kind/partition/path 每目录一条线）
+          new Spec(M_DISK_DIRECTORY, Read.GAUGE));
 
   /** 读时采样：距上次采样不足间隔直接返回现有窗口（summary 仍取实时值）；否则全量 catalog 采样后返回完整快照。 */
   @Override
@@ -307,7 +311,25 @@ public class DefaultMonitoringSnapshotService implements MonitoringSnapshotServi
               buffer.key(), buffer.tags(), List.copyOf(buffer.points())));
     }
     return new MonitoringSnapshotVo(
-        localNodeId(), lastSampledAtMillis, WINDOW_SIZE, readSummary(), series);
+        localNodeId(), lastSampledAtMillis, WINDOW_SIZE, readSummary(), series, readDirectories());
+  }
+
+  /** C14 目录占用快照：直读 DiskDirectoryMonitor 的 gauge 缓存值（不触发递归统计），按路径排序 */
+  private List<MonitoringSnapshotVo.DiskDirectory> readDirectories() {
+    final List<MonitoringSnapshotVo.DiskDirectory> result = new ArrayList<>();
+    for (final Meter meter : meterRegistry.find(M_DISK_DIRECTORY).meters()) {
+      if (meter instanceof Gauge gauge) {
+        final var id = meter.getId();
+        result.add(
+            new MonitoringSnapshotVo.DiskDirectory(
+                id.getTag("kind"),
+                Integer.parseInt(id.getTag("partition")),
+                id.getTag("path"),
+                (long) gauge.value()));
+      }
+    }
+    result.sort(Comparator.comparing(MonitoringSnapshotVo.DiskDirectory::path));
+    return result;
   }
 
   private String localNodeId() {

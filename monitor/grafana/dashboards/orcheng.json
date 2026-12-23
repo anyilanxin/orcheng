@@ -4405,6 +4405,46 @@
                 "x": 18,
                 "y": 24
             }
+        },
+        {
+            "datasource": {
+                "uid": "${DS_PROMETHEUS}",
+                "type": "prometheus"
+            },
+            "options": {
+                "legend": {
+                    "showLegend": true,
+                    "placement": "bottom",
+                    "displayMode": "list"
+                },
+                "tooltip": {
+                    "mode": "multi",
+                    "sort": "desc"
+                }
+            },
+            "description": "DiskDirectoryMonitor 监听目录占用（du 语义）：business/admin 等每目录一条线，目录消失触发节点退出(158)",
+            "id": 104,
+            "fieldConfig": {
+                "defaults": {"unit": "bytes"},
+                "overrides": []
+            },
+            "title": "磁盘目录占用（按 kind / partition）",
+            "type": "timeseries",
+            "targets": [{
+                "datasource": {
+                    "uid": "${DS_PROMETHEUS}",
+                    "type": "prometheus"
+                },
+                "legendFormat": "{{kind}}-{{partition}} {{job}}",
+                "expr": "orcheng_disk_directory_bytes{job=~\"$job\"}",
+                "refId": "A"
+            }],
+            "gridPos": {
+                "w": 24,
+                "h": 8,
+                "x": 0,
+                "y": 32
+            }
         }
     ],
     "timezone": "browser",

@@ -45,6 +45,11 @@ public final class AdminPartitionService extends PartitionService<AdminPartition
     super(context, startupProcess);
   }
 
+  @Override
+  public String directoryKind() {
+    return "admin";
+  }
+
   /**
    * 创建一个启动时采用引导（bootstrap）流程的分区。引导流程假定当前节点已是该分区复制组的成员； 若节点本地未存储分区配置，则从静态节点配置推导初始配置。
    *

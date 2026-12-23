@@ -30,6 +30,7 @@ import com.anyilanxin.orcheng.broker.gateway.EmbeddedGatewayService;
 import com.anyilanxin.orcheng.broker.jobstream.JobStreamDispatcher;
 import com.anyilanxin.orcheng.broker.topology.TopologyManager;
 import com.anyilanxin.orcheng.cluster.cluster.AtomixCluster;
+import com.anyilanxin.orcheng.cluster.cluster.disk.DiskDirectoryMonitor;
 import com.anyilanxin.orcheng.cluster.cluster.messaging.impl.AeronMessagingService;
 import com.anyilanxin.orcheng.cluster.config.ClusterMetaStore;
 import com.anyilanxin.orcheng.cluster.config.topology.cluster.ClusterTopologyService;
@@ -118,6 +119,9 @@ public interface BrokerStartupContext {
 
   /** 集群分区拓扑只读视图：汇聚各成员经 SWIM 广播的分区状态（构造注入，随上下文常驻） */
   ClusterTopologyService getClusterTopologyService();
+
+  /** 磁盘目录监控组件（broker 级公共组件，随上下文常驻）：分区数据目录占用统计与删除自停；配置禁用时为空 */
+  DiskDirectoryMonitor getDiskDirectoryMonitor();
 
   TimerClock getTimerClock();
 

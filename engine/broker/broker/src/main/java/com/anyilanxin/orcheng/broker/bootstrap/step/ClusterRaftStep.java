@@ -45,6 +45,11 @@ public final class ClusterRaftStep extends AbstractBrokerStartupStep {
     final ActorSchedulingService actorSchedulingService =
         brokerStartupContext.getActorSchedulingService();
     final AtomixCluster atomixCluster = brokerStartupContext.getAtomixCluster();
+    // 磁盘目录监控随分区宿主启动（幂等，后续 ClusterAdminStep 的管理分区注册进同一调度）
+    final var diskDirectoryMonitor = brokerStartupContext.getDiskDirectoryMonitor();
+    if (diskDirectoryMonitor != null) {
+      diskDirectoryMonitor.start();
+    }
     final ClusterBusinessService businessService =
         new ClusterBusinessService(
             brokerStartupContext.getTimerClock(),
@@ -60,7 +65,8 @@ public final class ClusterRaftStep extends AbstractBrokerStartupStep {
             brokerStartupContext.getBeanFactory(),
             brokerStartupContext.getSinksConfig(),
             brokerStartupContext.getJobStreamDispatcher(),
-            brokerStartupContext.getBusinessCommandApiService());
+            brokerStartupContext.getBusinessCommandApiService(),
+            brokerStartupContext.getDiskDirectoryMonitor());
     actorSchedulingService.submitActor(businessService);
     businessService
         .start()
@@ -80,6 +86,11 @@ public final class ClusterRaftStep extends AbstractBrokerStartupStep {
       final BrokerStartupContext brokerShutdownContext,
       final ConcurrencyControl concurrencyControl,
       final ActorFuture<BrokerStartupContext> shutdownFuture) {
+    // 与 startupInternal 对称关闭（幂等）：覆盖启动失败回滚路径，避免监控线程与 gauge 泄漏
+    final var diskDirectoryMonitor = brokerShutdownContext.getDiskDirectoryMonitor();
+    if (diskDirectoryMonitor != null) {
+      diskDirectoryMonitor.close();
+    }
     final ClusterBusinessService businessService =
         brokerShutdownContext.getClusterBusinessService();
     if (businessService != null) {
