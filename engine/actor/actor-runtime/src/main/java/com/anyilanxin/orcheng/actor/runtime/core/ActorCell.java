@@ -86,12 +86,16 @@ public final class ActorCell {
     return control;
   }
 
-  public void onScheduled(final CellPool pool, final SchedulerMetrics metrics) {
+  public synchronized boolean onScheduled(final CellPool pool, final SchedulerMetrics metrics) {
+    if (phase != Phases.CREATED) {
+      return false;
+    }
     this.pool = pool;
     this.metrics = metrics;
     phase = Phases.STARTING;
     startingFuture = new CompletableActorFuture<>();
     offerInternal(ActorEnvelope.Kind.LIFECYCLE, actor::internalOnActorStarting, startingFuture);
+    return true;
   }
 
   public ActorFuture<Void> getStartingFuture() {
@@ -319,9 +323,22 @@ public final class ActorCell {
       final Runnable action,
       final boolean recurring,
       final long periodMillis) {
+    return scheduleTimer(deadlineMillis, action, recurring, periodMillis, null);
+  }
+
+  /** 带终态中止回调的定时器（owner 线程调用; actor 终态清理时若定时器未取消则触发 onAbort） */
+  public ScheduledTimer scheduleTimer(
+      final long deadlineMillis,
+      final Runnable action,
+      final boolean recurring,
+      final long periodMillis,
+      final Runnable onAbort) {
     final CellRunner runner = currentRunner();
     final TimerSlot slot =
         runner.getTimers().schedule(this, deadlineMillis, action, recurring, periodMillis);
+    if (onAbort != null) {
+      slot.setOnAbort(onAbort);
+    }
     return runner.getTimers().handle(slot);
   }
 
@@ -356,13 +373,15 @@ public final class ActorCell {
    */
   public ActorFuture<Void> closeAsync() {
     if (closeFuture == null) {
-      boolean closeUnscheduled = false;
+      boolean completeImmediately = false;
       synchronized (this) {
         if (closeFuture == null) {
           closeFuture = new CompletableActorFuture<>();
           if (phase == Phases.CREATED) {
             phase = Phases.CLOSED;
-            closeUnscheduled = true;
+            completeImmediately = true;
+          } else if (phase.isTerminal()) {
+            completeImmediately = true;
           } else if (isOnOwnerThread()) {
             offerInternal(ActorEnvelope.Kind.CLOSE_REQUEST, this::requestClose, null);
           } else {
@@ -372,8 +391,8 @@ public final class ActorCell {
           }
         }
       }
-      if (closeUnscheduled) {
-        // 从未提交调度: 早期入队的 job 无处执行, 逐个 fail 释放 future（锁外执行, 完成回调不进临界区）
+      if (completeImmediately) {
+        // 未调度或已终态: 排空遗留外部任务并立即完成 closeFuture（锁外执行, 完成回调不进临界区）
         ActorEnvelope queued;
         while ((queued = submitted.poll()) != null) {
           failEnvelope(queued, new IllegalStateException("Actor 已关闭"));
@@ -439,10 +458,11 @@ public final class ActorCell {
    */
   private static final int DRAIN_BUDGET = 256;
 
-  /** 排空执行循环：fastLane 优先 → submitted FIFO → 订阅轮询；全空或预算耗尽后推进相位并收尾。 */
+  /** 排空执行循环：fastLane 优先 → submitted FIFO → 订阅轮询；全空后推进相位并收尾，预算耗尽让位时不推进相位。 */
   public void drain() {
     final int ticketsAtStart = wakeTickets.get();
     int executed = 0;
+    boolean yielded = false;
     while (true) {
       ActorEnvelope envelope = fastLane.poll();
       if (envelope == null) {
@@ -467,20 +487,24 @@ public final class ActorCell {
         // 主路径回池：fastLane 借出的信封执行完归还 selfPool（REPEAT/CLOSE_REQUEST 由方法内排除）
         releaseIfDisposable(envelope);
         if (++executed >= DRAIN_BUDGET && hasPendingWork()) {
-          // 预算让位：仍有工作时休眠复查会自行重排，让出载体线程一轮
+          // 预算让位：仍有工作时不推进相位，休眠复查会自行重排，让出载体线程一轮
+          yielded = true;
           break;
         }
         continue;
       }
       if (pollSubscriptions()) {
         if (++executed >= DRAIN_BUDGET && hasPendingWork()) {
+          yielded = true;
           break;
         }
         continue;
       }
       break;
     }
-    advancePhase();
+    if (!yielded) {
+      advancePhase();
+    }
     finishDrain(ticketsAtStart);
   }
 
@@ -530,11 +554,19 @@ public final class ActorCell {
       switch (envelope.getKind()) {
         case RUN, LIFECYCLE -> {
           envelope.getAction().run();
-          completeEnvelope(envelope, null);
+          if (phase.isTerminal()) {
+            failEnvelopeIfPending(envelope, new IllegalStateException("Actor 已失败"));
+          } else {
+            completeEnvelope(envelope, null);
+          }
         }
         case CALL -> {
           final Object result = envelope.getCallable().call();
-          completeEnvelope(envelope, result);
+          if (phase.isTerminal()) {
+            failEnvelopeIfPending(envelope, new IllegalStateException("Actor 已失败"));
+          } else {
+            completeEnvelope(envelope, result);
+          }
         }
         case CLOSE_REQUEST -> envelope.getAction().run();
         case SUBSCRIPTION -> {
@@ -546,12 +578,21 @@ public final class ActorCell {
           }
         }
         case REPEAT -> {
-          envelope.getAction().run();
+          try {
+            envelope.getAction().run();
+          } catch (final Throwable t) {
+            yieldRequested = false;
+            throw t;
+          }
           if (yieldRequested) {
             yieldRequested = false;
             repeatInternal(envelope);
           } else {
-            completeEnvelope(envelope, null);
+            if (phase.isTerminal()) {
+              failEnvelopeIfPending(envelope, new IllegalStateException("Actor 已失败"));
+            } else {
+              completeEnvelope(envelope, null);
+            }
             releaseSelf(envelope);
           }
         }
@@ -629,9 +670,21 @@ public final class ActorCell {
           LOG.error("终态清理时异常完成挂起的 future 订阅失败", e);
         }
       }
-      slot.cancel();
+      if (slot instanceof final TimerSlot timerSlot) {
+        timerSlot.abort();
+      } else {
+        slot.cancel();
+      }
     }
     subscriptions.clear();
+  }
+
+  @SuppressWarnings("unchecked")
+  private void failEnvelopeIfPending(final ActorEnvelope envelope, final Throwable error) {
+    final ActorFuture<Object> future = envelope.getFuture();
+    if (future != null && !future.isDone()) {
+      future.completeExceptionally(error);
+    }
   }
 
   @SuppressWarnings("unchecked")
@@ -662,7 +715,8 @@ public final class ActorCell {
       offerInternal(ActorEnvelope.Kind.LIFECYCLE, actor::internalOnActorStarted, null);
       if (closeRequestedBeforeStarted) {
         closeRequestedBeforeStarted = false;
-        requestClose();
+        // 排在 onActorStarted 之后再触发关闭请求，避免 requestClose 清空 fastLane 误丢 onActorStarted
+        offerInternal(ActorEnvelope.Kind.CLOSE_REQUEST, this::requestClose, null);
       }
     } else if (phase == Phases.CLOSE_REQUESTED) {
       phase = Phases.CLOSING;

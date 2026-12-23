@@ -36,21 +36,23 @@ public final class VirtualCarrier implements CellRunner, Runnable {
   private final ActorCell cell;
   private final CallbackQueue callbacks;
   private final TimerHub timers;
-  private final ActorClock clock = new DefaultActorClock();
+  private final ActorClock clock;
   private volatile Thread thread;
   private volatile boolean stopping;
   private final AtomicBoolean started = new AtomicBoolean();
 
-  public VirtualCarrier(final VirtualPool pool, final ActorCell cell) {
+  public VirtualCarrier(
+      final VirtualPool pool, final ActorCell cell, final ActorClock sharedClock) {
     this.pool = pool;
     this.cell = cell;
     this.callbacks = new CallbackQueue(this::hint);
     this.timers = new TimerHub(this, pool.getMetrics());
+    this.clock = sharedClock != null ? sharedClock : new DefaultActorClock();
   }
 
   public void start() {
     if (started.compareAndSet(false, true)) {
-      thread = Thread.ofVirtual().name("kp-vt-actor-" + cell.getName()).start(this);
+      thread = Thread.ofVirtual().name("orcheng-vt-actor-" + cell.getName()).start(this);
     }
   }
 
@@ -104,9 +106,12 @@ public final class VirtualCarrier implements CellRunner, Runnable {
       LockSupport.parkNanos(Long.MAX_VALUE);
       return;
     }
-    final long waitMillis = nextDeadline - clock.getTimeMillis();
+    final long now = clock.getTimeMillis();
+    final long waitMillis = nextDeadline - now;
     if (waitMillis > 0) {
       LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(waitMillis));
+    } else {
+      timers.pollExpired(now, ActorCell::wakeSignal);
     }
   }
 

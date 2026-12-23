@@ -103,10 +103,12 @@ public final class ActorControl implements ConcurrencyControl {
 
   /** runUntilDone: runnable 内调用 yieldThread() 请求重跑, 否则结束 */
   public void runUntilDone(final Runnable runnable) {
+    ensureWithinActor();
     cell.submitInternal(ActorEnvelope.Kind.REPEAT, runnable, null);
   }
 
   public void yieldThread() {
+    ensureWithinActor();
     cell.yieldThread();
   }
 
@@ -144,7 +146,9 @@ public final class ActorControl implements ConcurrencyControl {
       final Consumer<T> closer) {
     ensureWithinActor();
     cell.onFirstCompletion(
-        List.copyOf(futures), (v, e) -> callback.accept((T) v, e), v -> closer.accept((T) v));
+        List.copyOf(futures),
+        (v, e) -> callback.accept((T) v, e),
+        closer == null ? null : v -> closer.accept((T) v));
   }
 
   public <T> void runOnFirstCompletion(

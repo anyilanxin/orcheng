@@ -16,6 +16,9 @@
  */
 package com.anyilanxin.orcheng.actor.runtime.core;
 
+import com.anyilanxin.orcheng.actor.runtime.clock.ActorClock;
+import com.anyilanxin.orcheng.actor.runtime.future.ActorFuture;
+import com.anyilanxin.orcheng.actor.runtime.future.CompletableActorFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
@@ -29,11 +32,14 @@ public final class VirtualPool implements CellPool {
 
   private final ConcurrentMap<ActorCell, VirtualCarrier> carriers = new ConcurrentHashMap<>();
   private final BlockingRunner blocking;
+  private final ActorClock sharedClock;
   private final SchedulerMetrics metrics;
   private volatile boolean stopped;
 
-  public VirtualPool(final BlockingRunner blocking, final SchedulerMetrics metrics) {
+  public VirtualPool(
+      final BlockingRunner blocking, final ActorClock sharedClock, final SchedulerMetrics metrics) {
     this.blocking = blocking;
+    this.sharedClock = sharedClock;
     this.metrics = metrics;
     metrics.registerQueueDepthGauge("virtual", carriers::size);
   }
@@ -47,14 +53,20 @@ public final class VirtualPool implements CellPool {
     return metrics;
   }
 
-  public void submitTask(final ActorCell cell) {
-    metrics.incActorSubmitted();
-    cell.onScheduled(this, metrics);
+  public ActorFuture<Void> submitTask(final ActorCell cell) {
+    if (!cell.onScheduled(this, metrics)) {
+      final var existing = cell.getStartingFuture();
+      return existing != null
+          ? existing
+          : CompletableActorFuture.completedExceptionally(new IllegalStateException("Actor 已关闭"));
+    }
     cell.wakeSignal();
+    return cell.getStartingFuture();
   }
 
   public void route(final ActorCell cell) {
-    final VirtualCarrier carrier = carriers.computeIfAbsent(cell, c -> new VirtualCarrier(this, c));
+    final VirtualCarrier carrier =
+        carriers.computeIfAbsent(cell, c -> new VirtualCarrier(this, c, sharedClock));
     carrier.start();
     carrier.hint();
   }

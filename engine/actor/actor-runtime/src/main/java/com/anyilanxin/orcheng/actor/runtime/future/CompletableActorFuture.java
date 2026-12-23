@@ -437,8 +437,9 @@ public class CompletableActorFuture<V> implements ActorFuture<V> {
     if (completionLock == null) {
       synchronized (this) {
         if (completionLock == null) {
-          completionLock = new ReentrantLock();
-          isDoneCondition = completionLock.newCondition();
+          final ReentrantLock lock = new ReentrantLock();
+          isDoneCondition = lock.newCondition();
+          completionLock = lock;
         }
       }
     }

@@ -18,6 +18,7 @@ package com.anyilanxin.orcheng.actor.runtime.retry;
 
 import com.anyilanxin.orcheng.actor.runtime.ActorControl;
 import com.anyilanxin.orcheng.actor.runtime.SchedulerLoggers;
+import com.anyilanxin.orcheng.actor.runtime.clock.ActorClock;
 import com.anyilanxin.orcheng.actor.runtime.future.ActorFuture;
 import com.anyilanxin.orcheng.actor.runtime.future.CompletableActorFuture;
 import java.time.Duration;
@@ -101,7 +102,15 @@ public final class EndlessRetryStrategy implements RetryStrategy {
       return;
     }
     final Duration next = nextBackOff(backOff);
-    actor.schedule(next, () -> attempt(callable, terminateCondition, result, next));
+    final long deadline = ActorClock.currentTimeMillis() + backOff.toMillis();
+    actor
+        .getCell()
+        .scheduleTimer(
+            deadline,
+            () -> attempt(callable, terminateCondition, result, next),
+            false,
+            0,
+            () -> completeIfPending(result, new IllegalStateException("Actor 已关闭，重试中止")));
   }
 
   private static Duration nextBackOff(final Duration current) {

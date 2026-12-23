@@ -249,8 +249,8 @@ final class TimerWheel {
       slot.wheelBucket = -1;
       slot.prev = null;
       slot.next = null;
-      size--;
       if (expired) {
+        size--;
         if (!slot.isCancelled()) {
           visitor.accept(slot);
         }
@@ -264,7 +264,7 @@ final class TimerWheel {
   /* ---------- 内部：定位 ---------- */
 
   private static int bucketOf(final long millis) {
-    return (int) ((millis / TICK_MILLIS) % BUCKETS);
+    return Math.floorMod(millis / TICK_MILLIS, BUCKETS);
   }
 
   private int currentBucket() {

@@ -31,21 +31,25 @@ public class ControlledActorClock implements ActorClock {
   private final AtomicLong currentTimeMillis = new AtomicLong(System.currentTimeMillis());
   private final AtomicLong currentNanoTime = new AtomicLong(System.nanoTime());
   private volatile boolean pinCurrentTime = false;
+  private volatile boolean dirty = false;
 
   public ControlledActorClock pin(final Instant instant) {
     pinCurrentTime = true;
     currentTimeMillis.set(instant.toEpochMilli());
+    dirty = true;
     return this;
   }
 
   public ControlledActorClock addTime(final Duration duration) {
     currentTimeMillis.addAndGet(duration.toMillis());
     currentNanoTime.addAndGet(duration.toNanos());
+    dirty = true;
     return this;
   }
 
   public void reset() {
     pinCurrentTime = false;
+    dirty = false;
     currentTimeMillis.set(System.currentTimeMillis());
     currentNanoTime.set(System.nanoTime());
   }
@@ -55,6 +59,10 @@ public class ControlledActorClock implements ActorClock {
     if (!pinCurrentTime) {
       currentTimeMillis.set(System.currentTimeMillis());
       currentNanoTime.set(System.nanoTime());
+      return true;
+    }
+    if (dirty) {
+      dirty = false;
       return true;
     }
     return false;

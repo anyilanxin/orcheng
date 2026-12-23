@@ -18,6 +18,7 @@ package com.anyilanxin.orcheng.actor.runtime.retry;
 
 import com.anyilanxin.orcheng.actor.runtime.Actor;
 import com.anyilanxin.orcheng.actor.runtime.ActorControl;
+import com.anyilanxin.orcheng.actor.runtime.clock.ActorClock;
 import com.anyilanxin.orcheng.actor.runtime.future.ActorFuture;
 import com.anyilanxin.orcheng.actor.runtime.future.CompletableActorFuture;
 import java.time.Duration;
@@ -90,12 +91,20 @@ public final class AbortableRetryStrategy implements RetryStrategy {
       final BooleanSupplier terminateCondition,
       final CompletableActorFuture<Boolean> result,
       final Duration backOff) {
-    final Duration next = nextBackOff(backOff);
     if (actor.isClosed()) {
       completeIfPending(result, new IllegalStateException("Actor 已关闭，重试中止"));
       return;
     }
-    actor.schedule(next, () -> attempt(callable, terminateCondition, result, next));
+    final Duration next = nextBackOff(backOff);
+    final long deadline = ActorClock.currentTimeMillis() + backOff.toMillis();
+    actor
+        .getCell()
+        .scheduleTimer(
+            deadline,
+            () -> attempt(callable, terminateCondition, result, next),
+            false,
+            0,
+            () -> completeIfPending(result, new IllegalStateException("Actor 已关闭，重试中止")));
   }
 
   private static Duration nextBackOff(final Duration current) {
