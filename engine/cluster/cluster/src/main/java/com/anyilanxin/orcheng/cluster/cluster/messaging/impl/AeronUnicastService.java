@@ -141,7 +141,7 @@ public final class AeronUnicastService implements ManagedUnicastService {
   private void dispatchToListeners(final AeronFrameCodec.IncomingFrame frame) {
     final List<UnicastListenerEntry> entries = listenersFor(frame);
     if (entries == null) {
-      LOGGER.debug("没有监听器的单播消息: from={}", frame.sender);
+      // 单播尽力而为语义: 本节点不感兴趣的 subject 直接忽略（SWIM gossip 等周期消息常态命中）, 不刷日志
       return;
     }
     for (final UnicastListenerEntry entry : entries) {
