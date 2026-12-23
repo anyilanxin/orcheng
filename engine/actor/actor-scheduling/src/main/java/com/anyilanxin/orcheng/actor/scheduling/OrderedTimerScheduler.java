@@ -246,7 +246,8 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
                     "Failed to append scheduled command batch; staged commands were rolled back",
                     error);
               }
-            });
+            },
+            Runnable::run);
   }
 
   /** 判定 append 是否成功；仅暂时性拒绝进入重试。确定性非法批次直接抛出，使重试 future 异常完成并触发 staging 回滚。 */

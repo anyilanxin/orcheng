@@ -111,6 +111,9 @@ public final class LanePool<L> {
     if (!ref.compareAndSet(failed, createActor(lane))) {
       return;
     }
+    if (shuttingDown) {
+      return;
+    }
     final LaneActor<L> rebuilt = ref.get();
     pool.submitActor(rebuilt, lane.schedulingHints())
         .onComplete(
@@ -124,6 +127,7 @@ public final class LanePool<L> {
               if (currentListener != null) {
                 currentListener.onLaneRecovered(lane);
               }
-            });
+            },
+            Runnable::run);
   }
 }

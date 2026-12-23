@@ -39,6 +39,8 @@ public final class TimerSlot extends SubscriptionSlot {
   private volatile boolean recurring;
   private volatile long periodMillis;
   private volatile ActorCell cell;
+  private volatile TimerHub hub;
+  private Runnable onAbort;
 
   public TimerSlot(final Runnable action) {
     super(action);
@@ -89,6 +91,31 @@ public final class TimerSlot extends SubscriptionSlot {
 
   public void setCell(final ActorCell cell) {
     this.cell = cell;
+  }
+
+  public TimerHub getHub() {
+    return hub;
+  }
+
+  public void setHub(final TimerHub hub) {
+    this.hub = hub;
+  }
+
+  public void setOnAbort(final Runnable onAbort) {
+    this.onAbort = onAbort;
+  }
+
+  /** 仅在 actor 终态清理时调用：取消并触发终止回调（普通 cancel() 不触发） */
+  public void abort() {
+    if (!cancelled) {
+      cancelled = true;
+      if (hub != null) {
+        hub.cancelTimer(this);
+      }
+      if (onAbort != null) {
+        onAbort.run();
+      }
+    }
   }
 
   public void fire() {

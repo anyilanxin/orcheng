@@ -19,6 +19,7 @@ package com.anyilanxin.orcheng.actor.runtime.retry;
 import com.anyilanxin.orcheng.actor.runtime.Actor;
 import com.anyilanxin.orcheng.actor.runtime.ActorControl;
 import com.anyilanxin.orcheng.actor.runtime.SchedulerLoggers;
+import com.anyilanxin.orcheng.actor.runtime.clock.ActorClock;
 import com.anyilanxin.orcheng.actor.runtime.future.ActorFuture;
 import com.anyilanxin.orcheng.actor.runtime.future.CompletableActorFuture;
 import java.time.Duration;
@@ -93,12 +94,20 @@ public final class BackOffRetryStrategy implements RetryStrategy {
       final BooleanSupplier terminateCondition,
       final CompletableActorFuture<Boolean> result,
       final Duration currentBackOff) {
-    final Duration next = nextBackOff(currentBackOff);
     if (actor.isClosed()) {
       completeIfPending(result, new IllegalStateException("Actor 已关闭，重试中止"));
       return;
     }
-    actor.schedule(next, () -> attempt(callable, terminateCondition, result, next));
+    final Duration next = nextBackOff(currentBackOff);
+    final long deadline = ActorClock.currentTimeMillis() + currentBackOff.toMillis();
+    actor
+        .getCell()
+        .scheduleTimer(
+            deadline,
+            () -> attempt(callable, terminateCondition, result, next),
+            false,
+            0,
+            () -> completeIfPending(result, new IllegalStateException("Actor 已关闭，重试中止")));
   }
 
   private Duration nextBackOff(final Duration current) {

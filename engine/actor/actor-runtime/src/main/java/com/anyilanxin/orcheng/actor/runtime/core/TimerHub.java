@@ -46,6 +46,8 @@ public final class TimerHub {
   public final class TimerHandle implements ScheduledTimer {
 
     private final TimerSlot slot;
+    private final java.util.concurrent.atomic.AtomicBoolean cancelled =
+        new java.util.concurrent.atomic.AtomicBoolean();
 
     private TimerHandle(final TimerSlot slot) {
       this.slot = slot;
@@ -53,8 +55,10 @@ public final class TimerHub {
 
     @Override
     public void cancel() {
-      slot.cancel();
-      cancelTimer(slot);
+      if (cancelled.compareAndSet(false, true)) {
+        slot.cancel();
+        cancelTimer(slot);
+      }
     }
   }
 
@@ -75,6 +79,7 @@ public final class TimerHub {
     slot.setRecurring(recurring);
     slot.setPeriodMillis(periodMillis);
     slot.setCell(cell);
+    slot.setHub(this);
     slot.setDeadlineMillis(deadlineMillis, sequence++);
     wheel.offer(slot);
     cell.addSubscription(slot);

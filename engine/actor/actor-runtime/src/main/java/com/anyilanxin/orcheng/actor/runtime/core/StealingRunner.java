@@ -181,7 +181,6 @@ public final class StealingRunner implements CellRunner {
 
   @Override
   public void hint() {
-    idle.reset();
     LockSupport.unpark(thread);
   }
 

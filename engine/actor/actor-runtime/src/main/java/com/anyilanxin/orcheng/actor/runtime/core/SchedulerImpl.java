@@ -21,6 +21,7 @@ import com.anyilanxin.orcheng.actor.runtime.ActorControl;
 import com.anyilanxin.orcheng.actor.runtime.SchedulingHints;
 import com.anyilanxin.orcheng.actor.runtime.clock.ActorClock;
 import com.anyilanxin.orcheng.actor.runtime.future.ActorFuture;
+import com.anyilanxin.orcheng.actor.runtime.future.CompletableActorFuture;
 import java.time.Duration;
 import java.util.concurrent.ThreadFactory;
 
@@ -68,7 +69,7 @@ public final class SchedulerImpl {
             blockingRunner,
             sharedClock,
             metrics);
-    this.virtualPool = new VirtualPool(blockingRunner, metrics);
+    this.virtualPool = new VirtualPool(blockingRunner, sharedClock, metrics);
   }
 
   public void start() {
@@ -83,19 +84,32 @@ public final class SchedulerImpl {
     switch (hints) {
       case IO_BOUND -> {
         requireRunners(ioPool, "-io-runner");
-        cell.onScheduled(ioPool, metrics);
+        if (!cell.onScheduled(ioPool, metrics)) {
+          return closedOrExistingStartingFuture(cell);
+        }
         // 必须经调度门 CAS（WAITING→WAKING_UP）后再入队: 首次调度若绕过 CAS 直接入队,
         // gate 停留 WAITING, 后续提交者在 runner 取走-接管窗口内 CAS 成功会再次入队同一 cell
         cell.wakeSignal();
       }
-      case VIRTUAL_THREAD -> virtualPool.submitTask(cell);
+      case VIRTUAL_THREAD -> {
+        return virtualPool.submitTask(cell);
+      }
       default -> {
         requireRunners(cpuPool, "-cpu-runner");
-        cell.onScheduled(cpuPool, metrics);
+        if (!cell.onScheduled(cpuPool, metrics)) {
+          return closedOrExistingStartingFuture(cell);
+        }
         cell.wakeSignal();
       }
     }
     return cell.getStartingFuture();
+  }
+
+  private static ActorFuture<Void> closedOrExistingStartingFuture(final ActorCell cell) {
+    final ActorFuture<Void> existing = cell.getStartingFuture();
+    return existing != null
+        ? existing
+        : CompletableActorFuture.completedExceptionally(new IllegalStateException("Actor 已关闭"));
   }
 
   /**

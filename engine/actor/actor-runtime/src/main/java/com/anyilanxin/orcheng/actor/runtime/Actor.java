@@ -231,7 +231,7 @@ public abstract class Actor implements ConcurrencyControl, AsyncClosable, AutoCl
       closeAsync().join(MAX_CLOSE_TIMEOUT, TimeUnit.SECONDS);
     } catch (final Exception e) {
       final var cause = e.getCause() != null ? e.getCause() : e;
-      throw new RuntimeException("关闭 actor " + name + " 失败", cause);
+      throw new RuntimeException("关闭 actor " + getName() + " 失败", cause);
     }
   }
 

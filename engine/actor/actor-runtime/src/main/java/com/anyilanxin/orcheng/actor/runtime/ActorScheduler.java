@@ -88,7 +88,7 @@ public final class ActorScheduler implements ActorSchedulingService {
   /** 构建器（默认: cpu=max(1,cores-2), io=2） */
   public static final class ActorSchedulerBuilder {
 
-    private String schedulerName = "kp-scheduler";
+    private String schedulerName = "orcheng-scheduler";
     private int cpuThreads = Math.max(1, Runtime.getRuntime().availableProcessors() - 2);
     private int ioThreads = 2;
     private ThreadFactory threadFactory = SchedulerImpl.defaultThreadFactory();
