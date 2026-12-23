@@ -31,16 +31,19 @@ import com.anyilanxin.orcheng.broker.gateway.EmbeddedGatewayService;
 import com.anyilanxin.orcheng.broker.jobstream.JobStreamDispatcher;
 import com.anyilanxin.orcheng.broker.topology.TopologyManager;
 import com.anyilanxin.orcheng.cluster.cluster.AtomixCluster;
+import com.anyilanxin.orcheng.cluster.cluster.disk.DiskDirectoryMonitor;
 import com.anyilanxin.orcheng.cluster.cluster.messaging.impl.AeronMessagingService;
 import com.anyilanxin.orcheng.cluster.config.ClusterMetaStore;
 import com.anyilanxin.orcheng.cluster.config.topology.cluster.ClusterTopologyService;
 import com.anyilanxin.orcheng.cluster.dispatch.api.ClusterDispatchClient;
+import com.anyilanxin.orcheng.cluster.utils.concurrent.ProcessExitWatchdog;
 import com.anyilanxin.orcheng.configuration.broker.BrokerCfg;
 import com.anyilanxin.orcheng.configuration.cluster.ClusterCfg;
 import com.anyilanxin.orcheng.gateway.grpc.gatewaydiscover.GatewayTopologyManagerImpl;
 import com.anyilanxin.orcheng.gateway.job.GatewayJobHub;
 import com.anyilanxin.orcheng.sink.config.SinksConfig;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.util.concurrent.TimeUnit;
 import org.springframework.beans.factory.BeanFactory;
 
 /**
@@ -50,6 +53,10 @@ import org.springframework.beans.factory.BeanFactory;
  * @since 2026.9.0
  */
 public final class BrokerStartupContextImpl implements BrokerStartupContext {
+
+  /** 监听目录被外部删除时的进程退出码（顺延 Aeron 传输的 157） */
+  public static final int DISK_DIRECTORY_EXIT_CODE = 158;
+
   private final BrokerCfg brokerCfg;
   private final ClusterCfg clusterCfg;
   private final GatewayJobHub gatewayJobHub;
@@ -75,6 +82,7 @@ public final class BrokerStartupContextImpl implements BrokerStartupContext {
   private CommandApiServiceImpl businessCommandApiService;
   private TopologyManager clusterPartitionTopology;
   private TimerClock timerClock;
+  private final DiskDirectoryMonitor diskDirectoryMonitor;
 
   public BrokerStartupContextImpl(
       final BrokerClient brokerClient,
@@ -101,6 +109,24 @@ public final class BrokerStartupContextImpl implements BrokerStartupContext {
     this.atomixCluster = atomixCluster;
     this.concurrencyControl = concurrencyControl;
     this.clusterTopologyService = requireNonNull(clusterTopologyService);
+    // 磁盘目录监控组件：broker 级公共组件，占用统计周期与删除自停退出码见 DiskCfg.DirectoryMonitoringCfg；配置禁用时为 null
+    final var directoryMonitoring = brokerCfg.getData().getDisk().getDirectoryMonitoring();
+    this.diskDirectoryMonitor =
+        directoryMonitoring.isEnabled()
+            ? new DiskDirectoryMonitor(
+                meterRegistry,
+                directoryMonitoring.getInterval(),
+                () ->
+                    ProcessExitWatchdog.DEFAULT.exit(
+                        DISK_DIRECTORY_EXIT_CODE,
+                        "monitored disk directory was deleted externally",
+                        TimeUnit.SECONDS.toMillis(15)))
+            : null;
+  }
+
+  @Override
+  public DiskDirectoryMonitor getDiskDirectoryMonitor() {
+    return diskDirectoryMonitor;
   }
 
   @Override

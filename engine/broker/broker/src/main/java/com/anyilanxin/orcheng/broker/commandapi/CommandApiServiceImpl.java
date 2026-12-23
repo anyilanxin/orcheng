@@ -20,7 +20,7 @@ import com.anyilanxin.orcheng.actor.runtime.Actor;
 import com.anyilanxin.orcheng.actor.runtime.future.ActorFuture;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.CommandApiHandle;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.CommandApiService;
-import com.anyilanxin.orcheng.broker.monitoring.DiskSpaceUsageListener;
+import com.anyilanxin.orcheng.cluster.cluster.disk.DiskSpaceUsageListener;
 import com.anyilanxin.orcheng.cluster.cluster.messaging.MessagingService;
 import com.anyilanxin.orcheng.cluster.raft.partition.RaftPartitionShards;
 import com.anyilanxin.orcheng.configuration.broker.BrokerCfg;
@@ -37,8 +37,7 @@ import org.agrona.concurrent.IdGenerator;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public class CommandApiServiceImpl extends Actor
-    implements CommandApiService, DiskSpaceUsageListener {
+public class CommandApiServiceImpl extends Actor implements CommandApiService {
   private final CommandApiHandleImpl handle;
   private final BrokerCfg brokerCfg;
   private final MeterRegistry meterRegistry;
@@ -65,12 +64,12 @@ public class CommandApiServiceImpl extends Actor
   @Override
   public void onPausedResource(final int shardId) {}
 
-  @Override
+  /** 磁盘不可用时暂停命令写入（可用性事件源由空闲空间水位需求接入，届时按 {@link DiskSpaceUsageListener} 接线） */
   public void onDiskSpaceNotAvailable() {
     actor.run(handle::onDiskSpaceNotAvailable);
   }
 
-  @Override
+  /** 磁盘恢复后继续命令写入 */
   public void onDiskSpaceAvailable() {
     actor.run(handle::onDiskSpaceAvailable);
   }

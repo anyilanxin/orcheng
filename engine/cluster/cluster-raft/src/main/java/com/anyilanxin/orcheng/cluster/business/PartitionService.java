@@ -20,9 +20,12 @@ import com.anyilanxin.orcheng.actor.runtime.future.ActorFuture;
 import com.anyilanxin.orcheng.actor.runtime.startup.StartupProcess;
 import com.anyilanxin.orcheng.cluster.cluster.MemberId;
 import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
+import com.anyilanxin.orcheng.cluster.cluster.disk.DiskDirectoryMonitor;
+import com.anyilanxin.orcheng.cluster.cluster.disk.DiskSpaceUsageListener;
 import com.anyilanxin.orcheng.cluster.raft.cluster.RaftMember;
 import com.anyilanxin.orcheng.cluster.raft.partition.RaftPartition;
 import com.anyilanxin.orcheng.utils.FileUtil;
+import java.nio.file.Path;
 import java.util.Collection;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -36,15 +39,49 @@ import org.slf4j.Logger;
  * @since 2026.9.0
  */
 @SuppressWarnings("rawtypes")
-public class PartitionService<CONTENT extends PartitionStartupContext> {
+public class PartitionService<CONTENT extends PartitionStartupContext>
+    implements DiskSpaceUsageListener {
   private static final Logger LOGGER = ClusterRaftLoggers.CLUSTER_RAFT;
   private final AtomicBoolean started = new AtomicBoolean(false);
   private final CONTENT context;
   private final StartupProcess<CONTENT> startupProcess;
+  private volatile DiskDirectoryMonitor diskMonitor;
 
   protected PartitionService(final CONTENT context, final StartupProcess<CONTENT> startupProcess) {
     this.context = context;
     this.startupProcess = startupProcess;
+  }
+
+  /**
+   * 挂接磁盘目录监控：把本分区数据目录上报给公共监控组件（占用统计 + 删除自停）。分区启动成功后由管理方调用。
+   *
+   * @param monitor broker 级磁盘目录监控组件；监控组件被配置禁用时为 null，本分区不上报
+   */
+  public void attachDiskMonitor(final DiskDirectoryMonitor monitor) {
+    if (monitor == null) {
+      return;
+    }
+    this.diskMonitor = monitor;
+    monitor.register(this);
+  }
+
+  /** 解除磁盘目录监控：停止或合法删除分区目录前调用，避免残留 gauge 或误判外部删除 */
+  private void detachDiskMonitor() {
+    final var monitor = diskMonitor;
+    if (monitor != null) {
+      diskMonitor = null;
+      monitor.unregister(this);
+    }
+  }
+
+  @Override
+  public Path monitoredDirectory() {
+    return context.getPartitionDirectory();
+  }
+
+  @Override
+  public int monitoredPartitionId() {
+    return context.getPartitionMetadata().id().id();
   }
 
   public ActorFuture<PartitionService<CONTENT>> start() {
@@ -86,6 +123,7 @@ public class PartitionService<CONTENT extends PartitionStartupContext> {
                 if (error != null) {
                   result.completeExceptionally(error);
                 } else {
+                  detachDiskMonitor();
                   started.set(false);
                   result.complete(this);
                 }
@@ -154,6 +192,8 @@ public class PartitionService<CONTENT extends PartitionStartupContext> {
           }
           try {
             LOGGER.info("---正在删除分区-----{}", partitionDirectory);
+            // 合法离开删除自身目录前先解除监控, 否则公共监控组件会按外部删除触发节点退出
+            detachDiskMonitor();
             FileUtil.deleteTreeIfExists(partitionDirectory);
           } catch (final Exception e) {
             LOGGER.warn(

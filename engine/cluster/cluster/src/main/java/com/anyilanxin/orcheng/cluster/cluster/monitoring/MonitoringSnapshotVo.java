@@ -28,7 +28,12 @@ import java.util.Map;
  * @since 2026.9.0
  */
 public record MonitoringSnapshotVo(
-    String nodeId, long sampledAt, int windowSize, List<Stat> summary, List<Series> series) {
+    String nodeId,
+    long sampledAt,
+    int windowSize,
+    List<Stat> summary,
+    List<Series> series,
+    List<DiskDirectory> directories) {
 
   /** 单点：采样墙钟毫秒 + 值 */
   public record Point(long t, double v) {}
@@ -38,4 +43,7 @@ public record MonitoringSnapshotVo(
 
   /** 一条时间线（tags 为该 meter 的全量标签） */
   public record Series(String key, Map<String, String> tags, List<Point> points) {}
+
+  /** 监听目录占用快照（DiskDirectoryMonitor 缓存值，非时间线） */
+  public record DiskDirectory(String kind, int partition, String path, long bytes) {}
 }

@@ -57,7 +57,8 @@ public final class ClusterAdminStep extends AbstractBrokerStartupStep {
             brokerStartupContext.getClusterMetaStore(),
             brokerStartupContext.getClusterDispatchClient(),
             brokerStartupContext.getClusterPartitionTopology(),
-            brokerStartupContext.getClusterTopologyService());
+            brokerStartupContext.getClusterTopologyService(),
+            brokerStartupContext.getDiskDirectoryMonitor());
     brokerStartupContext.getActorSchedulingService().submitActor(clusterManagerService);
     clusterManagerService
         .start()

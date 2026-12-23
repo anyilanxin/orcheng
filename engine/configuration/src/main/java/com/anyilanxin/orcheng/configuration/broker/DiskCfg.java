@@ -37,10 +37,12 @@ public class DiskCfg implements ConfigurationEntry {
   private boolean enableMonitoring = DEFAULT_DISK_MONITORING_ENABLED;
   private Duration monitoringInterval = DEFAULT_DISK_USAGE_MONITORING_DELAY;
   private FreeSpaceCfg freeSpace = new FreeSpaceCfg();
+  private DirectoryMonitoringCfg directoryMonitoring = new DirectoryMonitoringCfg();
 
   @Override
   public void init(final BrokerCfg globalConfig, final String brokerBase) {
     freeSpace.init(globalConfig, brokerBase);
+    directoryMonitoring.init(globalConfig, brokerBase);
 
     if (!enableMonitoring) {
       LOG.info(
@@ -48,6 +50,11 @@ public class DiskCfg implements ConfigurationEntry {
           DISABLED_DISK_FREESPACE);
       freeSpace.setReplication(DISABLED_DISK_FREESPACE);
       freeSpace.setProcessing(DISABLED_DISK_FREESPACE);
+    }
+    if (!directoryMonitoring.isEnabled()) {
+      LOG.info(
+          "Disk directory monitoring is disabled: monitored directories will not be size-sampled"
+              + " nor existence-checked (directory deletion will not stop the broker)");
     }
   }
 
@@ -75,9 +82,63 @@ public class DiskCfg implements ConfigurationEntry {
     this.freeSpace = freeSpace;
   }
 
+  public DirectoryMonitoringCfg getDirectoryMonitoring() {
+    return directoryMonitoring;
+  }
+
+  public void setDirectoryMonitoring(final DirectoryMonitoringCfg directoryMonitoring) {
+    this.directoryMonitoring = directoryMonitoring;
+  }
+
   @Override
   public String toString() {
-    return "DiskCfg{" + "enableMonitoring=" + enableMonitoring + ", freeSpace=" + freeSpace + '}';
+    return "DiskCfg{"
+        + "enableMonitoring="
+        + enableMonitoring
+        + ", freeSpace="
+        + freeSpace
+        + ", directoryMonitoring="
+        + directoryMonitoring
+        + '}';
+  }
+
+  /** 数据目录监控配置：监听目录的占用统计周期与删除自停开关。 */
+  public static class DirectoryMonitoringCfg implements ConfigurationEntry {
+
+    private static final boolean DEFAULT_ENABLED = true;
+    private static final Duration DEFAULT_INTERVAL = Duration.ofSeconds(30);
+
+    private boolean enabled = DEFAULT_ENABLED;
+    private Duration interval = DEFAULT_INTERVAL;
+
+    @Override
+    public void init(final BrokerCfg globalConfig, final String brokerBase) {
+      if (interval == null || interval.compareTo(Duration.ofMillis(1)) < 0) {
+        throw new IllegalArgumentException(
+            "data.disk.directory-monitoring.interval must be at least 1ms: " + interval);
+      }
+    }
+
+    public boolean isEnabled() {
+      return enabled;
+    }
+
+    public void setEnabled(final boolean enabled) {
+      this.enabled = enabled;
+    }
+
+    public Duration getInterval() {
+      return interval;
+    }
+
+    public void setInterval(final Duration interval) {
+      this.interval = interval;
+    }
+
+    @Override
+    public String toString() {
+      return "DirectoryMonitoringCfg{" + "enabled=" + enabled + ", interval=" + interval + '}';
+    }
   }
 
   /** 空闲空间配置，定义处理与复制所需的最小空闲空间。 */

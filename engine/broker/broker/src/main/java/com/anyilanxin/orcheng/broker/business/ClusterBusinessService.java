@@ -42,6 +42,7 @@ import com.anyilanxin.orcheng.cluster.cluster.AtomixCluster;
 import com.anyilanxin.orcheng.cluster.cluster.ClusterMembershipService;
 import com.anyilanxin.orcheng.cluster.cluster.MemberId;
 import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
+import com.anyilanxin.orcheng.cluster.cluster.disk.DiskDirectoryMonitor;
 import com.anyilanxin.orcheng.cluster.cluster.leaderfound.ClusterLeaderFoundService;
 import com.anyilanxin.orcheng.cluster.cluster.messaging.ClusterCommunicationService;
 import com.anyilanxin.orcheng.cluster.cluster.messaging.MessagingService;
@@ -113,6 +114,7 @@ public class ClusterBusinessService extends Actor
   private final SinksConfig sinksConfig;
   private final JobStreamDispatcher jobStreamDispatcher;
   private final CommandApiServiceImpl commandApiService;
+  private final DiskDirectoryMonitor diskDirectoryMonitor;
   private final ClusterTopologyService topologyService;
 
   /** 已执行的 ack 重试次数 */
@@ -136,7 +138,8 @@ public class ClusterBusinessService extends Actor
       final BeanFactory beanFactory,
       final SinksConfig sinksConfig,
       final JobStreamDispatcher jobStreamDispatcher,
-      final CommandApiServiceImpl commandApiService) {
+      final CommandApiServiceImpl commandApiService,
+      final DiskDirectoryMonitor diskDirectoryMonitor) {
     this.topologyService = topologyService;
     this.sinksConfig = sinksConfig;
     this.beanFactory = beanFactory;
@@ -148,6 +151,7 @@ public class ClusterBusinessService extends Actor
     this.dispatchClient = dispatchClient;
     this.clusterPartitionTopology = clusterPartitionTopology;
     this.clusterMetaStore = clusterMetaStore;
+    this.diskDirectoryMonitor = diskDirectoryMonitor;
     membershipService = atomixCluster.getMembershipService();
     communicationService = atomixCluster.getCommunicationService();
     leaderFoundService = atomixCluster.getLeaderFoundService();
@@ -242,7 +246,14 @@ public class ClusterBusinessService extends Actor
       final BusinessPartitionService bootstrapping =
           BusinessPartitionService.bootstrapping(content, false);
       if (raftPartitionMap.putIfAbsent(partition.id().id(), bootstrapping) == null) {
-        futures.add(bootstrapping.start());
+        final var startFuture = bootstrapping.start();
+        startFuture.onComplete(
+            (_, error) -> {
+              if (error == null) {
+                bootstrapping.attachDiskMonitor(diskDirectoryMonitor);
+              }
+            });
+        futures.add(startFuture);
       }
     }
     actor.runOnCompletion(
@@ -428,6 +439,7 @@ public class ClusterBusinessService extends Actor
                         raftPartitionMap.remove(bootstrapping.id());
                         dispatchFailed(throwable);
                       } else {
+                        bootstrapping.attachDiskMonitor(diskDirectoryMonitor);
                         final RaftPartition raftPartition = bootstrapping.raftPartition();
                         addShardInfo(record.getShardId(), raftPartition);
                         dispatchComplete(targetMetadata);
@@ -460,6 +472,7 @@ public class ClusterBusinessService extends Actor
                         raftPartitionMap.remove(joining.id());
                         dispatchFailed(throwable);
                       } else {
+                        joining.attachDiskMonitor(diskDirectoryMonitor);
                         dispatchComplete(metadata);
                       }
                     });

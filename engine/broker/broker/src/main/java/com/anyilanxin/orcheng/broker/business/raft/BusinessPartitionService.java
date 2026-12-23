@@ -51,6 +51,11 @@ public final class BusinessPartitionService
   }
 
   @Override
+  public String directoryKind() {
+    return "business";
+  }
+
+  @Override
   public boolean equals(final Object obj) {
     return super.equals(obj);
   }

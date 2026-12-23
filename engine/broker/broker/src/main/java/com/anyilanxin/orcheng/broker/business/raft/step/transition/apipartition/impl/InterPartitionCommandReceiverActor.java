@@ -20,9 +20,9 @@ import static com.anyilanxin.orcheng.protocol.common.ClusterCommonConstant.INNER
 
 import com.anyilanxin.orcheng.actor.runtime.Actor;
 import com.anyilanxin.orcheng.broker.BrokerLoggers;
-import com.anyilanxin.orcheng.broker.monitoring.DiskSpaceUsageListener;
 import com.anyilanxin.orcheng.cluster.cluster.MemberId;
 import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
+import com.anyilanxin.orcheng.cluster.cluster.disk.DiskSpaceUsageListener;
 import com.anyilanxin.orcheng.cluster.cluster.messaging.ClusterCommunicationService;
 import com.anyilanxin.orcheng.cluster.utils.serializer.serializers.DefaultSerializers;
 import com.anyilanxin.orcheng.eventlog.EventLogWriter;
@@ -39,8 +39,7 @@ import org.slf4j.Logger;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public final class InterPartitionCommandReceiverActor extends Actor
-    implements DiskSpaceUsageListener {
+public final class InterPartitionCommandReceiverActor extends Actor {
   private static final Logger LOG = BrokerLoggers.CLUSTER_BUSINESS;
   private final String actorName;
   private final ClusterCommunicationService communicationService;
@@ -85,12 +84,12 @@ public final class InterPartitionCommandReceiverActor extends Actor
     communicationService.unsubscribe(INNER_PARTITION_TOPIC_PREFIX + partitionId);
   }
 
-  @Override
+  /** 磁盘不可用时停止跨分区命令写入（可用性事件源由空闲空间水位需求接入，届时按 {@link DiskSpaceUsageListener} 接线） */
   public void onDiskSpaceNotAvailable() {
     actor.run(() -> receiver.setDiskSpaceAvailable(false));
   }
 
-  @Override
+  /** 磁盘恢复后继续跨分区命令写入 */
   public void onDiskSpaceAvailable() {
     actor.run(() -> receiver.setDiskSpaceAvailable(true));
   }

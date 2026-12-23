@@ -87,6 +87,11 @@ public final class BrokerStartupProcess {
   }
 
   public ActorFuture<Void> stop() {
+    // 停机入口立即关闭磁盘目录监控（幂等），消除关闭各步骤期间误触发目录消失退出的窗口
+    final var diskDirectoryMonitor = context.getDiskDirectoryMonitor();
+    if (diskDirectoryMonitor != null) {
+      diskDirectoryMonitor.close();
+    }
     final ActorFuture<Void> result = concurrencyControl.createFuture();
     final var shutdownFuture = startupProcess.shutdown(concurrencyControl, context);
     concurrencyControl.runOnCompletion(
