@@ -20,13 +20,13 @@ import com.anyilanxin.orcheng.bpm.model.dmn.instance.BusinessKnowledgeModel;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.EncapsulatedLogic;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.Variable;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.DmnDecisionRequirementsGraphImpl;
-import com.anyilanxin.orcheng.bpm.parse.dmn.element.ElementType;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.businessknowledge.DmnBusinessKnowledgeFunctionImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.businessknowledge.DmnBusinessKnowledgeImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.businessknowledge.DmnBusinessKnowledgeLogicImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.common.DmnVariableImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.transformation.ModelElementTransformer;
 import com.anyilanxin.orcheng.bpm.parse.dmn.transformation.TransformContext;
+import com.anyilanxin.orcheng.bpm.parse.exception.DmnParseException;
 
 /**
  * 将 DMN BusinessKnowledgeModel（业务知识模型）转换为运行时 DmnBusinessKnowledge 元素：组装 Variable 信息项与
@@ -46,43 +46,53 @@ public final class BusinessKnowledgeModelTransformer
   /**
    * 转换业务知识模型并注册到决策需求图。
    *
-   * <p>从上下文取出已转换的 Variable 与 EncapsulatedLogic 组装业务知识逻辑；仅在存在封装逻辑时注册业务知识。
+   * <p>从上下文取出已转换的 Variable 与 EncapsulatedLogic 组装业务知识逻辑；存在封装逻辑时要求 Variable 与函数均有效。
    *
    * @param element 待转换的 BusinessKnowledgeModel 模型元素
    * @param context 转换上下文
    */
   @Override
   public void transform(final BusinessKnowledgeModel element, final TransformContext context) {
+    final EncapsulatedLogic encapsulatedLogic = element.getEncapsulatedLogic();
+    if (encapsulatedLogic == null) {
+      return;
+    }
+    final Variable variable = element.getVariable();
+    if (variable == null) {
+      throw new DmnParseException(
+          "BusinessKnowledgeModel '" + element.getId() + "' is missing required <variable>");
+    }
+    final DmnVariableImpl dmnVariable = context.getElement(variable);
+    if (dmnVariable == null) {
+      throw new DmnParseException(
+          "Variable '"
+              + variable.getId()
+              + "' of BusinessKnowledgeModel '"
+              + element.getId()
+              + "' was not transformed");
+    }
+    final DmnBusinessKnowledgeFunctionImpl knowledgeFunctionLogic =
+        context.getElement(encapsulatedLogic);
+    if (knowledgeFunctionLogic == null) {
+      throw new DmnParseException(
+          "EncapsulatedLogic '"
+              + encapsulatedLogic.getId()
+              + "' of BusinessKnowledgeModel '"
+              + element.getId()
+              + "' was not transformed");
+    }
+
+    final DmnBusinessKnowledgeLogicImpl knowledgeLogic = new DmnBusinessKnowledgeLogicImpl();
+    knowledgeLogic.setVariable(dmnVariable);
+    knowledgeLogic.setKnowledgeFunction(knowledgeFunctionLogic);
+
     final DmnBusinessKnowledgeImpl businessKnowledge = new DmnBusinessKnowledgeImpl();
     businessKnowledge.setName(element.getName());
     businessKnowledge.setKey(element.getId());
-    boolean have = false;
-
-    final DmnBusinessKnowledgeLogicImpl knowledgeLogic = new DmnBusinessKnowledgeLogicImpl();
-    final Variable variable = element.getVariable();
-    if (variable != null) {
-      final DmnVariableImpl dmnVariable =
-          context.getElement(ElementType.VARIABLE, variable.getId());
-      if (dmnVariable != null) {
-        knowledgeLogic.setVariable(dmnVariable);
-      }
-    }
-
-    final EncapsulatedLogic encapsulatedLogic = element.getEncapsulatedLogic();
-    if (encapsulatedLogic != null) {
-      final DmnBusinessKnowledgeFunctionImpl knowledgeFunctionLogic =
-          context.getElement(ElementType.ENCAPSULATED_LOGIC, encapsulatedLogic.getId());
-      if (knowledgeFunctionLogic != null) {
-        knowledgeLogic.setKnowledgeFunction(knowledgeFunctionLogic);
-      }
-      businessKnowledge.setBusinessKnowledgeLogic(knowledgeLogic);
-      have = true;
-    }
+    businessKnowledge.setBusinessKnowledgeLogic(knowledgeLogic);
 
     final DmnDecisionRequirementsGraphImpl requirementsGraph = context.getRequirementsGraph();
-    if (have) {
-      requirementsGraph.addBusinessKnowledge(businessKnowledge);
-      context.addBusinessKnowledge(businessKnowledge);
-    }
+    requirementsGraph.addBusinessKnowledge(businessKnowledge);
+    context.addBusinessKnowledge(businessKnowledge);
   }
 }

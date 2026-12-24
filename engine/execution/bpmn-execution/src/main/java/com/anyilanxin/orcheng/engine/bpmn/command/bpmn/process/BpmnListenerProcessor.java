@@ -26,8 +26,8 @@ import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.process.listener.BpmnProc
 import com.anyilanxin.orcheng.protocol.business.ValueType;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.processinstance.ProcessInstanceRecord;
-import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceListenerType;
 import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.ProcessInstanceLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.ProcessInstanceListenerType;
 import com.anyilanxin.orcheng.store.business.ImmutableBusinessRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.ImmutableBpmnResourceRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.record.ProcessDefinitionRuntime;
@@ -57,7 +57,7 @@ public class BpmnListenerProcessor implements LogEventProcessor<ProcessInstanceR
     variableBehavior = behavior.variableBehavior();
     listenerProcessors =
         new BpmnProcessElementListenerProcessor
-            [ActivityInstanceListenerType.class.getEnumConstants().length];
+            [ProcessInstanceListenerType.class.getEnumConstants().length];
     init();
     final ImmutableBusinessRepository repository = writer.getRepository();
     bpmnResource = repository.bpmnResourceRepository();

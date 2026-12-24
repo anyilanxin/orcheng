@@ -16,7 +16,6 @@
  */
 package com.anyilanxin.orcheng.engine.bpmn.command.bpmn.process;
 
-import com.anyilanxin.orcheng.bpm.model.bpmn.instance.orcheng.OrchengExecutionListenerEventType;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnExecutionListener;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnProcess;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
@@ -79,8 +78,7 @@ public abstract class BpmnProcessElementListenerProcessor {
 
   public void onComplete(
       final BpmnProcess element, final BusinessLogRecord<ProcessInstanceRecord> logRecord) {
-    final List<BpmnExecutionListener> endExecutionListeners =
-        element.getExecutionListeners(OrchengExecutionListenerEventType.end);
+    final List<BpmnExecutionListener> endExecutionListeners = getExecutionListeners(element);
     final ProcessInstanceRecord value = logRecord.getValue();
     writer.addEvent(
         value.getProcessInstanceId(),

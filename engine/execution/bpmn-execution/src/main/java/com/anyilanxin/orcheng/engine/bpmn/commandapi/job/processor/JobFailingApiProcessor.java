@@ -52,6 +52,13 @@ public class JobFailingApiProcessor extends JobApiAbstractProcessor<JobFailReque
   public void innerProcessRecord(
       final BusinessLogRecord<JobFailRequestRecord> record, final JobRecord jobRecord) {
     final JobFailRequestRecord value = record.getValue();
+    if (value.getRetries() > 0 && value.getRetryBackOff() > 0) {
+      writer.adErrorResponse(
+          record.getRequestId(),
+          -1,
+          "暂不支持 job 重试退避时间 retryBackOff > 0: " + value.getRetryBackOff());
+      return;
+    }
     jobRecord.setRetries(value.getRetries());
     jobRecord.setRetryBackOff(value.getRetryBackOff());
     jobRecord.setDeniedReason(value.getDeniedReasonBuffer());

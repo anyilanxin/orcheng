@@ -17,13 +17,16 @@
 package com.anyilanxin.orcheng.engine.bpmn.command.variable.processor;
 
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
+import com.anyilanxin.orcheng.engine.bpmn.Loggers;
 import com.anyilanxin.orcheng.engine.bpmn.command.variable.VariableAbstractProcessor;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinstance.ActivityInstanceRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.processinstance.ProcessInstanceRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.variable.VariableRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.variable.VariableLifeCycle;
 import java.util.Map;
 import java.util.Optional;
+import org.slf4j.Logger;
 
 /**
  * 变量更新命令处理器。
@@ -32,6 +35,7 @@ import java.util.Optional;
  * @since 2026.9.0
  */
 public class VariableUpdateProcessor extends VariableAbstractProcessor {
+  private static final Logger LOG = Loggers.BPMN_LOGGER;
 
   public VariableUpdateProcessor(final LogEventWriter writer) {
     super(writer);
@@ -45,6 +49,7 @@ public class VariableUpdateProcessor extends VariableAbstractProcessor {
       final VariableRecord variableRecord = variableRecordOptional.get();
       final Map<String, Object> variables = variableRecord.getVariables();
       variables.putAll(value.getVariables());
+      variableRecord.setVariables(variables);
       writer.addEvent(
           variableRecord.getScopId(),
           VariableLifeCycle.UPDATED,
@@ -53,11 +58,25 @@ public class VariableUpdateProcessor extends VariableAbstractProcessor {
     } else {
       final ActivityInstanceRecord activityInstanceRecord =
           activityInstance.getRecord(record.getKey());
-      value.setProcessInstanceId(activityInstanceRecord.getProcessInstanceId());
-      value.setParentScopId(activityInstanceRecord.getParentActivityInstanceId());
-      value.setProcessDefinitionId(activityInstanceRecord.getProcessDefinitionId());
-      value.setTenantId(activityInstanceRecord.getTenantIdBuffer());
-      writer.addEvent(value.getScopId(), VariableLifeCycle.CREATED, record.getRequestId(), value);
+      if (activityInstanceRecord != null) {
+        value.setProcessInstanceId(activityInstanceRecord.getProcessInstanceId());
+        value.setParentScopId(activityInstanceRecord.getParentActivityInstanceId());
+        value.setProcessDefinitionId(activityInstanceRecord.getProcessDefinitionId());
+        value.setTenantId(activityInstanceRecord.getTenantIdBuffer());
+        writer.addEvent(value.getScopId(), VariableLifeCycle.CREATED, record.getRequestId(), value);
+        return;
+      }
+      final ProcessInstanceRecord processInstanceRecord =
+          processInstance.getRecord(record.getKey());
+      if (processInstanceRecord != null) {
+        value.setProcessInstanceId(processInstanceRecord.getProcessInstanceId());
+        value.setParentScopId(processInstanceRecord.getProcessInstanceId());
+        value.setProcessDefinitionId(processInstanceRecord.getProcessDefinitionId());
+        value.setTenantId(processInstanceRecord.getTenantIdBuffer());
+        writer.addEvent(value.getScopId(), VariableLifeCycle.CREATED, record.getRequestId(), value);
+        return;
+      }
+      LOG.warn("Variable update skipped, scope not found [scopeId: {}]", record.getKey());
     }
   }
 

@@ -16,15 +16,19 @@
  */
 package com.anyilanxin.orcheng.bpm.parse.dmn.transformer;
 
+import static com.anyilanxin.orcheng.bpm.parse.dmn.transformation.TransformHelper.parseOutputValues;
 import static com.anyilanxin.orcheng.bpm.parse.dmn.type.TypeHelper.createTypeDefinition;
 
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.Output;
+import com.anyilanxin.orcheng.bpm.model.dmn.instance.OutputValues;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.decisiontable.DmnDecisionTableOutputImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.transformation.ModelElementTransformer;
 import com.anyilanxin.orcheng.bpm.parse.dmn.transformation.TransformContext;
+import java.util.List;
 
 /**
- * 将 DMN Output（决策表输出列）转换为运行时 DmnDecisionTableOutput 元素：设置输出名称并按 typeRef 解析类型定义。
+ * 将 DMN Output（决策表输出列）转换为运行时 DmnDecisionTableOutput 元素：设置输出名称并按 typeRef 解析类型定义，同时解析 {@code
+ * <outputValues>} 优先级列表。
  *
  * @author zxuanhong
  * @since 2026.9.0
@@ -49,6 +53,13 @@ public final class OutputTransformer implements ModelElementTransformer<Output> 
     decisionTableOutput.setName(element.getLabel());
     decisionTableOutput.setOutputName(element.getName());
     decisionTableOutput.setTypeDefinition(createTypeDefinition(element.getTypeRef()));
-    context.addElement(decisionTableOutput);
+    final OutputValues outputValues = element.getOutputValues();
+    if (outputValues != null && outputValues.getText() != null) {
+      final List<String> parsedValues = parseOutputValues(outputValues.getText().getTextContent());
+      if (!parsedValues.isEmpty()) {
+        decisionTableOutput.setOutputValues(parsedValues);
+      }
+    }
+    context.addElement(element, decisionTableOutput);
   }
 }

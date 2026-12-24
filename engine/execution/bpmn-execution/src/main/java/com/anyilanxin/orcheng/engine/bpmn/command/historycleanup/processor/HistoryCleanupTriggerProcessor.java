@@ -40,6 +40,10 @@ public final class HistoryCleanupTriggerProcessor extends HistoryCleanupAbstract
   @Override
   public void processRecord(final BusinessLogRecord<HistoryCleanupRecord> record) {
     LOG.debug("Triggering history cleanup {}", record.getKey());
+    if (writer.getRepository().historyCleanupRepository().query(record.getKey()).isEmpty()) {
+      LOG.debug("History cleanup {} no longer exists, skipping trigger", record.getKey());
+      return;
+    }
     final HistoryCleanupRecord value = record.getValue();
     writer.addEvent(
         record.getKey(), HistoryCleanupLifeCycle.TRIGGERED, record.getRequestId(), value);

@@ -20,11 +20,14 @@ package com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl;
 import com.anyilanxin.orcheng.engine.bpmn.InterPartitionCommandSender;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.command.LogEventDistributeSerialProcessor;
+import com.anyilanxin.orcheng.protocol.business.ValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.ValueType;
 import com.anyilanxin.orcheng.protocol.business.impl.RecordMetadata;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.DefaultRecordValueMapper;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.distribute.serial.DistributeSerialRecord;
 import com.anyilanxin.orcheng.protocol.business.record.RecordType;
+import com.anyilanxin.orcheng.protocol.business.record.RecordValueMapper;
 import com.anyilanxin.orcheng.protocol.business.record.command.distribute.serial.DistributeSerialLifeCycle;
 import com.anyilanxin.orcheng.protocol.common.Protocol;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
@@ -39,6 +42,10 @@ public class DistributeSerialBehavior {
   private final LogEventWriter writer;
   private final InterPartitionCommandSender commandSender;
   private final ImmutableDistributeSerialRepository distributeSerial;
+
+  @SuppressWarnings("unchecked")
+  private final RecordValueMapper<UnifiedRecordValue> valueMapper =
+      DefaultRecordValueMapper.getInstance();
 
   public DistributeSerialBehavior(final LogEventWriter writer) {
     this.writer = writer;
@@ -84,7 +91,8 @@ public class DistributeSerialBehavior {
       final LogEventDistributeSerialProcessor processor,
       final BusinessLogRecord<T> record,
       final UnifiedRecordValue recordValue) {
-    final int shardId = Protocol.decodeShardId(record.getOperationReferenceKey());
+    final long operationReference = record.getOperationReferenceKey();
+    final int shardId = Protocol.decodeShardId(operationReference);
     final DistributeSerialRecord distributeRecord = new DistributeSerialRecord();
     distributeRecord.setDistributeRecordValueType(
         processor.processRecordDistributeLifeCycle().getValueType());
@@ -94,22 +102,27 @@ public class DistributeSerialBehavior {
     distributeRecord.setDistributeRecordCompleteConfirmLifeCycle(
         processor.processRecordDistributeCompleteConfirmLifeCycle());
     distributeRecord.setDistributeRecordId(record.getKey());
-    distributeRecord.setDistributeId(record.getOperationReferenceKey());
+    distributeRecord.setDistributeId(operationReference);
     // 摘除编号与索引列族的计账体系一致：目标列表存分区 id，ACK 必须回填分区 id（ getShardId 是
     // resource 编号，两个体系错位会让 ackDistribute 永远摘不掉目标）
     distributeRecord.setCurrentDistributeShardId(writer.getPartitionId());
     distributeRecord.setDistributeAckRecord(recordValue);
     distributeRecord.setDistributeAckSuccess(true);
-    commandSender.sendCommand(
-        shardId,
-        DistributeSerialLifeCycle.DISTRIBUTE_ACK,
-        record.getOperationReferenceKey(),
-        distributeRecord);
+    writer.addSideEffect(
+        () -> {
+          commandSender.sendCommand(
+              shardId,
+              DistributeSerialLifeCycle.DISTRIBUTE_ACK,
+              operationReference,
+              distributeRecord);
+          return true;
+        });
   }
 
   public <T extends UnifiedRecordValue> void distributeSerialFailAck(
       final LogEventDistributeSerialProcessor processor, final BusinessLogRecord<T> record) {
-    final int shardId = Protocol.decodeShardId(record.getOperationReferenceKey());
+    final long operationReference = record.getOperationReferenceKey();
+    final int shardId = Protocol.decodeShardId(operationReference);
     final DistributeSerialRecord distributeRecord = new DistributeSerialRecord();
     distributeRecord.setDistributeRecordValueType(
         processor.processRecordDistributeLifeCycle().getValueType());
@@ -119,25 +132,35 @@ public class DistributeSerialBehavior {
     distributeRecord.setDistributeRecordCompleteConfirmLifeCycle(
         processor.processRecordDistributeCompleteConfirmLifeCycle());
     distributeRecord.setDistributeRecordId(record.getKey());
-    distributeRecord.setDistributeId(record.getOperationReferenceKey());
+    distributeRecord.setDistributeId(operationReference);
     // 同 distributeSerialOkAck：摘除编号与计账体系（分区 id）保持一致
     distributeRecord.setCurrentDistributeShardId(writer.getPartitionId());
     distributeRecord.setDistributeAckSuccess(false);
-    commandSender.sendCommand(
-        shardId,
-        DistributeSerialLifeCycle.DISTRIBUTE_ACK,
-        record.getOperationReferenceKey(),
-        distributeRecord);
+    writer.addSideEffect(
+        () -> {
+          commandSender.sendCommand(
+              shardId,
+              DistributeSerialLifeCycle.DISTRIBUTE_ACK,
+              operationReference,
+              distributeRecord);
+          return true;
+        });
   }
 
   public void distributeSerial(final DistributeSerialRecord record, final int partitionId) {
     final int partitionShardId = commandSender.getPartitionShardId(partitionId);
-    commandSender.sendCommand(
-        partitionShardId,
-        record.getDistributeRecordLifeCycle(),
-        record.getDistributeRecordId(),
-        record.getDistributeId(),
-        record.getDistributeRecord());
+    final ValueLifeCycle lifeCycle = record.getDistributeRecordLifeCycle();
+    final long distributeRecordId = record.getDistributeRecordId();
+    final long distributeId = record.getDistributeId();
+    final UnifiedRecordValue payload = record.getDistributeRecord();
+    final UnifiedRecordValue snapshot =
+        payload == null ? null : valueMapper.copyValue(lifeCycle, payload);
+    writer.addSideEffect(
+        () -> {
+          commandSender.sendCommand(
+              partitionShardId, lifeCycle, distributeRecordId, distributeId, snapshot);
+          return true;
+        });
   }
 
   public <T extends UnifiedRecordValue> void distributeSerialConfirmResult(

@@ -22,6 +22,7 @@ import com.anyilanxin.orcheng.bpm.model.bpmn.util.time.RepeatingInterval;
 import com.anyilanxin.orcheng.bpm.model.bpmn.util.time.Timer;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnCatchEventElement;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
+import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.ActivityContent;
 import com.anyilanxin.orcheng.engine.bpmn.command.timer.TimerAbstractProcessor;
 import com.anyilanxin.orcheng.engine.script.ScriptContext;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
@@ -85,7 +86,8 @@ public final class TimerTriggerProcessor extends TimerAbstractProcessor {
               .setStartUserId("SYSTEM")
               .setStartActivityDefinitionKey(catchEvent.getId())
               .setProcessDefinitionId(value.getProcessDefinitionId())
-              .setProcessDefinitionKey(value.getProcessDefinitionKey());
+              .setProcessDefinitionKey(value.getProcessDefinitionKey())
+              .setTenantId(value.getTenantIdBuffer());
       // 创建流程实例命令
       writer.addCommand(
           instanceRecord.getProcessInstanceId(),
@@ -96,6 +98,13 @@ public final class TimerTriggerProcessor extends TimerAbstractProcessor {
       // 对于中间事件，定时任务不应该循环执行，应该是一次性的
       final ActivityInstanceRecord instanceRecord =
           activityInstance.getRecord(value.getActivityInstanceId());
+      if (instanceRecord == null) {
+        LOG.debug(
+            "Timer {} triggered but activity instance {} no longer exists",
+            value.getTimerId(),
+            value.getActivityInstanceId());
+        return;
+      }
       writer.addCommand(
           instanceRecord.getActivityInstanceId(),
           ActivityInstanceLifeCycle.COMPLETING,
@@ -105,6 +114,13 @@ public final class TimerTriggerProcessor extends TimerAbstractProcessor {
     } else if (timerElementType == TimerElementType.BOUNDARY_EVENT) {
       final ActivityInstanceRecord instanceRecord =
           activityInstance.getRecord(value.getActivityInstanceId());
+      if (instanceRecord == null) {
+        LOG.debug(
+            "Boundary timer {} triggered but activity instance {} no longer exists",
+            value.getTimerId(),
+            value.getActivityInstanceId());
+        return;
+      }
       // 如果是中断，则需要先结束引用流程实例。否则直接发起时间触发(由边界事件创建批处理中断)
       final ActivityInstanceRecord newActivityInstanceRecord = instanceRecord.copyBase();
       newActivityInstanceRecord.setStartActivityDefinitionKey(
@@ -131,19 +147,40 @@ public final class TimerTriggerProcessor extends TimerAbstractProcessor {
       }
     }
     if (shouldReschedule(value)) {
-      rescheduleTimer(value, catchEvent, timerElementType);
+      rescheduleTimer(value, catchEvent, timerElementType, record.getRequestId());
     }
   }
 
   private void rescheduleTimer(
       final TimerEventRecord record,
       final BpmnCatchEventElement catchEvent,
-      final TimerElementType timerElementType) {
+      final TimerElementType timerElementType,
+      final long requestId) {
     final ScriptContext scriptContext = createScriptContext(record, timerElementType);
     final BpmnCatchEventElement.TimerProperties timerProperties = catchEvent.getTimerProperties();
     final Function<ScriptContext, Either<String, Timer>> timerFactory =
         timerProperties.getTimerFactory();
     final Either<String, Timer> apply = timerFactory.apply(scriptContext);
+    if (apply.isLeft()) {
+      final String message = "定时器重新调度失败: " + apply.getLeft();
+      if (timerElementType == TimerElementType.ACTIVITY
+          || timerElementType == TimerElementType.BOUNDARY_EVENT) {
+        final ActivityInstanceRecord instanceRecord =
+            activityInstance.getRecord(record.getActivityInstanceId());
+        if (instanceRecord != null) {
+          writer
+              .behavior()
+              .incidentBehavior()
+              .createActivityIncident(
+                  new ActivityContent(instanceRecord, requestId),
+                  ActivityInstanceLifeCycle.ACTIVATED,
+                  message);
+          return;
+        }
+      }
+      LOG.error("Timer {} reschedule failed: {}", record.getTimerId(), apply.getLeft());
+      return;
+    }
     final Timer timer = apply.get();
     final Timer refreshedTimer = refreshTimer(timer, record);
     catchEventBehavior.subscribeToTimerEvent(

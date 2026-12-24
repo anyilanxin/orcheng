@@ -27,6 +27,7 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.expressio
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.expression.EvaluateExpressionResponseRecord;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.expression.CommandApiExpressionValueLifeCycle;
 import com.anyilanxin.orcheng.utils.Either;
+import java.util.Map;
 
 /**
  * 表达式评估 API 处理器：解析并求值表达式，评估结果以响应直接回写，不落状态存储。
@@ -53,7 +54,8 @@ public class ExpressionEvaluateApiProcessor
           record.getRequestId(), -1, "Expression parse failed: " + expression.getFailureMessage());
       return;
     }
-    final Either<String, Object> result = expression.evaluateObject(() -> value.getVariables());
+    final Map<String, Object> variables = value.getVariables();
+    final Either<String, Object> result = expression.evaluateObject(() -> variables);
     if (result.isLeft()) {
       writer.adErrorResponse(
           record.getRequestId(), -1, "Expression evaluation failed: " + result.getLeft());

@@ -20,7 +20,9 @@ import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.command.incident.IncidentAbstractProcessor;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.incodent.IncidentRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.incident.resolve.IncidentResolveResponseRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.incident.IncidentLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.incident.CommandApiIncidentValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
 
 /**
@@ -38,24 +40,45 @@ public class IncidentResolveProcessor extends IncidentAbstractProcessor {
   @Override
   public void processRecord(final BusinessLogRecord<IncidentRecord> record) {
     final IncidentRecord incidentRecord = record.getValue();
+    final long entityKey;
     @SuppressWarnings("rawtypes")
-    final UnifiedRecordValue recordValue =
-        switch (incidentRecord.getIncidentType()) {
-          case ACTIVITY -> activityInstance.getRecord(incidentRecord.getActivityInstanceId());
-          case PROCESS_INSTANCE -> processInstance.getRecord(incidentRecord.getProcessInstanceId());
-          case USER_TASK -> userTask.getRecord(incidentRecord.getTaskId());
-        };
+    final UnifiedRecordValue recordValue;
+    switch (incidentRecord.getIncidentType()) {
+      case ACTIVITY -> {
+        entityKey = incidentRecord.getActivityInstanceId();
+        recordValue = activityInstance.getRecord(entityKey);
+      }
+      case PROCESS_INSTANCE -> {
+        entityKey = incidentRecord.getProcessInstanceId();
+        recordValue = processInstance.getRecord(entityKey);
+      }
+      case USER_TASK -> {
+        entityKey = incidentRecord.getTaskId();
+        recordValue = userTask.getRecord(entityKey);
+      }
+      default -> {
+        writer.adErrorResponse(record.getRequestId(), -1, "不支持的 incident 类型");
+        return;
+      }
+    }
     if (recordValue == null) {
       writer.adErrorResponse(record.getRequestId(), -1, "incident 对应业务数据不存在");
       return;
     }
+    incidentRecord.setEndTime(writer.millis());
     writer.addEvent(
         incidentRecord.getIncidentId(),
         IncidentLifeCycle.RESOLVED,
         record.getRequestId(),
         incidentRecord);
     writer.addCommand(
-        incidentRecord.getIncidentRecordLifeCycle(), record.getRequestId(), recordValue);
+        entityKey, incidentRecord.getIncidentRecordLifeCycle(), record.getRequestId(), recordValue);
+    final IncidentResolveResponseRecord response = new IncidentResolveResponseRecord();
+    response
+        .setIncidentId(incidentRecord.getIncidentId())
+        .setTenantId(incidentRecord.getTenantIdBuffer());
+    writer.adResponse(
+        CommandApiIncidentValueLifeCycle.RESOLVE_RESPONSE, record.getRequestId(), response);
   }
 
   @Override

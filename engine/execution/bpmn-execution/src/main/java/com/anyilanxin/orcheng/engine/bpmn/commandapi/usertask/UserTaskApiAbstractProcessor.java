@@ -65,8 +65,10 @@ public abstract class UserTaskApiAbstractProcessor<T extends UnifiedRecordValue>
         return;
       }
       innerProcessRecord(record, userTaskRecord);
-    } else {
+    } else if (valueLifeCycle() == CommandApiUserTaskValueLifeCycle.CREATE_REQUEST) {
       innerProcessRecord(record, null);
+    } else {
+      writer.adErrorResponse(record.getRequestId(), -1, "用户任务 id 无效:" + key);
     }
   }
 

@@ -82,6 +82,9 @@ public class BpmnProcessElementTerminatedProcessor extends BpmnProcessElementAbs
         .incidentBehavior()
         .deleteOwnerIncident(value.getProcessInstanceId(), logRecord.getRequestId());
 
+    variableBehavior.variableHistory(logRecord.getRequestId(), value);
+    historyCleanupBehavior.addHistoryCleanup(value);
+
     if (logRecord.getBatchOperationReferenceKey() > 0) {
       batchBehavior.handleTerminatedBatchReference(logRecord.getBatchOperationReferenceKey());
       return;
@@ -89,13 +92,13 @@ public class BpmnProcessElementTerminatedProcessor extends BpmnProcessElementAbs
     if (value.getReferenceActivityInstanceId() > 0) {
       final ActivityInstanceRecord record =
           activityInstance.getRecord(value.getReferenceActivityInstanceId());
-      writer.addCommand(
-          record.getActivityInstanceId(),
-          ActivityInstanceLifeCycle.TERMINATING,
-          logRecord.getRequestId(),
-          record);
+      if (record != null) {
+        writer.addCommand(
+            record.getActivityInstanceId(),
+            ActivityInstanceLifeCycle.TERMINATING,
+            logRecord.getRequestId(),
+            record);
+      }
     }
-    variableBehavior.variableHistory(logRecord.getRequestId(), value);
-    historyCleanupBehavior.addHistoryCleanup(value);
   }
 }

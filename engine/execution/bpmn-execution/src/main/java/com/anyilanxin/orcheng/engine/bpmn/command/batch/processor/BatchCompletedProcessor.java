@@ -22,6 +22,7 @@ import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.BatchBehavior;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.processinstance.ProcessInstanceBatchRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.ProcessInstanceBatchState;
+import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
 import com.anyilanxin.orcheng.store.business.ImmutableBusinessRepository;
 import com.anyilanxin.orcheng.store.business.modules.activityinstance.ImmutableActivityInstanceRepository;
 import com.anyilanxin.orcheng.store.business.modules.batch.ImmutableBatchRepository;
@@ -67,13 +68,16 @@ public class BatchCompletedProcessor extends AbstractBatchProcessor {
             record.getRequestId(),
             value);
 
-        writer.addCommand(
-            value.getBatchAfterBusinessId(),
-            value.getBatchAfterLifeCycle(),
-            value.getRequestId(),
-            value.getBatchAfterOperationReference(),
-            value.getBatchAfterBatchOperationReference(),
-            batchBehavior.getBatchAfterRecord(value));
+        final UnifiedRecordValue afterRecord = batchBehavior.getBatchAfterRecord(value);
+        if (afterRecord != null) {
+          writer.addCommand(
+              value.getBatchAfterBusinessId(),
+              value.getBatchAfterLifeCycle(),
+              value.getRequestId(),
+              value.getBatchAfterOperationReference(),
+              value.getBatchAfterBatchOperationReference(),
+              afterRecord);
+        }
       }
     }
   }

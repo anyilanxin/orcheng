@@ -51,7 +51,9 @@ public class UserTaskDeleteProcessor
 
   @Override
   public void innerProcessRecord(
-      final BusinessLogRecord<UserTaskDeleteRequestRecord> record, final UserTaskRecord userTask) {}
+      final BusinessLogRecord<UserTaskDeleteRequestRecord> record, final UserTaskRecord userTask) {
+    writer.adErrorResponse(record.getRequestId(), -1, "业务暂未实现");
+  }
 
   @Override
   public CommandApiUserTaskValueLifeCycle valueLifeCycle() {

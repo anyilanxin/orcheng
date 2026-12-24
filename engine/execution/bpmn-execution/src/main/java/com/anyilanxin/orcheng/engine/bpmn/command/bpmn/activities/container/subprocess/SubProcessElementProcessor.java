@@ -89,6 +89,14 @@ public class SubProcessElementProcessor
 
   @Override
   public void onActivated(final BpmnContainer element, final ActivityContent activityContext) {
+    final BpmnStartEvent noneStartEvent = element.getNoneStartEvent();
+    if (noneStartEvent == null) {
+      incidentBehavior.createActivityIncident(
+          activityContext,
+          ActivityInstanceLifeCycle.ACTIVATED,
+          "嵌入子流程[" + element.getId() + "]未定义空开始事件");
+      return;
+    }
     final Either<String, Boolean> either =
         catchEventBehavior.subscribeBoundaryEvent(element.getBoundaryEvents(), activityContext);
     if (either.isLeft()) {
@@ -97,7 +105,6 @@ public class SubProcessElementProcessor
           activityContext, ActivityInstanceLifeCycle.ACTIVATED, either.getLeft());
       return;
     }
-    final BpmnStartEvent noneStartEvent = element.getNoneStartEvent();
     final ActivityInstanceRecord newInstanceRecord = activityContext.copyBase();
     newInstanceRecord.setParentActivityInstanceId(activityContext.getActivityInstanceId());
     newInstanceRecord.setActivityInstanceId(
@@ -135,11 +142,6 @@ public class SubProcessElementProcessor
             _ -> {
               final ActivityInstanceRecord value = activityContext.getValue();
               value.setEndTime(writer.millis());
-              writer.addEvent(
-                  activityContext.getActivityInstanceId(),
-                  ActivityInstanceLifeCycle.COMPLETED,
-                  activityContext.getRequestId(),
-                  value);
               // 如果需要响应父级活动实力，则响应父级活动实力处理信息
               if (activityContext.isFeedBackParentActivityInstance()) {
                 activityInstanceBehavior.onCompleted(activityContext);

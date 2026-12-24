@@ -22,7 +22,9 @@ import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.Loggers;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.Behavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.ActivityInstanceBehavior;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.BatchBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.InputOutputBehavior;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.VariableBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.ActivityContent;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.BpmnActivityElementProcessor;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinstance.ActivityInstanceRecord;
@@ -40,12 +42,16 @@ public class EndEventElementProcessor implements BpmnActivityElementProcessor<Bp
   private final ActivityInstanceBehavior activityInstanceBehavior;
   private static final Logger LOG = Loggers.BPMN_LOGGER;
   private final InputOutputBehavior inputOutputBehavior;
+  private final BatchBehavior batchBehavior;
+  private final VariableBehavior variableBehavior;
 
   public EndEventElementProcessor(final LogEventWriter writer) {
     this.writer = writer;
     behavior = writer.behavior();
     activityInstanceBehavior = behavior.activityInstanceBehavior();
     inputOutputBehavior = behavior.inputOutputBehavior();
+    batchBehavior = behavior.batchBehavior();
+    variableBehavior = behavior.variableBehavior();
   }
 
   @Override
@@ -94,10 +100,18 @@ public class EndEventElementProcessor implements BpmnActivityElementProcessor<Bp
 
   @Override
   public void onTerminating(final BpmnEndEvent element, final ActivityContent activityContext) {
-    final ActivityInstanceRecord value = activityContext.getValue();
-    value.setEndTime(writer.millis());
+    activityInstanceBehavior.onTerminating(activityContext);
+    activityInstanceBehavior.toTerminated(activityContext);
   }
 
   @Override
-  public void onTerminated(final BpmnEndEvent element, final ActivityContent activityContext) {}
+  public void onTerminated(final BpmnEndEvent element, final ActivityContent activityContext) {
+    activityInstanceBehavior.onTerminated(activityContext);
+    if (activityContext.getBatchOperationReference() > 0) {
+      batchBehavior.handleTerminatedBatchReference(activityContext);
+    } else {
+      activityInstanceBehavior.tryParentTerminating(activityContext);
+    }
+    variableBehavior.variableHistory(activityContext);
+  }
 }

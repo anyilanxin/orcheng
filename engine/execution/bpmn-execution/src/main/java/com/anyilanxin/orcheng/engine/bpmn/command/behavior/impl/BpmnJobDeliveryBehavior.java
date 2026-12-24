@@ -94,11 +94,10 @@ public class BpmnJobDeliveryBehavior {
           // 推送前水合作用域变量：流路径不经批量激活响应组装，连接器侧输入绑定依赖 job 变量
           // （水合发生在事件提交后，作用域变量已可见；CREATED 事件先于此完成序列化，事件内容不受影响）
           jobRecord.setVariables(
-              new HashMap<>(
-                  scopeVariables(
-                      jobRecord.getProcessInstanceId(),
-                      jobRecord.getActivityInstanceId(),
-                      jobRecord.getJobKind())));
+              scopeVariables(
+                  jobRecord.getProcessInstanceId(),
+                  jobRecord.getActivityInstanceId(),
+                  jobRecord.getJobKind()));
           // 推送失败不回滚激活态：broker 侧写 WITHDRAW 回退，或由到期扫描回 READY（at-most-once 自愈）
           stream.get().push(jobKey, partitionId, deadline, jobRecord);
           return true;
@@ -128,7 +127,7 @@ public class BpmnJobDeliveryBehavior {
             record.getProcessInstanceId(), record.getActivityInstanceId(), record.getJobKind());
     if (variableKeys.isEmpty()) {
       // 空 fetch 列表 = 直传全量变量（客户端侧 fetchVariables 为 no-op 桩、wire 契约即全量直传）
-      record.setVariables(scope.isEmpty() ? EMPTY_MAP : new HashMap<>(scope));
+      record.setVariables(scope.isEmpty() ? EMPTY_MAP : scope);
       return;
     }
     final Map<String, Object> variable = new HashMap<>(variableKeys.size());

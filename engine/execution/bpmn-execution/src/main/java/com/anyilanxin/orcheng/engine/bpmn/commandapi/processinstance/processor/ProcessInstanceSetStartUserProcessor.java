@@ -71,6 +71,7 @@ public class ProcessInstanceSetStartUserProcessor
       return;
     }
     instanceRecord.setStartUserId(startUserId);
+    instanceRecord.setDelegateUserId("");
     writer.addEvent(
         instanceRecord.getProcessInstanceId(),
         ProcessInstanceLifeCycle.START_USER,

@@ -26,7 +26,6 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.job.activ
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.job.activate.JobInfoRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.job.JobBatchLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.job.CommandApiJobBatchValueLifeCycle;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * ACTIVATE 命令处理（长轮询拉取路径，经标准命令通道进入）：扫描 READY 集合激活至多 maxJobsActivate 条， 写 ACTIVATED 事件落账（存储层切激活态并登记
@@ -57,12 +56,12 @@ public class JobBatchActivateProcessor extends JobBatchAbstractProcessor {
     final JobBatchRecord jobBatchRecord = logRecord.getValue();
     final int maxJobsActivate = jobBatchRecord.getMaxJobsActivate();
     response.reset();
-    final AtomicBoolean haveJob = new AtomicBoolean(false);
+    final int[] activatedCount = {0};
     job.processJobBatch(
         jobBatchRecord.getJobTypeBuffer(),
         jobBatchRecord.getTenantIds(),
         (jobKey, jobRecord) -> {
-          haveJob.set(true);
+          activatedCount[0]++;
           // 响应
           response.keys().add().setValue(jobKey);
           final JobInfoRecord record = response.jobs().add();
@@ -72,14 +71,14 @@ public class JobBatchActivateProcessor extends JobBatchAbstractProcessor {
           activationBehavior.collectVariable(jobBatchRecord.variables(), record);
           // 匹配激活
           jobBatchRecord.jobKeys().add().setValue(jobKey);
-          if (response.getJobKeys().size() >= maxJobsActivate) {
+          if (activatedCount[0] >= maxJobsActivate) {
             // visitor 契约: true=继续扫描, false=停止; 达批量上限即停（truncated 告知拉取方仍有剩余）
             response.setTruncated(true);
             return false;
           }
           return true;
         });
-    if (haveJob.get()) {
+    if (activatedCount[0] > 0) {
       writer.addEvent(
           jobBatchRecord.getBatchJobId(),
           JobBatchLifeCycle.ACTIVATED,

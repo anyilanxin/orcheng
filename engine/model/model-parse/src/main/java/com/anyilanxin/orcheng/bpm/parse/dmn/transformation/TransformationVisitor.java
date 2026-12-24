@@ -30,9 +30,26 @@ import java.util.Map;
  */
 public final class TransformationVisitor extends TypeHierarchyVisitor {
   /** 已注册的元素转换器（以其处理的元素类型为键） */
-  private final Map<Class<?>, ModelElementTransformer<?>> transformHandlers = new HashMap<>();
+  private final Map<Class<?>, ModelElementTransformer<?>> transformHandlers;
 
   private TransformContext context;
+
+  public TransformationVisitor() {
+    this.transformHandlers = new HashMap<>();
+  }
+
+  /**
+   * 使用只读转换器表与本次调用专属的上下文构造访问器（线程安全、无共享可变状态）。
+   *
+   * @param transformHandlers 不可变转换器表
+   * @param context 本次转换上下文
+   */
+  public TransformationVisitor(
+      final Map<Class<?>, ModelElementTransformer<?>> transformHandlers,
+      final TransformContext context) {
+    this.transformHandlers = transformHandlers;
+    this.context = context;
+  }
 
   /** 获取当前转换上下文。 */
   public TransformContext getContext() {

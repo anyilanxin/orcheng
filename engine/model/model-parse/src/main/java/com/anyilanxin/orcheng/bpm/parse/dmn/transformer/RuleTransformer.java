@@ -20,7 +20,6 @@ import com.anyilanxin.orcheng.bpm.model.dmn.instance.InputEntry;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.OutputEntry;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.Rule;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.DmnElement;
-import com.anyilanxin.orcheng.bpm.parse.dmn.element.ElementType;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.common.DmnExpressionImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.decisiontable.DmnDecisionTableRuleImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.transformation.ModelElementTransformer;
@@ -58,7 +57,7 @@ public final class RuleTransformer implements ModelElementTransformer<Rule> {
 
     final Collection<InputEntry> inputEntries = element.getInputEntries();
     for (final InputEntry inputEntry : inputEntries) {
-      final DmnElement condition = context.getElement(ElementType.INPUT_ENTRY, inputEntry.getId());
+      final DmnElement condition = context.getElement(inputEntry);
       if (condition != null) {
         decisionTableRule.getConditions().add((DmnExpressionImpl) condition);
       }
@@ -72,9 +71,7 @@ public final class RuleTransformer implements ModelElementTransformer<Rule> {
 
     final Collection<OutputEntry> outputEntries = element.getOutputEntries();
     for (final OutputEntry outputEntry : outputEntries) {
-      // elementMap 以元素 id 为键（类型不参与寻址），输出条目与输入条目同以 DmnExpression 形态注册
-      final DmnElement conclusion =
-          context.getElement(ElementType.INPUT_ENTRY, outputEntry.getId());
+      final DmnElement conclusion = context.getElement(outputEntry);
       if (conclusion != null) {
         decisionTableRule.getConclusions().add((DmnExpressionImpl) conclusion);
       }
@@ -86,6 +83,6 @@ public final class RuleTransformer implements ModelElementTransformer<Rule> {
       throw new DmnParseException(
           "Expected " + outNum + " output entries but found " + outActualNum);
     }
-    context.addElement(decisionTableRule);
+    context.addElement(element, decisionTableRule);
   }
 }

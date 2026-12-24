@@ -24,6 +24,7 @@ import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.ActivityInstance
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.BatchBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.InputOutputBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.SequenceFlowBehavior;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.VariableBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.ActivityContent;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.BpmnActivityElementProcessor;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinstance.ActivityInstanceRecord;
@@ -50,6 +51,7 @@ public final class BoundaryEventProcessor
   private final ImmutableActivityInstanceRepository activityInstance;
   private final BatchBehavior batchBehavior;
   private final InputOutputBehavior inputOutputBehavior;
+  private final VariableBehavior variableBehavior;
 
   public BoundaryEventProcessor(final LogEventWriter writer) {
     this.writer = writer;
@@ -60,6 +62,7 @@ public final class BoundaryEventProcessor
     activityInstance = repository.instanceRepository();
     batchBehavior = behavior.batchBehavior();
     inputOutputBehavior = behavior.inputOutputBehavior();
+    variableBehavior = behavior.variableBehavior();
   }
 
   @Override
@@ -82,9 +85,18 @@ public final class BoundaryEventProcessor
     activityInstanceBehavior.onActivatingNoListener(element, activityContext);
     final ActivityInstanceRecord value = activityContext.getValue();
     value.setListenerType(ActivityInstanceListenerType.START);
+    value.setListenerIndex(0);
     if (element.isInterrupting()) {
       final long startActivityInstanceId = value.getStartActivityInstanceId();
       final ActivityInstanceRecord record = activityInstance.getRecord(startActivityInstanceId);
+      if (record == null) {
+        writer.addCommand(
+            value.getActivityInstanceId(),
+            ActivityInstanceLifeCycle.LISTENER_CREATE,
+            activityContext.getRequestId(),
+            value);
+        return;
+      }
       // 转向批处理
       batchBehavior.createActivityDirectTerminatedBatch(
           activityContext.getRequestId(),
@@ -106,6 +118,7 @@ public final class BoundaryEventProcessor
       final BpmnBoundaryEvent element, final ActivityContent activityContext) {
     final ActivityInstanceRecord value = activityContext.getValue();
     value.setListenerType(ActivityInstanceListenerType.START);
+    value.setListenerIndex(0);
     writer.addCommand(
         value.getActivityInstanceId(),
         ActivityInstanceLifeCycle.LISTENER_CREATE,
@@ -117,7 +130,7 @@ public final class BoundaryEventProcessor
   public void onActivated(final BpmnBoundaryEvent element, final ActivityContent activityContext) {
     final ActivityInstanceRecord newInstanceRecord = activityContext.getValue();
     newInstanceRecord.setStartTime(writer.millis());
-    newInstanceRecord.setLifeCycle(ActivityInstanceLifeCycle.ACTIVATING);
+    newInstanceRecord.setLifeCycle(ActivityInstanceLifeCycle.ACTIVATED);
     newInstanceRecord.setState(ActivityInstanceState.ACTIVE);
     writer.addEvent(
         newInstanceRecord.getActivityInstanceId(),
@@ -145,5 +158,24 @@ public final class BoundaryEventProcessor
       return;
     }
     sequenceFlowBehavior.onTaking(element, activityContext, activityInstanceBehavior::onCompleted);
+    variableBehavior.variableHistory(activityContext);
+  }
+
+  @Override
+  public void onTerminating(
+      final BpmnBoundaryEvent element, final ActivityContent activityContext) {
+    activityInstanceBehavior.onTerminating(activityContext);
+    activityInstanceBehavior.toTerminated(activityContext);
+  }
+
+  @Override
+  public void onTerminated(final BpmnBoundaryEvent element, final ActivityContent activityContext) {
+    activityInstanceBehavior.onTerminated(activityContext);
+    if (activityContext.getBatchOperationReference() > 0) {
+      batchBehavior.handleTerminatedBatchReference(activityContext);
+    } else {
+      activityInstanceBehavior.tryParentTerminating(activityContext);
+    }
+    variableBehavior.variableHistory(activityContext);
   }
 }

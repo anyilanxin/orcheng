@@ -123,6 +123,14 @@ public class MultiInstanceElementProcessor
         activityContext.getRequestId(),
         newInstanceRecord);
 
+    // 集合/基数计算失败：在订阅边界事件前拦截，避免事件解决重试时重复订阅
+    if (completed.isLeft()) {
+      // 集合/基数计算失败：挂 incident 阻止空实例体被错误完结
+      incidentBehavior.createActivityIncident(
+          activityContext, ActivityInstanceLifeCycle.ACTIVATED, completed.getLeft());
+      return;
+    }
+
     // 触发事件
     final Either<String, Boolean> either =
         catchEventBehavior.subscribeBoundaryEvent(element.getBoundaryEvents(), activityContext);
@@ -130,12 +138,6 @@ public class MultiInstanceElementProcessor
       // 发布错误事件
       incidentBehavior.createActivityIncident(
           activityContext, ActivityInstanceLifeCycle.ACTIVATED, either.getLeft());
-      return;
-    }
-    if (completed.isLeft()) {
-      // 集合/基数计算失败：挂 incident 阻止空实例体被错误完结
-      incidentBehavior.createActivityIncident(
-          activityContext, ActivityInstanceLifeCycle.ACTIVATED, completed.getLeft());
       return;
     }
     if (completed.get()) {
@@ -285,6 +287,7 @@ public class MultiInstanceElementProcessor
         batchBehavior.createActivityTerminatedBatch(
             activityContext, ActivityInstanceLifeCycle.COMPLETING_AFTER);
       } else {
+        catchEventBehavior.unsubscribeEvent(activityContext);
         activityInstanceBehavior.onCompleting(element, activityContext);
       }
       return;
@@ -294,6 +297,7 @@ public class MultiInstanceElementProcessor
       final boolean exhausted =
           multiInstanceBehavior.createSequentialFromSnapshot(element, activityContext);
       if (exhausted) {
+        catchEventBehavior.unsubscribeEvent(activityContext);
         activityInstanceBehavior.onCompleting(element, activityContext);
       }
     }
@@ -302,6 +306,7 @@ public class MultiInstanceElementProcessor
   @Override
   public void onCompletingAfter(
       final BpmnMultiInstanceBody element, final ActivityContent activityContext) {
+    catchEventBehavior.unsubscribeEvent(activityContext);
     activityInstanceBehavior.onCompleting(element, activityContext);
   }
 
@@ -339,10 +344,9 @@ public class MultiInstanceElementProcessor
     if (activityOutput.isLeft()) {
       return;
     }
-    // 真的完成，反馈到父级
-    activityInstanceBehavior.onCompleted(activityContext);
     // 如果需要响应父级活动实力，则响应父级活动实力处理信息
     if (activityContext.isFeedBackParentActivityInstance()) {
+      activityInstanceBehavior.onCompleted(activityContext);
       final ActivityInstanceRecord parentActivity =
           activityInstance.getRecord(activityContext.getFeedBackParentActivityInstanceId());
       writer.addCommand(
@@ -378,12 +382,13 @@ public class MultiInstanceElementProcessor
       variable.nrOfTerminatedInstances += variable.nrOfActiveInstances;
       variable.nrOfActiveInstances = 0;
       multiInstanceBehavior.saveOrUpdateVariable(activityContext, variable);
+      catchEventBehavior.unsubscribeEvent(activityContext);
+      activityInstanceBehavior.onTerminating(activityContext);
       if (activityInstance.haveChildRecord(activityContext.getActivityInstanceId())) {
         // 转向批处理
         batchBehavior.createActivityTerminatedBatch(
             activityContext, ActivityInstanceLifeCycle.TERMINATED);
       } else {
-        activityInstanceBehavior.onTerminating(activityContext);
         activityInstanceBehavior.toTerminated(activityContext);
       }
       return;
@@ -395,6 +400,7 @@ public class MultiInstanceElementProcessor
     if (variable.nrOfCompletedInstances + variable.nrOfTerminatedInstances
         >= variable.nrOfInstances) {
       // 如果所有都完成，则不管条件是否满足都转向完成
+      catchEventBehavior.unsubscribeEvent(activityContext);
       activityInstanceBehavior.onTerminating(activityContext);
       activityInstanceBehavior.toTerminated(activityContext);
       return;
@@ -403,9 +409,23 @@ public class MultiInstanceElementProcessor
     if (calculateComplete(activityContext, element, ActivityInstanceLifeCycle.TERMINATING)) {
       variable.nrOfActiveInstances = 0;
       multiInstanceBehavior.saveOrUpdateVariable(activityContext, variable);
-      // 转向批处理
-      batchBehavior.createActivityTerminatedBatch(
-          activityContext, ActivityInstanceLifeCycle.COMPLETING_AFTER);
+      catchEventBehavior.unsubscribeEvent(activityContext);
+      if (activityInstance.haveChildRecord(activityContext.getActivityInstanceId())) {
+        // 转向批处理
+        batchBehavior.createActivityTerminatedBatch(
+            activityContext, ActivityInstanceLifeCycle.COMPLETING_AFTER);
+      } else {
+        activityInstanceBehavior.onCompleting(element, activityContext);
+      }
+      return;
+    }
+    if (element.getLoopCharacteristics().isSequential()) {
+      final boolean exhausted =
+          multiInstanceBehavior.createSequentialFromSnapshot(element, activityContext);
+      if (exhausted) {
+        catchEventBehavior.unsubscribeEvent(activityContext);
+        activityInstanceBehavior.onCompleting(element, activityContext);
+      }
     }
   }
 

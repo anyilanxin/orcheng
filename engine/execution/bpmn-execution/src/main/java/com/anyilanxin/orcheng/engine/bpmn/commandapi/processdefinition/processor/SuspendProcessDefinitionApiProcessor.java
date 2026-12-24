@@ -41,7 +41,9 @@ public class SuspendProcessDefinitionApiProcessor
   @Override
   public void innerProcessRecord(
       final BusinessLogRecord<ProcessDefinitionSuspendRequestRecord> record,
-      final ProcessDefinitionRecord definitionRecord) {}
+      final ProcessDefinitionRecord definitionRecord) {
+    writer.adErrorResponse(record.getRequestId(), -1, "业务暂未实现");
+  }
 
   @Override
   public CommandApiProcessDefinitionValueLifeCycle valueLifeCycle() {

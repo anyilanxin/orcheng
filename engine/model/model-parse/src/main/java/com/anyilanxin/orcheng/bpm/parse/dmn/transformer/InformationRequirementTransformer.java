@@ -20,7 +20,6 @@ import com.anyilanxin.orcheng.bpm.model.dmn.instance.Decision;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.InformationRequirement;
 import com.anyilanxin.orcheng.bpm.model.xml.instance.ModelElementInstance;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.DmnDecision;
-import com.anyilanxin.orcheng.bpm.parse.dmn.element.ElementType;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.DmnDecisionImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.transformation.ModelElementTransformer;
 import com.anyilanxin.orcheng.bpm.parse.dmn.transformation.TransformContext;
@@ -57,14 +56,12 @@ public final class InformationRequirementTransformer
     if (requiredDecisionElement == null) {
       return;
     }
-    final DmnDecision required =
-        context.getElement(ElementType.DECISION, requiredDecisionElement.getId());
+    final DmnDecision required = context.getElement(requiredDecisionElement);
     final Decision requiringElement = requiringDecisionOf(element);
     if (requiringElement == null) {
       return;
     }
-    final DmnDecisionImpl requiring =
-        context.getElement(ElementType.DECISION, requiringElement.getId());
+    final DmnDecisionImpl requiring = context.getElement(requiringElement);
     if (required != null && requiring != null) {
       requiring.addRequiredDecision(required);
     }

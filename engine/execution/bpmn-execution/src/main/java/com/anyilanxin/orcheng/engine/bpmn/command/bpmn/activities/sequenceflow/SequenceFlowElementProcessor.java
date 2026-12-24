@@ -21,6 +21,8 @@ import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnFlowNode;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnSequenceFlow;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.Behavior;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.ActivityInstanceBehavior;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.BatchBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.JobBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.VariableBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.ActivityContent;
@@ -43,6 +45,8 @@ public class SequenceFlowElementProcessor
   private final Behavior behavior;
   private final JobBehavior jobBehavior;
   private final VariableBehavior variableBehavior;
+  private final ActivityInstanceBehavior activityInstanceBehavior;
+  private final BatchBehavior batchBehavior;
   private final ImmutableProcessInstanceRepository processInstanceState;
 
   public SequenceFlowElementProcessor(final LogEventWriter writer) {
@@ -51,6 +55,8 @@ public class SequenceFlowElementProcessor
     processInstanceState = writer.getRepository().processInstanceRepository();
     jobBehavior = behavior.jobBehavior();
     variableBehavior = behavior.variableBehavior();
+    activityInstanceBehavior = behavior.activityInstanceBehavior();
+    batchBehavior = behavior.batchBehavior();
   }
 
   @Override
@@ -77,6 +83,7 @@ public class SequenceFlowElementProcessor
 
     // 触发监听器
     newInstanceRecord.setListenerType(ActivityInstanceListenerType.TAKE);
+    newInstanceRecord.setListenerIndex(0);
     writer.addCommand(
         newInstanceRecord.getActivityInstanceId(),
         ActivityInstanceLifeCycle.LISTENER_CREATE,
@@ -120,7 +127,19 @@ public class SequenceFlowElementProcessor
   }
 
   @Override
+  public void onTerminating(final BpmnSequenceFlow element, final ActivityContent activityContext) {
+    activityInstanceBehavior.onTerminating(activityContext);
+    activityInstanceBehavior.toTerminated(activityContext);
+  }
+
+  @Override
   public void onTerminated(final BpmnSequenceFlow element, final ActivityContent activityContext) {
+    activityInstanceBehavior.onTerminated(activityContext);
+    if (activityContext.getBatchOperationReference() > 0) {
+      batchBehavior.handleTerminatedBatchReference(activityContext);
+    } else {
+      activityInstanceBehavior.tryParentTerminating(activityContext);
+    }
     variableBehavior.variableHistory(activityContext);
   }
 }

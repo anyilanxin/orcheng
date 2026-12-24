@@ -29,6 +29,7 @@ import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinstance.ActivityInstanceRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.usertask.UserTaskRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.usertask.complete.UserTaskCompleteRequestRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.usertask.complete.UserTaskCompleteResponseRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.usertask.AddSignMode;
 import com.anyilanxin.orcheng.protocol.business.record.command.usertask.UserTaskLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.usertask.CommandApiUserTaskValueLifeCycle;
@@ -160,6 +161,14 @@ public class UserTaskCompleteProcessor
       }
       final Map<String, Object> variables = value.getVariables();
       final Map<String, Object> localVariables = value.getLocalVariables();
+      final String reserved = findReservedName(variables, localVariables);
+      if (reserved != null) {
+        writer.adErrorResponse(
+            record.getRequestId(),
+            -1,
+            "变量名不允许使用引擎保留前缀 " + VariableBehavior.ENGINE_RESERVED_PREFIX + ": " + reserved);
+        return;
+      }
       // 完成变量先落作用域再走完成链（局部通道进任务活动作用域、全局通道进流程实例作用域）：
       // 落作用域必须用原始两份载荷（先于合并），完成监听器与输出映射随后可见
       variableBehavior.variableUpdate(
@@ -185,10 +194,24 @@ public class UserTaskCompleteProcessor
       return;
     }
 
-    final UserTaskCompleteRequestRecord response = new UserTaskCompleteRequestRecord();
-    response.setTaskId(userTask.getTaskId());
+    final UserTaskCompleteResponseRecord response = new UserTaskCompleteResponseRecord();
     writer.adResponse(
         CommandApiUserTaskValueLifeCycle.COMPLETE_RESPONSE, record.getRequestId(), response);
+  }
+
+  private String findReservedName(
+      final Map<String, Object> variables, final Map<String, Object> localVariables) {
+    for (final String key : variables.keySet()) {
+      if (VariableBehavior.isReservedName(key)) {
+        return key;
+      }
+    }
+    for (final String key : localVariables.keySet()) {
+      if (VariableBehavior.isReservedName(key)) {
+        return key;
+      }
+    }
+    return null;
   }
 
   @Override

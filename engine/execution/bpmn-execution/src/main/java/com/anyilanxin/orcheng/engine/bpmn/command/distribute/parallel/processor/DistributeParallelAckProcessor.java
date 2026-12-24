@@ -47,7 +47,9 @@ public class DistributeParallelAckProcessor extends AbstractDistributeParallelPr
   public void processRecord(final BusinessLogRecord<DistributeParallelRecord> record) {
     final DistributeParallelRecord value = record.getValue();
     final DistributeParallelRecord distributeRecord = distribute.getDistribute(record.getKey());
-    if (distributeRecord == null) {
+    if (distributeRecord == null
+        || distributeRecord.getLifeCycle() == DistributeParallelLifeCycle.DISTRIBUTE_AFTER_STARTED
+        || !distribute.haveDistributeAck(record.getKey())) {
       return;
     }
     distributeRecord.setCurrentDistributeIndex(value.getCurrentDistributeIndex());

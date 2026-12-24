@@ -39,7 +39,8 @@ public class DmnDecisionResultEntriesImpl implements DmnDecisionResultEntries {
   @SuppressWarnings("unchecked")
   @Override
   public <T> T getEntry(final String name) {
-    return (T) outputValues.get(name).getValue();
+    final TypedValue value = outputValues.get(name);
+    return value != null ? (T) value.getValue() : null;
   }
 
   @SuppressWarnings("unchecked")
@@ -100,7 +101,7 @@ public class DmnDecisionResultEntriesImpl implements DmnDecisionResultEntries {
 
   @Override
   public Map<String, TypedValue> getEntryMapTyped() {
-    return outputValues;
+    return Collections.unmodifiableMap(outputValues);
   }
 
   @Override
@@ -120,18 +121,53 @@ public class DmnDecisionResultEntriesImpl implements DmnDecisionResultEntries {
 
   @Override
   public Set<String> keySet() {
-    return outputValues.keySet();
+    return Collections.unmodifiableSet(outputValues.keySet());
   }
 
   @Override
   public Collection<Object> values() {
-    final List<Object> values = new ArrayList<Object>();
+    final List<Object> values = new ArrayList<Object>(outputValues.size());
 
     for (final TypedValue typedValue : outputValues.values()) {
-      values.add(typedValue.getValue());
+      values.add(typedValue != null ? typedValue.getValue() : null);
     }
 
-    return values;
+    return Collections.unmodifiableList(values);
+  }
+
+  @Override
+  public boolean equals(final Object o) {
+    if (this == o) {
+      return true;
+    }
+    if (!(o instanceof final Map<?, ?> other)) {
+      return false;
+    }
+    if (other.size() != size()) {
+      return false;
+    }
+    for (final Entry<String, TypedValue> entry : outputValues.entrySet()) {
+      final String key = entry.getKey();
+      final Object value = entry.getValue() != null ? entry.getValue().getValue() : null;
+      if (value == null) {
+        if (other.get(key) != null || !other.containsKey(key)) {
+          return false;
+        }
+      } else if (!value.equals(other.get(key))) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  @Override
+  public int hashCode() {
+    int h = 0;
+    for (final Entry<String, TypedValue> entry : outputValues.entrySet()) {
+      final Object value = entry.getValue() != null ? entry.getValue().getValue() : null;
+      h += Objects.hashCode(entry.getKey()) ^ Objects.hashCode(value);
+    }
+    return h;
   }
 
   @Override
@@ -176,7 +212,7 @@ public class DmnDecisionResultEntriesImpl implements DmnDecisionResultEntries {
 
   @Override
   public Set<Entry<String, Object>> entrySet() {
-    final Set<Entry<String, Object>> entrySet = new HashSet<Entry<String, Object>>();
+    final Set<Entry<String, Object>> entrySet = new LinkedHashSet<>(outputValues.size() * 2);
 
     for (final Entry<String, TypedValue> typedEntry : outputValues.entrySet()) {
       final DmnDecisionRuleOutputEntry entry =
@@ -184,7 +220,7 @@ public class DmnDecisionResultEntriesImpl implements DmnDecisionResultEntries {
       entrySet.add(entry);
     }
 
-    return entrySet;
+    return Collections.unmodifiableSet(entrySet);
   }
 
   protected class DmnDecisionRuleOutputEntry implements Entry<String, Object> {
@@ -214,6 +250,22 @@ public class DmnDecisionResultEntriesImpl implements DmnDecisionResultEntries {
     @Override
     public Object setValue(final Object value) {
       throw new UnsupportedOperationException("decision output entry is immutable");
+    }
+
+    @Override
+    public boolean equals(final Object o) {
+      if (this == o) {
+        return true;
+      }
+      if (!(o instanceof final Entry<?, ?> other)) {
+        return false;
+      }
+      return Objects.equals(key, other.getKey()) && Objects.equals(getValue(), other.getValue());
+    }
+
+    @Override
+    public int hashCode() {
+      return Objects.hashCode(key) ^ Objects.hashCode(getValue());
     }
   }
 }

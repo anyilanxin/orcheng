@@ -215,6 +215,22 @@ public class DmnDecisionResultImpl implements DmnDecisionResult {
   }
 
   @Override
+  public boolean equals(final Object o) {
+    if (this == o) {
+      return true;
+    }
+    if (!(o instanceof List<?>)) {
+      return false;
+    }
+    return ruleResults.equals(o);
+  }
+
+  @Override
+  public int hashCode() {
+    return ruleResults.hashCode();
+  }
+
+  @Override
   public String toString() {
     return ruleResults.toString();
   }

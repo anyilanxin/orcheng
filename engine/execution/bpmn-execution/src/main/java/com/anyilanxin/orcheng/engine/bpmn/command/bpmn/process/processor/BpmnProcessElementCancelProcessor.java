@@ -53,6 +53,7 @@ public class BpmnProcessElementCancelProcessor extends BpmnProcessElementAbstrac
   public void process(
       final BpmnProcess element, final BusinessLogRecord<ProcessInstanceRecord> logRecord) {
     final ProcessInstanceRecord value = logRecord.getValue();
+    writer.behavior().jobBehavior().cancelProcessJobs(value, logRecord.getRequestId());
     value.setState(ProcessInstanceState.CANCEL);
     value.setEndTime(writer.millis());
     writer.addEvent(
@@ -76,6 +77,8 @@ public class BpmnProcessElementCancelProcessor extends BpmnProcessElementAbstrac
           value.getProcessInstanceId(),
           ProcessInstanceLifeCycle.CANCELED,
           logRecord.getRequestId(),
+          logRecord.getOperationReferenceKey(),
+          logRecord.getBatchOperationReferenceKey(),
           value);
     }
   }

@@ -19,35 +19,38 @@ package com.anyilanxin.orcheng.engine.dmn.hitpolicy;
 
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.HitPolicyType;
 import com.anyilanxin.orcheng.engine.dmn.hitpolicy.handler.*;
-import java.util.HashMap;
+import java.util.EnumMap;
 import java.util.Map;
 
 public class DefaultHitPolicyHandlerRegistry implements DmnHitPolicyHandlerRegistry {
-  protected static final Map<HitPolicyType, DmnHitPolicyHandler> handlers = getDefaultHandlers();
+  protected final Map<HitPolicyType, DmnHitPolicyHandler> handlers =
+      new EnumMap<>(HitPolicyType.class);
 
-  protected static Map<HitPolicyType, DmnHitPolicyHandler> getDefaultHandlers() {
-    final Map<HitPolicyType, DmnHitPolicyHandler> handlers = new HashMap<>();
-    register(handlers, new UniqueHitPolicyHandler());
-    register(handlers, new FirstHitPolicyHandler());
-    register(handlers, new AnyHitPolicyHandler());
-    register(handlers, new RuleOrderHitPolicyHandler());
-    register(handlers, new CollectHitPolicyHandler());
-    register(handlers, new CollectCountHitPolicyHandler());
-    register(handlers, new CollectSumHitPolicyHandler());
-    register(handlers, new CollectMinHitPolicyHandler());
-    register(handlers, new CollectMaxHitPolicyHandler());
-    return handlers;
+  public DefaultHitPolicyHandlerRegistry() {
+    registerDefaultHandlers();
   }
 
-  private static void register(
-      final Map<HitPolicyType, DmnHitPolicyHandler> handlers,
-      final DmnHitPolicyHandler policyHandler) {
+  protected void registerDefaultHandlers() {
+    register(new UniqueHitPolicyHandler());
+    register(new FirstHitPolicyHandler());
+    register(new PriorityHitPolicyHandler());
+    register(new AnyHitPolicyHandler());
+    register(new RuleOrderHitPolicyHandler());
+    register(new OutputOrderHitPolicyHandler());
+    register(new CollectHitPolicyHandler());
+    register(new CollectCountHitPolicyHandler());
+    register(new CollectSumHitPolicyHandler());
+    register(new CollectMinHitPolicyHandler());
+    register(new CollectMaxHitPolicyHandler());
+  }
+
+  private void register(final DmnHitPolicyHandler policyHandler) {
     handlers.put(policyHandler.getHitPolicy(), policyHandler);
   }
 
   @Override
   public DmnHitPolicyHandler getHandler(final HitPolicyType hitPolicy) {
-    return handlers.get(hitPolicy);
+    return hitPolicy == null ? null : handlers.get(hitPolicy);
   }
 
   @Override

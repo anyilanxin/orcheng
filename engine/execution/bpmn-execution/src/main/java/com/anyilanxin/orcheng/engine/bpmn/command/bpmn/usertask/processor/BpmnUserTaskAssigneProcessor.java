@@ -22,6 +22,7 @@ import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.usertask.BpmnUserTaskElem
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.usertask.UserTaskRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.usertask.UserTaskLifeCycle;
+import org.apache.commons.lang3.StringUtils;
 
 /**
  * 用户任务改派命令处理器。
@@ -42,5 +43,9 @@ public class BpmnUserTaskAssigneProcessor extends BpmnUserTaskElementAbstractPro
 
   @Override
   public void process(
-      final BpmnUserTask element, final BusinessLogRecord<UserTaskRecord> logRecord) {}
+      final BpmnUserTask element, final BusinessLogRecord<UserTaskRecord> logRecord) {
+    final UserTaskRecord value = logRecord.getValue();
+    value.setDelegateUserId(StringUtils.EMPTY);
+    writer.addEvent(value.getTaskId(), UserTaskLifeCycle.ASSIGNEE, logRecord.getRequestId(), value);
+  }
 }

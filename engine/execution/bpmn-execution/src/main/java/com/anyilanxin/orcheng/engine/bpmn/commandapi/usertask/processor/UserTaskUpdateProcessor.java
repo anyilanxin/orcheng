@@ -51,7 +51,9 @@ public class UserTaskUpdateProcessor
 
   @Override
   public void innerProcessRecord(
-      final BusinessLogRecord<UserTaskUpdateRequestRecord> record, final UserTaskRecord userTask) {}
+      final BusinessLogRecord<UserTaskUpdateRequestRecord> record, final UserTaskRecord userTask) {
+    writer.adErrorResponse(record.getRequestId(), -1, "业务暂未实现");
+  }
 
   @Override
   public CommandApiUserTaskValueLifeCycle valueLifeCycle() {

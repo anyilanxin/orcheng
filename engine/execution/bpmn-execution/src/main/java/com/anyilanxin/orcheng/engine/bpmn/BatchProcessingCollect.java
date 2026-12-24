@@ -22,6 +22,7 @@ import com.anyilanxin.orcheng.eventlog.AppendEntry;
 import com.anyilanxin.orcheng.protocol.business.impl.RecordMetadata;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.RecordAppendEntryFactory;
+import com.anyilanxin.orcheng.protocol.business.impl.eventlog.TypedRecordReader;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.UnwrittenRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.DefaultRecordValueMapper;
 import com.anyilanxin.orcheng.protocol.business.record.RecordValueMapper;
@@ -141,9 +142,14 @@ public class BatchProcessingCollect implements CloseableSilently {
 
   public BusinessLogRecord<?> next() {
     final BusinessLogRecord<?> logRecord = toProcess.removeFirst();
+    if (logRecord instanceof TypedRecordReader) {
+      // 初始命令已在日志中，不再以 skipped 形态重复补写
+      return logRecord;
+    }
     final RecordMetadata copyMetadata = logRecord.getMetadata().copy();
     final UnifiedRecordValue value = logRecord.getValue();
 
+    // 处理器会原地修改 record.getValue()，这里必须拷贝快照再挂到待写队列
     final UnifiedRecordValue copyRecordValue =
         valueMapper.copyValue(copyMetadata.getLifeCycle(), value);
 

@@ -23,6 +23,8 @@ import com.anyilanxin.orcheng.bpm.parse.dmn.element.DmnDecisionRequirementsGraph
 import com.anyilanxin.orcheng.bpm.parse.dmn.transformer.*;
 import com.anyilanxin.orcheng.engine.script.ScriptEngine;
 import java.io.InputStream;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * DMN 模型转换入口：将 DMN XML 模型分五个阶段（每阶段一次全量遍历）转换为运行时决策需求图（DRG）。
@@ -33,64 +35,54 @@ import java.io.InputStream;
  * @since 2026.9.0
  */
 public final class DmnTransformer {
-  /*
-   * 步骤 1：实例化 dmn 业务知识中的所有元素
-   */
-  private final TransformationVisitor step1Visitor;
+  /** 步骤 1：基础表达式与定义元素 */
+  private final Map<Class<?>, ModelElementTransformer<?>> step1Handlers;
 
-  /*
-   * 步骤 1：实例化 dmn 决策中的所有元素
-   */
-  private final TransformationVisitor step2Visitor;
+  /** 步骤 2：决策表列与规则行 */
+  private final Map<Class<?>, ModelElementTransformer<?>> step2Handlers;
 
-  /*
-   * 步骤 1：实例化 dmn 决策中的所有元素
-   */
-  private final TransformationVisitor step3Visitor;
-  /*
-   * 步骤 4：装配 dmn 决策与业务知识模型
-   */
-  private final TransformationVisitor step4Visitor;
-  /*
-   * 步骤 5：装配 dmn 信息依赖与知识依赖
-   */
-  private final TransformationVisitor step5Visitor;
-  /*
-   * 表达式编译引擎（把 DMN 表达式编译为可执行脚本）
-   */
+  /** 步骤 3：决策表与封装逻辑 */
+  private final Map<Class<?>, ModelElementTransformer<?>> step3Handlers;
+
+  /** 步骤 4：装配决策与业务知识模型 */
+  private final Map<Class<?>, ModelElementTransformer<?>> step4Handlers;
+
+  /** 步骤 5：装配信息依赖与知识依赖 */
+  private final Map<Class<?>, ModelElementTransformer<?>> step5Handlers;
+
+  /** 表达式编译引擎（把 DMN 表达式编译为可执行脚本） */
   private final ScriptEngine expressionLanguage;
 
   /**
-   * 构造转换器，并按依赖顺序为五个阶段各注册一组元素转换器。
+   * 构造转换器，并按依赖顺序为五个阶段各注册一组不可变元素转换器（无状态、线程安全）。
    *
    * @param expressionLanguage 用于编译 DMN 表达式的脚本引擎
    */
   public DmnTransformer(final ScriptEngine expressionLanguage) {
     this.expressionLanguage = expressionLanguage;
-    step1Visitor = new TransformationVisitor();
-    step1Visitor.registerHandler(new VariableTransformer());
-    step1Visitor.registerHandler(new LiteralExpressionTransformer());
-    step1Visitor.registerHandler(new InputExpressionTransformer());
-    step1Visitor.registerHandler(new InputEntryTransformer());
-    step1Visitor.registerHandler(new OutputEntryTransformer());
-    step1Visitor.registerHandler(new DefinitionsTransformer());
+    step1Handlers =
+        handlersOf(
+            new VariableTransformer(),
+            new LiteralExpressionTransformer(),
+            new InputExpressionTransformer(),
+            new InputEntryTransformer(),
+            new OutputEntryTransformer(),
+            new DefinitionsTransformer());
+    step2Handlers =
+        handlersOf(new InputTransformer(), new OutputTransformer(), new RuleTransformer());
+    step3Handlers = handlersOf(new DecisionTableTransformer(), new EncapsulatedLogicTransformer());
+    step4Handlers = handlersOf(new BusinessKnowledgeModelTransformer(), new DecisionTransformer());
+    step5Handlers =
+        handlersOf(new InformationRequirementTransformer(), new KnowledgeRequirementTransformer());
+  }
 
-    step2Visitor = new TransformationVisitor();
-    step2Visitor.registerHandler(new InputTransformer());
-    step2Visitor.registerHandler(new OutputTransformer());
-    step2Visitor.registerHandler(new RuleTransformer());
-
-    step3Visitor = new TransformationVisitor();
-    step3Visitor.registerHandler(new DecisionTableTransformer());
-    step3Visitor.registerHandler(new EncapsulatedLogicTransformer());
-
-    step4Visitor = new TransformationVisitor();
-    step4Visitor.registerHandler(new BusinessKnowledgeModelTransformer());
-    step4Visitor.registerHandler(new DecisionTransformer());
-
-    step5Visitor = new TransformationVisitor();
-    step5Visitor.registerHandler(new InformationRequirementTransformer());
-    step5Visitor.registerHandler(new KnowledgeRequirementTransformer());
+  private static Map<Class<?>, ModelElementTransformer<?>> handlersOf(
+      final ModelElementTransformer<?>... transformers) {
+    final Map<Class<?>, ModelElementTransformer<?>> map = new HashMap<>(transformers.length * 2);
+    for (final ModelElementTransformer<?> transformer : transformers) {
+      map.put(transformer.getType(), transformer);
+    }
+    return Map.copyOf(map);
   }
 
   /**
@@ -116,7 +108,7 @@ public final class DmnTransformer {
   }
 
   /**
-   * 分五个阶段遍历模型完成转换，并返回构建出的决策需求图。
+   * 分五个阶段遍历模型完成转换，并返回构建出的决策需求图（每次调用独立创建上下文与访问器，线程安全且无内存泄漏）。
    *
    * @param modelInstance 已解析的 DMN 模型实例
    * @return 转换得到的决策需求图
@@ -126,20 +118,11 @@ public final class DmnTransformer {
     context.setExpressionLanguage(expressionLanguage);
 
     final ModelWalker walker = new ModelWalker(modelInstance);
-    step1Visitor.setContext(context);
-    walker.walk(step1Visitor);
-
-    step2Visitor.setContext(context);
-    walker.walk(step2Visitor);
-
-    step3Visitor.setContext(context);
-    walker.walk(step3Visitor);
-
-    step4Visitor.setContext(context);
-    walker.walk(step4Visitor);
-
-    step5Visitor.setContext(context);
-    walker.walk(step5Visitor);
+    walker.walk(new TransformationVisitor(step1Handlers, context));
+    walker.walk(new TransformationVisitor(step2Handlers, context));
+    walker.walk(new TransformationVisitor(step3Handlers, context));
+    walker.walk(new TransformationVisitor(step4Handlers, context));
+    walker.walk(new TransformationVisitor(step5Handlers, context));
 
     return context.getRequirementsGraph();
   }

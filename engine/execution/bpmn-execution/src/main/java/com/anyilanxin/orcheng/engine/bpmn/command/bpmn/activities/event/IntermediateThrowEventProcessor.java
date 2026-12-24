@@ -112,11 +112,6 @@ public class IntermediateThrowEventProcessor
         .createActivityOutput(element, activityContext)
         .ifRight(
             _ -> {
-              writer.addEvent(
-                  activityContext.getActivityInstanceId(),
-                  ActivityInstanceLifeCycle.COMPLETED,
-                  activityContext.getRequestId(),
-                  value);
               sequenceFlowBehavior.onTaking(
                   element, activityContext, activityInstanceBehavior::onCompleted);
               variableBehavior.variableHistory(activityContext);
@@ -138,10 +133,11 @@ public class IntermediateThrowEventProcessor
         ActivityInstanceLifeCycle.TERMINATED,
         activityContext.getRequestId(),
         activityContext.getValue());
-    if (activityContext.getOperationReferenceKey() > 0) {
+    if (activityContext.getBatchOperationReference() > 0) {
       batchBehavior.handleTerminatedBatchReference(activityContext);
     } else {
       activityInstanceBehavior.tryParentTerminating(activityContext);
     }
+    variableBehavior.variableHistory(activityContext);
   }
 }

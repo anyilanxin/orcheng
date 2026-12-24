@@ -229,6 +229,32 @@ public class BatchBehavior {
         batchRecord);
   }
 
+  public void createProcessInstanceDirectTerminatedBatch(
+      final ActivityContent activityContext,
+      final long callProcessInstanceId,
+      final ActivityInstanceLifeCycle batchAfterLifeCycle) {
+    final ProcessInstanceBatchRecord batchRecord = new ProcessInstanceBatchRecord();
+    batchRecord.setBatchId(writer.nextShardKey(activityContext.getProcessInstanceId()));
+    batchRecord.setRequestId(activityContext.getRequestId());
+
+    batchRecord.setBatchValueType(ValueType.PROCESS_INSTANCE);
+    batchRecord.setBatchLifeCycle(ProcessInstanceLifeCycle.TERMINATING);
+    batchRecord.setBatchBusinessId(callProcessInstanceId);
+    batchRecord.setBatchType(BatchBusinessType.PROCESS_INSTANCE);
+
+    batchRecord.setBatchAfterValueType(ValueType.ACTIVITY);
+    batchRecord.setBatchAfterLifeCycle(batchAfterLifeCycle);
+    batchRecord.setBatchAfterBusinessId(activityContext.getActivityInstanceId());
+    batchRecord.setBatchAfterType(BatchBusinessType.ACTIVITY_INSTANCE);
+    batchRecord.setBatchAfterBatchOperationReference(activityContext.getBatchOperationReference());
+    batchRecord.setBatchAfterOperationReference(activityContext.getOperationReferenceKey());
+    writer.addCommand(
+        batchRecord.getBatchId(),
+        ProcessInstanceBatchState.ACTIVATE_DIRECT_TERMINATE,
+        activityContext.getRequestId(),
+        batchRecord);
+  }
+
   public void handleTerminatedBatchReference(final ActivityContent activityContext) {
     final Optional<ProcessInstanceBatchRecord> query =
         batch.query(activityContext.getBatchOperationReference());
@@ -247,7 +273,7 @@ public class BatchBehavior {
         batchRecord ->
             writer.addCommand(
                 batchRecord.getBatchId(),
-                ProcessInstanceBatchState.BATCH_COMPLETED,
+                ProcessInstanceBatchState.BATCH_COMPLETE,
                 batchRecord.getRequestId(),
                 batchRecord));
   }

@@ -18,6 +18,7 @@ package com.anyilanxin.orcheng.bpm.parse.dmn.transformer;
 
 import static com.anyilanxin.orcheng.bpm.parse.dmn.TransformUtil.isNonEmptyExpression;
 import static com.anyilanxin.orcheng.bpm.parse.dmn.element.HitPolicyType.getHitPolicyType;
+import static com.anyilanxin.orcheng.bpm.parse.dmn.transformation.TransformHelper.resolveLanguage;
 
 import com.anyilanxin.orcheng.bpm.model.dmn.BuiltinAggregator;
 import com.anyilanxin.orcheng.bpm.model.dmn.HitPolicy;
@@ -25,17 +26,18 @@ import com.anyilanxin.orcheng.bpm.model.dmn.instance.DecisionTable;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.Input;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.Output;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.Rule;
-import com.anyilanxin.orcheng.bpm.parse.dmn.element.ElementType;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.common.DmnExpressionImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.decisiontable.DmnDecisionTableImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.decisiontable.DmnDecisionTableInputImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.decisiontable.DmnDecisionTableOutputImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.decisiontable.DmnDecisionTableRuleImpl;
+import com.anyilanxin.orcheng.bpm.parse.dmn.expression.ConstantScriptExpression;
 import com.anyilanxin.orcheng.bpm.parse.dmn.expression.DefaultSimpleUnaryTestsTransform;
 import com.anyilanxin.orcheng.bpm.parse.dmn.expression.SimpleUnaryTestsTransform;
 import com.anyilanxin.orcheng.bpm.parse.dmn.transformation.ModelElementTransformer;
 import com.anyilanxin.orcheng.bpm.parse.dmn.transformation.TransformContext;
 import com.anyilanxin.orcheng.bpm.parse.exception.DmnParseException;
+import com.anyilanxin.orcheng.engine.script.Language;
 import com.anyilanxin.orcheng.engine.script.ScriptEngine;
 import com.anyilanxin.orcheng.engine.script.ScriptExpression;
 import java.util.List;
@@ -61,7 +63,7 @@ public final class DecisionTableTransformer implements ModelElementTransformer<D
   /**
    * 转换决策表：装配已转换的输入/输出列与规则行，并编译全部单元格表达式。
    *
-   * <p>命中策略缺省为 UNIQUE，并结合聚合器换算为运行时命中策略；条件表达式经简单一元测试转换后编译，空条件编译为恒真、空输出编译为 null。
+   * <p>命中策略缺省为 UNIQUE，并结合聚合器换算为运行时命中策略；条件表达式经简单一元测试转换后编译，空条件或 "-" 编译为常量恒真、空输出编译为常量 null。
    *
    * @param element 待转换的 DecisionTable 模型元素
    * @param context 转换上下文
@@ -75,59 +77,114 @@ public final class DecisionTableTransformer implements ModelElementTransformer<D
     final BuiltinAggregator aggregation = element.getAggregation();
     decisionTable.setHitPolicy(getHitPolicyType(hitPolicy, aggregation));
     for (final Input input : element.getInputs()) {
-      final DmnDecisionTableInputImpl dmnInput =
-          context.getElement(ElementType.INPUT, input.getId());
-      if (dmnInput != null) {
-        decisionTable.getInputs().add(dmnInput);
+      final DmnDecisionTableInputImpl dmnInput = context.getElement(input);
+      if (dmnInput == null) {
+        throw new DmnParseException(
+            "DecisionTable '"
+                + element.getId()
+                + "' input '"
+                + input.getId()
+                + "' was not transformed");
       }
+      decisionTable.getInputs().add(dmnInput);
     }
 
     for (final Output output : element.getOutputs()) {
-      final DmnDecisionTableOutputImpl dmnOutput =
-          context.getElement(ElementType.OUTPUT, output.getId());
-      if (dmnOutput != null) {
-        decisionTable.getOutputs().add(dmnOutput);
+      final DmnDecisionTableOutputImpl dmnOutput = context.getElement(output);
+      if (dmnOutput == null) {
+        throw new DmnParseException(
+            "DecisionTable '"
+                + element.getId()
+                + "' output '"
+                + output.getId()
+                + "' was not transformed");
       }
+      decisionTable.getOutputs().add(dmnOutput);
     }
 
     for (final Rule rule : element.getRules()) {
-      final DmnDecisionTableRuleImpl dmnRule = context.getElement(ElementType.RULE, rule.getId());
-      if (dmnRule != null) {
-        decisionTable.getRules().add(dmnRule);
+      final DmnDecisionTableRuleImpl dmnRule = context.getElement(rule);
+      if (dmnRule == null) {
+        throw new DmnParseException(
+            "DecisionTable '"
+                + element.getId()
+                + "' rule '"
+                + rule.getId()
+                + "' was not transformed");
       }
+      decisionTable.getRules().add(dmnRule);
     }
+
     final ScriptEngine expressionLanguage = context.getExpressionLanguage();
     final List<DmnDecisionTableInputImpl> inputs = decisionTable.getInputs();
+    final List<DmnDecisionTableOutputImpl> outputs = decisionTable.getOutputs();
     final List<DmnDecisionTableRuleImpl> rules = decisionTable.getRules();
-    // 解析条件表达式：每条规则的第 i 个条件对应第 i 个输入（空表达式即 FEEL "-"，恒真）
+
+    // 校验每条规则的条件数/结论数与输入/输出列数一致
+    for (final DmnDecisionTableRuleImpl rule : rules) {
+      if (rule.getConditions().size() != inputs.size()) {
+        throw new DmnParseException(
+            "DecisionTable '"
+                + element.getId()
+                + "' rule '"
+                + rule.getKey()
+                + "' has "
+                + rule.getConditions().size()
+                + " input entries, expected "
+                + inputs.size());
+      }
+      if (rule.getConclusions().size() != outputs.size()) {
+        throw new DmnParseException(
+            "DecisionTable '"
+                + element.getId()
+                + "' rule '"
+                + rule.getKey()
+                + "' has "
+                + rule.getConclusions().size()
+                + " output entries, expected "
+                + outputs.size());
+      }
+    }
+
+    // 解析条件表达式：每条规则的第 i 个条件对应第 i 个输入（空表达式或 "-" 即恒真常量）
     for (int i = 0; i < inputs.size(); i++) {
+      final DmnDecisionTableInputImpl input = inputs.get(i);
       for (final DmnDecisionTableRuleImpl rule : rules) {
-        final List<DmnExpressionImpl> conditions = rule.getConditions();
-        final DmnExpressionImpl conditionExpression = conditions.get(i);
-        if (isNonEmptyExpression(conditionExpression)) {
+        final DmnExpressionImpl conditionExpression = rule.getConditions().get(i);
+        if (isNonEmptyExpression(conditionExpression)
+            && !"-".equals(conditionExpression.getExpression().trim())) {
+          final Language language = resolveLanguage(conditionExpression.getExpressionLanguage());
           final String expression =
-              unaryTestsTransform.transformSimpleUnaryTests(conditions.get(i), inputs.get(i));
-          final ScriptExpression scriptExpression = expressionLanguage.parse("=" + expression);
-          if (!scriptExpression.isValid()) {
-            throw new DmnParseException(
-                "Failed to parse DMN decision table condition: "
-                    + expression
-                    + ", reason: "
-                    + scriptExpression.getFailureMessage());
+              language == Language.DEFAULT || language == Language.QL_EXPRESS
+                  ? unaryTestsTransform.transformSimpleUnaryTests(conditionExpression, input)
+                  : conditionExpression.getExpression();
+          if ("true".equals(expression)) {
+            conditionExpression.setScriptExpression(ConstantScriptExpression.TRUE);
+          } else {
+            final ScriptExpression scriptExpression =
+                expressionLanguage.parse("=" + expression, language);
+            if (!scriptExpression.isValid()) {
+              throw new DmnParseException(
+                  "Failed to parse DMN decision table condition: "
+                      + expression
+                      + ", reason: "
+                      + scriptExpression.getFailureMessage());
+            }
+            conditionExpression.setScriptExpression(scriptExpression);
           }
-          conditionExpression.setScriptExpression(scriptExpression);
         } else {
-          final ScriptExpression scriptExpression = expressionLanguage.parse("=true");
-          conditionExpression.setScriptExpression(scriptExpression);
+          conditionExpression.setScriptExpression(ConstantScriptExpression.TRUE);
         }
       }
     }
+
     // 解析输出表达式：按输出自身的位置遍历（输出数量与输入数量无对应关系，如 0 输入 1 输出的常量表）
     for (final DmnDecisionTableRuleImpl rule : rules) {
       for (final DmnExpressionImpl conclusionExpression : rule.getConclusions()) {
         if (isNonEmptyExpression(conclusionExpression)) {
+          final Language language = resolveLanguage(conclusionExpression.getExpressionLanguage());
           final ScriptExpression scriptExpression =
-              expressionLanguage.parse("=" + conclusionExpression.getExpression());
+              expressionLanguage.parse("=" + conclusionExpression.getExpression(), language);
           if (!scriptExpression.isValid()) {
             throw new DmnParseException(
                 "Failed to parse DMN decision table conclusion: "
@@ -137,11 +194,10 @@ public final class DecisionTableTransformer implements ModelElementTransformer<D
           }
           conclusionExpression.setScriptExpression(scriptExpression);
         } else {
-          final ScriptExpression scriptExpression = expressionLanguage.parse("=null");
-          conclusionExpression.setScriptExpression(scriptExpression);
+          conclusionExpression.setScriptExpression(ConstantScriptExpression.NULL);
         }
       }
     }
-    context.addElement(decisionTable);
+    context.addElement(element, decisionTable);
   }
 }

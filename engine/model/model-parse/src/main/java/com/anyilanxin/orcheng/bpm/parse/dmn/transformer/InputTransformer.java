@@ -18,11 +18,11 @@ package com.anyilanxin.orcheng.bpm.parse.dmn.transformer;
 
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.Input;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.InputExpression;
-import com.anyilanxin.orcheng.bpm.parse.dmn.element.ElementType;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.common.DmnExpressionImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.decisiontable.DmnDecisionTableInputImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.transformation.ModelElementTransformer;
 import com.anyilanxin.orcheng.bpm.parse.dmn.transformation.TransformContext;
+import com.anyilanxin.orcheng.bpm.parse.exception.DmnParseException;
 
 /**
  * 将 DMN Input（决策表输入列）转换为运行时 DmnDecisionTableInput 元素：绑定已转换的输入表达式与 orcheng 扩展输入变量。
@@ -45,17 +45,25 @@ public final class InputTransformer implements ModelElementTransformer<Input> {
    */
   @Override
   public void transform(final Input element, final TransformContext context) {
+    final InputExpression inputExpression = element.getInputExpression();
+    if (inputExpression == null) {
+      throw new DmnParseException(
+          "Decision table input '" + element.getId() + "' is missing required <inputExpression>");
+    }
     final DmnDecisionTableInputImpl decisionTableInput = new DmnDecisionTableInputImpl();
     decisionTableInput.setKey(element.getId());
     decisionTableInput.setName(element.getLabel());
     decisionTableInput.setInputVariable(element.getOrchengInputVariable());
-    context.addElement(decisionTableInput);
-
-    final InputExpression inputExpression = element.getInputExpression();
-    final DmnExpressionImpl expression =
-        context.getElement(ElementType.EXPRESSION, inputExpression.getId());
+    final DmnExpressionImpl expression = context.getElement(inputExpression);
+    if (expression == null) {
+      throw new DmnParseException(
+          "InputExpression '"
+              + inputExpression.getId()
+              + "' of input '"
+              + element.getId()
+              + "' was not transformed");
+    }
     decisionTableInput.setExpression(expression);
+    context.addElement(element, decisionTableInput);
   }
-
-  private void attachToActivity() {}
 }

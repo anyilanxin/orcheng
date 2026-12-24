@@ -24,7 +24,6 @@ import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.distribute.parallel.DistributeParallelRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.distribute.parallel.DistributeParallelLifeCycle;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 /**
@@ -48,8 +47,12 @@ public class DistributeParallelDistributeAfterStartProcessor
   public void processRecord(final BusinessLogRecord<DistributeParallelRecord> record) {
     final DistributeParallelRecord value = record.getValue();
     final List<Integer> activityPartitionIds = new ArrayList<>(writer.getActivityPartitionIds());
-    Collections.shuffle(activityPartitionIds);
-    value.setDistributeAfterIndex(activityPartitionIds.getFirst());
+    if (activityPartitionIds.isEmpty()) {
+      return;
+    }
+    activityPartitionIds.sort(Integer::compareTo);
+    final int targetIndex = Math.floorMod(value.getDistributeId(), activityPartitionIds.size());
+    value.setDistributeAfterIndex(activityPartitionIds.get(targetIndex));
     value.setLifeCycle(DistributeParallelLifeCycle.DISTRIBUTE_AFTER_STARTED);
     writer.addEvent(
         value.getDistributeId(),

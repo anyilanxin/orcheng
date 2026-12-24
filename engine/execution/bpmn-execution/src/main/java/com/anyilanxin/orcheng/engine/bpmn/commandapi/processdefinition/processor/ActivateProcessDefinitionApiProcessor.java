@@ -42,7 +42,9 @@ public class ActivateProcessDefinitionApiProcessor
   @Override
   public void innerProcessRecord(
       final BusinessLogRecord<ProcessDefinitionActivateRequestRecord> record,
-      final ProcessDefinitionRecord definitionRecord) {}
+      final ProcessDefinitionRecord definitionRecord) {
+    writer.adErrorResponse(record.getRequestId(), -1, "业务暂未实现");
+  }
 
   @Override
   public CommandApiProcessDefinitionValueLifeCycle valueLifeCycle() {

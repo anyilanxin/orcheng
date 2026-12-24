@@ -20,6 +20,7 @@ import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.commandapi.deployment.DeploymentApiAbstractProcessor;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.deployment.delete.DeploymentDeleteRequestRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.deployment.delete.DeploymentDeleteResponseRecord;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.deployment.CommandApiDeploymentValueLifeCycle;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -45,7 +46,7 @@ public class DeploymentDeleteApiProcessor
     writer.adResponse(
         CommandApiDeploymentValueLifeCycle.DELETE_RESPONSE,
         record.getRequestId(),
-        record.getValue());
+        new DeploymentDeleteResponseRecord());
   }
 
   @Override

@@ -20,6 +20,7 @@ import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnProcess;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.Behavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.BatchBehavior;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.HistoryCleanupBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.VariableBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.process.BpmnProcessElementAbstractProcessor;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
@@ -41,6 +42,7 @@ public class BpmnProcessElementCanceledProcessor extends BpmnProcessElementAbstr
   private final ImmutableActivityInstanceRepository activityInstance;
   private final BatchBehavior batchBehavior;
   private final VariableBehavior variableBehavior;
+  private final HistoryCleanupBehavior historyCleanupBehavior;
 
   public BpmnProcessElementCanceledProcessor(final LogEventWriter writer) {
     super(writer);
@@ -49,6 +51,7 @@ public class BpmnProcessElementCanceledProcessor extends BpmnProcessElementAbstr
     batchBehavior = writer.behavior().batchBehavior();
     final Behavior behavior = writer.behavior();
     variableBehavior = behavior.variableBehavior();
+    historyCleanupBehavior = behavior.historyCleanup();
   }
 
   @Override
@@ -74,6 +77,9 @@ public class BpmnProcessElementCanceledProcessor extends BpmnProcessElementAbstr
         .incidentBehavior()
         .deleteOwnerIncident(value.getProcessInstanceId(), logRecord.getRequestId());
 
+    variableBehavior.variableHistory(logRecord.getRequestId(), value);
+    historyCleanupBehavior.addHistoryCleanup(value);
+
     if (logRecord.getBatchOperationReferenceKey() > 0) {
       batchBehavior.handleTerminatedBatchReference(logRecord.getBatchOperationReferenceKey());
       return;
@@ -81,12 +87,13 @@ public class BpmnProcessElementCanceledProcessor extends BpmnProcessElementAbstr
     if (value.getReferenceActivityInstanceId() > 0) {
       final ActivityInstanceRecord record =
           activityInstance.getRecord(value.getReferenceActivityInstanceId());
-      writer.addCommand(
-          record.getActivityInstanceId(),
-          ActivityInstanceLifeCycle.TERMINATING,
-          logRecord.getRequestId(),
-          record);
+      if (record != null) {
+        writer.addCommand(
+            record.getActivityInstanceId(),
+            ActivityInstanceLifeCycle.TERMINATING,
+            logRecord.getRequestId(),
+            record);
+      }
     }
-    variableBehavior.variableHistory(logRecord.getRequestId(), value);
   }
 }

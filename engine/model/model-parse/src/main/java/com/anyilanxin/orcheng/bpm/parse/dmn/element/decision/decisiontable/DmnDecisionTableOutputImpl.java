@@ -20,6 +20,7 @@ package com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.decisiontable;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.DmnElement;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.ElementType;
 import com.anyilanxin.orcheng.bpm.parse.dmn.type.DmnTypeDefinition;
+import java.util.List;
 
 /**
  * 决策表输出列（Output）的内存模型，持有输出名称与输出结果的类型定义。
@@ -37,6 +38,9 @@ public class DmnDecisionTableOutputImpl implements DmnElement {
 
   /** 输出结果的类型定义 */
   protected DmnTypeDefinition typeDefinition;
+
+  /** 允许的输出值优先级列表（来源 {@code <outputValues>}，供 PRIORITY/OUTPUT_ORDER 使用） */
+  protected List<String> outputValues;
 
   @Override
   public String getKey() {
@@ -76,6 +80,16 @@ public class DmnDecisionTableOutputImpl implements DmnElement {
   /** 设置输出结果的类型定义 */
   public void setTypeDefinition(final DmnTypeDefinition typeDefinition) {
     this.typeDefinition = typeDefinition;
+  }
+
+  /** 获取允许的输出值优先级列表（来源 {@code <outputValues>}）。 */
+  public List<String> getOutputValues() {
+    return outputValues;
+  }
+
+  /** 设置允许的输出值优先级列表。 */
+  public void setOutputValues(final List<String> outputValues) {
+    this.outputValues = outputValues;
   }
 
   /** 返回元素类型 {@link ElementType#OUTPUT} */

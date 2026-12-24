@@ -17,6 +17,8 @@
 
 package com.anyilanxin.orcheng.bpm.parse.dmn.type;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.Objects;
 
 /**
@@ -52,23 +54,75 @@ final class TypedValueImpl implements TypedValue {
     return type;
   }
 
-  /** 基于实际值和类型比较相等性。 */
+  /** 基于实际值和类型比较相等性；对有限数值按数学值（{@link BigDecimal#compareTo}）判等。 */
   @Override
   public boolean equals(final Object o) {
     if (this == o) {
       return true;
     }
-    if (!(o instanceof TypedValueImpl)) {
+    if (!(o instanceof final TypedValueImpl that)) {
       return false;
     }
-    final TypedValueImpl that = (TypedValueImpl) o;
+    if (value instanceof final Number thisNum
+        && that.value instanceof final Number thatNum
+        && isNumericOrUntyped(type)
+        && isNumericOrUntyped(that.type)) {
+      final BigDecimal thisBd = toBigDecimal(thisNum);
+      final BigDecimal thatBd = toBigDecimal(thatNum);
+      if (thisBd != null && thatBd != null) {
+        return thisBd.compareTo(thatBd) == 0;
+      }
+    }
     return Objects.equals(value, that.value) && Objects.equals(type, that.type);
   }
 
-  /** 基于实际值和类型计算哈希码。 */
+  /** 基于实际值和类型计算哈希码；有限数值与 {@link #equals} 保持一致。 */
   @Override
   public int hashCode() {
+    if (value instanceof final Number num && isNumericOrUntyped(type)) {
+      final BigDecimal bd = toBigDecimal(num);
+      if (bd != null) {
+        final BigDecimal normalized =
+            bd.compareTo(BigDecimal.ZERO) == 0 ? BigDecimal.ZERO : bd.stripTrailingZeros();
+        return normalized.hashCode();
+      }
+    }
     return Objects.hash(value, type);
+  }
+
+  private static boolean isNumericOrUntyped(final ValueType type) {
+    return type == null
+        || type == ValueType.INTEGER
+        || type == ValueType.LONG
+        || type == ValueType.DOUBLE
+        || type == ValueType.OBJECT;
+  }
+
+  private static BigDecimal toBigDecimal(final Number number) {
+    if (number instanceof final BigDecimal bd) {
+      return bd;
+    }
+    if (number instanceof final BigInteger bi) {
+      return new BigDecimal(bi);
+    }
+    if (number instanceof Integer
+        || number instanceof Long
+        || number instanceof Short
+        || number instanceof Byte) {
+      return BigDecimal.valueOf(number.longValue());
+    }
+    if (number instanceof Double || number instanceof Float) {
+      final double d = number.doubleValue();
+      if (!Double.isFinite(d)) {
+        return null;
+      }
+      return BigDecimal.valueOf(d == 0.0 ? 0.0 : d);
+    }
+    try {
+      return new BigDecimal(number.toString());
+    } catch (final NumberFormatException e) {
+      return null;
+    }
   }
 
   /** 返回包含类型与值的字符串表示。 */

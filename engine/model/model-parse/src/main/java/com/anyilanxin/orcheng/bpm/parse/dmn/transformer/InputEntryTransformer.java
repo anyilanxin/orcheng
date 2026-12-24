@@ -52,8 +52,6 @@ public final class InputEntryTransformer implements ModelElementTransformer<Inpu
     condition.setExpressionLanguage(
         getExpressionLanguage(context, element.getExpressionLanguage()));
     condition.setExpression(getExpression(element));
-    context.addElement(condition);
+    context.addElement(element, condition);
   }
-
-  private void attachToActivity() {}
 }

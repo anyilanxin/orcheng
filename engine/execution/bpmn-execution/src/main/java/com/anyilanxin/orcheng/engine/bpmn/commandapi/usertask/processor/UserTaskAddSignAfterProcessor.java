@@ -18,6 +18,8 @@ package com.anyilanxin.orcheng.engine.bpmn.commandapi.usertask.processor;
 
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnUserTask;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
+import com.anyilanxin.orcheng.engine.bpmn.authorization.AuthorizationDeniedException;
+import com.anyilanxin.orcheng.engine.bpmn.authorization.AuthorizationHandler;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.AddSignBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.commandapi.usertask.UserTaskApiAbstractProcessor;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
@@ -44,12 +46,14 @@ public class UserTaskAddSignAfterProcessor
   private final LogEventWriter writer;
   private final ImmutableActivityInstanceRepository activityInstance;
   private final AddSignBehavior addSignBehavior;
+  private final AuthorizationHandler authorization;
 
   public UserTaskAddSignAfterProcessor(final LogEventWriter writer) {
     super(writer, writer.getRepository().userTaskRepository());
     this.writer = writer;
     activityInstance = writer.getRepository().instanceRepository();
     addSignBehavior = writer.behavior().addSignBehavior();
+    authorization = new AuthorizationHandler(writer);
   }
 
   @Override
@@ -59,6 +63,12 @@ public class UserTaskAddSignAfterProcessor
     final long requestId = record.getRequestId();
     if (userTask.getLifeCycle() != UserTaskLifeCycle.CREATED) {
       writer.adErrorResponse(requestId, 0, "当前任务状态不允许登记后加签:" + userTask.getState().name());
+      return;
+    }
+    try {
+      authorization.checkCompleteTask(userTask);
+    } catch (final AuthorizationDeniedException e) {
+      writer.adErrorResponse(requestId, AuthorizationDeniedException.CODE, e.getMessage());
       return;
     }
     final List<String> assignees = value.getAssignees();

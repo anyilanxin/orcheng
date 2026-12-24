@@ -25,6 +25,7 @@ import com.anyilanxin.orcheng.bpm.parse.dmn.element.businessknowledge.DmnBusines
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.DmnDecisionImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.transformation.ModelElementTransformer;
 import com.anyilanxin.orcheng.bpm.parse.dmn.transformation.TransformContext;
+import com.anyilanxin.orcheng.bpm.parse.exception.DmnParseException;
 
 /**
  * 将 DMN KnowledgeRequirement（知识依赖）装配到运行时模型：按父元素类型把被引用的业务知识挂到发起依赖的 Decision 或 BusinessKnowledgeModel
@@ -44,7 +45,7 @@ public final class KnowledgeRequirementTransformer
   /**
    * 解析知识依赖：把被引用的业务知识挂到发起依赖的决策或业务知识模型上。
    *
-   * <p>被引用的业务知识未注册时不做处理。
+   * <p>被引用的业务知识缺失时抛出 {@link DmnParseException}。
    *
    * @param element 待转换的 KnowledgeRequirement 模型元素
    * @param context 转换上下文
@@ -52,6 +53,9 @@ public final class KnowledgeRequirementTransformer
   @Override
   public void transform(final KnowledgeRequirement element, final TransformContext context) {
     final BusinessKnowledgeModel requiredKnowledge = element.getRequiredKnowledge();
+    if (requiredKnowledge == null) {
+      throw new DmnParseException("KnowledgeRequirement is missing requiredKnowledge reference");
+    }
     final String id = requiredKnowledge.getId();
     final ModelElementInstance parentElement = element.getParentElement();
 

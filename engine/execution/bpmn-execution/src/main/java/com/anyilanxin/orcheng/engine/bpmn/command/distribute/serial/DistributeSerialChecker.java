@@ -28,7 +28,7 @@ import com.anyilanxin.orcheng.store.business.modules.distribute.serial.Immutable
 import java.time.Duration;
 
 /**
- * 串行分发检查器：按序逐分区 ACK 后驱动流转。 两个周期均以 {@link TimerJob} 形态执行——仓库遍历与命令追加发生在调度载体线程上， 命令经 {@link
+ * 串行分发检查器：按序逐分区 ACK 后驱动流转。 周期重试以 {@link TimerJob} 形态执行——仓库遍历与命令追加发生在调度载体线程上， 命令经 {@link
  * CommandCollector} 暂存后统一提交（与 JobTimeoutCheckerTask 同一线程封闭模式）， 不在定时器线程直闯引擎状态。
  *
  * @author zxuanhong
@@ -41,10 +41,8 @@ public class DistributeSerialChecker implements SchedulerCheckerAware<ValueLifeC
   /** 是否继续执行周期任务；关闭/失败期间置否，恢复后重新置真 */
   private volatile boolean running = false;
 
-  /** 两个周期重试链的句柄；关闭/失败时取消，阻止停排后继续触碰仓库 */
+  /** 周期重试链的句柄；关闭/失败时取消，阻止停排后继续触碰仓库 */
   private volatile TimerScheduler.TimerHandle retryCycle;
-
-  private volatile TimerScheduler.TimerHandle retryAfterCycle;
 
   /** 冻结恢复用：onRecovered 时留存的调度上下文 */
   private volatile SchedulerContext<ValueLifeCycle> schedulerContext;
@@ -59,10 +57,6 @@ public class DistributeSerialChecker implements SchedulerCheckerAware<ValueLifeC
     running = true;
     retryCycle =
         context.scheduler().scheduleEvery(COMMAND_REDISTRIBUTION_INTERVAL, new RetryDistribution());
-    retryAfterCycle =
-        context
-            .scheduler()
-            .scheduleEvery(COMMAND_REDISTRIBUTION_INTERVAL, new RetryDistributionAfter());
   }
 
   @Override
@@ -84,6 +78,16 @@ public class DistributeSerialChecker implements SchedulerCheckerAware<ValueLifeC
   public void onResumed() {
     final SchedulerContext<ValueLifeCycle> context = schedulerContext;
     if (context != null) {
+      stop();
+      onRecovered(context);
+    }
+  }
+
+  @Override
+  public void rearm() {
+    final SchedulerContext<ValueLifeCycle> context = schedulerContext;
+    if (context != null) {
+      stop();
       onRecovered(context);
     }
   }
@@ -91,9 +95,7 @@ public class DistributeSerialChecker implements SchedulerCheckerAware<ValueLifeC
   private void stop() {
     running = false;
     cancelPending(retryCycle);
-    cancelPending(retryAfterCycle);
     retryCycle = null;
-    retryAfterCycle = null;
   }
 
   private static void cancelPending(final TimerScheduler.TimerHandle handle) {
@@ -114,23 +116,6 @@ public class DistributeSerialChecker implements SchedulerCheckerAware<ValueLifeC
               output.appendCommand(
                   distributeRecord.getDistributeId(),
                   DistributeSerialLifeCycle.DISTRIBUTE_START,
-                  distributeRecord));
-      return output.build();
-    }
-  }
-
-  /** 待重试的 ACK 后流转改标 DISTRIBUTE_AFTER_START */
-  private final class RetryDistributionAfter implements TimerJob<ValueLifeCycle> {
-    @Override
-    public CommandBatch run(final CommandCollector<ValueLifeCycle> output) {
-      if (!running) {
-        return output.build();
-      }
-      distribute.foreachRetriableDistributionAfter(
-          (distributionKey, distributeRecord) ->
-              output.appendCommand(
-                  distributeRecord.getDistributeId(),
-                  DistributeSerialLifeCycle.DISTRIBUTE_AFTER_START,
                   distributeRecord));
       return output.build();
     }

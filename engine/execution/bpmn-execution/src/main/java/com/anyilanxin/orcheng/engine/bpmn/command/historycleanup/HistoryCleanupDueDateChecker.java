@@ -32,7 +32,7 @@ import java.time.InstantSource;
  */
 public class HistoryCleanupDueDateChecker implements SchedulerCheckerAware<ValueLifeCycle> {
   public static final Duration DEFAULT_MESSAGES_TTL_CHECKER_INTERVAL = Duration.ofMinutes(1);
-  public static final int DEFAULT_MESSAGES_TTL_CHECKER_BATCH_LIMIT = Integer.MAX_VALUE;
+  public static final int DEFAULT_MESSAGES_TTL_CHECKER_BATCH_LIMIT = 100;
   private final InstantSource clock;
   private final ImmutableHistoryCleanupRepository historyCleanup;
 
@@ -73,6 +73,16 @@ public class HistoryCleanupDueDateChecker implements SchedulerCheckerAware<Value
   public void onResumed() {
     final SchedulerContext<ValueLifeCycle> context = schedulerContext;
     if (context != null) {
+      stop();
+      scheduleMessageTtlChecker(context);
+    }
+  }
+
+  @Override
+  public void rearm() {
+    final SchedulerContext<ValueLifeCycle> context = schedulerContext;
+    if (context != null) {
+      stop();
       scheduleMessageTtlChecker(context);
     }
   }

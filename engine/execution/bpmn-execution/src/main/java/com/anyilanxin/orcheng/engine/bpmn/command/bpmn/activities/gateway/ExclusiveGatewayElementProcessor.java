@@ -157,6 +157,7 @@ public class ExclusiveGatewayElementProcessor
   @Override
   public void onTerminated(
       final BpmnBranchingGateway element, final ActivityContent activityContext) {
+    activityInstanceBehavior.onTerminated(activityContext);
     if (activityContext.getBatchOperationReference() > 0) {
       batchBehavior.handleTerminatedBatchReference(activityContext);
     } else {

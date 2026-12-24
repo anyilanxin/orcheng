@@ -51,7 +51,6 @@ import com.anyilanxin.orcheng.store.business.modules.key.MutableKeyGeneratorRepo
 import com.anyilanxin.orcheng.store.business.modules.position.MutableProcessedPositionRepository;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
@@ -117,6 +116,7 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
   private final LogEventProcessors logEventProcessors;
   private final RaftPartitionShards partitionShards;
   private final PartitionId partitionId;
+  private final TypedRecordReader initialCommand;
   private final InterPartitionCommandSender commandSender;
   private final int maxBatch;
   private LanePool<ValueLifeCycle> lanePool;
@@ -155,6 +155,7 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
       final ActorSchedulingService actorSchedulingService) {
     this.partitionShards = partitionShards;
     partitionId = partitionShards.getPartitionId();
+    initialCommand = new TypedRecordReader(partitionId.id());
     this.meterRegistry = meterRegistry;
     this.jobDeliveryPort = jobDeliveryPort;
     this.commandSender = commandSender;
@@ -285,22 +286,39 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
     recover(future);
     future.onComplete(
         (_, throwable) -> {
-          if (throwable == null) {
-            // 调度器 attach(绑定 owner)必须发生在 STARTED 相位(STARTING 相位的投递不保证执行, 见调度器文档)
-            primaryScheduler.attach(actor);
-            lanePool
-                .launch(actor)
-                .onComplete(
-                    (ignored, error) -> {
-                      if (error != null) {
-                        return;
-                      }
-                      recoverFrozenMarker();
-                      logStreamReader.seekToNextEntry(processPosition);
-                      processing();
-                    },
-                    actor);
+          if (throwable != null) {
+            LOGGER.error("Failed to recover engine state [partition: {}]", partitionId, throwable);
+            final var listener = scheduledTasksHealthListener;
+            if (listener != null) {
+              listener.onScheduledTasksHealth(false, "engine recovery failed: " + throwable);
+            }
+            actor.fail(throwable);
+            return;
           }
+          // 调度器 attach(绑定 owner)必须发生在 STARTED 相位(STARTING 相位的投递不保证执行, 见调度器文档)
+          primaryScheduler.attach(actor);
+          lanePool
+              .launch(actor)
+              .onComplete(
+                  (ignored, error) -> {
+                    if (error != null) {
+                      LOGGER.error(
+                          "Failed to launch scheduling lane pool [partition: {}]",
+                          partitionId,
+                          error);
+                      final var listener = scheduledTasksHealthListener;
+                      if (listener != null) {
+                        listener.onScheduledTasksHealth(
+                            false, "scheduling lane pool launch failed: " + error);
+                      }
+                      actor.fail(error);
+                      return;
+                    }
+                    recoverFrozenMarker();
+                    logStreamReader.seekToNextEntry(processPosition);
+                    processing();
+                  },
+                  actor);
         });
   }
 
@@ -405,28 +423,37 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
   public ActorFuture<Void> closeAsync() {
     closing = true;
     logStream.removeRecordAvailableListener(this);
-    logEventWriter.schedulerCheckerAwares().forEach(SchedulerCheckerAware::onClose);
-    if (currentTransaction != null) {
-      try {
-        currentTransaction.rollback();
-        currentTransaction = null;
-      } catch (final Exception e) {
-        throw new RuntimeException(e);
-      }
-    }
-    logStreamWriter.close();
-    logStreamReader.close();
     if (lanePool == null) {
       return CompletableActorFuture.completed();
     }
     final CompletableActorFuture<Void> drained = new CompletableActorFuture<>();
     actor.run(
         () -> {
+          if (logEventWriter != null) {
+            logEventWriter.schedulerCheckerAwares().forEach(SchedulerCheckerAware::onClose);
+          }
+          if (currentTransaction != null) {
+            try {
+              currentTransaction.rollback();
+            } catch (final Exception e) {
+              LOGGER.warn("Failed to rollback active transaction during close", e);
+            } finally {
+              currentTransaction = null;
+            }
+          }
           // 转移冻结只在本任期内有效：转移成功时老 leader 直接退位、没有人来解冻，随引擎关闭一并解除
-          final CompletableActorFuture<Void> transferFreeze = freezeFuture;
-          if (transferFreeze != null && freezeReason == FreezeReason.LEADERSHIP_TRANSFER) {
-            freezeFuture = null;
-            freezeReason = null;
+          final CompletableActorFuture<Void> transferFreeze;
+          synchronized (freezeLock) {
+            if (freezeFuture != null && freezeReason == FreezeReason.LEADERSHIP_TRANSFER) {
+              transferFreeze = freezeFuture;
+              freezeFuture = null;
+              freezeReason = null;
+              drainAfterQuiesce = false;
+            } else {
+              transferFreeze = null;
+            }
+          }
+          if (transferFreeze != null) {
             // 已静止的冻结 future 已经正常完成，只有还在等静止的才需要以失败完结
             if (!transferFreeze.isDone()) {
               transferFreeze.completeExceptionally(
@@ -435,7 +462,15 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
                           + partitionId
                           + " closed while frozen for a leadership transfer"));
             }
-            logStreamWriter.unfreeze();
+            if (logStreamWriter != null) {
+              logStreamWriter.unfreeze();
+            }
+          }
+          if (logStreamWriter != null) {
+            logStreamWriter.close();
+          }
+          if (logStreamReader != null) {
+            logStreamReader.close();
           }
           lanePool
               .shutdown(actor)
@@ -505,12 +540,14 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
     actor.run(
         () -> {
-          if (freezeFuture != null && freezeReason == FreezeReason.LEADERSHIP_TRANSFER) {
-            // 手术收尾不能解开转移冻结：转移暂停期间 Raft 层要求分区零追加
-            future.completeExceptionally(
-                new IllegalStateException(
-                    "partition " + partitionId + " is frozen for a leadership transfer"));
-            return;
+          synchronized (freezeLock) {
+            if (freezeFuture != null && freezeReason == FreezeReason.LEADERSHIP_TRANSFER) {
+              // 手术收尾不能解开转移冻结：转移暂停期间 Raft 层要求分区零追加
+              future.completeExceptionally(
+                  new IllegalStateException(
+                      "partition " + partitionId + " is frozen for a leadership transfer"));
+              return;
+            }
           }
           // 先清标记再开闸：中途崩溃重启会凭残留标记重新冻结——保守方向无害（未冻当已冻只多等一次排干）
           repository.frozenStateRepository().clearFrozen();
@@ -526,9 +563,14 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
     actor.run(
         () -> {
-          if (!closing
-              && freezeFuture != null
-              && freezeReason == FreezeReason.LEADERSHIP_TRANSFER) {
+          final boolean shouldUnfreeze;
+          synchronized (freezeLock) {
+            shouldUnfreeze =
+                !closing
+                    && freezeFuture != null
+                    && freezeReason == FreezeReason.LEADERSHIP_TRANSFER;
+          }
+          if (shouldUnfreeze) {
             liftFreeze();
             LOGGER.info("Partition {} unfrozen after leadership transfer", partitionId);
           }
@@ -539,12 +581,16 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
 
   /** 当前是否处于冻结窗口（数据手术或 leader 转移，含排干等待中） */
   public boolean isFrozen() {
-    return freezeFuture != null;
+    synchronized (freezeLock) {
+      return freezeFuture != null;
+    }
   }
 
   /** 是否因数据手术处于冻结窗口（含排干等待中）。leader 转移冻结不算。 */
   public boolean isFrozenForDataSurgery() {
-    return freezeFuture != null && freezeReason == FreezeReason.DATA_SURGERY;
+    synchronized (freezeLock) {
+      return freezeFuture != null && freezeReason == FreezeReason.DATA_SURGERY;
+    }
   }
 
   /**
@@ -552,13 +598,17 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
    * false——调用方据此区分"再等终态 ack"与"冻结前置条件已满足"。
    */
   public boolean isFreezeSettled() {
-    return freezeFuture != null && freezeFuture.isDone();
+    synchronized (freezeLock) {
+      return freezeFuture != null && freezeFuture.isDone();
+    }
   }
 
   /** 冻结排干剩余量（final − 全部 sink 最低确认位）；未冻结或不排干返回 -1，已静止待排干为非负 */
   public long freezeRemaining() {
-    if (freezeFuture == null || !drainAfterQuiesce) {
-      return -1;
+    synchronized (freezeLock) {
+      if (freezeFuture == null || !drainAfterQuiesce) {
+        return -1;
+      }
     }
     final long lastWritten =
         Math.max(logStream.getLastWrittenPosition(), logStream.getLastCommittedPosition());
@@ -575,9 +625,12 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
 
   /** 撤回 {@link #reserveFreeze} 的登记：冻结没能生效，不能让分区看起来仍在冻结中。 */
   private void releaseFreezeReservation(final CompletableActorFuture<Void> future) {
-    if (freezeFuture == future) {
-      freezeFuture = null;
-      freezeReason = null;
+    synchronized (freezeLock) {
+      if (freezeFuture == future) {
+        freezeFuture = null;
+        freezeReason = null;
+        drainAfterQuiesce = false;
+      }
     }
   }
 
@@ -586,8 +639,19 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
       final CompletableActorFuture<Void> future, final FreezeReason reason, final boolean drain) {
     actor.run(
         () -> {
-          if (logStreamReader == null || closing) {
-            releaseFreezeReservation(future);
+          final boolean notServing;
+          synchronized (freezeLock) {
+            if (freezeFuture != future) {
+              return;
+            }
+            notServing = logStreamReader == null || closing;
+            if (notServing) {
+              freezeFuture = null;
+              freezeReason = null;
+              drainAfterQuiesce = false;
+            }
+          }
+          if (notServing) {
             future.completeExceptionally(
                 new IllegalStateException(
                     "partition " + partitionId + " is not serving; cannot freeze"));
@@ -612,10 +676,17 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
   /** 解除冻结（引擎 actor 上）：取消排干轮询、恢复内部触发与全部写入；没等到排干或静止的冻结 future 以失败完结。持久标记由调用方负责。 */
   private void liftFreeze() {
     cancelDrainPoll();
-    final CompletableActorFuture<Void> freezing = freezeFuture;
-    freezeFuture = null;
-    freezeReason = null;
-    if (freezing != null && !freezing.isDone()) {
+    final CompletableActorFuture<Void> freezing;
+    synchronized (freezeLock) {
+      freezing = freezeFuture;
+      freezeFuture = null;
+      freezeReason = null;
+      drainAfterQuiesce = false;
+    }
+    if (freezing == null) {
+      return;
+    }
+    if (!freezing.isDone()) {
       freezing.completeExceptionally(
           new IllegalStateException("partition " + partitionId + " resumed before drained"));
     }
@@ -633,7 +704,12 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
 
   /** 引擎静止判定（引擎 actor 上调用）：无在途处理、无待消费条目、处理位追平已定序水位（自写未提交的尾巴由 lastWritten 挡住，不会误判静止）。 */
   private void checkQuiesced() {
-    final CompletableActorFuture<Void> future = freezeFuture;
+    final CompletableActorFuture<Void> future;
+    final boolean drain;
+    synchronized (freezeLock) {
+      future = freezeFuture;
+      drain = drainAfterQuiesce;
+    }
     if (future == null || future.isDone()) {
       return;
     }
@@ -645,7 +721,7 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
     if (lastWritten > 0 && processPosition < lastWritten) {
       return;
     }
-    if (!drainAfterQuiesce) {
+    if (!drain) {
       future.complete(null);
       return;
     }
@@ -661,7 +737,10 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
               output -> {
                 if (sinkLowestPosition() >= lastWritten) {
                   cancelDrainPoll();
-                  final CompletableActorFuture<Void> draining = freezeFuture;
+                  final CompletableActorFuture<Void> draining;
+                  synchronized (freezeLock) {
+                    draining = freezeFuture;
+                  }
                   if (draining != null) {
                     draining.complete(null);
                   }
@@ -735,7 +814,6 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
               final ValueLifeCycle lifeCycle = metadata.getLifeCycle();
               final UnifiedRecordValue recordValue = recordValueMapper.getCacheValue(lifeCycle);
               loggedEvent.readValue(recordValue);
-              final TypedRecordReader initialCommand = new TypedRecordReader(partitionId.id());
               initialCommand.wrap(loggedEvent, metadata, recordValue);
               processingCollect.addInitCommand(initialCommand);
               while (processingCollect.hasNext()) {
@@ -750,15 +828,23 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
                   throw e;
                 }
               }
-              processingCollect.sendResponse();
               final List<AppendEntry> logAppendEntries = processingCollect.waitWrite();
               if (!logAppendEntries.isEmpty()) {
-                logStreamWriter.tryAppend(WriteContext.INTERNAL, new ArrayList<>(logAppendEntries));
+                final AppendResult result =
+                    logStreamWriter.tryAppend(WriteContext.INTERNAL, logAppendEntries);
+                if (!(result instanceof AppendResult.Appended)) {
+                  throw new EngineErrorHandleException(
+                      "Failed to append processing batch at position "
+                          + processPosition
+                          + ": "
+                          + result);
+                }
               }
               mutableProcessedPosition.markAsProcessed(processPosition);
             });
         currentTransaction.commit();
         currentTransaction = null;
+        processingCollect.sendResponse();
         final List<SideEffectProducer> sideEffectProducers = processingCollect.sideEffect();
         if (!sideEffectProducers.isEmpty()) {
           sideEffectProducers.forEach(SideEffectProducer::flush);

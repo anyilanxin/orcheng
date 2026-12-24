@@ -111,6 +111,7 @@ public class SignalSubscriptionCorrelateProcessor
         value.getSignalName(),
         value.getTenantId(),
         subscriptionRecord -> {
+          subscriptionRecord.setVariables(value.getVariablesBuffer());
           processSignal(subscriptionRecord, record.getRequestId());
           // 收集关联信息
           final SignalSubscriptionRecord add = value.subscriptionRecord().add();
@@ -123,6 +124,7 @@ public class SignalSubscriptionCorrelateProcessor
         value.getSignalName(),
         value.getTenantId(),
         subscriptionRecord -> {
+          subscriptionRecord.setVariables(value.getVariablesBuffer());
           processSignal(subscriptionRecord, record.getRequestId());
           // 收集关联信息
           final SignalSubscriptionRecord add = value.subscriptionRecord().add();
@@ -132,6 +134,7 @@ public class SignalSubscriptionCorrelateProcessor
 
     // 记录关联信息
     if (!value.subscriptionRecord().isEmpty()) {
+      value.setLifeCycle(SignalDistributeCorrelateLifeCycle.CORRELATE_CONFIRMED);
       writer.addEvent(
           value.getDistributeSignalSubscriptionId(),
           SignalDistributeCorrelateLifeCycle.CORRELATE_CONFIRMED,
@@ -155,6 +158,7 @@ public class SignalSubscriptionCorrelateProcessor
         value.getSignalName(),
         value.getTenantId(),
         subscriptionRecord -> {
+          subscriptionRecord.setVariables(value.getVariablesBuffer());
           processSignal(subscriptionRecord, record.getRequestId());
           // 记录关联信息
           final SignalSubscriptionRecord add = value.subscriptionRecord().add();
@@ -207,6 +211,7 @@ public class SignalSubscriptionCorrelateProcessor
             SignalDistributeCorrelateLifeCycle.CORRELATED,
             record.getRequestId(),
             correlateRecord);
+        return;
       }
     }
     final SignalDistributeCorrelateRecord value = record.getValue();
@@ -232,7 +237,8 @@ public class SignalSubscriptionCorrelateProcessor
               .setVariables(value.getVariablesBuffer())
               .setStartActivityDefinitionKey(value.getActivityDefinitionKey())
               .setProcessDefinitionId(value.getProcessDefinitionId())
-              .setProcessDefinitionKey(value.getProcessDefinitionKey());
+              .setProcessDefinitionKey(value.getProcessDefinitionKey())
+              .setTenantId(value.getTenantIdBuffer());
       // 创建流程实例命令
       writer.addCommand(
           instanceRecord.getProcessInstanceId(),

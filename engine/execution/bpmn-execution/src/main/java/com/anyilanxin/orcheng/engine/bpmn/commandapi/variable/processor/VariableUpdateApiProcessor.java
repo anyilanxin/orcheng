@@ -26,6 +26,7 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.variable.
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.variable.update.VariableUpdateResponseRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.variable.VariableLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.variable.CommandApiVariableValueLifeCycle;
+import java.util.Map;
 
 /**
  * 变量更新 API 处理器。
@@ -53,19 +54,24 @@ public class VariableUpdateApiProcessor
     variableRecord.setVariables(value.getVariablesBuffer());
     if (value.getTaskId() > 0) {
       final UserTaskRecord userTaskRecord = userTask.getRecord(value.getTaskId());
+      if (userTaskRecord == null) {
+        writer.adErrorResponse(record.getRequestId(), -1, "用户任务不存在:" + value.getTaskId());
+        return;
+      }
       variableRecord.setScopId(userTaskRecord.getActivityInstanceId());
     } else if (value.getActivityInstanceId() > 0) {
       variableRecord.setScopId(value.getActivityInstanceId());
     } else {
       variableRecord.setScopId(value.getProcessInstanceId());
     }
-    if (value.getVariables().isEmpty()) {
+    final Map<String, Object> variables = value.getVariables();
+    if (variables.isEmpty()) {
       writer.adErrorResponse(record.getRequestId(), -1, "缺少修改的变量信息 key");
       return;
     }
     // 引擎保留前缀（MI 集合快照/加签展开载荷）拒绝写入：打穿快照会导致批处理游标取元素错位
     final String reserved =
-        value.getVariables().keySet().stream()
+        variables.keySet().stream()
             .filter(VariableBehavior::isReservedName)
             .findFirst()
             .orElse(null);
@@ -76,7 +82,7 @@ public class VariableUpdateApiProcessor
           "变量名不允许使用引擎保留前缀 " + VariableBehavior.ENGINE_RESERVED_PREFIX + ": " + reserved);
       return;
     }
-    writer.addEvent(
+    writer.addCommand(
         variableRecord.getScopId(),
         VariableLifeCycle.UPDATE,
         record.getRequestId(),

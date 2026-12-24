@@ -71,9 +71,6 @@ public class BpmnUserTaskElementCompleteListenerProcessor
     value.setListenerType(UserTaskListenerType.UNKNOW);
     value.setListenerIndex(-1);
     writer.addCommand(
-        value.getActivityInstanceId(),
-        UserTaskLifeCycle.COMPLETED,
-        logRecord.getRequestId(),
-        value);
+        value.getTaskId(), UserTaskLifeCycle.COMPLETED, logRecord.getRequestId(), value);
   }
 }

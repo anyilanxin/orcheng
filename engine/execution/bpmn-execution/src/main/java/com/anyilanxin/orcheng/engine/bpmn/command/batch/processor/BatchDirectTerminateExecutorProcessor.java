@@ -83,13 +83,18 @@ public class BatchDirectTerminateExecutorProcessor extends AbstractBatchProcesso
           value.getBatchId(),
           recordValue);
     } else {
-      writer.addCommand(
-          value.getBatchAfterBusinessId(),
-          value.getBatchAfterLifeCycle(),
-          value.getRequestId(),
-          value.getBatchAfterOperationReference(),
-          value.getBatchAfterBatchOperationReference(),
-          batchBehavior.getBatchAfterRecord(value));
+      writer.addEvent(
+          record.getKey(), ProcessInstanceBatchState.BATCH_COMPLETED, record.getRequestId(), value);
+      final UnifiedRecordValue afterRecord = batchBehavior.getBatchAfterRecord(value);
+      if (afterRecord != null) {
+        writer.addCommand(
+            value.getBatchAfterBusinessId(),
+            value.getBatchAfterLifeCycle(),
+            value.getRequestId(),
+            value.getBatchAfterOperationReference(),
+            value.getBatchAfterBatchOperationReference(),
+            afterRecord);
+      }
     }
   }
 }

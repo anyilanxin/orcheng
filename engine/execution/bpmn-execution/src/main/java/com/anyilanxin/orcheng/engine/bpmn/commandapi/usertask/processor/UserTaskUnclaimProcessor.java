@@ -66,7 +66,8 @@ public class UserTaskUnclaimProcessor
       return;
     }
     userTask.setAssignee(StringUtils.EMPTY);
-    writer.addCommand(
+    userTask.setDelegateUserId(StringUtils.EMPTY);
+    writer.addEvent(
         userTask.getTaskId(), UserTaskLifeCycle.UNCLAIM, record.getRequestId(), userTask);
     response.reset();
     writer.adResponse(

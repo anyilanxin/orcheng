@@ -71,8 +71,7 @@ public class UserTaskClaimProcessor
       return;
     }
     userTask.setAssignee(operator.userId());
-    writer.addCommand(
-        userTask.getTaskId(), UserTaskLifeCycle.CLAIM, record.getRequestId(), userTask);
+    writer.addEvent(userTask.getTaskId(), UserTaskLifeCycle.CLAIM, record.getRequestId(), userTask);
     response.reset();
     writer.adResponse(
         CommandApiUserTaskValueLifeCycle.CLAIM_RESPONSE, record.getRequestId(), response);

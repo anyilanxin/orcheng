@@ -60,6 +60,9 @@ public class DistributeSerialDistributeStartProcessor extends AbstractDistribute
     final DistributeSerialRecord value = record.getValue();
     final List<Integer> remainIndex = distribute.getDistributeRemainIndex(value.getDistributeId());
     final IntHashSet activityPartitionIds = writer.getActivityPartitionIds();
+    if (activityPartitionIds.isEmpty()) {
+      return;
+    }
     for (final Integer partitionId : remainIndex) {
       value.setCurrentDistributeShardId(partitionId);
       if (!activityPartitionIds.contains(partitionId)) {

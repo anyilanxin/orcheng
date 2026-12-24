@@ -94,7 +94,7 @@ class VariableReservedPrefixConsistencyTest {
     new VariableUpdateApiProcessor(writer).processRecord(logRecord(value));
 
     verify(writer).adErrorResponse(eq(REQUEST_ID), eq(-1), anyString());
-    verify(writer, never()).addEvent(anyLong(), any(ValueLifeCycle.class), anyLong(), any());
+    verify(writer, never()).addCommand(anyLong(), any(ValueLifeCycle.class), anyLong(), any());
   }
 
   @Test
@@ -105,7 +105,7 @@ class VariableReservedPrefixConsistencyTest {
 
     verify(writer, never()).adErrorResponse(anyLong(), anyInt(), anyString());
     verify(writer)
-        .addEvent(eq(INSTANCE_ID), eq(VariableLifeCycle.UPDATE), eq(REQUEST_ID), any());
+        .addCommand(eq(INSTANCE_ID), eq(VariableLifeCycle.UPDATE), eq(REQUEST_ID), any());
   }
 
   @Test
@@ -135,7 +135,7 @@ class VariableReservedPrefixConsistencyTest {
     new VariableRemoveApiProcessor(writer).processRecord(logRecord(value));
 
     verify(writer).adErrorResponse(eq(REQUEST_ID), eq(-1), anyString());
-    verify(writer, never()).addEvent(anyLong(), any(ValueLifeCycle.class), anyLong(), any());
+    verify(writer, never()).addCommand(anyLong(), any(ValueLifeCycle.class), anyLong(), any());
   }
 
   @Test
@@ -151,7 +151,7 @@ class VariableReservedPrefixConsistencyTest {
     new VariableRemoveApiProcessor(writer).processRecord(logRecord(value));
 
     verify(writer).adErrorResponse(eq(REQUEST_ID), eq(-1), anyString());
-    verify(writer, never()).addEvent(anyLong(), any(ValueLifeCycle.class), anyLong(), any());
+    verify(writer, never()).addCommand(anyLong(), any(ValueLifeCycle.class), anyLong(), any());
   }
 
   @Test
@@ -166,6 +166,6 @@ class VariableReservedPrefixConsistencyTest {
 
     verify(writer, never()).adErrorResponse(anyLong(), anyInt(), anyString());
     verify(writer)
-        .addEvent(eq(INSTANCE_ID), eq(VariableLifeCycle.REMOVE), eq(REQUEST_ID), any());
+        .addCommand(eq(INSTANCE_ID), eq(VariableLifeCycle.REMOVE), eq(REQUEST_ID), any());
   }
 }
