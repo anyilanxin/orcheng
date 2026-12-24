@@ -93,7 +93,7 @@ public final class BoundedPendingCommandRegistry<L> implements PendingCommandReg
    */
   private final class StagedRegistry implements Staging<L> {
 
-    private final Map<L, LongHashSet> buffered = new HashMap<>();
+    private Map<L, LongHashSet> buffered;
     private boolean committed;
 
     @Override
@@ -110,9 +110,11 @@ public final class BoundedPendingCommandRegistry<L> implements PendingCommandReg
       if (set == null) {
         return false;
       }
-      final var bufferedSet = buffered.get(lifeCycle);
-      if (bufferedSet != null && bufferedSet.contains(key)) {
-        return true;
+      if (buffered != null) {
+        final var bufferedSet = buffered.get(lifeCycle);
+        if (bufferedSet != null && bufferedSet.contains(key)) {
+          return true;
+        }
       }
       return set.contains(key);
     }
@@ -127,12 +129,17 @@ public final class BoundedPendingCommandRegistry<L> implements PendingCommandReg
 
     @Override
     public void clear() {
-      buffered.values().forEach(LongHashSet::clear);
+      if (buffered != null) {
+        buffered.values().forEach(LongHashSet::clear);
+      }
     }
 
     @Override
     public void commit() {
       committed = true;
+      if (buffered == null) {
+        return;
+      }
       for (final var entry : buffered.entrySet()) {
         final var set = sets.get(entry.getKey());
         if (set != null) {
@@ -148,6 +155,9 @@ public final class BoundedPendingCommandRegistry<L> implements PendingCommandReg
         return;
       }
       committed = false;
+      if (buffered == null) {
+        return;
+      }
       for (final var entry : buffered.entrySet()) {
         final var set = sets.get(entry.getKey());
         if (set != null) {
@@ -157,6 +167,9 @@ public final class BoundedPendingCommandRegistry<L> implements PendingCommandReg
     }
 
     private LongHashSet buffer(final L lifeCycle) {
+      if (buffered == null) {
+        buffered = new HashMap<>();
+      }
       return buffered.computeIfAbsent(lifeCycle, ignored -> new LongHashSet());
     }
   }

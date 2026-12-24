@@ -113,7 +113,8 @@ public class CompletableActorFuture<V> implements ActorFuture<V> {
   public void complete(final V value) {
     if (STATE.compareAndSet(this, AWAITING_RESULT, COMPLETING)) {
       this.value = value;
-      STATE.setRelease(this, COMPLETED);
+      // 须用 setVolatile 补足 StoreLoad 屏障，防与 signalWaiters() 读 completionLock 重排导致 Dekker 丢唤醒挂死
+      STATE.setVolatile(this, COMPLETED);
       onCompleted();
     } else {
       throw new IllegalStateException("Future 已完成，不能再次完成");
@@ -124,8 +125,8 @@ public class CompletableActorFuture<V> implements ActorFuture<V> {
   public void completeExceptionally(final String failure, final Throwable throwable) {
     if (STATE.compareAndSet(this, AWAITING_RESULT, COMPLETING)) {
       this.failure = failure;
-      failureCause = throwable;
-      STATE.setRelease(this, COMPLETED_EXCEPTIONALLY);
+      failureCause = throwable != null ? throwable : new RuntimeException(failure);
+      STATE.setVolatile(this, COMPLETED_EXCEPTIONALLY);
       onCompleted();
     } else {
       throw new IllegalStateException("Future 已完成，不能再次完成");
@@ -250,8 +251,9 @@ public class CompletableActorFuture<V> implements ActorFuture<V> {
 
   @Override
   public void onComplete(final BiConsumer<V, Throwable> consumer) {
-    if (CarrierContext.onActorThread()) {
-      final ActorControl actorControl = ActorControl.current();
+    final ActorControl actorControl =
+        CarrierContext.onActorThread() ? ActorControl.current() : null;
+    if (actorControl != null) {
       actorControl.runOnCompletion(this, consumer);
     } else {
       // 测试可用; 生产代码应带 executor
@@ -392,14 +394,16 @@ public class CompletableActorFuture<V> implements ActorFuture<V> {
 
   private void onCompleted() {
     signalWaiters();
+    final ArrayDeque<BiConsumer<V, Throwable>> callbacks;
     synchronized (completionSync) {
-      drainCallbacks();
+      callbacks = blockedCallbacks;
+      blockedCallbacks = null;
     }
+    drainCallbacks(callbacks);
   }
 
-  /** 调用方须持有 completionSync；回调执行期间同线程重入（如 close）不会使局部引用失效 */
-  private void drainCallbacks() {
-    final ArrayDeque<BiConsumer<V, Throwable>> callbacks = blockedCallbacks;
+  /** 在 completionSync 锁外执行续接回调，避免 Runnable::run 同步续接引发 AB-BA 死锁并立即释放队列引用 */
+  private void drainCallbacks(final ArrayDeque<BiConsumer<V, Throwable>> callbacks) {
     if (callbacks == null) {
       return;
     }

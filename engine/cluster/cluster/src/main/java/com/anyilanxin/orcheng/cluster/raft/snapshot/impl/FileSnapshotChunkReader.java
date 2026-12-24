@@ -49,6 +49,7 @@ public final class FileSnapshotChunkReader implements SnapshotChunkReader {
   private final List<String> fileNames;
   private int maximumChunkSize = DEFAULT_CHUNK_SIZE;
   private List<ChunkDescriptor> chunks;
+  private boolean partialRebuild;
   private int position;
   private String openFileName;
   private FileChannel openChannel;
@@ -73,6 +74,7 @@ public final class FileSnapshotChunkReader implements SnapshotChunkReader {
       }
     }
     chunks = List.copyOf(descriptors);
+    partialRebuild = false;
     position = 0;
   }
 
@@ -172,11 +174,15 @@ public final class FileSnapshotChunkReader implements SnapshotChunkReader {
       }
     }
     chunks = List.copyOf(descriptors);
+    partialRebuild = true;
     position = seekIndex;
   }
 
   @Override
   public void reset() {
+    if (partialRebuild) {
+      rebuild();
+    }
     position = 0;
   }
 

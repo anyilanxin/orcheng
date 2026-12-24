@@ -29,6 +29,9 @@ import org.jspecify.annotations.Nullable;
 /** Indexed journal entry. Supports lazy deserialization of {@link RaftEntry} on follower append. */
 final class IndexedRaftLogEntryImpl implements IndexedRaftLogEntry {
 
+  private static final ThreadLocal<RaftEntrySBESerializer> SERIALIZER =
+      ThreadLocal.withInitial(RaftEntrySBESerializer::new);
+
   private final long index;
   private final long term;
   private final JournalRecord record;
@@ -70,7 +73,7 @@ final class IndexedRaftLogEntryImpl implements IndexedRaftLogEntry {
       synchronized (this) {
         current = entry;
         if (current == null) {
-          current = new RaftEntrySBESerializer().readRaftLogEntry(record.data()).entry();
+          current = SERIALIZER.get().readRaftLogEntry(record.data()).entry();
           entry = current;
         }
       }

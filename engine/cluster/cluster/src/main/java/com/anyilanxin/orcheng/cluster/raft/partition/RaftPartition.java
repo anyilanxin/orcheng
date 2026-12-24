@@ -796,7 +796,7 @@ public final class RaftPartition implements Partition, HealthMonitorable {
             })
         .whenComplete(
             (result, error) -> {
-              if (error != null && server != null) {
+              if (error != null) {
                 cleanupFailedServer();
               }
             });
@@ -807,6 +807,18 @@ public final class RaftPartition implements Partition, HealthMonitorable {
     final var failedServer = server;
     server = null;
     LOG.warn("Partition {} raft startup failed, cleaning up the failed server", partitionId);
+    if (failedServer == null) {
+      closeSnapshotActor()
+          .exceptionally(
+              closeError -> {
+                LOG.warn(
+                    "Failed to close snapshot actor of partition {} on startup failure",
+                    partitionId,
+                    closeError);
+                return null;
+              });
+      return;
+    }
     failedServer
         .stop()
         .exceptionally(
@@ -1228,9 +1240,9 @@ public final class RaftPartition implements Partition, HealthMonitorable {
   public CompletableFuture<Void> delete() {
     final var current = server;
     if (current == null) {
-      return CompletableFuture.completedFuture(null);
+      return closeSnapshotActor();
     }
-    return current.stop().thenRun(current::delete);
+    return current.stop().thenCompose(v -> closeSnapshotActor()).thenRun(current::delete);
   }
 
   @Override

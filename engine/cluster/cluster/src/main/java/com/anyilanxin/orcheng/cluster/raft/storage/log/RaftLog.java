@@ -21,6 +21,7 @@ import static com.anyilanxin.orcheng.cluster.raft.journal.file.SegmentedJournal.
 
 import com.anyilanxin.orcheng.cluster.raft.journal.CheckedJournalException.FlushException;
 import com.anyilanxin.orcheng.cluster.raft.journal.Journal;
+import com.anyilanxin.orcheng.cluster.raft.journal.JournalReader;
 import com.anyilanxin.orcheng.cluster.raft.journal.JournalRecord;
 import com.anyilanxin.orcheng.cluster.raft.journal.SegmentInfo;
 import com.anyilanxin.orcheng.cluster.raft.protocol.PersistedRaftRecord;
@@ -66,6 +67,11 @@ public final class RaftLog implements Closeable {
    */
   public RaftLogReader openUncommittedReader() {
     return new RaftLogUncommittedReader(journal.openReader());
+  }
+
+  /** 打开底层 JournalReader（供仅需检查 asqn/index 而跳过全量 SBE 解码的内部消费者复用）。 */
+  public JournalReader openJournalReader() {
+    return journal.openReader();
   }
 
   /**

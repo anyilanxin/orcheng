@@ -81,11 +81,13 @@ final class LaneActor<L> extends Actor {
 
   @Override
   protected void onActorClosing() {
-    scheduleService.detach();
+    scheduleService.close();
   }
 
   @Override
   protected void onActorFailed() {
+    // 清理未排空队列并解绑，防止共享 TimerMetrics 队列深度漂移及后续向已死 actor 投递 cancel
+    scheduleService.close();
     // 在已失败 actor 的载体线程上回调; 实现必须非阻塞
     onFailure.accept(this);
   }

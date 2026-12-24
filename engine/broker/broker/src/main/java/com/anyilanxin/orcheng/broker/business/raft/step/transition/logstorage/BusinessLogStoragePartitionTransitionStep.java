@@ -81,18 +81,21 @@ public final class BusinessLogStoragePartitionTransitionStep
         .getConcurrencyControl()
         .run(
             () -> {
-              if (context.getEventStore() == null) {
-                final var logStorageOrException = buildEventStore(context, currentTerm, isLeader);
-                if (logStorageOrException.isRight()) {
-                  final var logStorage = logStorageOrException.get();
-                  context.setEventStore(logStorage);
-                  context.getRaftPartition().getServer().addCommitListener(logStorage);
-                  future.complete(null);
-                } else {
-                  future.completeExceptionally(logStorageOrException.getLeft());
-                }
-              } else {
+              final var existing = context.getEventStore();
+              if (existing != null) {
+                // 直转角色（如 FOLLOWER->LEADER 或 LEADER->FOLLOWER 无 INACTIVE）也必须拆除旧存储，
+                // 防止 Leader 滞留只读存储或 Follower 滞留已关闭 Leader 的 LogAppender
+                context.getRaftPartition().getServer().removeCommitListener(existing);
+                context.setEventStore(null);
+              }
+              final var logStorageOrException = buildEventStore(context, currentTerm, isLeader);
+              if (logStorageOrException.isRight()) {
+                final var logStorage = logStorageOrException.get();
+                context.setEventStore(logStorage);
+                context.getRaftPartition().getServer().addCommitListener(logStorage);
                 future.complete(null);
+              } else {
+                future.completeExceptionally(logStorageOrException.getLeft());
               }
             });
     return future;

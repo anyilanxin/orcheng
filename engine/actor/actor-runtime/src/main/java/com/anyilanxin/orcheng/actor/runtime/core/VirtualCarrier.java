@@ -17,6 +17,7 @@
 package com.anyilanxin.orcheng.actor.runtime.core;
 
 import com.anyilanxin.orcheng.actor.runtime.clock.ActorClock;
+import com.anyilanxin.orcheng.actor.runtime.clock.ControlledActorClock;
 import com.anyilanxin.orcheng.actor.runtime.clock.DefaultActorClock;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -78,16 +79,22 @@ public final class VirtualCarrier implements CellRunner, Runnable {
   @Override
   public void run() {
     final var context = CarrierContext.bind(clock);
+    final ControlledActorClock controlledClock =
+        clock instanceof final ControlledActorClock cc ? cc : null;
+    final Runnable wakeListener = this::hint;
+    if (controlledClock != null) {
+      controlledClock.registerWakeListener(wakeListener);
+    }
     try {
       while (!stopping) {
         callbacks.drain();
-        if (clock.update()) {
+        if (clock.update() && !timers.isEmpty()) {
           timers.pollExpired(clock.getTimeMillis(), ActorCell::wakeSignal);
         }
         final int gate = cell.getGate().state();
         if (gate == SchedulingGate.WAKING_UP && cell.claimedBy(this)) {
           context.setCurrentControl(cell.getControl());
-          injectMdc();
+          final boolean mdcInjected = injectMdc();
           try {
             cell.drain();
           } catch (final Throwable t) {
@@ -97,7 +104,9 @@ public final class VirtualCarrier implements CellRunner, Runnable {
             }
           } finally {
             context.setCurrentControl(null);
-            MDC.clear();
+            if (mdcInjected) {
+              MDC.clear();
+            }
           }
           final Phases phase = cell.getPhase();
           if (phase.isTerminal() && cell.getGate().state() == SchedulingGate.WAITING) {
@@ -108,6 +117,9 @@ public final class VirtualCarrier implements CellRunner, Runnable {
         parkUntilNextEvent();
       }
     } finally {
+      if (controlledClock != null) {
+        controlledClock.unregisterWakeListener(wakeListener);
+      }
       CarrierContext.unbind();
       // 退出即从池中移除, 否则 carriers 随历史 actor 无界增长, 且死载体无法重启;
       // 移除后再复查调度门: 若此刻 gate 已被置 WAKING_UP（唤醒路由到了本垂死载体）,
@@ -135,11 +147,13 @@ public final class VirtualCarrier implements CellRunner, Runnable {
     }
   }
 
-  private void injectMdc() {
+  private boolean injectMdc() {
     final Map<String, String> ctx = cell.getContext();
     if (ctx != null && !ctx.isEmpty()) {
-      ctx.forEach(MDC::put);
+      MDC.setContextMap(ctx);
+      return true;
     }
+    return false;
   }
 
   // ===== CellRunner =====

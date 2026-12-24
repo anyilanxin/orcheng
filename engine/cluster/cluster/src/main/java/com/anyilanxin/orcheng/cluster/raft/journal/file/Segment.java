@@ -33,6 +33,7 @@ import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.agrona.IoUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -48,7 +49,7 @@ final class Segment implements AutoCloseable, FlushableSegment {
   private static final Logger LOG = LoggerFactory.getLogger(Segment.class);
 
   private final SegmentFile file;
-  private SegmentDescriptor descriptor;
+  private volatile SegmentDescriptor descriptor;
   private final SegmentDescriptorSerializer descriptorSerializer;
   private final JournalIndex index;
   private final SegmentWriter writer;
@@ -61,7 +62,7 @@ final class Segment implements AutoCloseable, FlushableSegment {
   // 范围刷盘水位（绝对文件偏移，已刷盘至该位置之前）；flush() 由 SegmentedJournal#flushLock 串行化
   private static final int FLUSH_PAGE_SIZE = 4096;
   private volatile int lastFlushedPosition;
-  private volatile boolean descriptorDirty = true;
+  private final AtomicBoolean descriptorDirty = new AtomicBoolean(true);
 
   // This needs to be volatile in case the flushing is asynchronous
   private volatile boolean open = true;
@@ -189,14 +190,28 @@ final class Segment implements AutoCloseable, FlushableSegment {
       final boolean flushDataRange = writeEnd > prevFlushed;
       final int flushStart = (prevFlushed / FLUSH_PAGE_SIZE) * FLUSH_PAGE_SIZE;
       final boolean dataRangeCoversDescriptor = flushDataRange && flushStart == 0;
-      if (descriptorDirty && !dataRangeCoversDescriptor) {
-        mapped.force(0, descriptorLength);
+      if (dataRangeCoversDescriptor) {
+        // 先清脏标再刷盘：若刷盘期间 Raft 线程并发 updateDescriptor() 置脏，脏标不会被尾部覆盖清零
+        descriptorDirty.set(false);
+      } else if (descriptorDirty.compareAndSet(true, false)) {
+        try {
+          mapped.force(0, descriptorLength);
+        } catch (final RuntimeException | Error e) {
+          descriptorDirty.set(true);
+          throw e;
+        }
       }
       if (flushDataRange) {
-        mapped.force(flushStart, writeEnd - flushStart);
+        try {
+          mapped.force(flushStart, writeEnd - flushStart);
+        } catch (final RuntimeException | Error e) {
+          if (dataRangeCoversDescriptor) {
+            descriptorDirty.set(true);
+          }
+          throw e;
+        }
         lastFlushedPosition = writeEnd;
       }
-      descriptorDirty = false;
     } catch (final UncheckedIOException e) {
       if (isOpen()) {
         throw new FlushException(e.getCause());
@@ -381,7 +396,7 @@ final class Segment implements AutoCloseable, FlushableSegment {
     descriptor =
         descriptor.withUpdatedIndices(writer.getLastIndex(), writer.getLastEntryPosition());
     descriptorSerializer.writeTo(descriptor, ensureMapped());
-    descriptorDirty = true;
+    descriptorDirty.set(true);
   }
 
   void resetLastEntryInDescriptor() {
@@ -390,13 +405,13 @@ final class Segment implements AutoCloseable, FlushableSegment {
     descriptorSerializer.writeTo(descriptor, mapped);
     // flush immediately to prevent inconsistencies between descriptor and actual last written entry
     mapped.force(0, descriptor.encodingLength());
-    descriptorDirty = false;
+    descriptorDirty.set(false);
   }
 
   /** 截断后回退刷盘水位并标记描述符脏，确保下次 flush() 会强制刷盘无效标记字节与描述符。 */
   void markTruncated(final int position) {
     lastFlushedPosition = Math.min(lastFlushedPosition, Math.max(0, position));
-    descriptorDirty = true;
+    descriptorDirty.set(true);
   }
 
   private void closeChannelQuietly() {

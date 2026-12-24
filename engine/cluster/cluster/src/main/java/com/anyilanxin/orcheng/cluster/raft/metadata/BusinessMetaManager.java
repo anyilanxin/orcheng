@@ -16,9 +16,12 @@
  */
 package com.anyilanxin.orcheng.cluster.raft.metadata;
 
+import com.anyilanxin.orcheng.cluster.raft.journal.JournalReader;
+import com.anyilanxin.orcheng.cluster.raft.journal.JournalRecord;
+import com.anyilanxin.orcheng.cluster.raft.journal.file.SegmentedJournal;
 import com.anyilanxin.orcheng.cluster.raft.storage.log.RaftLog;
-import com.anyilanxin.orcheng.cluster.raft.storage.log.RaftLogReader;
 import com.anyilanxin.orcheng.cluster.raft.storage.log.entry.BusinessMetaEntry;
+import com.anyilanxin.orcheng.cluster.raft.storage.serializer.RaftEntrySBESerializer;
 import com.anyilanxin.orcheng.cluster.raft.storage.system.BusinessMetaStore;
 import java.io.IOException;
 import java.util.Map;
@@ -29,17 +32,23 @@ import org.slf4j.LoggerFactory;
 /**
  * 分区业务元数据编排：raft 日志为真相源，{@code *.state} 文件为投影。
  *
- * <p>提交推进时增量扫描 (scannedIndex, commitIndex] 应用 BusinessMetaEntry 条目并投影写文件； 日志压缩形成缺口（appliedIndex+1
- * &lt; firstIndex）时经同步通道向 leader 拉取全量状态整体覆盖。
+ * <p>提交推进时增量扫描 (scannedIndex, commitIndex] 应用 BusinessMetaEntry 条目并投影写文件； 复用长持 {@link
+ * JournalReader} 并按 {@code asqn != ASQN_IGNORE} 跳过普通应用条目，避免每次提交重复打开 Reader 与 SBE 解码；
+ * 日志压缩形成缺口（appliedIndex+1 &lt; firstIndex）时经同步通道向 leader 拉取全量状态整体覆盖。
  *
  * @author zxuanhong
  * @since 2026.9.0
  */
-public final class BusinessMetaManager {
+public final class BusinessMetaManager implements AutoCloseable {
   private static final Logger LOGGER = LoggerFactory.getLogger(BusinessMetaManager.class);
 
   private final BusinessMetaStore store;
   private final PartitionBusinessMeta current = new PartitionBusinessMeta();
+  private final RaftEntrySBESerializer serializer = new RaftEntrySBESerializer();
+
+  private RaftLog boundLog;
+  private JournalReader reader;
+  private long expectedNextIndex = -1;
 
   /** 扫描水位：所有类型条目均已扫描到的日志 index（与 appliedIndex 分离，避免提交热路径重复解码应用条目）。 */
   private long scannedIndex = -1;
@@ -97,21 +106,58 @@ public final class BusinessMetaManager {
       return;
     }
     final long from = Math.max(scannedIndex + 1, log.getFirstIndex());
-    try (final RaftLogReader reader = log.openUncommittedReader()) {
-      reader.seek(from);
+    try {
+      if (reader == null || boundLog != log || from != expectedNextIndex) {
+        resetReader();
+        reader = log.openJournalReader();
+        boundLog = log;
+        reader.seek(from);
+        expectedNextIndex = from;
+      }
       while (reader.hasNext()) {
-        final var entry = reader.next();
-        if (entry.index() > commitIndex) {
+        final JournalRecord record = reader.next();
+        final long index = record.index();
+        if (index > commitIndex) {
+          // 已越过 commitIndex 且消费了该记录：下次须重新 seek 回 from
+          expectedNextIndex = -1;
           break;
         }
-        if (entry.entry() instanceof final BusinessMetaEntry businessMetaEntry) {
-          applyBusinessMeta(entry.index(), entry.term(), businessMetaEntry);
+        // 所有 ApplicationEntry 均带有效 ASQN；BusinessMetaEntry 使用 ASQN_IGNORE，跳过普通应用条目 SBE 解码
+        if (record.asqn() == SegmentedJournal.ASQN_IGNORE) {
+          final var raftEntry = serializer.readRaftLogEntry(record.data());
+          if (raftEntry.entry() instanceof final BusinessMetaEntry businessMetaEntry) {
+            applyBusinessMeta(index, raftEntry.term(), businessMetaEntry);
+          }
         }
         // 应用成功后才推进水位: 提前推进会让失败条目被永久跳过
-        scannedIndex = entry.index();
+        scannedIndex = index;
+        expectedNextIndex = index + 1;
+        if (index == commitIndex) {
+          break;
+        }
       }
     } catch (final Exception e) {
+      resetReader();
       LOGGER.warn("Failed to replay business meta entries up to {}", commitIndex, e);
+    }
+  }
+
+  @Override
+  public synchronized void close() {
+    resetReader();
+  }
+
+  private void resetReader() {
+    if (reader != null) {
+      try {
+        reader.close();
+      } catch (final Exception e) {
+        LOGGER.debug("Failed to close reusable business meta journal reader", e);
+      } finally {
+        reader = null;
+        boundLog = null;
+        expectedNextIndex = -1;
+      }
     }
   }
 

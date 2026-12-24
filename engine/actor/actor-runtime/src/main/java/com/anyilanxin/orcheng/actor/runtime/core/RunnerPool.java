@@ -18,7 +18,7 @@ package com.anyilanxin.orcheng.actor.runtime.core;
 
 import com.anyilanxin.orcheng.actor.runtime.clock.ActorClock;
 import java.util.concurrent.ThreadFactory;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * 平台线程池（CPU/IO 各一实例）：固定 runner + 随机路由 + 软上限溢出转移。
@@ -29,7 +29,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class RunnerPool implements CellPool {
 
   private final StealingRunner[] runners;
-  private final AtomicInteger routeCursor = new AtomicInteger();
   private final String name;
   private final String poolShortName;
   private final SchedulerMetrics metrics;
@@ -99,9 +98,9 @@ public final class RunnerPool implements CellPool {
       homeRunner.hint();
       return;
     }
-    final int begin = routeCursor.getAndIncrement();
+    final int begin = ThreadLocalRandom.current().nextInt(runners.length);
     for (int i = 0; i < runners.length; i++) {
-      final StealingRunner runner = runners[Math.floorMod(begin + i, runners.length)];
+      final StealingRunner runner = runners[(begin + i) % runners.length];
       if (runner.getQueue().offerIfNotSaturated(cell)) {
         runner.hint();
         return;

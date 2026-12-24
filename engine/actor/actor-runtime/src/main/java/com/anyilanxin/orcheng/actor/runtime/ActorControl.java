@@ -84,7 +84,7 @@ public final class ActorControl implements ConcurrencyControl {
    */
   public void runVoid(final Runnable action) {
     if (isCalledFromWithinActor()) {
-      cell.submitInternal(ActorEnvelope.Kind.RUN, action, null);
+      cell.submitInternalVoid(ActorEnvelope.Kind.RUN, action);
       return;
     }
     cell.submitVoid(action);
@@ -117,7 +117,7 @@ public final class ActorControl implements ConcurrencyControl {
   /** runUntilDone: runnable 内调用 yieldThread() 请求重跑, 否则结束 */
   public void runUntilDone(final Runnable runnable) {
     ensureWithinActor();
-    cell.submitInternal(ActorEnvelope.Kind.REPEAT, runnable, null);
+    cell.submitInternalVoid(ActorEnvelope.Kind.REPEAT, runnable);
   }
 
   public void yieldThread() {

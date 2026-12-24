@@ -17,14 +17,11 @@
  */
 package com.anyilanxin.orcheng.cluster.raft.storage.log;
 
-import com.anyilanxin.orcheng.cluster.raft.storage.serializer.RaftEntrySBESerializer;
-import com.anyilanxin.orcheng.cluster.raft.storage.serializer.RaftEntrySerializer;
 import java.util.NoSuchElementException;
 
 /** Raft log reader that reads only committed entries. */
 public class RaftLogCommittedReader implements RaftLogReader {
   private final RaftLog log;
-  private final RaftEntrySerializer serializer = new RaftEntrySBESerializer();
 
   // NOTE: nextIndex is only used if the reader is in commit mode, hence why it's not subject to
   // inconsistencies when the log is truncated/compacted/etc.

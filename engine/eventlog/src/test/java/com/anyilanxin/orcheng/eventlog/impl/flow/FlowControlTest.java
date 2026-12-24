@@ -147,23 +147,21 @@ class FlowControlTest {
   }
 
   @Test
-  @DisplayName("回归: 消费方未释放时槽位回绕驱逐兜底——同槽覆盖并归还被驱逐者占位（线上事故场景）")
-  void slotWraparoundEvictsAndReleasesDisplaced() {
+  @DisplayName("回归: 跨 1024 position 间隔不发生槽冲突或误驱逐，两批均可精确按序释放")
+  void widePositionSpanDoesNotCollideOrEvict() {
     final FlowController controller =
         new FlowController(
             new FlowControlParams(10, 1, 10, 0.1, 0), System::nanoTime, EventLogMetrics.noop());
 
-    // 模拟线上: 注册后无人调 onProcessed（滞留占位）
     assertThat(controller.tryAcquire(WriteContext.USER_COMMAND)).isNull();
     controller.onAppend(1, 1, 1, true, 0);
-    assertThat(controller.windowInflight()).isEqualTo(1);
-
-    // 同槽位（1024 后回绕）覆盖驱逐而非失败, 被驱逐者占位被归还
     assertThat(controller.tryAcquire(WriteContext.USER_COMMAND)).isNull();
     controller.onAppend(1025, 1025, 1, true, 0);
+    assertThat(controller.windowInflight()).isEqualTo(2);
+
+    controller.onProcessed(1);
     assertThat(controller.windowInflight()).isEqualTo(1);
 
-    // 关闭全量释放: 环内滞留批（1025）占位归还
     controller.releaseAll();
     assertThat(controller.windowInflight()).isZero();
   }
@@ -251,8 +249,8 @@ class FlowControlTest {
   }
 
   @Test
-  @DisplayName("字节维度: 失败烧毁与驱逐路径的字节归还")
-  void inflightBytesReleaseOnFailureAndEviction() {
+  @DisplayName("字节维度: 失败烧毁与跨 1024 位置间隔的字节精准归还")
+  void inflightBytesReleaseOnFailureAndWideSpan() {
     final FlowController controller =
         new FlowController(
             new FlowControlParams(10, 1, 10, 0.1, 1000), System::nanoTime, EventLogMetrics.noop());
@@ -264,14 +262,16 @@ class FlowControlTest {
     controller.onFailure(1, new RuntimeException("raft 拒绝"));
     assertThat(controller.canAcquire(WriteContext.USER_COMMAND, 1000)).isTrue();
 
-    // 驱逐: 滞留批 1025 与 1 同槽, 覆盖时归还滞留者的 400 字节
+    // 跨 1024 间隔两批同时在途，不互覆字节预留
     assertThat(controller.tryAcquire(WriteContext.USER_COMMAND)).isNull();
     assertThat(controller.tryReserveBytes(400)).isTrue();
     controller.onAppend(1, 1, 1, true, 400);
     assertThat(controller.tryAcquire(WriteContext.USER_COMMAND)).isNull();
     assertThat(controller.tryReserveBytes(100)).isTrue();
     controller.onAppend(1025, 1025, 1, true, 100);
-    // 被驱逐者 400 已归还, 在途仅 100
+    assertThat(controller.canAcquire(WriteContext.USER_COMMAND, 500)).isTrue();
+    assertThat(controller.canAcquire(WriteContext.USER_COMMAND, 501)).isFalse();
+    controller.onProcessed(1);
     assertThat(controller.canAcquire(WriteContext.USER_COMMAND, 900)).isTrue();
     assertThat(controller.canAcquire(WriteContext.USER_COMMAND, 901)).isFalse();
   }

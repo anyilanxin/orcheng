@@ -28,6 +28,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 
 /**
@@ -44,6 +45,8 @@ public final class StartupProcess<CONTEXT> {
   private final Logger logger;
   private final List<StartupStep<CONTEXT>> steps;
   private final AtomicBoolean shutdownRequested = new AtomicBoolean(false);
+  private final AtomicReference<CompletableActorFuture<Void>> shutdownFuture =
+      new AtomicReference<>();
 
   public StartupProcess(final List<StartupStep<CONTEXT>> steps) {
     this(DEFAULT_LOG, steps);
@@ -80,7 +83,8 @@ public final class StartupProcess<CONTEXT> {
                   aggregate.addSuppressed(closeError);
                 }
                 result.completeExceptionally(aggregate);
-              });
+              },
+              Runnable::run);
       return;
     }
     if (index >= steps.size()) {
@@ -169,7 +173,8 @@ public final class StartupProcess<CONTEXT> {
                 aggregate.addSuppressed(closeError);
               }
               result.completeExceptionally(aggregate);
-            });
+            },
+            Runnable::run);
   }
 
   /** 逆序关闭全部步骤（含尚未启动的——步骤的 shutdown 需容忍未启动状态） */
@@ -180,7 +185,14 @@ public final class StartupProcess<CONTEXT> {
 
   private ActorFuture<Void> shutdownStarted(
       final ConcurrencyControl control, final CONTEXT context, final int upToIndex) {
+    final CompletableActorFuture<Void> existing = shutdownFuture.get();
+    if (existing != null) {
+      return existing;
+    }
     final CompletableActorFuture<Void> result = new CompletableActorFuture<>();
+    if (!shutdownFuture.compareAndSet(null, result)) {
+      return shutdownFuture.get();
+    }
     shutdownReverse(control, context, upToIndex - 1, new ArrayList<>(), result);
     return result;
   }
@@ -220,7 +232,7 @@ public final class StartupProcess<CONTEXT> {
             logger.error("Shutdown step {}: {} failed", stepLabel, step.getName(), error);
             errors.add(error);
           }
-          shutdownReverse(control, context, index - 1, errors, result);
+          shutdownReverse(control, ctx != null ? ctx : context, index - 1, errors, result);
         });
   }
 

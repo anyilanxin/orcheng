@@ -65,8 +65,16 @@ public final class VirtualPool implements CellPool {
   }
 
   public void route(final ActorCell cell) {
+    if (stopped) {
+      return;
+    }
     final VirtualCarrier carrier =
         carriers.computeIfAbsent(cell, c -> new VirtualCarrier(this, c, sharedClock));
+    if (stopped) {
+      carriers.remove(cell, carrier);
+      carrier.signalStop();
+      return;
+    }
     carrier.start();
     carrier.hint();
   }
@@ -82,10 +90,10 @@ public final class VirtualPool implements CellPool {
   void onCarrierExited(final VirtualCarrier carrier) {
     final ActorCell cell = carrier.getCell();
     carriers.remove(cell, carrier);
-    // 终态 cell 不复活（杂散唤醒无事可做, 只会空转建线程）
+    // 终态无残留外部信封不复活；若有终态窗口漏入的 submitted 任务则仍路由一次以完成失败应答
     if (!stopped
-        && !cell.getPhase().isTerminal()
-        && cell.getGate().state() == SchedulingGate.WAKING_UP) {
+        && cell.getGate().state() == SchedulingGate.WAKING_UP
+        && (!cell.getPhase().isTerminal() || cell.hasPendingSubmitted())) {
       route(cell);
     }
   }

@@ -22,6 +22,7 @@ import com.anyilanxin.orcheng.cluster.raft.snapshot.PersistedSnapshot;
 import com.anyilanxin.orcheng.cluster.raft.snapshot.SnapshotChunkReader;
 import com.anyilanxin.orcheng.cluster.raft.snapshot.SnapshotException;
 import com.anyilanxin.orcheng.cluster.raft.snapshot.SnapshotId;
+import com.anyilanxin.orcheng.cluster.raft.snapshot.SnapshotIoExecutor;
 import com.anyilanxin.orcheng.cluster.raft.snapshot.SnapshotTransferCodec;
 import com.anyilanxin.orcheng.cluster.raft.snapshot.impl.SnapshotChunkImpl;
 import com.anyilanxin.orcheng.cluster.raft.snapshot.transfer.SnapshotChunkBatcher;
@@ -48,6 +49,8 @@ public final class BootstrapSnapshotServer {
   static final String SUBJECT_PREFIX = "snapshot-bootstrap-";
 
   private static final int DEFAULT_MAX_BATCH_SIZE = 1024 * 1024;
+  private static final long SESSION_IDLE_TTL_NANOS =
+      java.util.concurrent.TimeUnit.MINUTES.toNanos(10);
   private static final Function<byte[], byte[]> IDENTITY = Function.identity();
   private static final Logger LOGGER = LoggerFactory.getLogger(BootstrapSnapshotServer.class);
 
@@ -61,6 +64,7 @@ public final class BootstrapSnapshotServer {
   // transferId → 拉取会话（引用计数的最小单元：一个 transferId 即一个请求方）
   private final Map<String, PullSession> sessions = new ConcurrentHashMap<>();
   private final Object sessionLock = new Object();
+  private volatile boolean registered;
 
   public BootstrapSnapshotServer(
       final ClusterCommunicationService communicator,
@@ -102,6 +106,9 @@ public final class BootstrapSnapshotServer {
 
   /** 注册引导请求处理器（分区 leader 角色时调用）。 */
   public void register() {
+    synchronized (sessionLock) {
+      registered = true;
+    }
     communicator.replyTo(subject, IDENTITY, this::serve, IDENTITY);
   }
 
@@ -109,6 +116,7 @@ public final class BootstrapSnapshotServer {
   public void unregister() {
     communicator.unsubscribe(subject);
     synchronized (sessionLock) {
+      registered = false;
       sessions.values().forEach(PullSession::closeBatcher);
       sessions.clear();
     }
@@ -118,7 +126,9 @@ public final class BootstrapSnapshotServer {
     final var request = SnapshotTransferCodec.decodeRequest(payload);
     return switch (request.command()) {
       case BOOTSTRAP -> serveBootstrap(request.requestId());
-      case PULL -> CompletableFuture.supplyAsync(() -> servePull(request.requestId()));
+      case PULL ->
+          CompletableFuture.supplyAsync(
+              () -> servePull(request.requestId()), SnapshotIoExecutor.executor());
       case COMPLETE -> {
         closeSession(request.requestId());
         yield CompletableFuture.completedFuture(new byte[0]);
@@ -136,10 +146,16 @@ public final class BootstrapSnapshotServer {
    * PULL 会再收到一遍信息分片， 与客户端的批解码错位（Unexpected template id）。
    */
   private CompletableFuture<byte[]> serveBootstrap(final String transferId) {
+    evictExpiredSessions();
     synchronized (sessionLock) {
+      if (!registered) {
+        return CompletableFuture.failedFuture(
+            new SnapshotException("Bootstrap snapshot server is unregistered"));
+      }
       final var existing = sessions.get(transferId);
       if (existing != null) {
         // 同 transferId 重试：直接重发信息分片，不重拍
+        existing.touch();
         existing.infoSent = true;
         return CompletableFuture.completedFuture(infoChunk(existing.snapshotId.asString()));
       }
@@ -163,15 +179,20 @@ public final class BootstrapSnapshotServer {
             snapshot -> {
               final PullSession session = newSession(snapshot);
               session.infoSent = true;
-              final PullSession registered;
+              final PullSession registeredSession;
               synchronized (sessionLock) {
+                if (!registered) {
+                  session.closeBatcher();
+                  throw new SnapshotException("Bootstrap snapshot server unregistered mid-take");
+                }
                 final var existing = sessions.putIfAbsent(transferId, session);
-                registered = existing != null ? existing : session;
+                registeredSession = existing != null ? existing : session;
+                registeredSession.touch();
                 if (existing != null) {
                   existing.infoSent = true;
                 }
               }
-              if (registered != session) {
+              if (registeredSession != session) {
                 session.closeBatcher();
               } else {
                 LOGGER.info(
@@ -179,17 +200,19 @@ public final class BootstrapSnapshotServer {
                     snapshot.snapshotId(),
                     transferId);
               }
-              return infoChunk(registered.snapshotId.asString());
+              return infoChunk(registeredSession.snapshotId.asString());
             });
   }
 
   private byte[] servePull(final String transferId) {
+    evictExpiredSessions();
     final var session = sessions.get(transferId);
     if (session == null) {
       // 拍摄节点重启/清理后原会话丢失：引导节点以新 transferId 重新 BOOTSTRAP
       throw new SnapshotException(
           "No bootstrap session for transfer " + transferId + "; retry with a new transfer id");
     }
+    session.touch();
     if (!session.infoSent) {
       session.infoSent = true;
       return infoChunk(session.snapshotId.asString());
@@ -249,12 +272,33 @@ public final class BootstrapSnapshotServer {
         new SnapshotChunkImpl(snapshotId, 0, 0, 0, ByteBuffer.allocate(0), 0));
   }
 
+  private void evictExpiredSessions() {
+    final long now = System.nanoTime();
+    synchronized (sessionLock) {
+      sessions
+          .entrySet()
+          .removeIf(
+              entry -> {
+                if (now - entry.getValue().lastAccessNanos > SESSION_IDLE_TTL_NANOS) {
+                  entry.getValue().closeBatcher();
+                  return true;
+                }
+                return false;
+              });
+    }
+  }
+
   /** 拉取会话：镜像 id + 装批器 + 信息分片是否已发；一个 transferId 即镜像的一个请求方（引用）。 */
   private static final class PullSession {
     private final SnapshotId snapshotId;
     private final SnapshotChunkBatcher batcher;
     private volatile boolean infoSent;
+    private volatile long lastAccessNanos = System.nanoTime();
     private boolean closed;
+
+    private void touch() {
+      lastAccessNanos = System.nanoTime();
+    }
 
     private PullSession(final SnapshotId snapshotId, final SnapshotChunkReader reader) {
       this.snapshotId = snapshotId;

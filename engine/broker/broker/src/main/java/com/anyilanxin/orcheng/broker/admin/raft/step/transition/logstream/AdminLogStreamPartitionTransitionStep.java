@@ -93,27 +93,29 @@ public final class AdminLogStreamPartitionTransitionStep
     final ConcurrencyControl concurrencyControl = context.getConcurrencyControl();
     concurrencyControl.run(
         () -> {
-          if (context.getEventLog() == null) {
-            try {
-              final EventLog eventLog =
-                  builderSupplier
-                      .get()
-                      .withEventStore(context.getEventStore())
-                      .withLogName("eventLog-" + context.getRaftPartition().name())
-                      .withPartitionId(context.getRaftPartitionId().id())
-                      .withMaxBatchSize(context.getMaxFragmentSize())
-                      .withClock(Clock.systemUTC())
-                      .withFlowControl(toParams(context.getBrokerCfg()))
-                      .withMeterRegistry(context.getMeterRegistry())
-                      .build();
-              context.setEventLog(eventLog);
-              future.complete(null);
-            } catch (final Exception e) {
-              LOG.error("Failed to build event log", e);
-              future.completeExceptionally(e);
-            }
-          } else {
+          final var oldEventLog = context.getEventLog();
+          if (oldEventLog != null) {
+            // 直转角色也必须关闭旧日志流，释放定序器、在途等待者及旧 Gauge
+            oldEventLog.close();
+            context.setEventLog(null);
+          }
+          try {
+            final EventLog eventLog =
+                builderSupplier
+                    .get()
+                    .withEventStore(context.getEventStore())
+                    .withLogName("eventLog-" + context.getRaftPartition().name())
+                    .withPartitionId(context.getRaftPartitionId().id())
+                    .withMaxBatchSize(context.getMaxFragmentSize())
+                    .withClock(Clock.systemUTC())
+                    .withFlowControl(toParams(context.getBrokerCfg()))
+                    .withMeterRegistry(context.getMeterRegistry())
+                    .build();
+            context.setEventLog(eventLog);
             future.complete(null);
+          } catch (final Exception e) {
+            LOG.error("Failed to build event log", e);
+            future.completeExceptionally(e);
           }
         });
     return future;
@@ -124,26 +126,27 @@ public final class AdminLogStreamPartitionTransitionStep
     final FlowControlCfg flowControlCfg = brokerCfg.getFlowControl();
     final LimitCfg request = flowControlCfg == null ? null : flowControlCfg.getRequest();
 
-    int initial = 100;
-    int min = 10;
-    int max = 1000;
     final boolean windowEnabled = request != null && request.isEnabled();
-    if (windowEnabled) {
-      if (request.getAlgorithm() == LimitCfg.LimitAlgorithm.FIXED) {
-        final int fixed = request.getFixed().getLimit();
-        initial = min = max = Math.max(1, fixed);
-      } else {
-        final AIMDCfg aimd = request.getAimd();
-        initial = Math.max(1, aimd.getInitialLimit());
-        min = Math.max(1, aimd.getMinLimit());
-        max = Math.max(min, aimd.getMaxLimit());
-      }
-    } else {
-      // 窗口关闭（与旧行为一致: 线上窗口拒绝实际禁用）
-      initial = min = max = Integer.MAX_VALUE;
-    }
     final long maxInflightBytes =
         flowControlCfg == null ? 0 : Math.max(0, flowControlCfg.getMaxInflightBytes());
+    if (!windowEnabled) {
+      if (maxInflightBytes <= 0) {
+        return FlowControlParams.disabled();
+      }
+      return new FlowControlParams(0, 0, 0, 0.0, maxInflightBytes);
+    }
+    int initial;
+    int min;
+    int max;
+    if (request.getAlgorithm() == LimitCfg.LimitAlgorithm.FIXED) {
+      final int fixed = request.getFixed().getLimit();
+      initial = min = max = Math.max(1, fixed);
+    } else {
+      final AIMDCfg aimd = request.getAimd();
+      initial = Math.max(1, aimd.getInitialLimit());
+      min = Math.max(1, aimd.getMinLimit());
+      max = Math.max(min, aimd.getMaxLimit());
+    }
     return new FlowControlParams(initial, Math.min(min, initial), max, 0.1, maxInflightBytes);
   }
 }

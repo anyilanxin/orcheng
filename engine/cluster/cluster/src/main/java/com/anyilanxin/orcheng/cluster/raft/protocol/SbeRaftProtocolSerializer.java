@@ -530,9 +530,9 @@ public final class SbeRaftProtocolSerializer implements Serializer {
                 decoder.index(),
                 decoder.term(),
                 decoder.version(),
-                wrapOrNull(decoder.chunkIdLength(), decoder::wrapChunkId),
-                wrapOrNull(decoder.nextChunkIdLength(), decoder::wrapNextChunkId),
-                wrapOrNull(decoder.dataLength(), decoder::wrapData),
+                wrapOrNull(decoder.chunkIdLength(), decoder::wrapChunkId, ctx.scratchView),
+                wrapOrNull(decoder.nextChunkIdLength(), decoder::wrapNextChunkId, ctx.scratchView),
+                wrapOrNull(decoder.dataLength(), decoder::wrapData, ctx.scratchView),
                 decoder.initial() == 1,
                 decoder.complete() == 1);
           }
@@ -766,7 +766,7 @@ public final class SbeRaftProtocolSerializer implements Serializer {
               group.entryIndex(),
               group.entryAsqn(),
               group.entryChecksum(),
-              copyOf(group.entryDataLength(), group::wrapEntryData)));
+              copyOf(group.entryDataLength(), group::wrapEntryData, ctx.scratchView)));
     }
     return new AppendRequest(
         decoder.term(),
@@ -790,7 +790,7 @@ public final class SbeRaftProtocolSerializer implements Serializer {
               group.entryTerm(),
               group.entryIndex(),
               group.entryChecksum(),
-              copyOf(group.entryDataLength(), group::wrapEntryData)));
+              copyOf(group.entryDataLength(), group::wrapEntryData, ctx.scratchView)));
     }
     return new VersionedAppendRequest(
         decoder.version(),
@@ -837,6 +837,10 @@ public final class SbeRaftProtocolSerializer implements Serializer {
       setter.put(EMPTY_BYTES, 0, 0);
       return;
     }
+    if (buffer.hasArray()) {
+      setter.put(buffer.array(), buffer.arrayOffset() + buffer.position(), buffer.remaining());
+      return;
+    }
     final byte[] copy = new byte[buffer.remaining()];
     buffer.duplicate().get(copy);
     setter.put(copy, 0, copy.length);
@@ -880,11 +884,11 @@ public final class SbeRaftProtocolSerializer implements Serializer {
     return copy;
   }
 
-  /** 包裹变长数据视图并拷贝出定长字节（flyweight 原地读取，仅此处一次载荷拷贝）。 */
-  private static byte[] copyOf(final int length, final Consumer<DirectBuffer> wrapper) {
+  /** 包裹变长数据视图并拷贝出定长字节（flyweight 原地读取，复用 DecodeContext 的 scratchView）。 */
+  private static byte[] copyOf(
+      final int length, final Consumer<DirectBuffer> wrapper, final UnsafeBuffer view) {
     // wrapper 必须无条件执行：wrapXxx 负责推进解码 limit，空字段的 4 字节长度头同样要消费，
     // 否则后续变长字段会错读到前一个空字段的长度前缀
-    final UnsafeBuffer view = new UnsafeBuffer(new byte[0]);
     wrapper.accept(view);
     if (length <= 0) {
       return new byte[0];
@@ -894,8 +898,9 @@ public final class SbeRaftProtocolSerializer implements Serializer {
     return copy;
   }
 
-  private static ByteBuffer wrapOrNull(final int length, final Consumer<DirectBuffer> wrapper) {
-    final byte[] copy = copyOf(length, wrapper);
+  private static ByteBuffer wrapOrNull(
+      final int length, final Consumer<DirectBuffer> wrapper, final UnsafeBuffer view) {
+    final byte[] copy = copyOf(length, wrapper, view);
     return length > 0 ? ByteBuffer.wrap(copy) : null;
   }
 
@@ -939,6 +944,7 @@ public final class SbeRaftProtocolSerializer implements Serializer {
 
   private static final class DecodeContext {
     final UnsafeBuffer buffer = new UnsafeBuffer();
+    final UnsafeBuffer scratchView = new UnsafeBuffer();
     final MessageHeaderDecoder header = new MessageHeaderDecoder();
     final AppendRequestDecoder appendRequest = new AppendRequestDecoder();
     final VersionedAppendRequestDecoder versionedAppendRequest =

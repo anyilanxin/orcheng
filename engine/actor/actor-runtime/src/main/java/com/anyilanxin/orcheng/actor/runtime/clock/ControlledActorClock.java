@@ -18,6 +18,7 @@ package com.anyilanxin.orcheng.actor.runtime.clock;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -30,28 +31,47 @@ public class ControlledActorClock implements ActorClock {
 
   private final AtomicLong currentTimeMillis = new AtomicLong(System.currentTimeMillis());
   private final AtomicLong currentNanoTime = new AtomicLong(System.nanoTime());
+  private final AtomicLong version = new AtomicLong();
+  private final ThreadLocal<Long> lastSeenVersion = ThreadLocal.withInitial(() -> -1L);
+  private final CopyOnWriteArrayList<Runnable> wakeListeners = new CopyOnWriteArrayList<>();
   private volatile boolean pinCurrentTime = false;
-  private volatile boolean dirty = false;
 
   public ControlledActorClock pin(final Instant instant) {
     pinCurrentTime = true;
     currentTimeMillis.set(instant.toEpochMilli());
-    dirty = true;
+    version.incrementAndGet();
+    notifyWakeListeners();
     return this;
   }
 
   public ControlledActorClock addTime(final Duration duration) {
     currentTimeMillis.addAndGet(duration.toMillis());
     currentNanoTime.addAndGet(duration.toNanos());
-    dirty = true;
+    version.incrementAndGet();
+    notifyWakeListeners();
     return this;
   }
 
   public void reset() {
     pinCurrentTime = false;
-    dirty = false;
     currentTimeMillis.set(System.currentTimeMillis());
     currentNanoTime.set(System.nanoTime());
+    version.incrementAndGet();
+    notifyWakeListeners();
+  }
+
+  public void registerWakeListener(final Runnable listener) {
+    wakeListeners.add(listener);
+  }
+
+  public void unregisterWakeListener(final Runnable listener) {
+    wakeListeners.remove(listener);
+  }
+
+  private void notifyWakeListeners() {
+    for (final Runnable listener : wakeListeners) {
+      listener.run();
+    }
   }
 
   @Override
@@ -61,8 +81,9 @@ public class ControlledActorClock implements ActorClock {
       currentNanoTime.set(System.nanoTime());
       return true;
     }
-    if (dirty) {
-      dirty = false;
+    final long currentVersion = version.get();
+    if (currentVersion != lastSeenVersion.get()) {
+      lastSeenVersion.set(currentVersion);
       return true;
     }
     return false;

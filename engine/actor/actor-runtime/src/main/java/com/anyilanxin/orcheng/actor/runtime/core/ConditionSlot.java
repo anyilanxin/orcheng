@@ -16,7 +16,7 @@
  */
 package com.anyilanxin.orcheng.actor.runtime.core;
 
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 条件订阅：signal 计数合并, 轮询消费（多次未消费 signal 合并为一轮执行）。
@@ -26,8 +26,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public final class ConditionSlot extends SubscriptionSlot {
 
-  private final AtomicInteger signalCount = new AtomicInteger();
-  private volatile int runCount;
+  private final AtomicLong signalCount = new AtomicLong();
+  private volatile long runCount;
 
   public ConditionSlot(final Runnable action) {
     super(action);
@@ -39,7 +39,7 @@ public final class ConditionSlot extends SubscriptionSlot {
 
   @Override
   public boolean peekDue() {
-    return !cancelled && signalCount.get() > runCount;
+    return !cancelled && signalCount.get() != runCount;
   }
 
   @Override
@@ -47,8 +47,8 @@ public final class ConditionSlot extends SubscriptionSlot {
     if (cancelled) {
       return false;
     }
-    final int pending = signalCount.get();
-    if (pending > runCount) {
+    final long pending = signalCount.get();
+    if (pending != runCount) {
       runCount = pending;
       return true;
     }

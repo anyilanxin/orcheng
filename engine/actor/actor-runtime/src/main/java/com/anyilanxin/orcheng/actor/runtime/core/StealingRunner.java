@@ -87,7 +87,7 @@ public final class StealingRunner implements CellRunner {
     try {
       while (!stopping) {
         callbacks.drain();
-        if (clock.update()) {
+        if (clock.update() && !timers.isEmpty()) {
           timers.pollExpired(clock.getTimeMillis(), ActorCell::wakeSignal);
         }
         ActorCell cell = queue.poll();
@@ -125,7 +125,7 @@ public final class StealingRunner implements CellRunner {
     int start = ThreadLocalRandom.current().nextInt(size);
     for (int i = 0; i < size; i++) {
       final StealingRunner victim = victims.runnerAt((start + i) % size);
-      if (victim != this) {
+      if (victim != this && !victim.queue.isEmpty()) {
         final ActorCell cell = victim.queue.poll();
         if (cell != null) {
           return cell;
@@ -137,7 +137,7 @@ public final class StealingRunner implements CellRunner {
 
   private void execute(final CarrierContext context, final ActorCell cell) {
     context.setCurrentControl(cell.getControl());
-    injectMdc(cell);
+    final boolean mdcInjected = injectMdc(cell);
     try {
       cell.drain();
     } catch (final Throwable t) {
@@ -148,15 +148,19 @@ public final class StealingRunner implements CellRunner {
       }
     } finally {
       context.setCurrentControl(null);
-      clearMdc();
+      if (mdcInjected) {
+        clearMdc();
+      }
     }
   }
 
-  private void injectMdc(final ActorCell cell) {
+  private boolean injectMdc(final ActorCell cell) {
     final var context = cell.getContext();
     if (context != null && !context.isEmpty()) {
-      context.forEach(MDC::put);
+      MDC.setContextMap(context);
+      return true;
     }
+    return false;
   }
 
   private void clearMdc() {

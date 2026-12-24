@@ -71,7 +71,10 @@ public final class BlockingRunner {
     executor.shutdown();
     try {
       executor.awaitTermination(
-          timeout == null ? DEFAULT_SHUTDOWN_SECONDS : timeout.getSeconds(), TimeUnit.SECONDS);
+          timeout == null
+              ? TimeUnit.SECONDS.toMillis(DEFAULT_SHUTDOWN_SECONDS)
+              : timeout.toMillis(),
+          TimeUnit.MILLISECONDS);
     } catch (final InterruptedException e) {
       Thread.currentThread().interrupt();
     }

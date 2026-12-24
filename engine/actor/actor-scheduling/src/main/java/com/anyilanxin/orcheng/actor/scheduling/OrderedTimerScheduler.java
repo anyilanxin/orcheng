@@ -147,10 +147,22 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
   @Override
   public void close() {
     final ActorControl current = carrier;
-    if (current != null && !current.isCalledFromWithinActor() && !current.isClosed()) {
-      // queue 仅属主 actor 线程可变：跨线程 close 投递到外部队列尾部，保证先前入队的 admit 完成后再串行清理
-      current.runBehind(this::closeOnOwner).join(5, TimeUnit.SECONDS);
-      return;
+    if (current != null && !current.isCalledFromWithinActor()) {
+      if (!current.isClosing()) {
+        try {
+          // queue 仅属主 actor 线程可变：跨线程 close 投递到外部队列尾部，保证先前入队的 admit 完成后再串行清理
+          current.runBehind(this::closeOnOwner).join(5, TimeUnit.SECONDS);
+          return;
+        } catch (final RuntimeException e) {
+          if (!current.isClosing()) {
+            throw e;
+          }
+        }
+      }
+      if (!current.isClosed()) {
+        // 并发进入 CLOSE_REQUESTED/CLOSING：等 actor 终态后再幂等清理，避免 runBehind 被拒跳过清理
+        current.close().join(5, TimeUnit.SECONDS);
+      }
     }
     closeOnOwner();
   }
@@ -179,7 +191,15 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
 
   @Override
   public TimerHandle scheduleAt(final long epochMilli, final Runnable action) {
-    return scheduleAt(epochMilli, jobOf(action));
+    final ActorControl current = carrier;
+    if (current == null) {
+      log.warn(
+          "Ignoring timer scheduling request because the ordered timer scheduler is not attached yet");
+      return () -> {};
+    }
+    final Entry entry = new Entry(epochMilli, nextSequence.getAndIncrement(), action, null);
+    current.runVoid(entry::admit);
+    return entry;
   }
 
   @Override
@@ -190,7 +210,7 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
           "Ignoring timer scheduling request because the ordered timer scheduler is not attached yet");
       return () -> {};
     }
-    final Entry entry = new Entry(epochMilli, nextSequence.getAndIncrement(), shield(job));
+    final Entry entry = new Entry(epochMilli, nextSequence.getAndIncrement(), null, job);
     current.runVoid(entry::admit);
     return entry;
   }
@@ -198,33 +218,6 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
   @Override
   public TimerHandle scheduleEvery(final Duration period, final TimerJob<L> job) {
     return new PeriodicSchedule(period, job).arm();
-  }
-
-  private TimerJob<L> jobOf(final Runnable action) {
-    return collector -> {
-      action.run();
-      return collector.build();
-    };
-  }
-
-  private Runnable shield(final TimerJob<L> job) {
-    return new Runnable() {
-      @Override
-      public void run() {
-        if (abortCondition.getAsBoolean()) {
-          return;
-        }
-        if (phaseSupplier.get() != ExecutionPhase.RUNNING) {
-          final ActorControl current = carrier;
-          if (current != null) {
-            // 延迟重投而非立即: 相位未就绪期间立即重投是忙旋, 会以自旋风暴灌满信箱
-            current.schedule(scanInterval, this);
-          }
-          return;
-        }
-        execute(job);
-      }
-    };
   }
 
   private void execute(final TimerJob<L> job) {
@@ -374,7 +367,7 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
       if (cancelled) {
         return;
       }
-      pending =
+      final TimerHandle next =
           scheduleAfter(
               period,
               collector -> {
@@ -384,6 +377,12 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
                   rearm();
                 }
               });
+      pending = next;
+      // 双向 volatile 屏障（Dekker）：若 cancel() 在 scheduleAfter 与赋值 pending 之间执行，必须补取消 next
+      if (cancelled) {
+        pending = null;
+        next.cancel();
+      }
     }
 
     @Override
@@ -399,20 +398,27 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
 
   private final class Entry implements TimerHandle, Comparable<Entry>, Runnable {
 
-    private final long deadline;
+    private long deadline;
     private final long sequence;
-    private final Runnable shielded;
+    private final Runnable plainAction;
+    private final TimerJob<L> job;
+    private volatile boolean cancelled;
     private boolean live = true;
     private boolean enqueued;
 
-    private Entry(final long deadline, final long sequence, final Runnable shielded) {
+    private Entry(
+        final long deadline,
+        final long sequence,
+        final Runnable plainAction,
+        final TimerJob<L> job) {
       this.deadline = deadline;
       this.sequence = sequence;
-      this.shielded = shielded;
+      this.plainAction = plainAction;
+      this.job = job;
     }
 
     private void admit() {
-      if (!live || carrier == null) {
+      if (!live || cancelled || carrier == null) {
         return; // 排程请求入队前已被取消，或调度器已解绑/关闭，不再入队也不计入队列指标
       }
       enqueued = true;
@@ -423,6 +429,7 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
 
     @Override
     public void cancel() {
+      cancelled = true;
       final ActorControl current = carrier;
       if (current != null) {
         current.runVoid(
@@ -453,7 +460,23 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
       metrics.observeLag(Math.max(0L, now - deadline));
       final long start = System.nanoTime();
       try {
-        shielded.run();
+        if (cancelled || abortCondition.getAsBoolean()) {
+          return;
+        }
+        if (phaseSupplier.get() != ExecutionPhase.RUNNING) {
+          if (!cancelled && carrier != null) {
+            // 相位未就绪时重新入队受管（而非游离 current.schedule），保证 cancel/detach/close 可撤销
+            deadline = now + scanInterval.toMillis();
+            live = true;
+            admit();
+          }
+          return;
+        }
+        if (plainAction != null) {
+          plainAction.run();
+        } else {
+          execute(job);
+        }
       } finally {
         metrics.observeRunTime(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
       }

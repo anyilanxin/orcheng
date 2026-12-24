@@ -100,6 +100,7 @@ public final class RaftMemberContext {
 
   /** Resets the member state. */
   public void resetState(final RaftLog log) {
+    closeSnapshotChunkBatcher();
     snapshotIndex = 0;
     nextSnapshotIndex = 0;
     nextSnapshotChunk = null;
@@ -129,10 +130,7 @@ public final class RaftMemberContext {
     open = false;
     member.close();
     closeReader();
-    if (snapshotChunkBatcher != null) {
-      snapshotChunkBatcher.close();
-      snapshotChunkBatcher = null;
-    }
+    closeSnapshotChunkBatcher();
   }
 
   public boolean isOpen() {
@@ -160,6 +158,7 @@ public final class RaftMemberContext {
 
   public void closeReplicationContext() {
     closeReader();
+    closeSnapshotChunkBatcher();
   }
 
   private void openReader(final RaftLog log) {
@@ -543,7 +542,17 @@ public final class RaftMemberContext {
   }
 
   public void setSnapshotChunkBatcher(final SnapshotChunkBatcher snapshotChunkBatcher) {
+    if (this.snapshotChunkBatcher != null && this.snapshotChunkBatcher != snapshotChunkBatcher) {
+      this.snapshotChunkBatcher.close();
+    }
     this.snapshotChunkBatcher = snapshotChunkBatcher;
+  }
+
+  public void closeSnapshotChunkBatcher() {
+    if (snapshotChunkBatcher != null) {
+      snapshotChunkBatcher.close();
+      snapshotChunkBatcher = null;
+    }
   }
 
   /** Decrements the snapshot replication lag by {@code bytes}, floored at 0. */

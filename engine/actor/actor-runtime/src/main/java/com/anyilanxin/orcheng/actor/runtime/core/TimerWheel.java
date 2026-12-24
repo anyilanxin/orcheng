@@ -113,12 +113,13 @@ final class TimerWheel {
     //    必须先于降轮执行——之后的挂桶以追平的游标为参照，桶圈数无歧义
     final long nowTick = currentTime / TICK_MILLIS;
     while (cursorTick <= nowTick) {
-      final int bucket = nextNonEmptyBucket((int) (cursorTick % BUCKETS));
+      final int cursorBucket = Math.floorMod(cursorTick, BUCKETS);
+      final int bucket = nextNonEmptyBucket(cursorBucket);
       if (bucket < 0) {
         cursorTick = nowTick;
         break;
       }
-      final long bucketTick = cursorTick + ((bucket - (cursorTick % BUCKETS)) + BUCKETS) % BUCKETS;
+      final long bucketTick = cursorTick + Math.floorMod(bucket - cursorBucket, BUCKETS);
       if (bucketTick >= nowTick) {
         break;
       }
@@ -155,7 +156,7 @@ final class TimerWheel {
     }
 
     // 3) 当前 tick 桶：桶内 deadline ∈ [t, t+1)，只挑 ≤ currentTime 的（精确到期，不提前）
-    expirePartialBucket((int) (nowTick % BUCKETS), visitor);
+    expirePartialBucket(Math.floorMod(nowTick, BUCKETS), visitor);
   }
 
   /** 最近的 deadline（精确值；空容器 Long.MAX_VALUE）。供载体计算 park 时长——必须精确否则丢唤醒。 */
@@ -164,7 +165,7 @@ final class TimerWheel {
     // 从当前 tick 桶起顺时针找最近非空桶（含当前桶残留）：
     // TICK_MILLIS=1 且游标与 currentTime 对齐，非当前桶内所有槽位 deadline 相同，取桶头即可 O(1)；
     // 仅当前桶可能混装已过期残留，逐槽检并提前终止
-    final int from = (int) ((currentTime / TICK_MILLIS) % BUCKETS);
+    final int from = Math.floorMod(currentTime / TICK_MILLIS, BUCKETS);
     final int bucket = nextNonEmptyBucket(from);
     if (bucket >= 0) {
       if (bucket != from) {
@@ -280,7 +281,7 @@ final class TimerWheel {
   }
 
   private int currentBucket() {
-    return (int) ((currentTime / TICK_MILLIS) % BUCKETS);
+    return Math.floorMod(currentTime / TICK_MILLIS, BUCKETS);
   }
 
   /** 自 from（含）起顺时针找最近非空桶（位图 trailingZeros 单指令跳过空位）；无返回 -1 */

@@ -282,12 +282,21 @@ final class SegmentWriter {
     final int nextEntryOffset = startPosition + frameLength + metadataLength + recordLength;
     invalidateNextEntry(nextEntryOffset);
 
-    final var record =
-        updateLastWrittenEntry(startPosition, frameLength, metadataLength, recordLength);
-
     final int entryLength = frameLength + metadataLength + recordLength;
+    // 先发布 appendedBytes（volatile 写），再在 updateLastWrittenEntry 发布 lastEntry（volatile 写），
+    // 确保并发 DelayedFlusher 读到 lastIndex == N 时 writeEnd 已涵盖第 N 条记录（防 CorruptedJournalException）
     buffer.position(startPosition + entryLength);
     syncAppendedBytes();
+
+    final JournalRecord record;
+    try {
+      record = updateLastWrittenEntry(startPosition, frameLength, metadataLength, recordLength);
+    } catch (final Throwable t) {
+      buffer.position(startPosition);
+      syncAppendedBytes();
+      throw t;
+    }
+
     metrics.observeAppend(entryLength);
     return record;
   }

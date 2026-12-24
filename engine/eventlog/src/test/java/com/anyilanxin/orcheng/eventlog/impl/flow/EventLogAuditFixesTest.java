@@ -66,23 +66,27 @@ class EventLogAuditFixesTest {
   }
 
   @Test
-  @DisplayName("EL-P0-1: InflightRing 槽位碰撞后校验 position 身份，不误操作新批")
-  void inflightRingChecksPositionIdentityOnSlotCollision() {
+  @DisplayName("EL-P0-1: InflightRing 单调 FIFO 环在非用户事件跨 1024 槽距时零泄漏、零误驱逐")
+  void inflightRingHandlesPositionSpanBeyond1024WithoutLeak() {
     final var ring = new InflightRing();
-    assertThat(ring.add(1L, 100L, 64)).isEqualTo(-1L);
-    // 1025 与 1 同槽，覆盖驱逐 1
-    assertThat(ring.add(1025L, 200L, 128)).isEqualTo(1L);
-    assertThat(ring.lastDisplacedBytes()).isEqualTo(64);
+    ring.add(10L, 100L, 64, 1);
+    ring.add(1200L, 200L, 128, 2);
 
-    assertThat(ring.isActive(1L)).isFalse();
-    assertThat(ring.isActive(1025L)).isTrue();
-    assertThat(ring.frameBytesOf(1L)).isZero();
-    assertThat(ring.frameBytesOf(1025L)).isEqualTo(128);
+    assertThat(ring.isActive(10L)).isTrue();
+    assertThat(ring.isActive(1200L)).isTrue();
+    assertThat(ring.oldestPosition()).isEqualTo(10L);
 
-    // 迟到的 release(1) 不得误清 1025
-    ring.release(1L);
-    assertThat(ring.isActive(1025L)).isTrue();
-    assertThat(ring.nextActive(1L)).isEqualTo(1025L);
+    assertThat(ring.popUpTo(10L)).isTrue();
+    assertThat(ring.lastPoppedFrameBytes()).isEqualTo(64);
+    assertThat(ring.lastPoppedEntryCount()).isEqualTo(1);
+    assertThat(ring.isActive(10L)).isFalse();
+    assertThat(ring.isActive(1200L)).isTrue();
+    assertThat(ring.oldestPosition()).isEqualTo(1200L);
+
+    assertThat(ring.releaseExact(1200L)).isTrue();
+    assertThat(ring.lastPoppedFrameBytes()).isEqualTo(128);
+    assertThat(ring.lastPoppedEntryCount()).isEqualTo(2);
+    assertThat(ring.isEmpty()).isTrue();
   }
 
   @Test
@@ -264,13 +268,14 @@ class EventLogAuditFixesTest {
               return false;
             }
           };
-      // 仅写入 position 10，position 5 不存在
+      // 仅写入 position 10，position 5 不存在：返回 false 且回退底层游标不丢弃块 10
       sequencer.tryAppend(WriteContext.INTERNAL, List.of(entry));
       final var reader =
           new com.anyilanxin.orcheng.eventlog.impl.reader.EventLogReaderImpl(store.newReader());
       try {
         assertThat(reader.seekToNextEntry(5L)).isFalse();
-        assertThat(reader.hasNext()).isFalse();
+        assertThat(reader.hasNext()).isTrue();
+        assertThat(reader.next().getPosition()).isEqualTo(10L);
       } finally {
         reader.close();
       }

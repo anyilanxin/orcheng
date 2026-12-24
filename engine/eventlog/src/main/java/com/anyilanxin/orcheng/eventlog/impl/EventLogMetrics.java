@@ -38,7 +38,6 @@ import com.anyilanxin.orcheng.eventlog.WriteContext;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -48,9 +47,11 @@ import java.util.concurrent.atomic.AtomicLong;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public final class EventLogMetrics {
+public final class EventLogMetrics implements AutoCloseable {
 
   private static final EventLogMetrics NOOP = new EventLogMetrics(null, "noop", -1);
+  private static final int CONTEXT_COUNT = WriteContext.values().length;
+  private static final int REASON_COUNT = RejectionReason.values().length;
 
   private final MeterRegistry registry;
   private final String logTag;
@@ -62,10 +63,11 @@ public final class EventLogMetrics {
   private final Counter burned;
   private final Counter commitCount;
   private final Counter evicted;
-  // 按 WriteContext 维度的计数（context 打标, 懒注册）
-  private final ConcurrentHashMap<String, Counter> contextAppended = new ConcurrentHashMap<>();
-  private final ConcurrentHashMap<String, Counter> contextEntries = new ConcurrentHashMap<>();
-  private final ConcurrentHashMap<String, Counter> contextRejected = new ConcurrentHashMap<>();
+  // 按 WriteContext / RejectionReason ordinal 索引的定长数组（零 CHM 查找与字符串拼接）
+  private final Counter[] contextAppended = new Counter[CONTEXT_COUNT];
+  private final Counter[] contextEntries = new Counter[CONTEXT_COUNT];
+  private final Counter[][] contextRejected = new Counter[CONTEXT_COUNT][REASON_COUNT];
+  private final Gauge[] gauges = new Gauge[6];
   private final AtomicLong lastWritten = new AtomicLong();
   private final AtomicLong lastCommitted = new AtomicLong();
   private final AtomicLong lastProcessed = new AtomicLong();
@@ -94,12 +96,12 @@ public final class EventLogMetrics {
     burned = counter(APPEND_BURNED_POSITIONS, tags);
     commitCount = counter(COMMIT_COUNT, tags);
     evicted = counter(FLOW_EVICTED, tags);
-    gauge(POSITION_WRITTEN, lastWritten);
-    gauge(POSITION_COMMITTED, lastCommitted);
-    gauge(POSITION_PROCESSED, lastProcessed);
-    gauge(FLOW_WINDOW, windowGauge);
-    gauge(FLOW_INFLIGHT, inflightGauge);
-    gauge(FLOW_INFLIGHT_BYTES, inflightBytesGauge);
+    gauges[0] = gauge(POSITION_WRITTEN, lastWritten);
+    gauges[1] = gauge(POSITION_COMMITTED, lastCommitted);
+    gauges[2] = gauge(POSITION_PROCESSED, lastProcessed);
+    gauges[3] = gauge(FLOW_WINDOW, windowGauge);
+    gauges[4] = gauge(FLOW_INFLIGHT, inflightGauge);
+    gauges[5] = gauge(FLOW_INFLIGHT_BYTES, inflightBytesGauge);
   }
 
   private Counter counter(
@@ -110,12 +112,24 @@ public final class EventLogMetrics {
         .register(registry);
   }
 
-  private void gauge(
+  private Gauge gauge(
       final com.anyilanxin.orcheng.eventlog.impl.EventLogMetricsDoc doc, final AtomicLong value) {
-    Gauge.builder(doc.getName(), value, AtomicLong::doubleValue)
+    return Gauge.builder(doc.getName(), value, AtomicLong::doubleValue)
         .tags("log", logTag)
         .description(doc.getDescription())
         .register(registry);
+  }
+
+  @Override
+  public void close() {
+    if (registry == null) {
+      return;
+    }
+    for (final Gauge g : gauges) {
+      if (g != null) {
+        registry.remove(g);
+      }
+    }
   }
 
   public void incAppended() {
@@ -129,25 +143,33 @@ public final class EventLogMetrics {
     if (registry == null) {
       return;
     }
-    final String name = context.name();
-    contextAppended
-        .computeIfAbsent(
-            name,
-            key ->
-                Counter.builder(APPEND_CONTEXT_COUNT.getName())
-                    .tags("log", logTag, "context", key)
-                    .description(APPEND_CONTEXT_COUNT.getDescription())
-                    .register(registry))
-        .increment();
-    contextEntries
-        .computeIfAbsent(
-            name,
-            key ->
-                Counter.builder(APPEND_CONTEXT_ENTRIES.getName())
-                    .tags("log", logTag, "context", key)
-                    .description(APPEND_CONTEXT_ENTRIES.getDescription())
-                    .register(registry))
-        .increment(entryCount);
+    final int idx = context.ordinal();
+    Counter countCounter = contextAppended[idx];
+    Counter entriesCounter = contextEntries[idx];
+    if (countCounter == null || entriesCounter == null) {
+      synchronized (contextAppended) {
+        countCounter = contextAppended[idx];
+        if (countCounter == null) {
+          countCounter =
+              Counter.builder(APPEND_CONTEXT_COUNT.getName())
+                  .tags("log", logTag, "context", context.name())
+                  .description(APPEND_CONTEXT_COUNT.getDescription())
+                  .register(registry);
+          contextAppended[idx] = countCounter;
+        }
+        entriesCounter = contextEntries[idx];
+        if (entriesCounter == null) {
+          entriesCounter =
+              Counter.builder(APPEND_CONTEXT_ENTRIES.getName())
+                  .tags("log", logTag, "context", context.name())
+                  .description(APPEND_CONTEXT_ENTRIES.getDescription())
+                  .register(registry);
+          contextEntries[idx] = entriesCounter;
+        }
+      }
+    }
+    countCounter.increment();
+    entriesCounter.increment(entryCount);
   }
 
   /** 按 {@link WriteContext} + 拒绝原因维度记录拒绝 */
@@ -155,15 +177,23 @@ public final class EventLogMetrics {
     if (registry == null) {
       return;
     }
-    contextRejected
-        .computeIfAbsent(
-            context.name() + '/' + reason.name(),
-            key ->
-                Counter.builder(APPEND_CONTEXT_REJECTED.getName())
-                    .tags("log", logTag, "context", context.name(), "reason", reason.name())
-                    .description(APPEND_CONTEXT_REJECTED.getDescription())
-                    .register(registry))
-        .increment();
+    final int cIdx = context.ordinal();
+    final int rIdx = reason.ordinal();
+    Counter counter = contextRejected[cIdx][rIdx];
+    if (counter == null) {
+      synchronized (contextRejected) {
+        counter = contextRejected[cIdx][rIdx];
+        if (counter == null) {
+          counter =
+              Counter.builder(APPEND_CONTEXT_REJECTED.getName())
+                  .tags("log", logTag, "context", context.name(), "reason", reason.name())
+                  .description(APPEND_CONTEXT_REJECTED.getDescription())
+                  .register(registry);
+          contextRejected[cIdx][rIdx] = counter;
+        }
+      }
+    }
+    counter.increment();
   }
 
   public void incRejectedWindow() {

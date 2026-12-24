@@ -130,6 +130,14 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
     }
   }
 
+  /** Atomically updates and durably persists both term and votedFor in a single DSYNC write. */
+  public synchronized void storeTermAndVote(final long term, final MemberId vote) {
+    log.trace("Store term {} and vote {}", term, vote);
+    serializer.writeTerm(term);
+    serializer.writeVotedFor(vote == null ? null : vote.id());
+    writeToFile(serializer.metaByteBuffer(), metaFileChannel, false);
+  }
+
   /**
    * Stores the current server term.
    *
