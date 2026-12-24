@@ -18,7 +18,7 @@
   -->
 <mapper namespace="com.anyilanxin.orcheng.sink.rdbms.mapper.SignalSubscriptionMapper">
 
-  <insert id="insert" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.SignalSubscriptionDbModel">
+  <insert id="insert" databaseId="mysql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.SignalSubscriptionDbModel">
     INSERT INTO ${table.signal_subscription} (
       signal_subscription_id, signal_name, signal_type, process_instance_id,
       activity_instance_id, process_definition_id, process_definition_key, activity_definition_key, state,
@@ -27,6 +27,47 @@
       #{signalSubscriptionId}, #{signalName}, #{signalType}, #{processInstanceId},
       #{activityInstanceId}, #{processDefinitionId}, #{definitionKey}, #{activityKey}, #{state},
       #{shardId}
+    )
+    ON DUPLICATE KEY UPDATE
+      state = VALUES(state)
+  </insert>
+
+  <insert id="insert" databaseId="postgresql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.SignalSubscriptionDbModel">
+    INSERT INTO ${table.signal_subscription} (
+      signal_subscription_id, signal_name, signal_type, process_instance_id,
+      activity_instance_id, process_definition_id, process_definition_key, activity_definition_key, state,
+      shard_id
+    ) VALUES (
+      #{signalSubscriptionId}, #{signalName}, #{signalType}, #{processInstanceId},
+      #{activityInstanceId}, #{processDefinitionId}, #{definitionKey}, #{activityKey}, #{state},
+      #{shardId}
+    )
+    ON CONFLICT (signal_subscription_id) DO UPDATE SET
+      state = EXCLUDED.state
+  </insert>
+
+  <insert id="insert" databaseId="h2" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.SignalSubscriptionDbModel">
+    MERGE INTO ${table.signal_subscription} AS t
+    USING (VALUES (
+      #{signalSubscriptionId}, #{signalName}, #{signalType}, #{processInstanceId},
+      #{activityInstanceId}, #{processDefinitionId}, #{definitionKey}, #{activityKey}, #{state},
+      #{shardId}
+    )) AS s (
+      signal_subscription_id, signal_name, signal_type, process_instance_id,
+      activity_instance_id, process_definition_id, process_definition_key, activity_definition_key, state,
+      shard_id
+    )
+    ON t.signal_subscription_id = s.signal_subscription_id
+    WHEN MATCHED THEN UPDATE SET
+      t.state = s.state
+    WHEN NOT MATCHED THEN INSERT (
+      signal_subscription_id, signal_name, signal_type, process_instance_id,
+      activity_instance_id, process_definition_id, process_definition_key, activity_definition_key, state,
+      shard_id
+    ) VALUES (
+      s.signal_subscription_id, s.signal_name, s.signal_type, s.process_instance_id,
+      s.activity_instance_id, s.process_definition_id, s.process_definition_key, s.activity_definition_key, s.state,
+      s.shard_id
     )
   </insert>
 

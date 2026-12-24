@@ -18,7 +18,7 @@
   -->
 <mapper namespace="com.anyilanxin.orcheng.sink.rdbms.mapper.TimerMapper">
 
-  <insert id="insert" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.TimerDbModel">
+  <insert id="insert" databaseId="mysql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.TimerDbModel">
     INSERT INTO ${table.timer} (
       timer_id, due_date, repetitions, process_instance_id, activity_instance_id,
       process_definition_id, process_definition_key, activity_definition_key, timer_element_type, timer_type,
@@ -27,6 +27,53 @@
       #{timerId}, #{dueTime,jdbcType=TIMESTAMP}, #{repetitions}, #{processInstanceId},
       #{activityInstanceId}, #{processDefinitionId}, #{definitionKey}, #{activityKey},
       #{timerElementType}, #{timerType}, #{timerContent}, #{state}, #{shardId}
+    )
+    ON DUPLICATE KEY UPDATE
+      due_date = VALUES(due_date),
+      repetitions = VALUES(repetitions),
+      state = VALUES(state)
+  </insert>
+
+  <insert id="insert" databaseId="postgresql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.TimerDbModel">
+    INSERT INTO ${table.timer} (
+      timer_id, due_date, repetitions, process_instance_id, activity_instance_id,
+      process_definition_id, process_definition_key, activity_definition_key, timer_element_type, timer_type,
+      timer_content, state, shard_id
+    ) VALUES (
+      #{timerId}, #{dueTime,jdbcType=TIMESTAMP}, #{repetitions}, #{processInstanceId},
+      #{activityInstanceId}, #{processDefinitionId}, #{definitionKey}, #{activityKey},
+      #{timerElementType}, #{timerType}, #{timerContent}, #{state}, #{shardId}
+    )
+    ON CONFLICT (timer_id) DO UPDATE SET
+      due_date = EXCLUDED.due_date,
+      repetitions = EXCLUDED.repetitions,
+      state = EXCLUDED.state
+  </insert>
+
+  <insert id="insert" databaseId="h2" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.TimerDbModel">
+    MERGE INTO ${table.timer} AS t
+    USING (VALUES (
+      #{timerId}, #{dueTime,jdbcType=TIMESTAMP}, #{repetitions}, #{processInstanceId},
+      #{activityInstanceId}, #{processDefinitionId}, #{definitionKey}, #{activityKey},
+      #{timerElementType}, #{timerType}, #{timerContent}, #{state}, #{shardId}
+    )) AS s (
+      timer_id, due_date, repetitions, process_instance_id, activity_instance_id,
+      process_definition_id, process_definition_key, activity_definition_key, timer_element_type, timer_type,
+      timer_content, state, shard_id
+    )
+    ON t.timer_id = s.timer_id
+    WHEN MATCHED THEN UPDATE SET
+      t.due_date = s.due_date,
+      t.repetitions = s.repetitions,
+      t.state = s.state
+    WHEN NOT MATCHED THEN INSERT (
+      timer_id, due_date, repetitions, process_instance_id, activity_instance_id,
+      process_definition_id, process_definition_key, activity_definition_key, timer_element_type, timer_type,
+      timer_content, state, shard_id
+    ) VALUES (
+      s.timer_id, s.due_date, s.repetitions, s.process_instance_id,
+      s.activity_instance_id, s.process_definition_id, s.process_definition_key, s.activity_definition_key,
+      s.timer_element_type, s.timer_type, s.timer_content, s.state, s.shard_id
     )
   </insert>
 

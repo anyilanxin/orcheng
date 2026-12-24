@@ -18,7 +18,7 @@
   -->
 <mapper namespace="com.anyilanxin.orcheng.sink.rdbms.mapper.IncidentMapper">
 
-  <insert id="insert" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.IncidentDbModel">
+  <insert id="insert" databaseId="mysql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.IncidentDbModel">
     INSERT INTO ${table.incident} (
       incident_id, incident_type, incident_message, process_instance_id, activity_instance_id,
       process_definition_id, process_definition_key, activity_definition_key, task_id, job_id, related_value_type,
@@ -28,6 +28,53 @@
       #{activityInstanceId}, #{processDefinitionId}, #{definitionKey}, #{activityKey}, #{taskId},
       #{jobId}, #{relatedValueType}, #{relatedLifecycle}, #{state},
       #{createdTime,jdbcType=TIMESTAMP}, #{resolvedTime,jdbcType=TIMESTAMP}, #{shardId}
+    )
+    ON DUPLICATE KEY UPDATE
+      state = VALUES(state),
+      resolved_time = VALUES(resolved_time)
+  </insert>
+
+  <insert id="insert" databaseId="postgresql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.IncidentDbModel">
+    INSERT INTO ${table.incident} (
+      incident_id, incident_type, incident_message, process_instance_id, activity_instance_id,
+      process_definition_id, process_definition_key, activity_definition_key, task_id, job_id, related_value_type,
+      related_lifecycle, state, created_time, resolved_time, shard_id
+    ) VALUES (
+      #{incidentId}, #{incidentType}, #{incidentMessage}, #{processInstanceId},
+      #{activityInstanceId}, #{processDefinitionId}, #{definitionKey}, #{activityKey}, #{taskId},
+      #{jobId}, #{relatedValueType}, #{relatedLifecycle}, #{state},
+      #{createdTime,jdbcType=TIMESTAMP}, #{resolvedTime,jdbcType=TIMESTAMP}, #{shardId}
+    )
+    ON CONFLICT (incident_id) DO UPDATE SET
+      state = EXCLUDED.state,
+      resolved_time = EXCLUDED.resolved_time
+  </insert>
+
+  <insert id="insert" databaseId="h2" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.IncidentDbModel">
+    MERGE INTO ${table.incident} AS t
+    USING (VALUES (
+      #{incidentId}, #{incidentType}, #{incidentMessage}, #{processInstanceId},
+      #{activityInstanceId}, #{processDefinitionId}, #{definitionKey}, #{activityKey}, #{taskId},
+      #{jobId}, #{relatedValueType}, #{relatedLifecycle}, #{state},
+      #{createdTime,jdbcType=TIMESTAMP}, #{resolvedTime,jdbcType=TIMESTAMP}, #{shardId}
+    )) AS s (
+      incident_id, incident_type, incident_message, process_instance_id, activity_instance_id,
+      process_definition_id, process_definition_key, activity_definition_key, task_id, job_id, related_value_type,
+      related_lifecycle, state, created_time, resolved_time, shard_id
+    )
+    ON t.incident_id = s.incident_id
+    WHEN MATCHED THEN UPDATE SET
+      t.state = s.state,
+      t.resolved_time = s.resolved_time
+    WHEN NOT MATCHED THEN INSERT (
+      incident_id, incident_type, incident_message, process_instance_id, activity_instance_id,
+      process_definition_id, process_definition_key, activity_definition_key, task_id, job_id, related_value_type,
+      related_lifecycle, state, created_time, resolved_time, shard_id
+    ) VALUES (
+      s.incident_id, s.incident_type, s.incident_message, s.process_instance_id,
+      s.activity_instance_id, s.process_definition_id, s.process_definition_key, s.activity_definition_key, s.task_id,
+      s.job_id, s.related_value_type, s.related_lifecycle, s.state,
+      s.created_time, s.resolved_time, s.shard_id
     )
   </insert>
 

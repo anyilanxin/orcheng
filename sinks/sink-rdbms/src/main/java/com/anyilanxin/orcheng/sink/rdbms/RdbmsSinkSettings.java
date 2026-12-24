@@ -26,7 +26,7 @@ import java.time.Duration;
 public class RdbmsSinkSettings {
 
   private static final Duration DEFAULT_FLUSH_INTERVAL = Duration.ofMillis(500);
-  private static final int DEFAULT_FLUSH_THRESHOLD = 10_000;
+  private static final int DEFAULT_FLUSH_THRESHOLD = 2_000;
   private static final int DEFAULT_MAX_POOL_SIZE = 8;
 
   /** JDBC 连接地址，必填；方言默认由地址前缀推断。 */
@@ -59,6 +59,9 @@ public class RdbmsSinkSettings {
 
   /** 启动时是否自动执行 Liquibase 建表（沿用参考实现的配置键名，老配置可直接迁移）。 */
   private boolean autoDdl = true;
+
+  /** 是否启用双缓冲异步刷盘（1 前台采集 + 1 后台单线程按序提交；设为 false 退回同步直刷以便排障）。 */
+  private boolean asyncFlush = true;
 
   public void validate() {
     if (url == null || url.isBlank()) {
@@ -202,5 +205,13 @@ public class RdbmsSinkSettings {
 
   public void setAutoDdl(final boolean autoDdl) {
     this.autoDdl = autoDdl;
+  }
+
+  public boolean isAsyncFlush() {
+    return asyncFlush;
+  }
+
+  public void setAsyncFlush(final boolean asyncFlush) {
+    this.asyncFlush = asyncFlush;
   }
 }

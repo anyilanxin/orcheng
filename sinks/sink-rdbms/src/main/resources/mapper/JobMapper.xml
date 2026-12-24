@@ -18,7 +18,7 @@
   -->
 <mapper namespace="com.anyilanxin.orcheng.sink.rdbms.mapper.JobMapper">
 
-  <insert id="insert" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.JobDbModel">
+  <insert id="insert" databaseId="mysql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.JobDbModel">
     INSERT INTO ${table.job} (
       job_id, job_type, job_kind, state, retries, retry_backoff, priority, due_date, lock_owner,
       lock_expire_time, process_instance_id, activity_instance_id, process_definition_id,
@@ -31,6 +31,98 @@
       #{activityKey}, #{taskId}, #{incidentId}, #{deniedReason}, #{startTime,jdbcType=TIMESTAMP},
       #{endTime,jdbcType=TIMESTAMP}, #{duration}, #{variablesJson}, #{localVariablesJson},
       #{revision}, #{shardId}
+    )
+    ON DUPLICATE KEY UPDATE
+      state = VALUES(state),
+      retries = VALUES(retries),
+      retry_backoff = VALUES(retry_backoff),
+      priority = VALUES(priority),
+      due_date = VALUES(due_date),
+      lock_owner = VALUES(lock_owner),
+      lock_expire_time = VALUES(lock_expire_time),
+      denied_reason = VALUES(denied_reason),
+      incident_id = VALUES(incident_id),
+      end_time = VALUES(end_time),
+      duration = VALUES(duration),
+      variables_json = VALUES(variables_json),
+      local_variables_json = VALUES(local_variables_json),
+      revision = VALUES(revision)
+  </insert>
+
+  <insert id="insert" databaseId="postgresql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.JobDbModel">
+    INSERT INTO ${table.job} (
+      job_id, job_type, job_kind, state, retries, retry_backoff, priority, due_date, lock_owner,
+      lock_expire_time, process_instance_id, activity_instance_id, process_definition_id,
+      process_definition_key, activity_definition_key, task_id, incident_id, denied_reason, start_time, end_time,
+      duration, variables_json, local_variables_json, revision, shard_id
+    ) VALUES (
+      #{jobId}, #{jobType}, #{jobKind}, #{state}, #{retries}, #{retryBackoff}, #{priority},
+      #{dueTime,jdbcType=TIMESTAMP}, #{lockOwner}, #{lockExpireTime,jdbcType=TIMESTAMP},
+      #{processInstanceId}, #{activityInstanceId}, #{processDefinitionId}, #{definitionKey},
+      #{activityKey}, #{taskId}, #{incidentId}, #{deniedReason}, #{startTime,jdbcType=TIMESTAMP},
+      #{endTime,jdbcType=TIMESTAMP}, #{duration}, #{variablesJson}, #{localVariablesJson},
+      #{revision}, #{shardId}
+    )
+    ON CONFLICT (job_id) DO UPDATE SET
+      state = EXCLUDED.state,
+      retries = EXCLUDED.retries,
+      retry_backoff = EXCLUDED.retry_backoff,
+      priority = EXCLUDED.priority,
+      due_date = EXCLUDED.due_date,
+      lock_owner = EXCLUDED.lock_owner,
+      lock_expire_time = EXCLUDED.lock_expire_time,
+      denied_reason = EXCLUDED.denied_reason,
+      incident_id = EXCLUDED.incident_id,
+      end_time = EXCLUDED.end_time,
+      duration = EXCLUDED.duration,
+      variables_json = EXCLUDED.variables_json,
+      local_variables_json = EXCLUDED.local_variables_json,
+      revision = EXCLUDED.revision
+  </insert>
+
+  <insert id="insert" databaseId="h2" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.JobDbModel">
+    MERGE INTO ${table.job} AS t
+    USING (VALUES (
+      #{jobId}, #{jobType}, #{jobKind}, #{state}, #{retries}, #{retryBackoff}, #{priority},
+      #{dueTime,jdbcType=TIMESTAMP}, #{lockOwner}, #{lockExpireTime,jdbcType=TIMESTAMP},
+      #{processInstanceId}, #{activityInstanceId}, #{processDefinitionId}, #{definitionKey},
+      #{activityKey}, #{taskId}, #{incidentId}, #{deniedReason}, #{startTime,jdbcType=TIMESTAMP},
+      #{endTime,jdbcType=TIMESTAMP}, #{duration}, #{variablesJson}, #{localVariablesJson},
+      #{revision}, #{shardId}
+    )) AS s (
+      job_id, job_type, job_kind, state, retries, retry_backoff, priority, due_date, lock_owner,
+      lock_expire_time, process_instance_id, activity_instance_id, process_definition_id,
+      process_definition_key, activity_definition_key, task_id, incident_id, denied_reason, start_time, end_time,
+      duration, variables_json, local_variables_json, revision, shard_id
+    )
+    ON t.job_id = s.job_id
+    WHEN MATCHED THEN UPDATE SET
+      t.state = s.state,
+      t.retries = s.retries,
+      t.retry_backoff = s.retry_backoff,
+      t.priority = s.priority,
+      t.due_date = s.due_date,
+      t.lock_owner = s.lock_owner,
+      t.lock_expire_time = s.lock_expire_time,
+      t.denied_reason = s.denied_reason,
+      t.incident_id = s.incident_id,
+      t.end_time = s.end_time,
+      t.duration = s.duration,
+      t.variables_json = s.variables_json,
+      t.local_variables_json = s.local_variables_json,
+      t.revision = s.revision
+    WHEN NOT MATCHED THEN INSERT (
+      job_id, job_type, job_kind, state, retries, retry_backoff, priority, due_date, lock_owner,
+      lock_expire_time, process_instance_id, activity_instance_id, process_definition_id,
+      process_definition_key, activity_definition_key, task_id, incident_id, denied_reason, start_time, end_time,
+      duration, variables_json, local_variables_json, revision, shard_id
+    ) VALUES (
+      s.job_id, s.job_type, s.job_kind, s.state, s.retries, s.retry_backoff, s.priority,
+      s.due_date, s.lock_owner, s.lock_expire_time,
+      s.process_instance_id, s.activity_instance_id, s.process_definition_id, s.process_definition_key,
+      s.activity_definition_key, s.task_id, s.incident_id, s.denied_reason, s.start_time,
+      s.end_time, s.duration, s.variables_json, s.local_variables_json,
+      s.revision, s.shard_id
     )
   </insert>
 

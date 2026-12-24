@@ -30,8 +30,27 @@ public final class ChangeBuffer {
   private final Map<String, RowChange> pending = new LinkedHashMap<>();
   private long lastPosition = -1L;
 
-  /** 记录一条变更，同键（同形态同主键）变更被替换。 */
+  /** 记录最近一次写入的变更：支持同键 UPDATE 覆盖、INSERT+UPDATE 终态折叠、重复 INSERT 合并（保留首次创建时间）。 */
   public void offer(final RowChange change) {
+    if (change.kind() == RowChange.Kind.INSERT) {
+      final var existing = pending.get(change.coalesceKey());
+      if (existing != null
+          && RowChangeMerger.mergeIntoInsert(existing.model(), change.model(), change.table())) {
+        return;
+      }
+      pending.put(change.coalesceKey(), change);
+      return;
+    }
+    if (change.kind() == RowChange.Kind.UPDATE) {
+      final var existingInsert = pending.get(change.insertKey());
+      if (existingInsert != null
+          && RowChangeMerger.mergeIntoInsert(
+              existingInsert.model(), change.model(), change.table())) {
+        return;
+      }
+      pending.put(change.coalesceKey(), change);
+      return;
+    }
     pending.put(change.coalesceKey(), change);
   }
 

@@ -185,7 +185,7 @@ class RdbmsSinkTest {
     emit(1L, ValueType.PROCESS_INSTANCE, ProcessInstanceLifeCycle.ACTIVATED, value);
     sink.flush();
 
-    // 模拟「已提交、未确认」后的重投递：同一创建事件原样再送（位置推进），批量 insert 撞主键后逐条降级恢复
+    // 模拟「已提交、未确认」后的重投递：同一创建事件原样再送（位置推进），UPSERT 直接幂等收敛无主键冲突回滚
     emit(2L, ValueType.PROCESS_INSTANCE, ProcessInstanceLifeCycle.ACTIVATED, value);
     sink.flush();
 
@@ -195,6 +195,88 @@ class RdbmsSinkTest {
       assertThat(mapper.instanceRow()).containsKey("START_TIME");
     }
     assertThat(controller.getPosition()).isEqualTo(2L);
+  }
+
+  @Test
+  void shouldUpsertCrossWindowActivatingAndActivatedWithoutOverwritingStartTime() throws Exception {
+    final var activating = new Fakes.ProcessInstanceValue();
+    emit(1L, ValueType.PROCESS_INSTANCE, ProcessInstanceLifeCycle.ACTIVATING, activating);
+    sink.flush();
+
+    final Object initialStartTime;
+    try (var session = verifyFactory.openSession()) {
+      initialStartTime = session.getMapper(VerificationMapper.class).instanceRow().get("START_TIME");
+    }
+
+    // 跨窗口 ACTIVATED（仍走 insert）：幂等更新 state，绝不覆写 start_time
+    final var activated = new Fakes.ProcessInstanceValue();
+    activated.state = ProcessInstanceState.ACTIVATED;
+    emit(2L, ValueType.PROCESS_INSTANCE, ProcessInstanceLifeCycle.ACTIVATED, activated);
+    sink.flush();
+
+    try (var session = verifyFactory.openSession()) {
+      final var mapper = session.getMapper(VerificationMapper.class);
+      assertThat(mapper.totalRows()).isOne();
+      assertThat(mapper.instanceRow())
+          .containsEntry("STATE", "ACTIVATED")
+          .containsEntry("START_TIME", initialStartTime);
+    }
+  }
+
+  @Test
+  void shouldFlushAsynchronouslyAtThresholdAndDrainOnClose() throws Exception {
+    sink.close();
+    final var args =
+        Map.<String, Object>of(
+            "url", jdbcUrl,
+            "userName", "sa",
+            "password", "",
+            "flushInterval", 0L,
+            "flushThreshold", 2,
+            "asyncFlush", true);
+    sink = new RdbmsSink();
+    sink.initialize(Fakes.context(args));
+    controller = new Fakes.RecordingController();
+    sink.start(controller);
+
+    final var v1 = new Fakes.ProcessInstanceValue();
+    v1.processInstanceId = 101L;
+    final var v2 = new Fakes.ProcessInstanceValue();
+    v2.processInstanceId = 102L;
+    final var v3 = new Fakes.ProcessInstanceValue();
+    v3.processInstanceId = 103L;
+    emit(1L, ValueType.PROCESS_INSTANCE, ProcessInstanceLifeCycle.ACTIVATED, v1);
+    emit(2L, ValueType.PROCESS_INSTANCE, ProcessInstanceLifeCycle.ACTIVATED, v2);
+    emit(3L, ValueType.PROCESS_INSTANCE, ProcessInstanceLifeCycle.ACTIVATED, v3);
+
+    // close() 必须同步等待在途异步批并刷净剩余缓冲
+    sink.close();
+
+    try (var session = verifyFactory.openSession()) {
+      assertThat(session.getMapper(VerificationMapper.class).totalRows()).isEqualTo(3L);
+    }
+    assertThat(controller.getPosition()).isEqualTo(3L);
+
+    // 重建一个干净实例供 tearDown 关闭
+    sink = new RdbmsSink();
+    sink.initialize(Fakes.context(args));
+    sink.start(new Fakes.RecordingController());
+  }
+
+  @Test
+  void shouldSkipCandidateDeleteOnUserTaskCreatedWithoutCandidates() {
+    final var buffer = new com.anyilanxin.orcheng.sink.rdbms.write.ChangeBuffer();
+    final var value = new Fakes.UserTaskValue();
+    final var record =
+        new Fakes.FakeRecord<>(
+            1L, 1L, 1001L, 1, ValueType.USER_TASK, UserTaskLifeCycle.CREATED, value);
+
+    new com.anyilanxin.orcheng.sink.rdbms.handler.UserTaskRecordHandler()
+        .transition(record, buffer);
+
+    assertThat(buffer.view())
+        .noneMatch(
+            c -> c.kind() == com.anyilanxin.orcheng.sink.rdbms.write.RowChange.Kind.DELETE);
   }
 
   @Test

@@ -37,7 +37,7 @@ import org.apache.ibatis.session.SqlSession;
  * 把待写变更路由到对应实体的映射器：save 走 {@code insert}，update 走 {@code update}， 按列删除走 {@code cleanupHistory}。
  *
  * <p>会话使用批处理执行器，{@link #enqueue} 的每次调用只是入队；真正的一次性批量发送发生在 {@link SqlSession#commit()}。整个 flush
- * 在同一事务里提交，失败整体回滚——配合记录重投递与 {@link #enqueueSingle 恢复路径}的幂等收敛保证最终一致。
+ * 在同一事务里提交，失败整体回滚——各表均使用方言原生幂等 UPSERT，配合引擎重投递保证最终一致。
  *
  * @author zxuanhong
  * @since 2026.9.0
@@ -171,29 +171,17 @@ public final class BatchFlusher {
     var count = 0;
     for (final var group : groups.values()) {
       for (final var change : group) {
-        route(change, mappers, false);
+        route(change, mappers);
         count++;
       }
     }
     return count;
   }
 
-  /**
-   * 恢复路径：在给定会话上执行单条变更（调用方逐条开独立事务并提交）。
-   *
-   * @param insertAsUpdate {@code true} 时把 insert 降级为 update 派发——仅用于重投递导致主键冲突后的单条重试； 实体没有 update
-   *     语句时（如不可变的流程定义）静默跳过，行已在丢失确认的提交中落库
-   */
-  public void enqueueSingle(
-      final SqlSession session, final RowChange change, final boolean insertAsUpdate) {
-    route(change, SinkMappers.from(session), insertAsUpdate);
-  }
-
-  private void route(
-      final RowChange change, final SinkMappers mappers, final boolean insertAsUpdate) {
+  private void route(final RowChange change, final SinkMappers mappers) {
     switch (change.kind()) {
-      case INSERT -> dispatch(insertAsUpdate ? updates : inserts, change, mappers, insertAsUpdate);
-      case UPDATE -> dispatch(updates, change, mappers, false);
+      case INSERT -> dispatch(inserts, change, mappers);
+      case UPDATE -> dispatch(updates, change, mappers);
       case DELETE -> {
         // 候选链接整任务刷新（filterColumn=task_id）走任务删除路由；其余按流程实例删历史
         final var delete =
@@ -209,15 +197,9 @@ public final class BatchFlusher {
   }
 
   private static void dispatch(
-      final Map<TableSpec, ModelSink> routes,
-      final RowChange change,
-      final SinkMappers mappers,
-      final boolean allowMissing) {
+      final Map<TableSpec, ModelSink> routes, final RowChange change, final SinkMappers mappers) {
     final var sink = routes.get(change.table());
     if (sink == null) {
-      if (allowMissing) {
-        return;
-      }
       throw new IllegalStateException(
           "No route for " + change.kind() + " on " + change.table().name());
     }

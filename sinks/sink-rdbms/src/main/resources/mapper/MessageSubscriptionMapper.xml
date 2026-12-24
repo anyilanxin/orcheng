@@ -18,7 +18,7 @@
   -->
 <mapper namespace="com.anyilanxin.orcheng.sink.rdbms.mapper.MessageSubscriptionMapper">
 
-  <insert id="insert" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.MessageSubscriptionDbModel">
+  <insert id="insert" databaseId="mysql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.MessageSubscriptionDbModel">
     INSERT INTO ${table.message_subscription} (
       message_subscription_id, message_name, message_type, correlation_key,
       process_instance_id, activity_instance_id, correlation_activity_instance_id,
@@ -29,6 +29,53 @@
       #{processInstanceId}, #{activityInstanceId}, #{correlationActivityInstanceId},
       #{correlationProcessInstanceId}, #{processDefinitionId}, #{definitionKey}, #{activityKey},
       #{state}, #{shardId}
+    )
+    ON DUPLICATE KEY UPDATE
+      state = VALUES(state)
+  </insert>
+
+  <insert id="insert" databaseId="postgresql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.MessageSubscriptionDbModel">
+    INSERT INTO ${table.message_subscription} (
+      message_subscription_id, message_name, message_type, correlation_key,
+      process_instance_id, activity_instance_id, correlation_activity_instance_id,
+      correlation_process_instance_id, process_definition_id, process_definition_key, activity_definition_key,
+      state, shard_id
+    ) VALUES (
+      #{messageSubscriptionId}, #{messageName}, #{messageType}, #{correlationKey},
+      #{processInstanceId}, #{activityInstanceId}, #{correlationActivityInstanceId},
+      #{correlationProcessInstanceId}, #{processDefinitionId}, #{definitionKey}, #{activityKey},
+      #{state}, #{shardId}
+    )
+    ON CONFLICT (message_subscription_id) DO UPDATE SET
+      state = EXCLUDED.state
+  </insert>
+
+  <insert id="insert" databaseId="h2" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.MessageSubscriptionDbModel">
+    MERGE INTO ${table.message_subscription} AS t
+    USING (VALUES (
+      #{messageSubscriptionId}, #{messageName}, #{messageType}, #{correlationKey},
+      #{processInstanceId}, #{activityInstanceId}, #{correlationActivityInstanceId},
+      #{correlationProcessInstanceId}, #{processDefinitionId}, #{definitionKey}, #{activityKey},
+      #{state}, #{shardId}
+    )) AS s (
+      message_subscription_id, message_name, message_type, correlation_key,
+      process_instance_id, activity_instance_id, correlation_activity_instance_id,
+      correlation_process_instance_id, process_definition_id, process_definition_key, activity_definition_key,
+      state, shard_id
+    )
+    ON t.message_subscription_id = s.message_subscription_id
+    WHEN MATCHED THEN UPDATE SET
+      t.state = s.state
+    WHEN NOT MATCHED THEN INSERT (
+      message_subscription_id, message_name, message_type, correlation_key,
+      process_instance_id, activity_instance_id, correlation_activity_instance_id,
+      correlation_process_instance_id, process_definition_id, process_definition_key, activity_definition_key,
+      state, shard_id
+    ) VALUES (
+      s.message_subscription_id, s.message_name, s.message_type, s.correlation_key,
+      s.process_instance_id, s.activity_instance_id, s.correlation_activity_instance_id,
+      s.correlation_process_instance_id, s.process_definition_id, s.process_definition_key, s.activity_definition_key,
+      s.state, s.shard_id
     )
   </insert>
 

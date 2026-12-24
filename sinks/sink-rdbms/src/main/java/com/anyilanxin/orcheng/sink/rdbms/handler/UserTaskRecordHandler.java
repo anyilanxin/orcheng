@@ -66,7 +66,8 @@ public final class UserTaskRecordHandler implements RecordModelHandler {
   @Override
   public void transition(final BusinessEventRecord<?> record, final ChangeBuffer buffer) {
     final UserTaskRecordValue value = (UserTaskRecordValue) record.getValue();
-    if (record.getValueState() == UserTaskLifeCycle.CREATED) {
+    final boolean isCreated = record.getValueState() == UserTaskLifeCycle.CREATED;
+    if (isCreated) {
       final var model = new UserTaskDbModel();
       model.setTaskId(value.getTaskId());
       model.setActivityInstanceId(value.getActivityInstanceId());
@@ -90,7 +91,7 @@ public final class UserTaskRecordHandler implements RecordModelHandler {
       model.setShardId(record.getShardId());
       fillAddSign(model, value);
       buffer.offer(RowChange.insert(USER_TASK, List.of(value.getTaskId()), model));
-      offerCandidates(buffer, value, record.getShardId());
+      offerCandidates(buffer, value, record.getShardId(), false);
       return;
     }
     final var model = new UserTaskDbModel();
@@ -107,17 +108,21 @@ public final class UserTaskRecordHandler implements RecordModelHandler {
     model.setRevision(value.getRev());
     fillAddSign(model, value);
     buffer.offer(RowChange.update(USER_TASK, List.of(value.getTaskId()), model));
-    offerCandidates(buffer, value, record.getShardId());
+    offerCandidates(buffer, value, record.getShardId(), true);
   }
 
   /**
-   * 候选链接整任务刷新：先按 task_id 清空再落当前候选集（窗口内同键合并，删除先于插入按首次入队顺序执行）。 每个任务事件都刷新而非仅创建——记录值上的候选集可能随事件变化，无状态
-   * handler 无法差量比对，整刷保证收敛正确。
+   * 候选链接刷新：创建事件不可能有历史候选行，跳过无效 {@code DELETE}（仅在有候选人时幂等插入）；后续事件先按 task_id 清空再落当前候选集， 保证清空候选人语义收敛正确。
    */
   private static void offerCandidates(
-      final ChangeBuffer buffer, final UserTaskRecordValue value, final int shardId) {
+      final ChangeBuffer buffer,
+      final UserTaskRecordValue value,
+      final int shardId,
+      final boolean deleteExisting) {
     final long taskId = value.getTaskId();
-    buffer.offer(RowChange.deleteByColumn(USER_TASK_CANDIDATE, "task_id", taskId));
+    if (deleteExisting) {
+      buffer.offer(RowChange.deleteByColumn(USER_TASK_CANDIDATE, "task_id", taskId));
+    }
     final long instanceId = value.getProcessInstanceId();
     if (value.getCandidateUsers() != null) {
       for (final String user : value.getCandidateUsers()) {

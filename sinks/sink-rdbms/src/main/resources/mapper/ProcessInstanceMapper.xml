@@ -18,7 +18,8 @@
   -->
 <mapper namespace="com.anyilanxin.orcheng.sink.rdbms.mapper.ProcessInstanceMapper">
 
-  <insert id="insert" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.ProcessInstanceDbModel">
+  <!-- 幂等 UPSERT：跨窗口 ACTIVATING→ACTIVATED 与崩溃重投递零主键冲突回滚；严禁覆盖 start_time 等创建期列 -->
+  <insert id="insert" databaseId="mysql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.ProcessInstanceDbModel">
     INSERT INTO ${table.process_instance} (
       process_instance_id, parent_process_instance_id, root_process_instance_id, business_key,
       process_definition_id, process_definition_key, process_definition_name, start_user_id, delegate_user_id,
@@ -27,6 +28,59 @@
       #{processInstanceId}, #{parentProcessInstanceId}, #{rootProcessInstanceId}, #{businessKey},
       #{processDefinitionId}, #{definitionKey}, #{definitionName}, #{startUser}, #{delegateUserId},
       #{state}, #{startTime,jdbcType=TIMESTAMP}, #{endTime,jdbcType=TIMESTAMP}, #{revision}, #{shardId}
+    )
+    ON DUPLICATE KEY UPDATE
+      state = VALUES(state),
+      end_time = VALUES(end_time),
+      start_user_id = VALUES(start_user_id),
+      delegate_user_id = VALUES(delegate_user_id),
+      revision = VALUES(revision)
+  </insert>
+
+  <insert id="insert" databaseId="postgresql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.ProcessInstanceDbModel">
+    INSERT INTO ${table.process_instance} (
+      process_instance_id, parent_process_instance_id, root_process_instance_id, business_key,
+      process_definition_id, process_definition_key, process_definition_name, start_user_id, delegate_user_id,
+      state, start_time, end_time, revision, shard_id
+    ) VALUES (
+      #{processInstanceId}, #{parentProcessInstanceId}, #{rootProcessInstanceId}, #{businessKey},
+      #{processDefinitionId}, #{definitionKey}, #{definitionName}, #{startUser}, #{delegateUserId},
+      #{state}, #{startTime,jdbcType=TIMESTAMP}, #{endTime,jdbcType=TIMESTAMP}, #{revision}, #{shardId}
+    )
+    ON CONFLICT (process_instance_id) DO UPDATE SET
+      state = EXCLUDED.state,
+      end_time = EXCLUDED.end_time,
+      start_user_id = EXCLUDED.start_user_id,
+      delegate_user_id = EXCLUDED.delegate_user_id,
+      revision = EXCLUDED.revision
+  </insert>
+
+  <insert id="insert" databaseId="h2" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.ProcessInstanceDbModel">
+    MERGE INTO ${table.process_instance} AS t
+    USING (VALUES (
+      #{processInstanceId}, #{parentProcessInstanceId}, #{rootProcessInstanceId}, #{businessKey},
+      #{processDefinitionId}, #{definitionKey}, #{definitionName}, #{startUser}, #{delegateUserId},
+      #{state}, #{startTime,jdbcType=TIMESTAMP}, #{endTime,jdbcType=TIMESTAMP}, #{revision}, #{shardId}
+    )) AS s (
+      process_instance_id, parent_process_instance_id, root_process_instance_id, business_key,
+      process_definition_id, process_definition_key, process_definition_name, start_user_id, delegate_user_id,
+      state, start_time, end_time, revision, shard_id
+    )
+    ON t.process_instance_id = s.process_instance_id
+    WHEN MATCHED THEN UPDATE SET
+      t.state = s.state,
+      t.end_time = s.end_time,
+      t.start_user_id = s.start_user_id,
+      t.delegate_user_id = s.delegate_user_id,
+      t.revision = s.revision
+    WHEN NOT MATCHED THEN INSERT (
+      process_instance_id, parent_process_instance_id, root_process_instance_id, business_key,
+      process_definition_id, process_definition_key, process_definition_name, start_user_id, delegate_user_id,
+      state, start_time, end_time, revision, shard_id
+    ) VALUES (
+      s.process_instance_id, s.parent_process_instance_id, s.root_process_instance_id, s.business_key,
+      s.process_definition_id, s.process_definition_key, s.process_definition_name, s.start_user_id, s.delegate_user_id,
+      s.state, s.start_time, s.end_time, s.revision, s.shard_id
     )
   </insert>
 

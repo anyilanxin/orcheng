@@ -18,11 +18,37 @@
   -->
 <mapper namespace="com.anyilanxin.orcheng.sink.rdbms.mapper.UserTaskCandidateMapper">
 
-  <insert id="insert" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.UserTaskCandidateDbModel">
+  <insert id="insert" databaseId="mysql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.UserTaskCandidateDbModel">
+    INSERT IGNORE INTO ${table.user_task_candidate} (
+      task_id, process_instance_id, candidate_type, candidate_value, shard_id
+    ) VALUES (
+      #{taskId}, #{processInstanceId}, #{candidateType}, #{candidateValue}, #{shardId}
+    )
+  </insert>
+
+  <insert id="insert" databaseId="postgresql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.UserTaskCandidateDbModel">
     INSERT INTO ${table.user_task_candidate} (
       task_id, process_instance_id, candidate_type, candidate_value, shard_id
     ) VALUES (
       #{taskId}, #{processInstanceId}, #{candidateType}, #{candidateValue}, #{shardId}
+    )
+    ON CONFLICT (task_id, candidate_type, candidate_value) DO NOTHING
+  </insert>
+
+  <insert id="insert" databaseId="h2" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.UserTaskCandidateDbModel">
+    MERGE INTO ${table.user_task_candidate} AS t
+    USING (VALUES (
+      #{taskId}, #{processInstanceId}, #{candidateType}, #{candidateValue}, #{shardId}
+    )) AS s (
+      task_id, process_instance_id, candidate_type, candidate_value, shard_id
+    )
+    ON t.task_id = s.task_id
+      AND t.candidate_type = s.candidate_type
+      AND t.candidate_value = s.candidate_value
+    WHEN NOT MATCHED THEN INSERT (
+      task_id, process_instance_id, candidate_type, candidate_value, shard_id
+    ) VALUES (
+      s.task_id, s.process_instance_id, s.candidate_type, s.candidate_value, s.shard_id
     )
   </insert>
 
