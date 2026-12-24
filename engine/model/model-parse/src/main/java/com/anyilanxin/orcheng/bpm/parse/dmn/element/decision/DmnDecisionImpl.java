@@ -24,6 +24,7 @@ import com.anyilanxin.orcheng.bpm.parse.dmn.element.ElementType;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.decisiontable.DmnDecisionTableImpl;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 import lombok.Setter;
 import lombok.ToString;
 
@@ -50,6 +51,9 @@ public class DmnDecisionImpl implements DmnDecision, DmnElement {
   /** 该 Decision 依赖（KnowledgeRequirement）的业务知识 */
   protected Collection<DmnBusinessKnowledge> requiredBusinessKnowledge = new ArrayList<>();
 
+  /** 缓存的拓扑求值顺序（含自身，依赖在前） */
+  private volatile List<DmnDecision> topologicalOrder;
+
   @Override
   public String getKey() {
     return key;
@@ -68,6 +72,17 @@ public class DmnDecisionImpl implements DmnDecision, DmnElement {
   /** 添加该 Decision 依赖（InformationRequirement）的其他 Decision */
   public void addRequiredDecision(final DmnDecision requiredDecision) {
     this.requiredDecision.add(requiredDecision);
+    this.topologicalOrder = null;
+  }
+
+  /** 获取缓存的拓扑求值顺序（未计算时返回 null）。 */
+  public List<DmnDecision> getCachedTopologicalOrder() {
+    return topologicalOrder;
+  }
+
+  /** 缓存不可变的拓扑求值顺序。 */
+  public void setCachedTopologicalOrder(final List<DmnDecision> topologicalOrder) {
+    this.topologicalOrder = topologicalOrder;
   }
 
   /** 添加该 Decision 依赖（KnowledgeRequirement）的业务知识 */

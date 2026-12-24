@@ -19,6 +19,7 @@ package com.anyilanxin.orcheng.engine.dmn.hitpolicy.handler;
 
 import com.anyilanxin.orcheng.bpm.model.dmn.BuiltinAggregator;
 import com.anyilanxin.orcheng.bpm.model.dmn.HitPolicy;
+import com.anyilanxin.orcheng.bpm.parse.dmn.element.HitPolicyType;
 import com.anyilanxin.orcheng.bpm.parse.dmn.type.TypedValue;
 import com.anyilanxin.orcheng.engine.dmn.DmnLogger;
 import com.anyilanxin.orcheng.engine.dmn.evaluation.event.DmnEvaluatedDecisionRule;
@@ -67,5 +68,43 @@ public class DmnHitPolicyLogger extends DmnLogger {
             "Unable to convert value '{}' to a support aggregatable type '{}'.",
             values,
             targetClasses));
+  }
+
+  public DmnHitPolicyException unsupportedHitPolicy(final HitPolicyType hitPolicy) {
+    return new DmnHitPolicyException(
+        exceptionMessage("005", "Hit policy '{}' is not supported.", hitPolicy));
+  }
+
+  public DmnHitPolicyException outputOrderRequiresOutputValues(final HitPolicyType hitPolicy) {
+    return new DmnHitPolicyException(
+        exceptionMessage(
+            "006",
+            "Hit policy '{}' requires at least one output column with <outputValues> defined.",
+            hitPolicy));
+  }
+
+  public DmnHitPolicyException valueNotInOutputValues(
+      final HitPolicyType hitPolicy,
+      final String outputName,
+      final Object value,
+      final List<String> allowedValues) {
+    return new DmnHitPolicyException(
+        exceptionMessage(
+            "007",
+            "Hit policy '{}' output '{}' produced value '{}' which is not declared in outputValues '{}'.",
+            hitPolicy,
+            outputName,
+            value,
+            allowedValues));
+  }
+
+  public DmnHitPolicyException invalidNumericAggregationValue(
+      final BuiltinAggregator aggregator, final Object value) {
+    return new DmnHitPolicyException(
+        exceptionMessage(
+            "008",
+            "Unable to execute aggregation '{}' on non-comparable numeric value '{}'.",
+            aggregator,
+            value));
   }
 }

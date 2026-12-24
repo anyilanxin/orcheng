@@ -58,8 +58,19 @@ public class DistributeParallelDistributeStartProcessor
         "Distributing data to other partitions for distribute {}",
         record.getValue().getDistributeId());
     final DistributeParallelRecord value = record.getValue();
-    final List<Integer> remainIndex = distribute.getDistributeRemainIndex(value.getDistributeId());
+    final DistributeParallelRecord existing = distribute.getDistribute(value.getDistributeId());
+    if (existing == null
+        || existing.getLifeCycle() == DistributeParallelLifeCycle.DISTRIBUTE_AFTER_STARTED) {
+      return;
+    }
     final IntHashSet activityPartitionIds = writer.getActivityPartitionIds();
+    if (activityPartitionIds.isEmpty()) {
+      return;
+    }
+    final List<Integer> remainIndex = distribute.getDistributeRemainIndex(value.getDistributeId());
+    if (remainIndex.isEmpty()) {
+      return;
+    }
     for (final Integer partitionId : remainIndex) {
       value.setCurrentDistributeIndex(partitionId);
       if (activityPartitionIds.contains(partitionId)) {

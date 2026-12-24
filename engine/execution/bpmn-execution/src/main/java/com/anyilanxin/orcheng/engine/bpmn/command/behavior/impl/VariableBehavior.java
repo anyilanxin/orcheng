@@ -111,6 +111,9 @@ public class VariableBehavior {
 
   public Map<String, Object> getVariable(
       final long processInstanceId, final long activityInstanceId) {
+    if (activityInstanceId == processInstanceId) {
+      return new HashMap<>(scopeVariables(processInstanceId));
+    }
     final Map<String, Object> variableMap = new HashMap<>(scopeVariables(activityInstanceId));
 
     long currentActivityInstanceId = activityInstanceId;
@@ -131,7 +134,17 @@ public class VariableBehavior {
   }
 
   public ScriptContext scriptContext(final long processInstanceId, final long activityInstanceId) {
-    return () -> getVariable(processInstanceId, activityInstanceId);
+    return new ScriptContext() {
+      private Map<String, Object> cached;
+
+      @Override
+      public Map<String, Object> getVariable() {
+        if (cached == null) {
+          cached = VariableBehavior.this.getVariable(processInstanceId, activityInstanceId);
+        }
+        return cached;
+      }
+    };
   }
 
   public ScriptContext scriptContext(final ActivityContent activityContext) {

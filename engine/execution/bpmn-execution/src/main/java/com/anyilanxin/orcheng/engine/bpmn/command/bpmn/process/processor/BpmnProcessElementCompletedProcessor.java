@@ -74,11 +74,13 @@ public class BpmnProcessElementCompletedProcessor extends BpmnProcessElementAbst
     if (value.getReferenceActivityInstanceId() != -1) {
       final ActivityInstanceRecord record =
           activityInstance.getRecord(value.getReferenceActivityInstanceId());
-      writer.addCommand(
-          record.getActivityInstanceId(),
-          ActivityInstanceLifeCycle.COMPLETING,
-          logRecord.getRequestId(),
-          record);
+      if (record != null) {
+        writer.addCommand(
+            record.getActivityInstanceId(),
+            ActivityInstanceLifeCycle.COMPLETING,
+            logRecord.getRequestId(),
+            record);
+      }
     }
     variableBehavior.variableHistory(logRecord.getRequestId(), value);
     historyCleanupBehavior.addHistoryCleanup(value);

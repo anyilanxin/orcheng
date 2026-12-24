@@ -54,6 +54,10 @@ public class VariableRemoveApiProcessor
     variableRecord.reset();
     if (value.getTaskId() > 0) {
       final UserTaskRecord userTaskRecord = userTask.getRecord(value.getTaskId());
+      if (userTaskRecord == null) {
+        writer.adErrorResponse(record.getRequestId(), -1, "用户任务不存在:" + value.getTaskId());
+        return;
+      }
       variableRecord.setScopId(userTaskRecord.getActivityInstanceId());
     } else if (value.getActivityInstanceId() > 0) {
       variableRecord.setScopId(value.getActivityInstanceId());
@@ -101,7 +105,7 @@ public class VariableRemoveApiProcessor
       }
       variableRecord.setVariables(variables);
     }
-    writer.addEvent(
+    writer.addCommand(
         variableRecord.getScopId(),
         VariableLifeCycle.REMOVE,
         record.getRequestId(),

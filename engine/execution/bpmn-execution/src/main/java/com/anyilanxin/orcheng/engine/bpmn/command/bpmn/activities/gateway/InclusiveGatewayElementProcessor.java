@@ -96,15 +96,27 @@ public class InclusiveGatewayElementProcessor
   public void onActivated(
       final BpmnBranchingGateway element, final ActivityContent activityContext) {
     activityInstanceBehavior.onActivated(element, activityContext);
-    final int waitToGatewayNum = getWaitToGatewayNum(activityContext.getValue(), element.getId());
-    if (waitToGatewayNum == 0) {
-      final List<Long> activityNum =
-          activityInstance.getActivityByProcessInstanceIdAndActivityDefinitionKey(
-              activityContext.getProcessInstanceId(), activityContext.getActivityDefinitionKey());
-      for (final Long record : activityNum) {
-        final ActivityInstanceRecord record1 = activityInstance.getRecord(record);
-        activityInstanceBehavior.toCompleting(activityContext.updateValue(record1));
+    if (element.getIncoming().size() > 1) {
+      final int waitToGatewayNum = getWaitToGatewayNum(activityContext.getValue(), element.getId());
+      if (waitToGatewayNum > 0) {
+        return;
       }
+    }
+    final long parentActivityInstanceId = activityContext.getParentActivityInstanceId();
+    final List<Long> activityIds =
+        activityInstance.getActivityByProcessInstanceIdAndActivityDefinitionKey(
+            activityContext.getProcessInstanceId(), activityContext.getActivityDefinitionKey());
+    final List<ActivityInstanceRecord> joined = new ArrayList<>();
+    for (final Long id : activityIds) {
+      final ActivityInstanceRecord rec = activityInstance.getRecord(id);
+      if (rec != null
+          && rec.getParentActivityInstanceId() == parentActivityInstanceId
+          && rec.getLifeCycle() == ActivityInstanceLifeCycle.ACTIVATED) {
+        joined.add(rec.copy());
+      }
+    }
+    for (final ActivityInstanceRecord rec : joined) {
+      activityInstanceBehavior.toCompleting(activityContext.updateValue(rec));
     }
   }
 
@@ -119,43 +131,53 @@ public class InclusiveGatewayElementProcessor
   @Override
   public void onCompleted(
       final BpmnBranchingGateway element, final ActivityContent activityContext) {
-    final List<Long> activityNum =
+    final long parentActivityInstanceId = activityContext.getParentActivityInstanceId();
+    final List<Long> activityIds =
         activityInstance.getActivityByProcessInstanceIdAndActivityDefinitionKey(
             activityContext.getProcessInstanceId(), activityContext.getActivityDefinitionKey());
-    if (activityNum.size() == 1) {
+    int activeInScope = 0;
+    for (final Long id : activityIds) {
+      final ActivityInstanceRecord rec = activityInstance.getRecord(id);
+      if (rec != null && rec.getParentActivityInstanceId() == parentActivityInstanceId) {
+        activeInScope++;
+      }
+    }
+    if (activeInScope == 1) {
       final var activityOutput = inputOutputBehavior.createActivityOutput(element, activityContext);
       if (activityOutput.isLeft()) {
         return;
       }
       final BpmnSequenceFlow defaultFlow = element.getDefaultFlow();
-      final List<BpmnSequenceFlow> outgoingWithCondition = element.getOutgoingWithCondition();
       final List<BpmnSequenceFlow> outgoing = element.getOutgoing();
       final List<BpmnSequenceFlow> successFlow = new ArrayList<>();
-      if (outgoing.size() == 1 && !outgoing.getFirst().isConditional()) {
-        successFlow.add(outgoing.getFirst());
-      } else if (outgoing.size() > 1) {
-        boolean success = false;
+      if (!outgoing.isEmpty()) {
+        final List<BpmnSequenceFlow> unconditionalFlows = new ArrayList<>();
         final ScriptContext scriptContext = variableBehavior.scriptContext(activityContext);
-        for (final BpmnSequenceFlow sequenceFlow : outgoingWithCondition) {
-          final ScriptExpression condition = sequenceFlow.getCondition();
-          final Either<String, Boolean> result = condition.evaluateBoolean(scriptContext);
-          if (result.isLeft()) {
-            LOG.error(
-                "Inclusive gateway {} condition evaluation failed: {}",
-                element.getId(),
-                result.getLeft());
-            incidentBehavior.createActivityIncident(
-                activityContext, ActivityInstanceLifeCycle.COMPLETED, result.getLeft());
-            return;
-          } else {
-            final Boolean data = result.get();
-            if (data) {
-              success = true;
+        for (final BpmnSequenceFlow sequenceFlow : outgoing) {
+          if (sequenceFlow == defaultFlow) {
+            continue;
+          }
+          if (sequenceFlow.isConditional()) {
+            final ScriptExpression condition = sequenceFlow.getCondition();
+            final Either<String, Boolean> result = condition.evaluateBoolean(scriptContext);
+            if (result.isLeft()) {
+              LOG.error(
+                  "Inclusive gateway {} condition evaluation failed: {}",
+                  element.getId(),
+                  result.getLeft());
+              incidentBehavior.createActivityIncident(
+                  activityContext, ActivityInstanceLifeCycle.COMPLETED, result.getLeft());
+              return;
+            }
+            if (Boolean.TRUE.equals(result.get())) {
               successFlow.add(sequenceFlow);
             }
+          } else {
+            unconditionalFlows.add(sequenceFlow);
           }
         }
-        if (!success) {
+        successFlow.addAll(unconditionalFlows);
+        if (successFlow.isEmpty()) {
           if (defaultFlow == null) {
             LOG.error("Inclusive gateway {} not out flow", element.getId());
             incidentBehavior.createActivityIncident(
@@ -164,9 +186,9 @@ public class InclusiveGatewayElementProcessor
                 "Inclusive gateway "
                     + activityContext.getActivityDefinitionKey()
                     + " not out flow");
-          } else {
-            successFlow.add(defaultFlow);
+            return;
           }
+          successFlow.add(defaultFlow);
         }
       }
       if (!successFlow.isEmpty()) {
@@ -176,6 +198,8 @@ public class InclusiveGatewayElementProcessor
               sequenceFlowBehavior.toTaking(sequenceFlow, activityContext);
           allFlows.add(taking);
         }
+        activityInstanceBehavior.onCompleted(activityContext);
+        variableBehavior.variableHistory(activityContext);
         for (final ActivityInstanceRecord instanceRecord : allFlows) {
           writer.addCommand(
               instanceRecord.getActivityInstanceId(),
@@ -183,10 +207,12 @@ public class InclusiveGatewayElementProcessor
               activityContext.getRequestId(),
               instanceRecord);
         }
-      } else {
-        activityInstanceBehavior.tryToParentCompleting(element, activityContext);
         return;
       }
+      activityInstanceBehavior.onCompleted(activityContext);
+      variableBehavior.variableHistory(activityContext);
+      activityInstanceBehavior.tryToParentCompleting(element, activityContext);
+      return;
     }
     activityInstanceBehavior.onCompleted(activityContext);
     variableBehavior.variableHistory(activityContext);
@@ -202,6 +228,7 @@ public class InclusiveGatewayElementProcessor
   @Override
   public void onTerminated(
       final BpmnBranchingGateway element, final ActivityContent activityContext) {
+    activityInstanceBehavior.onTerminated(activityContext);
     if (activityContext.getBatchOperationReference() > 0) {
       batchBehavior.handleTerminatedBatchReference(activityContext);
     } else {
@@ -214,28 +241,26 @@ public class InclusiveGatewayElementProcessor
       final ActivityInstanceRecord value, final String currentGatewayActivityDefinitionKey) {
     final ProcessDefinitionRuntime runtime =
         bpmnResource.getRuntime(value.getProcessDefinitionId());
-    final List<Long> childRecord =
-        activityInstance.getChildRecord(
-            value.getParentActivityInstanceId(),
-            -1,
-            activityInstanceRecord ->
-                !Objects.equals(
-                    BufferUtil.bufferAsString(
-                        activityInstanceRecord.getActivityDefinitionKeyBuffer()),
-                    currentGatewayActivityDefinitionKey));
+    final BpmnProcess executableProcess = runtime.executableProcess();
+    final long parentActivityInstanceId = value.getParentActivityInstanceId();
+    final List<String> pendingDefKeys = new ArrayList<>();
+    activityInstance.getChildRecord(
+        parentActivityInstanceId,
+        -1,
+        activityInstanceRecord -> {
+          final String defKey =
+              BufferUtil.bufferAsString(activityInstanceRecord.getActivityDefinitionKeyBuffer());
+          if (!Objects.equals(defKey, currentGatewayActivityDefinitionKey)) {
+            pendingDefKeys.add(defKey);
+            return true;
+          }
+          return false;
+        });
     int num = 0;
-    if (!childRecord.isEmpty()) {
-      for (final Long activityInstanceId : childRecord) {
-        final ActivityInstanceRecord record = activityInstance.getRecord(activityInstanceId);
-        final boolean b =
-            canToGateway(
-                runtime.executableProcess(),
-                BufferUtil.bufferAsString(record.getActivityDefinitionKeyBuffer()),
-                currentGatewayActivityDefinitionKey,
-                new HashSet<>());
-        if (b) {
-          num++;
-        }
+    for (final String defKey : pendingDefKeys) {
+      if (canToGateway(
+          executableProcess, defKey, currentGatewayActivityDefinitionKey, new HashSet<>())) {
+        num++;
       }
     }
     return num;

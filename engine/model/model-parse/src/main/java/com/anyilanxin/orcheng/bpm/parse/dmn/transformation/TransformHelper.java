@@ -19,6 +19,10 @@ package com.anyilanxin.orcheng.bpm.parse.dmn.transformation;
 import com.anyilanxin.orcheng.bpm.model.dmn.impl.DmnModelConstants;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.LiteralExpression;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.Text;
+import com.anyilanxin.orcheng.bpm.parse.exception.DmnParseException;
+import com.anyilanxin.orcheng.engine.script.Language;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * DMN 转换辅助工具：解析表达式语言（元素局部声明优先，缺失时回退全局声明并剔除 FEEL 命名空间）并提取字面表达式的文本内容。
@@ -44,18 +48,91 @@ public final class TransformHelper {
     }
   }
 
+  /** 判断给定表达式语言是否为 FEEL 命名空间或别名。 */
+  public static boolean isFeelLanguage(final String expressionLanguage) {
+    return expressionLanguage == null
+        || expressionLanguage.isBlank()
+        || "feel".equalsIgnoreCase(expressionLanguage.trim())
+        || DmnModelConstants.FEEL_NS.equals(expressionLanguage)
+        || DmnModelConstants.FEEL12_NS.equals(expressionLanguage)
+        || DmnModelConstants.FEEL13_NS.equals(expressionLanguage)
+        || DmnModelConstants.FEEL14_NS.equals(expressionLanguage)
+        || DmnModelConstants.FEEL15_NS.equals(expressionLanguage);
+  }
+
+  /**
+   * 将 DMN 表达式语言声明映射为脚本引擎 {@link Language}；不支持的语言直接抛出 {@link DmnParseException}。
+   *
+   * @param expressionLanguage DMN expressionLanguage 属性值
+   * @return 对应的脚本语言枚举
+   */
+  public static Language resolveLanguage(final String expressionLanguage) {
+    if (isFeelLanguage(expressionLanguage)) {
+      return Language.DEFAULT;
+    }
+    final String normalized = expressionLanguage.trim();
+    if ("QL_EXPRESS".equalsIgnoreCase(normalized) || "qlexpress".equalsIgnoreCase(normalized)) {
+      return Language.QL_EXPRESS;
+    }
+    if ("JAVA_SCRIPT".equalsIgnoreCase(normalized)
+        || "javascript".equalsIgnoreCase(normalized)
+        || "js".equalsIgnoreCase(normalized)) {
+      return Language.JAVA_SCRIPT;
+    }
+    if ("PYTHON".equalsIgnoreCase(normalized) || "py".equalsIgnoreCase(normalized)) {
+      return Language.PYTHON;
+    }
+    throw new DmnParseException("Unsupported DMN expressionLanguage: " + expressionLanguage);
+  }
+
+  /**
+   * 解析 {@code <outputValues>} 的逗号分隔值列表（支持带双引号或单引号的值，去除首尾空白与外层成对引号）。
+   *
+   * @param raw 原始文本
+   * @return 解析后的值列表，空文本时返回空列表
+   */
+  public static List<String> parseOutputValues(final String raw) {
+    final List<String> values = new ArrayList<>();
+    if (raw == null || raw.isBlank()) {
+      return values;
+    }
+    final StringBuilder current = new StringBuilder();
+    boolean inQuote = false;
+    char quoteChar = 0;
+    for (int i = 0; i < raw.length(); i++) {
+      final char ch = raw.charAt(i);
+      if (inQuote) {
+        if (ch == '\\' && i + 1 < raw.length()) {
+          current.append(raw.charAt(++i));
+        } else if (ch == quoteChar) {
+          inQuote = false;
+        } else {
+          current.append(ch);
+        }
+      } else if (ch == '"' || ch == '\'') {
+        inQuote = true;
+        quoteChar = ch;
+      } else if (ch == ',') {
+        final String token = current.toString().trim();
+        if (!token.isEmpty()) {
+          values.add(token);
+        }
+        current.setLength(0);
+      } else {
+        current.append(ch);
+      }
+    }
+    final String last = current.toString().trim();
+    if (!last.isEmpty()) {
+      values.add(last);
+    }
+    return values;
+  }
+
   /** 获取全局表达式语言；若为 FEEL 命名空间则视为未显式声明，返回 null。 */
   private static String getGlobalExpressionLanguage(final TransformContext context) {
     final String expressionLanguage = context.getLanguage();
-    if (!DmnModelConstants.FEEL_NS.equals(expressionLanguage)
-        && !DmnModelConstants.FEEL12_NS.equals(expressionLanguage)
-        && !DmnModelConstants.FEEL13_NS.equals(expressionLanguage)
-        && !DmnModelConstants.FEEL14_NS.equals(expressionLanguage)
-        && !DmnModelConstants.FEEL15_NS.equals(expressionLanguage)) {
-      return expressionLanguage;
-    } else {
-      return null;
-    }
+    return isFeelLanguage(expressionLanguage) ? null : expressionLanguage;
   }
 
   /**

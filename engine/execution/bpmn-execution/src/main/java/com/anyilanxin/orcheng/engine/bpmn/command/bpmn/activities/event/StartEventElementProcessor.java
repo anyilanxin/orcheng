@@ -22,9 +22,11 @@ import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.Loggers;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.Behavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.ActivityInstanceBehavior;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.BatchBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.InputOutputBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.JobBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.SequenceFlowBehavior;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.VariableBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.ActivityContent;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.BpmnActivityElementProcessor;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinstance.ActivityInstanceRecord;
@@ -44,6 +46,8 @@ public class StartEventElementProcessor implements BpmnActivityElementProcessor<
   private static final Logger LOG = Loggers.BPMN_LOGGER;
   private final JobBehavior jobBehavior;
   private final InputOutputBehavior inputOutputBehavior;
+  private final BatchBehavior batchBehavior;
+  private final VariableBehavior variableBehavior;
 
   public StartEventElementProcessor(final LogEventWriter writer) {
     this.writer = writer;
@@ -52,6 +56,8 @@ public class StartEventElementProcessor implements BpmnActivityElementProcessor<
     activityInstanceBehavior = behavior.activityInstanceBehavior();
     jobBehavior = behavior.jobBehavior();
     inputOutputBehavior = behavior.inputOutputBehavior();
+    batchBehavior = behavior.batchBehavior();
+    variableBehavior = behavior.variableBehavior();
   }
 
   @Override
@@ -81,15 +87,33 @@ public class StartEventElementProcessor implements BpmnActivityElementProcessor<
   public void onCompleting(final BpmnStartEvent element, final ActivityContent activityContext) {
     final ActivityInstanceRecord value = activityContext.getValue();
     value.setEndTime(writer.millis());
-    final var activityOutput = inputOutputBehavior.createActivityOutput(element, activityContext);
-    if (activityOutput.isLeft()) {
-      return;
-    }
     activityInstanceBehavior.onCompleting(element, activityContext);
   }
 
   @Override
   public void onCompleted(final BpmnStartEvent element, final ActivityContent activityContext) {
+    final var activityOutput = inputOutputBehavior.createActivityOutput(element, activityContext);
+    if (activityOutput.isLeft()) {
+      return;
+    }
     sequenceFlowBehavior.onTaking(element, activityContext, activityInstanceBehavior::onCompleted);
+    variableBehavior.variableHistory(activityContext);
+  }
+
+  @Override
+  public void onTerminating(final BpmnStartEvent element, final ActivityContent activityContext) {
+    activityInstanceBehavior.onTerminating(activityContext);
+    activityInstanceBehavior.toTerminated(activityContext);
+  }
+
+  @Override
+  public void onTerminated(final BpmnStartEvent element, final ActivityContent activityContext) {
+    activityInstanceBehavior.onTerminated(activityContext);
+    if (activityContext.getBatchOperationReference() > 0) {
+      batchBehavior.handleTerminatedBatchReference(activityContext);
+    } else {
+      activityInstanceBehavior.tryParentTerminating(activityContext);
+    }
+    variableBehavior.variableHistory(activityContext);
   }
 }

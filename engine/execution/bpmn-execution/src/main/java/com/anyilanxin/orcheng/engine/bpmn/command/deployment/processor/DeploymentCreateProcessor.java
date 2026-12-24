@@ -48,7 +48,9 @@ import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.rec
 import com.anyilanxin.orcheng.store.business.modules.deployment.dmnresource.ImmutableDmnResourceRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.templatedefinition.ImmutableTemplateDefinitionRepository;
 import com.anyilanxin.orcheng.structpack.value.ValueArray;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.agrona.DirectBuffer;
 import org.slf4j.Logger;
 import tools.jackson.core.JacksonException;
@@ -96,6 +98,8 @@ public class DeploymentCreateProcessor extends LogEventDistributeProcessor<Deplo
     response = new DeploymentCreateResponseRecord();
   }
 
+  private record VersionKey(String key, String tenantId) {}
+
   @Override
   public void processRecordNew(final BusinessLogRecord<DeploymentRecord> record) {
     response.reset();
@@ -106,6 +110,12 @@ public class DeploymentCreateProcessor extends LogEventDistributeProcessor<Deplo
         DeploymentLifeCycle.CREATED,
         record.getRequestId(),
         deploymentRecord);
+    final long activateOn = deploymentRecord.getActivateProcessDefinitionsOn();
+    final boolean activation = activateOn == -1 || activateOn < writer.millis();
+    final Map<VersionKey, Integer> bpmnVersions = new HashMap<>();
+    final Map<VersionKey, Integer> dmnReqVersions = new HashMap<>();
+    final Map<VersionKey, Integer> dmnDecisionVersions = new HashMap<>();
+    final Map<VersionKey, Integer> templateVersions = new HashMap<>();
     final ValueArray<ResourceDefinitionRecord> resourceDefinitions =
         deploymentRecord.resourceDefinitions();
     for (final ResourceDefinitionRecord resourceDefinition : resourceDefinitions) {
@@ -114,9 +124,18 @@ public class DeploymentCreateProcessor extends LogEventDistributeProcessor<Deplo
       resourceDefinition.setDeploymentId(deploymentRecord.getDeploymentId());
       response.addResourceDefinition(resourceDefinition);
       switch (resourceDefinition.getResourceType()) {
-        case DMN -> transformDmn(requestId, deploymentRecord, resourceDefinition);
-        case BPMN -> transformBpmn(requestId, deploymentRecord, resourceDefinition);
-        case TEMPLATE -> transformTemplate(requestId, deploymentRecord, resourceDefinition);
+        case DMN ->
+            transformDmn(
+                requestId,
+                deploymentRecord,
+                resourceDefinition,
+                dmnReqVersions,
+                dmnDecisionVersions);
+        case BPMN ->
+            transformBpmn(
+                requestId, deploymentRecord, resourceDefinition, activation, bpmnVersions);
+        case TEMPLATE ->
+            transformTemplate(requestId, deploymentRecord, resourceDefinition, templateVersions);
         default -> {
           writer.adErrorResponse(requestId, -1, "不支持的文件类型");
           throw new EngineRollbackException("不支持的文件类型");
@@ -156,9 +175,11 @@ public class DeploymentCreateProcessor extends LogEventDistributeProcessor<Deplo
   @Override
   public void processRecordDistributeAfter(final BusinessLogRecord<DeploymentRecord> record) {
     final DeploymentRecord deploymentRecord = record.getValue();
-    // 处理定时任务激活
+    // 处理定时任务激活（仅已激活定义注册定时启动事件，与部署分区一次判定结果一致）
     for (final ProcessDefinitionRecord definitionRecord : deploymentRecord.processDefinitions()) {
-
+      if (definitionRecord.isSuspension()) {
+        continue;
+      }
       final ProcessDefinitionRuntime processDefinitionCache =
           bpmnResource.getRuntime(definitionRecord.getProcessDefinitionId());
       final BpmnProcess executableProcess = processDefinitionCache.executableProcess();
@@ -197,11 +218,7 @@ public class DeploymentCreateProcessor extends LogEventDistributeProcessor<Deplo
   private void processDeployment(
       final boolean distribute, final long requestId, final DeploymentRecord deploymentRecord) {
     processResource(distribute, requestId, deploymentRecord.resourceDefinitions());
-    processBpmn(
-        distribute,
-        requestId,
-        deploymentRecord.getActivateProcessDefinitionsOn(),
-        deploymentRecord.processDefinitions());
+    processBpmn(distribute, requestId, deploymentRecord.processDefinitions());
     processDmnDecision(distribute, requestId, deploymentRecord.decisionDefinitions());
     processDmnDecisionRequirement(
         distribute, requestId, deploymentRecord.decisionRequirementDefinitions());
@@ -261,7 +278,6 @@ public class DeploymentCreateProcessor extends LogEventDistributeProcessor<Deplo
   private void processBpmn(
       final boolean distribute,
       final long requestId,
-      final long activateProcessDefinitionsOn,
       final ValueArray<ProcessDefinitionRecord> processDefinitionRecords) {
     for (final ProcessDefinitionRecord processDefinition : processDefinitionRecords) {
       writer.addEvent(
@@ -272,8 +288,8 @@ public class DeploymentCreateProcessor extends LogEventDistributeProcessor<Deplo
           requestId,
           processDefinition);
       processDefinitionBehavior.cancelRegisterStartEvent(distribute, processDefinition);
-      final boolean activation =
-          activateProcessDefinitionsOn == -1 || activateProcessDefinitionsOn < writer.millis();
+      // 激活态已在部署分区 transformBpmn 阶段一次性判定并随 suspension 字段分发，各分区保持一致
+      final boolean activation = !processDefinition.isSuspension();
       if (activation) {
         writer.addEvent(
             processDefinition.getProcessDefinitionId(),
@@ -349,7 +365,9 @@ public class DeploymentCreateProcessor extends LogEventDistributeProcessor<Deplo
   private void transformBpmn(
       final long requestId,
       final DeploymentRecord deploymentRecord,
-      final ResourceDefinitionRecord resourceDefinition) {
+      final ResourceDefinitionRecord resourceDefinition,
+      final boolean activation,
+      final Map<VersionKey, Integer> bpmnVersions) {
     final BpmnModelInstance bpmnModelInstance =
         Bpmn.readModelFromBytes(resourceDefinition.getResource());
     final String validate = bpmnValidator.validate(bpmnModelInstance);
@@ -372,23 +390,27 @@ public class DeploymentCreateProcessor extends LogEventDistributeProcessor<Deplo
       final ProcessDefinitionRecord processDefinitionRecord =
           deploymentRecord.processDefinitions().add();
       final Integer historyTimeToLive = executableProcess.getHistoryTimeToLive();
+      final int version =
+          bpmnVersions.compute(
+              new VersionKey(executableProcess.getId(), deploymentRecord.getTenantId()),
+              (k, prev) ->
+                  prev == null ? bpmnResource.getVersion(k.key(), k.tenantId()) : prev + 1);
       processDefinitionRecord
           .setProcessDefinitionId(writer.nextGlobalKey())
           .setDeploymentId(deploymentRecord.getDeploymentId())
           .setProcessDefinitionName(executableProcess.getName())
           .setProcessDefinitionKey(executableProcess.getId())
-          .setProcessDefinitionVersion(
-              bpmnResource.getVersion(executableProcess.getId(), deploymentRecord.getTenantId()))
+          .setProcessDefinitionVersion(version)
           .setResource(resourceBuffer, 0, resourceBuffer.capacity())
           .setChecksum(checksum, 0, checksum.capacity())
-          .setSuspension(true)
+          .setSuspension(!activation)
           .setStartable(executableProcess.getNoneStartEvent() != null)
           .setHistoryTimeToLive(historyTimeToLive == null ? -1 : historyTimeToLive)
           .setVersionTag("")
           .setResourceDefinitionId(resourceDefinition.getResourceDefinitionId())
           .setResourceDefinitionName(resourceDefinition.getResourceDefinitionNameBuffer())
           .setExtendedData(resourceDefinition.getExtendedDataBuffer())
-          .setTenantId(resourceDefinition.getTenantIdBuffer());
+          .setTenantId(deploymentRecord.getTenantIdBuffer());
       response.addProcessDefinition(processDefinitionRecord);
     }
   }
@@ -403,7 +425,9 @@ public class DeploymentCreateProcessor extends LogEventDistributeProcessor<Deplo
   private void transformDmn(
       final long requestId,
       final DeploymentRecord deploymentRecord,
-      final ResourceDefinitionRecord resourceDefinition) {
+      final ResourceDefinitionRecord resourceDefinition,
+      final Map<VersionKey, Integer> dmnReqVersions,
+      final Map<VersionKey, Integer> dmnDecisionVersions) {
     final DmnModelInstance dmnModelInstance =
         Dmn.readModelFromBytes(resourceDefinition.getResource());
     final String validate = dmnValidator.validate(dmnModelInstance);
@@ -422,13 +446,18 @@ public class DeploymentCreateProcessor extends LogEventDistributeProcessor<Deplo
         dmnTransformer.transformDefinitions(dmnModelInstance);
     final DecisionRequirementDefinitionRecord decisionRequirementDefinition =
         deploymentRecord.decisionRequirementDefinitions().add();
+    final int reqVersion =
+        dmnReqVersions.compute(
+            new VersionKey(dmnDecisionRequirementsGraph.getKey(), deploymentRecord.getTenantId()),
+            (k, prev) ->
+                prev == null
+                    ? dmnResource.getDecisionRequirementVersion(k.key(), k.tenantId())
+                    : prev + 1);
     decisionRequirementDefinition
         .setDecisionRequirementDefinitionId(writer.nextGlobalKey())
         .setDecisionRequirementDefinitionKey(dmnDecisionRequirementsGraph.getKey())
         .setDecisionRequirementDefinitionName(dmnDecisionRequirementsGraph.getName())
-        .setDecisionRequirementsVersion(
-            dmnResource.getDecisionRequirementVersion(
-                dmnDecisionRequirementsGraph.getKey(), deploymentRecord.getTenantId()))
+        .setDecisionRequirementsVersion(reqVersion)
         .setTenantId(deploymentRecord.getTenantIdBuffer())
         .setDeploymentId(deploymentRecord.getDeploymentId())
         .setResource(resourceBuffer, 0, resourceBuffer.capacity())
@@ -441,12 +470,16 @@ public class DeploymentCreateProcessor extends LogEventDistributeProcessor<Deplo
     for (final DmnDecision dmnDecision : dmnDecisionRequirementsGraph.getDecisions()) {
       final DecisionDefinitionRecord decisionDefinition =
           deploymentRecord.decisionDefinitions().add();
+      final int decisionVersion =
+          dmnDecisionVersions.compute(
+              new VersionKey(dmnDecision.getKey(), deploymentRecord.getTenantId()),
+              (k, prev) ->
+                  prev == null ? dmnResource.getDecisionVersion(k.key(), k.tenantId()) : prev + 1);
       decisionDefinition
           .setDecisionDefinitionId(writer.nextGlobalKey())
           .setDecisionDefinitionKey(dmnDecision.getKey())
           .setDecisionDefinitionName(dmnDecision.getName())
-          .setDecisionDefinitionVersion(
-              dmnResource.getDecisionVersion(dmnDecision.getKey(), deploymentRecord.getTenantId()))
+          .setDecisionDefinitionVersion(decisionVersion)
           .setDecisionRequirementDefinitionId(
               decisionRequirementDefinition.getDecisionRequirementDefinitionId())
           .setDecisionRequirementDefinitionKey(
@@ -475,7 +508,8 @@ public class DeploymentCreateProcessor extends LogEventDistributeProcessor<Deplo
   private void transformTemplate(
       final long requestId,
       final DeploymentRecord deploymentRecord,
-      final ResourceDefinitionRecord resourceDefinition) {
+      final ResourceDefinitionRecord resourceDefinition,
+      final Map<VersionKey, Integer> templateVersions) {
     final JsonNode templateJson;
     try {
       templateJson = TEMPLATE_MAPPER.readTree(resourceDefinition.getResource());
@@ -510,13 +544,19 @@ public class DeploymentCreateProcessor extends LogEventDistributeProcessor<Deplo
     final DirectBuffer checksum = resourceDefinition.getChecksumBuffer();
     final TemplateDefinitionRecord templateDefinition =
         deploymentRecord.templateDefinitions().add();
+    final int version =
+        templateVersions.compute(
+            new VersionKey(templateKey, deploymentRecord.getTenantId()),
+            (k, prev) ->
+                prev == null
+                    ? templateDefinitionRepository.getVersion(k.key(), k.tenantId())
+                    : prev + 1);
     templateDefinition
         .setTemplateDefinitionId(writer.nextGlobalKey())
         .setDeploymentId(deploymentRecord.getDeploymentId())
         .setTemplateDefinitionKey(templateKey)
         .setTemplateDefinitionName(templateName)
-        .setTemplateDefinitionVersion(
-            templateDefinitionRepository.getVersion(templateKey, deploymentRecord.getTenantId()))
+        .setTemplateDefinitionVersion(version)
         .setVersionTag("")
         .setResourceDefinitionId(resourceDefinition.getResourceDefinitionId())
         .setResourceDefinitionName(resourceDefinition.getResourceDefinitionNameBuffer())

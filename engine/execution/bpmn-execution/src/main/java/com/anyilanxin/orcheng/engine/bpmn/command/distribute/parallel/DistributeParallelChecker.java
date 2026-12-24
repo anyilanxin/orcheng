@@ -84,6 +84,16 @@ public class DistributeParallelChecker implements SchedulerCheckerAware<ValueLif
   public void onResumed() {
     final SchedulerContext<ValueLifeCycle> context = schedulerContext;
     if (context != null) {
+      stop();
+      onRecovered(context);
+    }
+  }
+
+  @Override
+  public void rearm() {
+    final SchedulerContext<ValueLifeCycle> context = schedulerContext;
+    if (context != null) {
+      stop();
       onRecovered(context);
     }
   }

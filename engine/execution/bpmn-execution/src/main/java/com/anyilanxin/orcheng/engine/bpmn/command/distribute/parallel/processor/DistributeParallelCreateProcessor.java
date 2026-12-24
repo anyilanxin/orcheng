@@ -21,7 +21,6 @@ import com.anyilanxin.orcheng.engine.bpmn.command.distribute.parallel.AbstractDi
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.distribute.parallel.DistributeParallelRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.distribute.parallel.DistributeParallelLifeCycle;
-import com.anyilanxin.orcheng.protocol.business.record.command.distribute.serial.DistributeSerialLifeCycle;
 import java.util.ArrayList;
 import java.util.List;
 import org.agrona.collections.IntHashSet;
@@ -58,14 +57,14 @@ public class DistributeParallelCreateProcessor extends AbstractDistributeParalle
     if (distributeIndexSet.isEmpty()) {
       if (value.isHaveFollowUp()) {
         writer.addCommand(
-            value.getDistributeRecordId(),
-            value.getFollowUpLifeCycle(),
+            value.getDistributeId(),
+            DistributeParallelLifeCycle.DISTRIBUTE_AFTER_START,
             record.getRequestId(),
-            value.getDistributeRecord());
+            value);
       } else {
         writer.addCommand(
             value.getDistributeId(),
-            DistributeSerialLifeCycle.DISTRIBUTE_COMPLETE,
+            DistributeParallelLifeCycle.DISTRIBUTE_COMPLETE,
             record.getRequestId(),
             value);
       }

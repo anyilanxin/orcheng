@@ -16,6 +16,7 @@
  */
 package com.anyilanxin.orcheng.engine.bpmn.command.historycleanup;
 
+import com.anyilanxin.orcheng.actor.runtime.ActorControl;
 import com.anyilanxin.orcheng.actor.scheduling.CommandBatch;
 import com.anyilanxin.orcheng.actor.scheduling.CommandCollector;
 import com.anyilanxin.orcheng.actor.scheduling.TimerJob;
@@ -26,6 +27,8 @@ import com.anyilanxin.orcheng.store.business.modules.historycleanup.ImmutableHis
 import java.time.Duration;
 import java.time.InstantSource;
 import org.agrona.collections.MutableInteger;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * 历史清理 TTL 检查器：查找已过期的清理 deadline，并为每条写入一个 EXPIRE 命令。
@@ -38,6 +41,8 @@ import org.agrona.collections.MutableInteger;
  * @since 2026.9.0
  */
 public final class HistoryCleanupCheckerTask implements TimerJob<ValueLifeCycle> {
+
+  private static final Logger LOG = LoggerFactory.getLogger(HistoryCleanupCheckerTask.class);
 
   /** 决定 TTL 检查器一次执行结束后空闲的时长。 */
   private final Duration executionInterval;
@@ -85,25 +90,36 @@ public final class HistoryCleanupCheckerTask implements TimerJob<ValueLifeCycle>
     }
 
     final var counter = new MutableInteger(0);
-    final boolean shouldContinueWhereLeftOff =
-        historyCleanup.processHistoryCleanupWithDueDateBefore(
-            currentTimestamp,
-            lastIndex,
-            (deadline) -> {
-              final long dueDate = deadline.getDueDate();
-              final long historyCleanupId = deadline.getHistoryCleanupId();
-              final var newIndex =
-                  new ImmutableHistoryCleanupRepository.Index(historyCleanupId, dueDate);
-              final boolean wasIndexAlreadyVisitedLastTime = newIndex.equals(lastIndex);
-              lastIndex = newIndex;
-              if (wasIndexAlreadyVisitedLastTime) {
-                // 跳过该条
-                return true;
-              }
-              output.appendCommand(
-                  deadline.getHistoryCleanupId(), HistoryCleanupLifeCycle.TRIGGER, deadline);
-              return counter.incrementAndGet() < batchLimit;
-            });
+    final boolean shouldContinueWhereLeftOff;
+    try {
+      shouldContinueWhereLeftOff =
+          historyCleanup.processHistoryCleanupWithDueDateBefore(
+              currentTimestamp,
+              lastIndex,
+              (deadline) -> {
+                final long dueDate = deadline.getDueDate();
+                final long historyCleanupId = deadline.getHistoryCleanupId();
+                final var newIndex =
+                    new ImmutableHistoryCleanupRepository.Index(historyCleanupId, dueDate);
+                if (newIndex.equals(lastIndex)) {
+                  // 跳过该条
+                  return true;
+                }
+                if (!output.appendCommand(
+                    deadline.getHistoryCleanupId(), HistoryCleanupLifeCycle.TRIGGER, deadline)) {
+                  return false;
+                }
+                lastIndex = newIndex;
+                return counter.incrementAndGet() < batchLimit;
+              });
+    } catch (final RuntimeException e) {
+      LOG.error("History cleanup check failed; failing the scheduling lane so it is rebuilt", e);
+      final ActorControl lane = ActorControl.current();
+      if (lane != null) {
+        lane.fail(e);
+      }
+      throw e;
+    }
     if (shouldContinueWhereLeftOff) {
       reschedule(Duration.ZERO);
     } else {

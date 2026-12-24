@@ -21,6 +21,7 @@ import com.anyilanxin.orcheng.protocol.business.record.command.job.JobLifeCycle;
 import com.anyilanxin.orcheng.store.business.BusinessRepository;
 import com.anyilanxin.orcheng.store.business.modules.job.MutableJobRepository;
 import com.anyilanxin.orcheng.store.business.modules.job.applier.RepositoryJobApplier;
+import java.util.Optional;
 import org.agrona.DirectBuffer;
 
 /**
@@ -44,10 +45,18 @@ public class RocksdbRepositoryJobTimedOutApplierImpl implements RepositoryJobApp
 
   @Override
   public void applyState(final long key, final JobRecord recordValue) {
-    // 先按原 dueDate 摘除到期索引并回 READY，再清空激活字段持久化
-    job.unActivated(key, recordValue);
-    recordValue.setLockOwner(EMPTY_WORKER);
-    recordValue.setDueDate(-1);
-    job.update(key, recordValue);
+    // 读取存储记录并拷贝，避免原地修改日志参数 recordValue；按旧 dueDate 摘除到期索引并回 READY，再清空激活字段持久化
+    final Optional<JobRecord> existingOpt = job.query(key);
+    if (existingOpt.isEmpty()) {
+      return;
+    }
+    final JobRecord updated = existingOpt.get().copy();
+    job.unActivated(key, updated);
+    updated.setRetries(recordValue.getRetries());
+    updated.setRetryBackOff(recordValue.getRetryBackOff());
+    updated.setDeniedReason(recordValue.getDeniedReasonBuffer());
+    updated.setLockOwner(EMPTY_WORKER);
+    updated.setDueDate(-1);
+    job.update(key, updated);
   }
 }

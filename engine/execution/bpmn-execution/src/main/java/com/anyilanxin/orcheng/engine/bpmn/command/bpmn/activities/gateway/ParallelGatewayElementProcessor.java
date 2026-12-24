@@ -95,14 +95,23 @@ public class ParallelGatewayElementProcessor
     activityInstanceBehavior.onActivated(element, activityContext);
     final List<BpmnSequenceFlow> incoming = element.getIncoming();
     // 当前为汇聚网关
-    // 汇聚数量是否达到要求，如果达到要求，则结束
-    final List<Long> activityNum =
+    // 汇聚数量是否达到要求，如果达到要求，则结束（同 parentActivityInstanceId 且 ACTIVATED）
+    final long parentActivityInstanceId = activityContext.getParentActivityInstanceId();
+    final List<Long> activityIds =
         activityInstance.getActivityByProcessInstanceIdAndActivityDefinitionKey(
             activityContext.getProcessInstanceId(), activityContext.getActivityDefinitionKey());
-    if (activityNum.size() == incoming.size()) {
-      for (final Long record : activityNum) {
-        final ActivityInstanceRecord record1 = activityInstance.getRecord(record);
-        activityInstanceBehavior.toCompleting(activityContext.updateValue(record1));
+    final List<ActivityInstanceRecord> joined = new ArrayList<>();
+    for (final Long id : activityIds) {
+      final ActivityInstanceRecord rec = activityInstance.getRecord(id);
+      if (rec != null
+          && rec.getParentActivityInstanceId() == parentActivityInstanceId
+          && rec.getLifeCycle() == ActivityInstanceLifeCycle.ACTIVATED) {
+        joined.add(rec.copy());
+      }
+    }
+    if (joined.size() == incoming.size()) {
+      for (final ActivityInstanceRecord rec : joined) {
+        activityInstanceBehavior.toCompleting(activityContext.updateValue(rec));
       }
     }
   }
@@ -118,11 +127,19 @@ public class ParallelGatewayElementProcessor
   @Override
   public void onCompleted(
       final BpmnBranchingGateway element, final ActivityContent activityContext) {
-    // 当前为汇聚网关
-    final List<Long> activityNum =
+    // 当前为汇聚网关（只统计同 parentActivityInstanceId 的存活实例）
+    final long parentActivityInstanceId = activityContext.getParentActivityInstanceId();
+    final List<Long> activityIds =
         activityInstance.getActivityByProcessInstanceIdAndActivityDefinitionKey(
             activityContext.getProcessInstanceId(), activityContext.getActivityDefinitionKey());
-    if (activityNum.size() == 1) {
+    int activeInScope = 0;
+    for (final Long id : activityIds) {
+      final ActivityInstanceRecord rec = activityInstance.getRecord(id);
+      if (rec != null && rec.getParentActivityInstanceId() == parentActivityInstanceId) {
+        activeInScope++;
+      }
+    }
+    if (activeInScope == 1) {
       final var activityOutput = inputOutputBehavior.createActivityOutput(element, activityContext);
       if (activityOutput.isLeft()) {
         return;
@@ -187,6 +204,7 @@ public class ParallelGatewayElementProcessor
   @Override
   public void onTerminated(
       final BpmnBranchingGateway element, final ActivityContent activityContext) {
+    activityInstanceBehavior.onTerminated(activityContext);
     if (activityContext.getBatchOperationReference() > 0) {
       batchBehavior.handleTerminatedBatchReference(activityContext);
     } else {

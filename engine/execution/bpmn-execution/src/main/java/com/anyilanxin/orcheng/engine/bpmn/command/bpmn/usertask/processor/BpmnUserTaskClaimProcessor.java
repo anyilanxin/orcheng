@@ -42,5 +42,8 @@ public class BpmnUserTaskClaimProcessor extends BpmnUserTaskElementAbstractProce
 
   @Override
   public void process(
-      final BpmnUserTask element, final BusinessLogRecord<UserTaskRecord> logRecord) {}
+      final BpmnUserTask element, final BusinessLogRecord<UserTaskRecord> logRecord) {
+    final UserTaskRecord value = logRecord.getValue();
+    writer.addEvent(value.getTaskId(), UserTaskLifeCycle.CLAIM, logRecord.getRequestId(), value);
+  }
 }

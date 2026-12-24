@@ -89,22 +89,23 @@ public class ServiceTaskElementProcessor
 
   @Override
   public void onActivated(final BpmnJobWorkerTask element, final ActivityContent activityContext) {
+    final Either<String, Boolean> either =
+        catchEventBehavior.subscribeBoundaryEvent(element.getBoundaryEvents(), activityContext);
+    if (either.isLeft()) {
+      // 发布错误事件
+      incidentBehavior.createActivityIncident(
+          activityContext, ActivityInstanceLifeCycle.ACTIVATED, either.getLeft());
+      return;
+    }
     final Either<String, Boolean> activityJob =
         jobBehavior.createActivityJob(element.getJobProperties(), activityContext);
     if (activityJob.isLeft()) {
+      catchEventBehavior.unsubscribeEvent(activityContext);
       incidentBehavior.createActivityIncident(
           activityContext, ActivityInstanceLifeCycle.ACTIVATED, activityJob.getLeft());
-    } else {
-      final Either<String, Boolean> either =
-          catchEventBehavior.subscribeBoundaryEvent(element.getBoundaryEvents(), activityContext);
-      if (either.isLeft()) {
-        // 发布错误事件
-        incidentBehavior.createActivityIncident(
-            activityContext, ActivityInstanceLifeCycle.ACTIVATED, either.getLeft());
-        return;
-      }
-      activityInstanceBehavior.onActivated(element, activityContext);
+      return;
     }
+    activityInstanceBehavior.onActivated(element, activityContext);
   }
 
   @Override
@@ -123,12 +124,6 @@ public class ServiceTaskElementProcessor
     }
     final ActivityInstanceRecord value = activityContext.getValue();
     value.setEndTime(writer.millis());
-
-    writer.addEvent(
-        activityContext.getActivityInstanceId(),
-        ActivityInstanceLifeCycle.COMPLETED,
-        activityContext.getRequestId(),
-        value);
 
     // 如果需要响应父级活动实力，则响应父级活动实力处理信息
     if (activityContext.isFeedBackParentActivityInstance()) {
@@ -162,7 +157,7 @@ public class ServiceTaskElementProcessor
         ActivityInstanceLifeCycle.TERMINATED,
         activityContext.getRequestId(),
         activityContext.getValue());
-    if (activityContext.getOperationReferenceKey() > 0) {
+    if (activityContext.getBatchOperationReference() > 0) {
       batchBehavior.handleTerminatedBatchReference(activityContext);
     } else {
       activityInstanceBehavior.tryParentTerminating(activityContext);

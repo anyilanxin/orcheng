@@ -52,6 +52,6 @@ public final class OutputEntryTransformer implements ModelElementTransformer<Out
     condition.setExpressionLanguage(
         getExpressionLanguage(context, element.getExpressionLanguage()));
     condition.setExpression(getExpression(element));
-    context.addElement(condition);
+    context.addElement(element, condition);
   }
 }

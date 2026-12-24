@@ -19,13 +19,16 @@ package com.anyilanxin.orcheng.bpm.parse.dmn.transformer;
 import static com.anyilanxin.orcheng.bpm.parse.dmn.TransformUtil.isNonEmptyExpression;
 import static com.anyilanxin.orcheng.bpm.parse.dmn.transformation.TransformHelper.getExpression;
 import static com.anyilanxin.orcheng.bpm.parse.dmn.transformation.TransformHelper.getExpressionLanguage;
+import static com.anyilanxin.orcheng.bpm.parse.dmn.transformation.TransformHelper.resolveLanguage;
 import static com.anyilanxin.orcheng.bpm.parse.dmn.type.TypeHelper.createTypeDefinition;
 
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.InputExpression;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.common.DmnExpressionImpl;
+import com.anyilanxin.orcheng.bpm.parse.dmn.expression.ConstantScriptExpression;
 import com.anyilanxin.orcheng.bpm.parse.dmn.transformation.ModelElementTransformer;
 import com.anyilanxin.orcheng.bpm.parse.dmn.transformation.TransformContext;
 import com.anyilanxin.orcheng.bpm.parse.exception.DmnParseException;
+import com.anyilanxin.orcheng.engine.script.Language;
 import com.anyilanxin.orcheng.engine.script.ScriptEngine;
 import com.anyilanxin.orcheng.engine.script.ScriptExpression;
 
@@ -45,7 +48,7 @@ public final class InputExpressionTransformer implements ModelElementTransformer
   /**
    * 转换输入列表达式并注册到上下文。
    *
-   * <p>非空表达式编译为脚本表达式，空表达式编译为 "=null"。
+   * <p>非空表达式按声明的语言编译为脚本表达式，空表达式使用零开销常量 {@link ConstantScriptExpression#NULL}。
    *
    * @param element 待转换的 InputExpression 模型元素
    * @param context 转换上下文
@@ -61,8 +64,9 @@ public final class InputExpressionTransformer implements ModelElementTransformer
     dmnExpression.setExpression(getExpression(element));
     final ScriptEngine expressionLanguage = context.getExpressionLanguage();
     if (isNonEmptyExpression(dmnExpression)) {
+      final Language language = resolveLanguage(dmnExpression.getExpressionLanguage());
       final ScriptExpression scriptExpression =
-          expressionLanguage.parse("=" + dmnExpression.getExpression());
+          expressionLanguage.parse("=" + dmnExpression.getExpression(), language);
       if (!scriptExpression.isValid()) {
         throw new DmnParseException(
             "Failed to parse DMN input expression: "
@@ -72,8 +76,8 @@ public final class InputExpressionTransformer implements ModelElementTransformer
       }
       dmnExpression.setScriptExpression(scriptExpression);
     } else {
-      dmnExpression.setScriptExpression(expressionLanguage.parse("=null"));
+      dmnExpression.setScriptExpression(ConstantScriptExpression.NULL);
     }
-    context.addElement(dmnExpression);
+    context.addElement(element, dmnExpression);
   }
 }

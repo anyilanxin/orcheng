@@ -16,6 +16,7 @@
  */
 package com.anyilanxin.orcheng.engine.bpmn.command.job;
 
+import com.anyilanxin.orcheng.actor.runtime.ActorControl;
 import com.anyilanxin.orcheng.actor.scheduling.CommandBatch;
 import com.anyilanxin.orcheng.actor.scheduling.CommandCollector;
 import com.anyilanxin.orcheng.actor.scheduling.SchedulerContext;
@@ -78,17 +79,27 @@ final class JobTimeoutCheckerTask implements TimerJob<ValueLifeCycle> {
       cutoffMillis = clock.millis();
     }
     final int[] appended = {0};
-    final DeadlineIndex truncatedAt =
-        jobRepository.forEachTimedOutEntry(
-            cutoffMillis,
-            resumeFrom,
-            (key, record) -> {
-              if (appended[0] >= scanBatchSize) {
-                return false;
-              }
-              appended[0]++;
-              return output.appendCommand(key, JobLifeCycle.TIME_OUT, record);
-            });
+    final DeadlineIndex truncatedAt;
+    try {
+      truncatedAt =
+          jobRepository.forEachTimedOutEntry(
+              cutoffMillis,
+              resumeFrom,
+              (key, record) -> {
+                if (appended[0] >= scanBatchSize) {
+                  return false;
+                }
+                appended[0]++;
+                return output.appendCommand(key, JobLifeCycle.TIME_OUT, record);
+              });
+    } catch (final RuntimeException e) {
+      LOG.error("Job timeout check failed; failing the scheduling lane so it is rebuilt", e);
+      final ActorControl lane = ActorControl.current();
+      if (lane != null) {
+        lane.fail(e);
+      }
+      throw e;
+    }
 
     if (truncatedAt != null) {
       // 批量上限截断：保留游标立即续扫，避免大积压时一次命令批次过重

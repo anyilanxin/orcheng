@@ -16,12 +16,12 @@
  */
 package com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl;
 
+import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnBranchingGateway;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnFlowNode;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnSequenceFlow;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.ActivityContent;
 import com.anyilanxin.orcheng.engine.script.ScriptContext;
-import com.anyilanxin.orcheng.engine.script.ScriptExpression;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinstance.ActivityInstanceRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceLifeCycle;
 import com.anyilanxin.orcheng.store.business.modules.processinstance.ImmutableProcessInstanceRepository;
@@ -62,44 +62,56 @@ public class SequenceFlowBehavior {
       callable.accept(activityContext);
       activityInstanceBehavior.tryToParentCompleting(flowNode, activityContext);
     } else {
-      boolean haveCondition = false;
-      final List<BpmnSequenceFlow> conditionSequenceFlow = new ArrayList<>(outgoing.size());
-      final List<BpmnSequenceFlow> notConditionSequenceFlow = new ArrayList<>(outgoing.size());
+      final BpmnSequenceFlow defaultFlow =
+          flowNode instanceof final BpmnBranchingGateway gateway ? gateway.getDefaultFlow() : null;
+      final List<BpmnSequenceFlow> matchedFlows = new ArrayList<>(outgoing.size());
+      final List<BpmnSequenceFlow> unconditionalFlows = new ArrayList<>(outgoing.size());
+      ScriptContext scriptContext = null;
       for (final BpmnSequenceFlow sequenceFlow : outgoing) {
+        if (sequenceFlow == defaultFlow) {
+          continue;
+        }
         if (sequenceFlow.isConditional()) {
-          haveCondition = true;
-          conditionSequenceFlow.add(sequenceFlow);
-        } else {
-          notConditionSequenceFlow.add(sequenceFlow);
-        }
-      }
-      if (haveCondition) {
-        final ScriptContext scriptContext = variableBehavior.scriptContext(activityContext);
-        for (final BpmnSequenceFlow sequenceFlow : conditionSequenceFlow) {
-          final ScriptExpression condition = sequenceFlow.getCondition();
-          final Either<String, Boolean> result = condition.evaluateBoolean(scriptContext);
-          if (result.isLeft()) {
-            writer.adErrorResponse(activityContext.getRequestId(), -1, result.getLeft());
-            return;
-          } else {
-            final Boolean data = result.get();
-            if (data) {
-              final ActivityInstanceRecord taking = toTaking(sequenceFlow, activityContext);
-              callable.accept(activityContext);
-              writer.addCommand(
-                  taking.getActivityInstanceId(),
-                  ActivityInstanceLifeCycle.TAKING,
-                  activityContext.getRequestId(),
-                  taking);
-              return;
-            }
+          if (scriptContext == null) {
+            scriptContext = variableBehavior.scriptContext(activityContext);
           }
+          final Either<String, Boolean> result =
+              sequenceFlow.getCondition().evaluateBoolean(scriptContext);
+          if (result.isLeft()) {
+            writer
+                .behavior()
+                .incidentBehavior()
+                .createActivityIncident(
+                    activityContext, ActivityInstanceLifeCycle.COMPLETED, result.getLeft());
+            return;
+          }
+          if (Boolean.TRUE.equals(result.get())) {
+            matchedFlows.add(sequenceFlow);
+          }
+        } else {
+          unconditionalFlows.add(sequenceFlow);
         }
       }
-      final List<ActivityInstanceRecord> takens = new ArrayList<>(notConditionSequenceFlow.size());
-      for (final BpmnSequenceFlow sequenceFlow : notConditionSequenceFlow) {
-        final ActivityInstanceRecord taking = toTaking(sequenceFlow, activityContext);
-        takens.add(taking);
+      matchedFlows.addAll(unconditionalFlows);
+      if (matchedFlows.isEmpty()) {
+        if (defaultFlow != null) {
+          matchedFlows.add(defaultFlow);
+        } else {
+          writer
+              .behavior()
+              .incidentBehavior()
+              .createActivityIncident(
+                  activityContext,
+                  ActivityInstanceLifeCycle.COMPLETED,
+                  "Activity "
+                      + activityContext.getActivityDefinitionKey()
+                      + " has no matching outgoing sequence flow");
+          return;
+        }
+      }
+      final List<ActivityInstanceRecord> takens = new ArrayList<>(matchedFlows.size());
+      for (final BpmnSequenceFlow sequenceFlow : matchedFlows) {
+        takens.add(toTaking(sequenceFlow, activityContext));
       }
       callable.accept(activityContext);
       for (final ActivityInstanceRecord record : takens) {

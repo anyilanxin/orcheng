@@ -57,7 +57,8 @@ public class DeploymentCreateApiProcessor
           .add()
           .setResource(bytes, 0, bytes.capacity())
           .setResourceDefinitionName(resource.getResourceNameBuffer())
-          .setExtendedData(resource.getExtendedDataBuffer());
+          .setExtendedData(resource.getExtendedDataBuffer())
+          .setTenantId(value.getTenantId());
     }
     writer.addCommand(
         deploymentRecord.getDeploymentId(),

@@ -18,7 +18,6 @@ package com.anyilanxin.orcheng.bpm.parse.dmn.transformer;
 
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.*;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.DmnDecisionRequirementsGraphImpl;
-import com.anyilanxin.orcheng.bpm.parse.dmn.element.ElementType;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.common.DmnExpressionImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.common.DmnVariableImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.DmnDecisionImpl;
@@ -56,12 +55,11 @@ public final class DecisionTransformer implements ModelElementTransformer<Decisi
     final DmnDecisionImpl decisionEntity = new DmnDecisionImpl();
     decisionEntity.setKey(element.getId());
     decisionEntity.setName(element.getName());
-    context.addElement(decisionEntity);
+    context.addElement(element, decisionEntity);
     final Expression expression = element.getExpression();
     boolean have = false;
     if (expression instanceof final DecisionTable decisionTable) {
-      final DmnDecisionTableImpl dmnDecisionTable =
-          context.getElement(ElementType.DECISION_TABLE, decisionTable.getId());
+      final DmnDecisionTableImpl dmnDecisionTable = context.getElement(decisionTable);
       decisionEntity.setDecisionLogic(dmnDecisionTable);
       have = true;
     } else if (expression instanceof final LiteralExpression literalExpression) {
@@ -72,13 +70,11 @@ public final class DecisionTransformer implements ModelElementTransformer<Decisi
         throw new DmnParseException(
             "Variable of decision '" + element.getId() + "' literal expression is null");
       }
-      final DmnVariableImpl dmnVariable =
-          context.getElement(ElementType.VARIABLE, variable.getId());
+      final DmnVariableImpl dmnVariable = context.getElement(variable);
       if (dmnVariable != null) {
         dmnDecisionLiteralExpression.setVariable(dmnVariable);
       }
-      final DmnExpressionImpl dmnExpression =
-          context.getElement(ElementType.EXPRESSION, literalExpression.getId());
+      final DmnExpressionImpl dmnExpression = context.getElement(literalExpression);
       if (dmnExpression != null) {
         dmnDecisionLiteralExpression.setExpression(dmnExpression);
       }

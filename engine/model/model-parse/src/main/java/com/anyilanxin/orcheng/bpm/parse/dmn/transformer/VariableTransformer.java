@@ -50,6 +50,6 @@ public final class VariableTransformer implements ModelElementTransformer<Variab
     dmnVariable.setName(element.getName());
     final DmnTypeDefinition typeDefinition = createTypeDefinition(element.getTypeRef());
     dmnVariable.setTypeDefinition(typeDefinition);
-    context.addElement(dmnVariable);
+    context.addElement(element, dmnVariable);
   }
 }

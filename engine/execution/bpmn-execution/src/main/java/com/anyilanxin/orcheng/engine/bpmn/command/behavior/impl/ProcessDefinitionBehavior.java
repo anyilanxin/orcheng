@@ -158,6 +158,7 @@ public class ProcessDefinitionBehavior {
           .setProcessDefinitionKey(processDefinition.getProcessDefinitionKeyBuffer())
           .setActivityDefinitionKey(startEvent.getId())
           .setMessageType(MessageSubscriptionType.PROCESS_START_EVENT)
+          .setTenantId(processDefinition.getTenantIdBuffer())
           .setMessageSubscriptionId(messageSubscriptionId);
 
       processDefinition
@@ -186,6 +187,7 @@ public class ProcessDefinitionBehavior {
         .setProcessDefinitionKey(processDefinition.getProcessDefinitionKeyBuffer())
         .setActivityDefinitionKey(starterEventRecord.getActivityDefinitionKeyBuffer())
         .setMessageType(MessageSubscriptionType.PROCESS_START_EVENT)
+        .setTenantId(processDefinition.getTenantIdBuffer())
         .setMessageSubscriptionId(starterEventRecord.getStartEventId());
     writer.addEvent(
         starterEventRecord.getStartEventId(),
@@ -227,6 +229,7 @@ public class ProcessDefinitionBehavior {
           .setProcessDefinitionKey(processDefinition.getProcessDefinitionKeyBuffer())
           .setActivityDefinitionKey(startEvent.getId())
           .setSignalType(SignalSubscriptionType.PROCESS_START_EVENT)
+          .setTenantId(processDefinition.getTenantIdBuffer())
           .setSignalSubscriptionId(signalSubscriptionId);
 
       processDefinition
@@ -252,6 +255,7 @@ public class ProcessDefinitionBehavior {
         .setProcessDefinitionKey(processDefinition.getProcessDefinitionKeyBuffer())
         .setActivityDefinitionKey(starterEventRecord.getActivityDefinitionKeyBuffer())
         .setSignalType(SignalSubscriptionType.PROCESS_START_EVENT)
+        .setTenantId(processDefinition.getTenantIdBuffer())
         .setSignalSubscriptionId(starterEventRecord.getStartEventId());
     writer.addEvent(
         starterEventRecord.getStartEventId(),

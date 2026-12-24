@@ -22,6 +22,7 @@ import com.anyilanxin.orcheng.store.business.modules.job.applier.impl.RocksdbRep
 import com.anyilanxin.orcheng.store.business.modules.job.applier.impl.RocksdbRepositoryJobCanceledApplierImpl;
 import com.anyilanxin.orcheng.store.business.modules.job.applier.impl.RocksdbRepositoryJobCompleteApplierImpl;
 import com.anyilanxin.orcheng.store.business.modules.job.applier.impl.RocksdbRepositoryJobCreatedApplierImpl;
+import com.anyilanxin.orcheng.store.business.modules.job.applier.impl.RocksdbRepositoryJobRefusedApplierImpl;
 import com.anyilanxin.orcheng.store.business.modules.job.applier.impl.RocksdbRepositoryJobTimedOutApplierImpl;
 import com.anyilanxin.orcheng.store.business.modules.job.applier.impl.RocksdbRepositoryJobUpdateApplierImpl;
 
@@ -41,6 +42,7 @@ public class RepositoryJobApplierRegister {
         .register(new RocksdbRepositoryJobCompleteApplierImpl(repository))
         .register(new RocksdbRepositoryJobTimedOutApplierImpl(repository))
         .register(new RocksdbRepositoryJobBatchActivatedApplierImpl(repository))
-        .register(new RocksdbRepositoryJobCanceledApplierImpl(repository));
+        .register(new RocksdbRepositoryJobCanceledApplierImpl(repository))
+        .register(new RocksdbRepositoryJobRefusedApplierImpl(repository));
   }
 }

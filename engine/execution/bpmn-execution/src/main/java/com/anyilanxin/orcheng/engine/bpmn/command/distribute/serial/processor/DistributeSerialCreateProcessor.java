@@ -47,7 +47,7 @@ public class DistributeSerialCreateProcessor extends AbstractDistributeSerialPro
     final IntHashSet activityPartitionIds = writer.getActivityPartitionIds();
     final List<Integer> distributeIndexSet =
         new ArrayList<>(activityPartitionIds.stream().toList());
-    distributeIndexSet.remove(partitionId);
+    distributeIndexSet.remove(Integer.valueOf(partitionId));
     value.setDistributeShardId(distributeIndexSet);
     writer.addEvent(
         value.getDistributeId(),

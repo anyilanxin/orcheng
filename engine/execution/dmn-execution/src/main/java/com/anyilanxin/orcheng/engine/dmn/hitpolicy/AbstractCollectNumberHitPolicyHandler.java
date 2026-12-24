@@ -18,6 +18,8 @@
 package com.anyilanxin.orcheng.engine.dmn.hitpolicy;
 
 import com.anyilanxin.orcheng.bpm.model.dmn.BuiltinAggregator;
+import com.anyilanxin.orcheng.bpm.parse.dmn.element.DmnDecision;
+import com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.decisiontable.DmnDecisionTableImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.type.TypedValue;
 import com.anyilanxin.orcheng.bpm.parse.dmn.type.ValueType;
 import com.anyilanxin.orcheng.bpm.parse.dmn.type.Variables;
@@ -27,6 +29,8 @@ import com.anyilanxin.orcheng.engine.dmn.evaluation.event.DmnEvaluatedDecisionRu
 import com.anyilanxin.orcheng.engine.dmn.evaluation.event.DmnEvaluatedOutput;
 import com.anyilanxin.orcheng.engine.dmn.evaluation.event.impl.DmnDecisionTableEvaluationEventImpl;
 import com.anyilanxin.orcheng.engine.dmn.hitpolicy.handler.DmnHitPolicyLogger;
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -34,6 +38,11 @@ import java.util.Map;
 public abstract class AbstractCollectNumberHitPolicyHandler implements DmnHitPolicyHandler {
 
   public static final DmnHitPolicyLogger LOG = DmnLogger.HIT_POLICY_LOGGER;
+
+  private static final BigInteger INT_MIN = BigInteger.valueOf(Integer.MIN_VALUE);
+  private static final BigInteger INT_MAX = BigInteger.valueOf(Integer.MAX_VALUE);
+  private static final BigInteger LONG_MIN = BigInteger.valueOf(Long.MIN_VALUE);
+  private static final BigInteger LONG_MAX = BigInteger.valueOf(Long.MAX_VALUE);
 
   protected abstract BuiltinAggregator getAggregator();
 
@@ -58,6 +67,13 @@ public abstract class AbstractCollectNumberHitPolicyHandler implements DmnHitPol
       final Map<String, DmnEvaluatedOutput> outputEntries = matchingRule.getOutputEntries();
       if (!outputEntries.isEmpty()) {
         return outputEntries.values().iterator().next().getOutputName();
+      }
+    }
+    final DmnDecision decision = decisionTableEvaluationEvent.getDecision();
+    if (decision != null && decision.isDecisionTable()) {
+      final DmnDecisionTableImpl decisionTable = (DmnDecisionTableImpl) decision.getDecisionLogic();
+      if (decisionTable.getOutputs().size() == 1) {
+        return decisionTable.getOutputs().getFirst().getOutputName();
       }
     }
     return null;
@@ -95,30 +111,98 @@ public abstract class AbstractCollectNumberHitPolicyHandler implements DmnHitPol
     }
   }
 
+  /** 单趟解析与数值拓宽（INT -> LONG -> BIG_DECIMAL -> DOUBLE），无异常控制流，支持 untyped/number/null。 */
   protected TypedValue aggregateNumberValues(final List<TypedValue> values) {
-    try {
-      final List<Integer> intValues = convertValuesToInteger(values);
-      return Variables.integerValue(aggregateIntegerValues(intValues));
-    } catch (final IllegalArgumentException e) {
-      // ignore
+    final List<Object> numbers = new ArrayList<>(values.size());
+    NumericTier tier = null;
+
+    for (final TypedValue typedValue : values) {
+      if (typedValue == null
+          || typedValue.getValue() == null
+          || ValueType.NULL.equals(typedValue.getType())) {
+        continue;
+      }
+      final ValueType type = typedValue.getType();
+      final Object raw = typedValue.getValue();
+      final Object normalized;
+      final NumericTier currentTier;
+
+      if (ValueType.INTEGER.equals(type)) {
+        normalized = (Integer) raw;
+        currentTier = NumericTier.INTEGER;
+      } else if (ValueType.LONG.equals(type)) {
+        normalized = (Long) raw;
+        currentTier = NumericTier.LONG;
+      } else if (ValueType.DOUBLE.equals(type)) {
+        normalized = (Double) raw;
+        currentTier = NumericTier.DOUBLE;
+      } else if (type == null || ValueType.OBJECT.equals(type)) {
+        final ClassifiedNumber classified = classifyUntypedValue(raw, values);
+        normalized = classified.number();
+        currentTier = classified.tier();
+      } else {
+        throw LOG.unableToConvertValuesToAggregatableTypes(
+            values, Integer.class, Long.class, Double.class);
+      }
+
+      numbers.add(normalized);
+      tier = widen(tier, currentTier);
     }
 
-    try {
-      final List<Long> longValues = convertValuesToLong(values);
-      return Variables.longValue(aggregateLongValues(longValues));
-    } catch (final IllegalArgumentException e) {
-      // ignore
+    if (numbers.isEmpty() || tier == null) {
+      return null;
     }
 
-    try {
-      final List<Double> doubleValues = convertValuesToDouble(values);
-      return Variables.doubleValue(aggregateDoubleValues(doubleValues));
-    } catch (final IllegalArgumentException e) {
-      // ignore
-    }
+    return switch (tier) {
+      case INTEGER -> {
+        final List<Integer> intValues = new ArrayList<>(numbers.size());
+        for (final Object n : numbers) {
+          intValues.add((Integer) n);
+        }
+        yield aggregateIntegerTypedValues(intValues);
+      }
+      case LONG -> {
+        final List<Long> longValues = new ArrayList<>(numbers.size());
+        for (final Object n : numbers) {
+          longValues.add(((Number) n).longValue());
+        }
+        yield aggregateLongTypedValues(longValues);
+      }
+      case BIG_DECIMAL -> {
+        final List<BigDecimal> decimalValues = new ArrayList<>(numbers.size());
+        for (final Object n : numbers) {
+          decimalValues.add(toBigDecimal((Number) n));
+        }
+        yield aggregateBigDecimalTypedValues(decimalValues);
+      }
+      case DOUBLE -> {
+        final List<Double> doubleValues = new ArrayList<>(numbers.size());
+        for (final Object n : numbers) {
+          doubleValues.add(((Number) n).doubleValue());
+        }
+        yield aggregateDoubleTypedValues(doubleValues);
+      }
+    };
+  }
 
-    throw LOG.unableToConvertValuesToAggregatableTypes(
-        values, Integer.class, Long.class, Double.class);
+  protected TypedValue aggregateIntegerTypedValues(final List<Integer> intValues) {
+    return Variables.integerValue(aggregateIntegerValues(intValues));
+  }
+
+  protected TypedValue aggregateLongTypedValues(final List<Long> longValues) {
+    return Variables.longValue(aggregateLongValues(longValues));
+  }
+
+  protected TypedValue aggregateBigDecimalTypedValues(final List<BigDecimal> decimalValues) {
+    final List<Double> doubleValues = new ArrayList<>(decimalValues.size());
+    for (final BigDecimal bd : decimalValues) {
+      doubleValues.add(bd.doubleValue());
+    }
+    return Variables.doubleValue(aggregateDoubleValues(doubleValues));
+  }
+
+  protected TypedValue aggregateDoubleTypedValues(final List<Double> doubleValues) {
+    return Variables.doubleValue(aggregateDoubleValues(doubleValues));
   }
 
   protected abstract Integer aggregateIntegerValues(List<Integer> intValues);
@@ -127,86 +211,90 @@ public abstract class AbstractCollectNumberHitPolicyHandler implements DmnHitPol
 
   protected abstract Double aggregateDoubleValues(List<Double> doubleValues);
 
-  protected List<Integer> convertValuesToInteger(final List<TypedValue> typedValues)
-      throws IllegalArgumentException {
-    final List<Integer> intValues = new ArrayList<Integer>();
-    for (final TypedValue typedValue : typedValues) {
-
-      if (ValueType.INTEGER.equals(typedValue.getType())) {
-        intValues.add((Integer) typedValue.getValue());
-
-      } else if (typedValue.getType() == null) {
-        // check if it is an integer
-
-        final Object value = typedValue.getValue();
-        if (value instanceof Integer) {
-          intValues.add((Integer) value);
-
-        } else {
-          throw new IllegalArgumentException();
+  private ClassifiedNumber classifyUntypedValue(final Object raw, final List<TypedValue> values) {
+    if (raw instanceof final Integer i) {
+      return new ClassifiedNumber(i, NumericTier.INTEGER);
+    }
+    if (raw instanceof final Short s) {
+      return new ClassifiedNumber(s.intValue(), NumericTier.INTEGER);
+    }
+    if (raw instanceof final Byte b) {
+      return new ClassifiedNumber(b.intValue(), NumericTier.INTEGER);
+    }
+    if (raw instanceof final Long l) {
+      return new ClassifiedNumber(l, NumericTier.LONG);
+    }
+    if (raw instanceof final BigInteger bi) {
+      return classifyBigInteger(bi);
+    }
+    if (raw instanceof final BigDecimal bd) {
+      return classifyBigDecimal(bd);
+    }
+    if (raw instanceof final Double d) {
+      return new ClassifiedNumber(d, NumericTier.DOUBLE);
+    }
+    if (raw instanceof final Float f) {
+      return new ClassifiedNumber(f.doubleValue(), NumericTier.DOUBLE);
+    }
+    if (raw instanceof final String text) {
+      final String trimmed = text.trim();
+      if (!trimmed.isEmpty()) {
+        try {
+          return classifyBigDecimal(new BigDecimal(trimmed));
+        } catch (final NumberFormatException e) {
+          throw LOG.unableToConvertValuesToAggregatableTypes(
+              values, Integer.class, Long.class, Double.class);
         }
-
-      } else {
-        // reject other typed values
-        throw new IllegalArgumentException();
       }
     }
-    return intValues;
+    throw LOG.unableToConvertValuesToAggregatableTypes(
+        values, Integer.class, Long.class, Double.class);
   }
 
-  protected List<Long> convertValuesToLong(final List<TypedValue> typedValues)
-      throws IllegalArgumentException {
-    final List<Long> longValues = new ArrayList<Long>();
-    for (final TypedValue typedValue : typedValues) {
-
-      if (ValueType.LONG.equals(typedValue.getType())) {
-        longValues.add((Long) typedValue.getValue());
-
-      } else if (typedValue.getType() == null) {
-        // check if it is a long or a string of a number
-
-        final Object value = typedValue.getValue();
-        if (value instanceof Long) {
-          longValues.add((Long) value);
-
-        } else {
-          final Long longValue = Long.valueOf(value.toString());
-          longValues.add(longValue);
-        }
-
-      } else {
-        // reject other typed values
-        throw new IllegalArgumentException();
-      }
+  private static ClassifiedNumber classifyBigInteger(final BigInteger value) {
+    if (value.compareTo(INT_MIN) >= 0 && value.compareTo(INT_MAX) <= 0) {
+      return new ClassifiedNumber(value.intValueExact(), NumericTier.INTEGER);
     }
-    return longValues;
-  }
-
-  protected List<Double> convertValuesToDouble(final List<TypedValue> typedValues)
-      throws IllegalArgumentException {
-    final List<Double> doubleValues = new ArrayList<Double>();
-    for (final TypedValue typedValue : typedValues) {
-
-      if (ValueType.DOUBLE.equals(typedValue.getType())) {
-        doubleValues.add((Double) typedValue.getValue());
-
-      } else if (typedValue.getType() == null) {
-        // check if it is a double or a string of a decimal number
-
-        final Object value = typedValue.getValue();
-        if (value instanceof Double) {
-          doubleValues.add((Double) value);
-
-        } else {
-          final Double doubleValue = Double.valueOf(value.toString());
-          doubleValues.add(doubleValue);
-        }
-
-      } else {
-        // reject other typed values
-        throw new IllegalArgumentException();
-      }
+    if (value.compareTo(LONG_MIN) >= 0 && value.compareTo(LONG_MAX) <= 0) {
+      return new ClassifiedNumber(value.longValueExact(), NumericTier.LONG);
     }
-    return doubleValues;
+    return new ClassifiedNumber(new BigDecimal(value), NumericTier.BIG_DECIMAL);
   }
+
+  private static ClassifiedNumber classifyBigDecimal(final BigDecimal value) {
+    final BigDecimal normalized = value.stripTrailingZeros();
+    if (normalized.scale() <= 0) {
+      return classifyBigInteger(normalized.toBigIntegerExact());
+    }
+    return new ClassifiedNumber(normalized, NumericTier.BIG_DECIMAL);
+  }
+
+  private static BigDecimal toBigDecimal(final Number number) {
+    if (number instanceof final BigDecimal bd) {
+      return bd;
+    }
+    if (number instanceof final BigInteger bi) {
+      return new BigDecimal(bi);
+    }
+    if (number instanceof Double || number instanceof Float) {
+      return BigDecimal.valueOf(number.doubleValue());
+    }
+    return BigDecimal.valueOf(number.longValue());
+  }
+
+  private static NumericTier widen(final NumericTier current, final NumericTier next) {
+    if (current == null) {
+      return next;
+    }
+    return next.ordinal() > current.ordinal() ? next : current;
+  }
+
+  private enum NumericTier {
+    INTEGER,
+    LONG,
+    BIG_DECIMAL,
+    DOUBLE
+  }
+
+  private record ClassifiedNumber(Object number, NumericTier tier) {}
 }

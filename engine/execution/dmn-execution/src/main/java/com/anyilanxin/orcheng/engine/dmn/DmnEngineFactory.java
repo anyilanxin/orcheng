@@ -22,16 +22,17 @@ import com.anyilanxin.orcheng.engine.script.ScriptEngine;
 import com.anyilanxin.orcheng.engine.script.ScriptEngineFactory;
 import io.micrometer.core.instrument.MeterRegistry;
 
-/** DMN 引擎配置。直接 {@code new DmnEngineFactory().buildEngine()} 创建引擎实例。 */
+/**
+ * DMN 引擎配置。直接 {@code new DmnEngineFactory().build()} 或 {@code getInstance().build()} 创建独立工厂与引擎实例。
+ */
 public final class DmnEngineFactory {
-  private static final DmnEngineFactory ENGINE_FACTORY = new DmnEngineFactory();
   private boolean returnBlankTableOutputAsNull = false;
   private ScriptEngine feelEngine;
   private DmnHitPolicyHandlerRegistry handlerRegistry;
   private MeterRegistry meterRegistry;
 
   public static DmnEngineFactory getInstance() {
-    return ENGINE_FACTORY;
+    return new DmnEngineFactory();
   }
 
   public DmnEngineFactory returnBlankTableOutputAsNull(final boolean returnBlankTableOutputAsNull) {

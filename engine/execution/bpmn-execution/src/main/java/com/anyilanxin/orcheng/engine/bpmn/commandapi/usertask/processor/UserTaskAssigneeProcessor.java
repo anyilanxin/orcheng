@@ -68,7 +68,8 @@ public class UserTaskAssigneeProcessor
       return;
     }
     userTask.setAssignee(assignee);
-    writer.addCommand(
+    userTask.setDelegateUserId(StringUtils.EMPTY);
+    writer.addEvent(
         userTask.getTaskId(), UserTaskLifeCycle.ASSIGNEE, record.getRequestId(), userTask);
     response.reset();
     writer.adResponse(

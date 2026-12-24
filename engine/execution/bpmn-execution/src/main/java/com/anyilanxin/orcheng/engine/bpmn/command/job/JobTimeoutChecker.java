@@ -69,6 +69,13 @@ public final class JobTimeoutChecker implements SchedulerCheckerAware<ValueLifeC
 
   @Override
   public void onResumed() {
+    stopScan();
+    startScan();
+  }
+
+  @Override
+  public void rearm() {
+    stopScan();
     startScan();
   }
 

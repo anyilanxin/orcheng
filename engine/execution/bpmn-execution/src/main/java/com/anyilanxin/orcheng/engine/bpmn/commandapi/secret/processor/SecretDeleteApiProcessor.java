@@ -24,6 +24,7 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.secret.de
 import com.anyilanxin.orcheng.protocol.business.record.command.secret.SecretLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.secret.CommandApiSecretValueLifeCycle;
 import com.anyilanxin.orcheng.store.business.modules.secret.ImmutableSecretRepository;
+import java.util.Optional;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -59,16 +60,13 @@ public class SecretDeleteApiProcessor
       return;
     }
     final String tenantId = value.getTenantId();
-    if (!secretRepository.existSecret(tenantId, secretName)) {
+    // 仓储返回值为复用缓冲——版本号即时消费（标量拷贝），不跨调用持有引用
+    final Optional<SecretRecord> current = secretRepository.getSecret(tenantId, secretName);
+    if (current.isEmpty()) {
       writer.adErrorResponse(record.getRequestId(), 0, "密钥不存在:" + secretName);
       return;
     }
-    // 仓储返回值为复用缓冲——版本号即时消费（标量拷贝），不跨调用持有引用
-    final int tombstoneVersion =
-        secretRepository
-            .getSecret(tenantId, secretName)
-            .map(current -> current.getSecretVersion() + 1)
-            .orElse(1);
+    final int tombstoneVersion = current.get().getSecretVersion() + 1;
     // 墓碑载荷：值置空（秘密已删，不随墓碑传播），版本沿行递增
     secretRecord.reset();
     secretRecord

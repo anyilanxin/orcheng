@@ -84,6 +84,12 @@ public class AdHocSubProcessInnerInstanceElementProcessor
   public void onActivating(final BpmnContainer element, final ActivityContent activityContext) {
     // 合成容器无监听器与输入输出映射
     activityInstanceBehavior.onActivatingNoListener(element, activityContext);
+    final ActivityInstanceRecord value = activityContext.getValue();
+    writer.addCommand(
+        value.getActivityInstanceId(),
+        ActivityInstanceLifeCycle.ACTIVATED,
+        activityContext.getRequestId(),
+        value);
   }
 
   @Override

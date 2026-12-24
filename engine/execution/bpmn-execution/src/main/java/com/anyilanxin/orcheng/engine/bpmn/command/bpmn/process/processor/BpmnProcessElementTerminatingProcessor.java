@@ -77,6 +77,8 @@ public class BpmnProcessElementTerminatingProcessor extends BpmnProcessElementAb
           value.getProcessInstanceId(),
           ProcessInstanceLifeCycle.TERMINATED,
           logRecord.getRequestId(),
+          logRecord.getOperationReferenceKey(),
+          logRecord.getBatchOperationReferenceKey(),
           value);
     }
   }

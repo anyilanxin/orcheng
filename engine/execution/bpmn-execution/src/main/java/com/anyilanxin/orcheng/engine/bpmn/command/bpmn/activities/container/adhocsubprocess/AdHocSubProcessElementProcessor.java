@@ -145,11 +145,6 @@ public class AdHocSubProcessElementProcessor
             _ -> {
               final ActivityInstanceRecord value = activityContext.getValue();
               value.setEndTime(writer.millis());
-              writer.addEvent(
-                  activityContext.getActivityInstanceId(),
-                  ActivityInstanceLifeCycle.COMPLETED,
-                  activityContext.getRequestId(),
-                  value);
               if (activityContext.isFeedBackParentActivityInstance()) {
                 activityInstanceBehavior.onCompleted(activityContext);
                 final ActivityInstanceRecord parentActivity =

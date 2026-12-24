@@ -19,18 +19,22 @@ package com.anyilanxin.orcheng.engine.dmn.evaluation;
 
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.*;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.businessknowledge.DmnBusinessKnowledgeFunctionImpl;
+import com.anyilanxin.orcheng.bpm.parse.dmn.element.businessknowledge.DmnBusinessKnowledgeImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.businessknowledge.DmnBusinessKnowledgeLogicImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.businessknowledge.DmnFormalParameterImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.common.DmnExpressionImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.common.DmnVariableImpl;
+import com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.DmnDecisionImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.DmnDecisionLogic;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.decisionliteral.DmnDecisionLiteralExpressionImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.decisiontable.DmnDecisionTableImpl;
+import com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.decisiontable.DmnDecisionTableOutputImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.type.DmnTypeDefinition;
 import com.anyilanxin.orcheng.engine.dmn.DmnDecisionResult;
 import com.anyilanxin.orcheng.engine.dmn.DmnEngineLogger;
 import com.anyilanxin.orcheng.engine.dmn.evaluation.event.DmnDecisionLogicEvaluationEvent;
 import com.anyilanxin.orcheng.engine.dmn.evaluation.event.impl.DmnDecisionEvaluationEventImpl;
+import com.anyilanxin.orcheng.engine.dmn.exception.DmnEvaluationException;
 import com.anyilanxin.orcheng.engine.dmn.hitpolicy.DmnHitPolicyHandlerRegistry;
 import com.anyilanxin.orcheng.engine.script.ScriptContext;
 import com.anyilanxin.orcheng.engine.script.ScriptEngine;
@@ -61,7 +65,7 @@ public class DefaultDmnDecisionEvaluationContext {
   /**
    * Evaluate a decision with the given script context
    *
-   * @param requirementsGraph the decision requirements graph vto evaluate
+   * @param requirementsGraph the decision requirements graph to evaluate
    * @param decisionId decision id
    * @param scriptContext the available variable context
    * @return the result of the decision evaluation
@@ -74,96 +78,194 @@ public class DefaultDmnDecisionEvaluationContext {
     if (decision == null || decision.getKey() == null) {
       throw LOG.unableToFindAnyDecisionTable();
     }
-    final Map<String, Object> context = new HashMap<>(scriptContext.getVariable());
-    final List<DmnDecision> requiredDecisions = new ArrayList<>();
-    buildDecisionTree(decision, requiredDecisions);
+    final Map<String, Object> initialVars =
+        scriptContext != null ? scriptContext.getVariable() : null;
+    final Map<String, Object> context =
+        initialVars != null ? new HashMap<>(initialVars) : new HashMap<>();
+    final List<DmnDecision> requiredDecisions = getOrderedDecisions(decision);
 
-    final List<DmnDecisionLogicEvaluationEvent> evaluatedEvents = new ArrayList<>();
     DmnDecisionResult evaluatedResult = null;
+    final ScriptContext runtimeContext = () -> context;
 
     for (final DmnDecision evaluateDecision : requiredDecisions) {
       final DmnDecisionEvaluation decisionEvaluation =
           getDecisionEvaluationHandler(evaluateDecision);
-      if (!evaluateDecision.getRequiredBusinessKnowledge().isEmpty()) {
-        for (final DmnBusinessKnowledge businessKnowledge :
-            evaluateDecision.getRequiredBusinessKnowledge()) {
-          final Map<String, Object> evaluateBusinessKnowledgeResult =
-              evaluateBusinessKnowledge(businessKnowledge, scriptContext);
-          context.putAll(evaluateBusinessKnowledgeResult);
+      final Collection<DmnBusinessKnowledge> requiredBkms =
+          evaluateDecision.getRequiredBusinessKnowledge();
+      if (!requiredBkms.isEmpty()) {
+        final Set<DmnBusinessKnowledge> evaluatedBkms =
+            Collections.newSetFromMap(new IdentityHashMap<>());
+        for (final DmnBusinessKnowledge businessKnowledge : requiredBkms) {
+          evaluateBusinessKnowledge(businessKnowledge, context, evaluatedBkms);
         }
       }
       final DmnDecisionLogicEvaluationEvent evaluatedEvent =
-          decisionEvaluation.evaluate(evaluateDecision, () -> context);
-      evaluatedEvents.add(evaluatedEvent);
+          decisionEvaluation.evaluate(evaluateDecision, runtimeContext);
       evaluatedResult = decisionEvaluation.generateDecisionResult(evaluatedEvent);
       if (decision != evaluateDecision) {
         addResultToVariableContext(evaluatedResult, context, evaluateDecision);
       }
     }
-    generateDecisionEvaluationEvent(evaluatedEvents);
     return evaluatedResult;
   }
 
-  private Map<String, Object> evaluateBusinessKnowledge(
-      final DmnBusinessKnowledge businessKnowledge, final ScriptContext scriptContext) {
-    final List<DmnBusinessKnowledge> requiredBusinessKnowledge = new ArrayList<>();
-    buildBusinessKnowledgeTree(businessKnowledge, requiredBusinessKnowledge);
-    final Map<String, Object> result = new HashMap<>();
-    final Map<String, Object> context = new HashMap<>(scriptContext.getVariable());
+  private void evaluateBusinessKnowledge(
+      final DmnBusinessKnowledge businessKnowledge,
+      final Map<String, Object> context,
+      final Set<DmnBusinessKnowledge> evaluatedBkms) {
+    final List<DmnBusinessKnowledge> requiredBusinessKnowledge =
+        getOrderedBusinessKnowledge(businessKnowledge);
     for (final DmnBusinessKnowledge dmnBusinessKnowledge : requiredBusinessKnowledge) {
+      if (!evaluatedBkms.add(dmnBusinessKnowledge)) {
+        continue;
+      }
       final DmnBusinessKnowledgeLogic businessKnowledgeLogic =
           dmnBusinessKnowledge.getBusinessKnowledgeLogic();
       if (businessKnowledgeLogic
           instanceof final DmnBusinessKnowledgeLogicImpl dmnBusinessKnowledgeLogic) {
         final DmnBusinessKnowledgeFunctionImpl knowledgeFunction =
             dmnBusinessKnowledgeLogic.getKnowledgeFunction();
-        final Map<String, Object> parameterVariableMap = new HashMap<>();
-        final List<DmnFormalParameterImpl> parameters = knowledgeFunction.getParameters();
-        for (final DmnFormalParameterImpl formalParameter : parameters) {
-          final Object Object = context.get(formalParameter.getName());
-          parameterVariableMap.put(
-              formalParameter.getName(),
-              formalParameter.getTypeDefinition().transform(Object).getValue());
+        if (knowledgeFunction == null) {
+          throw new DmnEvaluationException(
+              "Business knowledge '"
+                  + dmnBusinessKnowledge.getKey()
+                  + "' is missing knowledgeFunction");
         }
         final DmnExpressionImpl expression = knowledgeFunction.getExpression();
+        if (expression == null || expression.getScriptExpression() == null) {
+          throw new DmnEvaluationException(
+              "Business knowledge '"
+                  + dmnBusinessKnowledge.getKey()
+                  + "' is missing executable expression");
+        }
+        final DmnVariableImpl variable = dmnBusinessKnowledgeLogic.getVariable();
+        if (variable == null) {
+          throw new DmnEvaluationException(
+              "Business knowledge '"
+                  + dmnBusinessKnowledge.getKey()
+                  + "' is missing output variable");
+        }
+        final List<DmnFormalParameterImpl> parameters = knowledgeFunction.getParameters();
+        final Map<String, Object> parameterVariableMap =
+            parameters.isEmpty() ? Collections.emptyMap() : new HashMap<>(parameters.size() * 2);
+        for (final DmnFormalParameterImpl formalParameter : parameters) {
+          final Object value = context.get(formalParameter.getName());
+          parameterVariableMap.put(
+              formalParameter.getName(),
+              formalParameter.getTypeDefinition().transform(value).getValue());
+        }
         final ScriptExpression scriptExpression = expression.getScriptExpression();
         final Either<String, Object> objectEither =
             scriptExpression.evaluateObject(() -> parameterVariableMap);
-        if (objectEither.isRight()) {
-          final Object resultObject = objectEither.get();
-          final DmnVariableImpl variable = dmnBusinessKnowledgeLogic.getVariable();
-          final DmnTypeDefinition typeDefinition = variable.getTypeDefinition();
-          final String variableName = variable.getName();
-          final Object variableValue = typeDefinition.transform(resultObject).getValue();
-          result.put(variableName, variableValue);
-          context.put(variableName, variableValue);
+        if (objectEither.isLeft()) {
+          throw new DmnEvaluationException(
+              "Business knowledge '"
+                  + dmnBusinessKnowledge.getKey()
+                  + "' evaluation failed: "
+                  + expression.getExpression()
+                  + ", reason: "
+                  + objectEither.getLeft());
         }
+        final Object resultObject = objectEither.get();
+        final DmnTypeDefinition typeDefinition = variable.getTypeDefinition();
+        final String variableName = variable.getName();
+        final Object variableValue = typeDefinition.transform(resultObject).getValue();
+        context.put(variableName, variableValue);
       }
     }
-    return result;
+  }
+
+  private List<DmnDecision> getOrderedDecisions(final DmnDecision decision) {
+    if (decision instanceof final DmnDecisionImpl decisionImpl) {
+      final List<DmnDecision> cached = decisionImpl.getCachedTopologicalOrder();
+      if (cached != null) {
+        return cached;
+      }
+      final List<DmnDecision> ordered = new ArrayList<>();
+      buildDecisionTree(decision, ordered);
+      final List<DmnDecision> immutable = List.copyOf(ordered);
+      decisionImpl.setCachedTopologicalOrder(immutable);
+      return immutable;
+    }
+    final List<DmnDecision> ordered = new ArrayList<>();
+    buildDecisionTree(decision, ordered);
+    return ordered;
+  }
+
+  private List<DmnBusinessKnowledge> getOrderedBusinessKnowledge(
+      final DmnBusinessKnowledge businessKnowledge) {
+    if (businessKnowledge instanceof final DmnBusinessKnowledgeImpl bkmImpl) {
+      final List<DmnBusinessKnowledge> cached = bkmImpl.getCachedTopologicalOrder();
+      if (cached != null) {
+        return cached;
+      }
+      final List<DmnBusinessKnowledge> ordered = new ArrayList<>();
+      buildBusinessKnowledgeTree(businessKnowledge, ordered);
+      final List<DmnBusinessKnowledge> immutable = List.copyOf(ordered);
+      bkmImpl.setCachedTopologicalOrder(immutable);
+      return immutable;
+    }
+    final List<DmnBusinessKnowledge> ordered = new ArrayList<>();
+    buildBusinessKnowledgeTree(businessKnowledge, ordered);
+    return ordered;
   }
 
   protected void buildDecisionTree(
       final DmnDecision decision, final List<DmnDecision> requiredDecisions) {
-    if (requiredDecisions.contains(decision)) {
+    final Set<DmnDecision> visiting = Collections.newSetFromMap(new IdentityHashMap<>());
+    final Set<DmnDecision> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+    visitDecision(decision, visiting, visited, requiredDecisions);
+  }
+
+  private void visitDecision(
+      final DmnDecision decision,
+      final Set<DmnDecision> visiting,
+      final Set<DmnDecision> visited,
+      final List<DmnDecision> requiredDecisions) {
+    if (visited.contains(decision)) {
       return;
     }
-    for (final DmnDecision dmnDecision : decision.getRequiredDecisions()) {
-      buildDecisionTree(dmnDecision, requiredDecisions);
+    if (!visiting.add(decision)) {
+      throw new DmnEvaluationException(
+          "Cycle detected in decision dependency graph at decision '" + decision.getKey() + "'");
     }
+    for (final DmnDecision dmnDecision : decision.getRequiredDecisions()) {
+      visitDecision(dmnDecision, visiting, visited, requiredDecisions);
+    }
+    visiting.remove(decision);
+    visited.add(decision);
     requiredDecisions.add(decision);
   }
 
   protected void buildBusinessKnowledgeTree(
       final DmnBusinessKnowledge businessKnowledge,
       final List<DmnBusinessKnowledge> requiredBusinessKnowledge) {
-    if (requiredBusinessKnowledge.contains(businessKnowledge)) {
+    final Set<DmnBusinessKnowledge> visiting = Collections.newSetFromMap(new IdentityHashMap<>());
+    final Set<DmnBusinessKnowledge> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+    visitBusinessKnowledge(businessKnowledge, visiting, visited, requiredBusinessKnowledge);
+  }
+
+  private void visitBusinessKnowledge(
+      final DmnBusinessKnowledge businessKnowledge,
+      final Set<DmnBusinessKnowledge> visiting,
+      final Set<DmnBusinessKnowledge> visited,
+      final List<DmnBusinessKnowledge> requiredBusinessKnowledge) {
+    if (visited.contains(businessKnowledge)) {
       return;
+    }
+    if (!visiting.add(businessKnowledge)) {
+      throw new DmnEvaluationException(
+          "Cycle detected in business knowledge dependency graph at '"
+              + businessKnowledge.getKey()
+              + "'");
     }
     for (final DmnBusinessKnowledge currentBusinessKnowledge :
         businessKnowledge.getRequiredBusinessKnowledge()) {
-      buildBusinessKnowledgeTree(currentBusinessKnowledge, requiredBusinessKnowledge);
+      visitBusinessKnowledge(
+          currentBusinessKnowledge, visiting, visited, requiredBusinessKnowledge);
     }
+    visiting.remove(businessKnowledge);
+    visited.add(businessKnowledge);
     requiredBusinessKnowledge.add(businessKnowledge);
   }
 
@@ -181,16 +283,33 @@ public class DefaultDmnDecisionEvaluationContext {
       final Map<String, Object> context,
       final DmnDecision evaluatedDecision) {
     final List<Map<String, Object>> resultList = evaluatedResult.getResultList();
-    if (!resultList.isEmpty()) {
-      if (resultList.size() == 1
-          && !isDecisionTableWithCollectOrRuleOrderHitPolicy(evaluatedDecision)) {
-        context.putAll(evaluatedResult.getSingleResult());
-      } else {
-        final Set<String> outputs = new HashSet<>();
-        for (final Map<String, Object> resultMap : resultList) {
-          outputs.addAll(resultMap.keySet());
+    final boolean collectOrRuleOrder =
+        isDecisionTableWithCollectOrRuleOrderHitPolicy(evaluatedDecision);
+    if (resultList.isEmpty()) {
+      if (collectOrRuleOrder && evaluatedDecision.isDecisionTable()) {
+        final DmnDecisionTableImpl decisionTable =
+            (DmnDecisionTableImpl) evaluatedDecision.getDecisionLogic();
+        for (final DmnDecisionTableOutputImpl output : decisionTable.getOutputs()) {
+          if (output.getOutputName() != null) {
+            context.put(output.getOutputName(), Collections.emptyList());
+          }
         }
-        for (final String output : outputs) {
+      }
+      return;
+    }
+    if (resultList.size() == 1 && !collectOrRuleOrder) {
+      for (final Map.Entry<String, Object> entry : evaluatedResult.getSingleResult().entrySet()) {
+        if (entry.getKey() != null) {
+          context.put(entry.getKey(), entry.getValue());
+        }
+      }
+    } else {
+      final Set<String> outputs = new LinkedHashSet<>();
+      for (final Map<String, Object> resultMap : resultList) {
+        outputs.addAll(resultMap.keySet());
+      }
+      for (final String output : outputs) {
+        if (output != null) {
           final List<Object> values = evaluatedResult.collectEntries(output);
           context.put(output, values);
         }

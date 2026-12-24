@@ -19,8 +19,8 @@ package com.anyilanxin.orcheng.bpm.parse.dmn.type.impl;
 
 import com.anyilanxin.orcheng.bpm.parse.dmn.type.DmnDataTypeTransformer;
 import com.anyilanxin.orcheng.bpm.parse.dmn.type.DmnDataTypeTransformerRegistry;
-import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 面向内置 {@link DmnDataTypeTransformer} 的 {@link DmnDataTypeTransformerRegistry} 实现。
@@ -34,13 +34,14 @@ public class DefaultDataTypeTransformerRegistry implements DmnDataTypeTransforme
       getDefaultTransformers();
 
   protected static Map<String, DmnDataTypeTransformer> getDefaultTransformers() {
-    final Map<String, DmnDataTypeTransformer> transformers = new HashMap<>();
+    final Map<String, DmnDataTypeTransformer> transformers = new ConcurrentHashMap<>();
 
     transformers.put("string", new StringDataTypeTransformer());
     transformers.put("boolean", new BooleanDataTypeTransformer());
     transformers.put("integer", new IntegerDataTypeTransformer());
     transformers.put("long", new LongDataTypeTransformer());
     transformers.put("double", new DoubleDataTypeTransformer());
+    transformers.put("number", new NumberDataTypeTransformer());
     transformers.put("date", new DateDataTypeTransformer());
 
     return transformers;
@@ -48,13 +49,18 @@ public class DefaultDataTypeTransformerRegistry implements DmnDataTypeTransforme
 
   @Override
   public void addTransformer(final String typeName, final DmnDataTypeTransformer transformer) {
-    transformers.put(typeName, transformer);
+    if (typeName != null) {
+      transformers.put(typeName.toLowerCase(), transformer);
+    }
   }
 
   @Override
   public DmnDataTypeTransformer getTransformer(final String typeName) {
-    if (typeName != null && transformers.containsKey(typeName.toLowerCase())) {
-      return transformers.get(typeName.toLowerCase());
+    if (typeName != null) {
+      final DmnDataTypeTransformer transformer = transformers.get(typeName.toLowerCase());
+      if (transformer != null) {
+        return transformer;
+      }
     }
     return new IdentityDataTypeTransformer();
   }

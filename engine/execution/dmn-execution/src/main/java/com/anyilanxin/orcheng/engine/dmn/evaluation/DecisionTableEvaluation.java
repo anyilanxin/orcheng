@@ -18,16 +18,19 @@
 package com.anyilanxin.orcheng.engine.dmn.evaluation;
 
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.DmnDecision;
+import com.anyilanxin.orcheng.bpm.parse.dmn.element.HitPolicyType;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.common.DmnExpressionImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.decisiontable.DmnDecisionTableImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.decisiontable.DmnDecisionTableInputImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.decisiontable.DmnDecisionTableOutputImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.decisiontable.DmnDecisionTableRuleImpl;
+import com.anyilanxin.orcheng.bpm.parse.dmn.expression.ConstantScriptExpression;
 import com.anyilanxin.orcheng.bpm.parse.dmn.type.TypedValue;
 import com.anyilanxin.orcheng.engine.dmn.DmnDecisionResult;
 import com.anyilanxin.orcheng.engine.dmn.DmnDecisionResultEntries;
 import com.anyilanxin.orcheng.engine.dmn.DmnDecisionResultEntriesImpl;
 import com.anyilanxin.orcheng.engine.dmn.DmnDecisionResultImpl;
+import com.anyilanxin.orcheng.engine.dmn.DmnLogger;
 import com.anyilanxin.orcheng.engine.dmn.evaluation.event.*;
 import com.anyilanxin.orcheng.engine.dmn.evaluation.event.impl.DmnDecisionTableEvaluationEventImpl;
 import com.anyilanxin.orcheng.engine.dmn.evaluation.event.impl.DmnEvaluatedDecisionRuleImpl;
@@ -36,6 +39,7 @@ import com.anyilanxin.orcheng.engine.dmn.evaluation.event.impl.DmnEvaluatedOutpu
 import com.anyilanxin.orcheng.engine.dmn.exception.DmnEvaluationException;
 import com.anyilanxin.orcheng.engine.dmn.hitpolicy.DmnHitPolicyHandler;
 import com.anyilanxin.orcheng.engine.dmn.hitpolicy.DmnHitPolicyHandlerRegistry;
+import com.anyilanxin.orcheng.engine.dmn.hitpolicy.handler.UniqueHitPolicyHandler;
 import com.anyilanxin.orcheng.engine.script.ScriptContext;
 import com.anyilanxin.orcheng.engine.script.ScriptEngine;
 import com.anyilanxin.orcheng.utils.Either;
@@ -59,16 +63,19 @@ public class DecisionTableEvaluation implements DmnDecisionEvaluation {
   @Override
   public DmnDecisionLogicEvaluationEvent evaluate(
       final DmnDecision decision, final ScriptContext scriptContext) {
+    final DmnDecisionTableImpl decisionTable = (DmnDecisionTableImpl) decision.getDecisionLogic();
+    final DmnHitPolicyHandler handler =
+        policyHandlerRegistry.getHandler(decisionTable.getHitPolicy());
+    if (handler == null) {
+      throw DmnLogger.HIT_POLICY_LOGGER.unsupportedHitPolicy(decisionTable.getHitPolicy());
+    }
+
     final DmnDecisionTableEvaluationEventImpl evaluationResult =
         new DmnDecisionTableEvaluationEventImpl();
     evaluationResult.setDecisionTable(decision);
-
-    final DmnDecisionTableImpl decisionTable = (DmnDecisionTableImpl) decision.getDecisionLogic();
     evaluationResult.setExecutedDecisionElements(calculateExecutedDecisionElements(decisionTable));
 
     evaluateDecisionTable(decisionTable, scriptContext, evaluationResult);
-    final DmnHitPolicyHandler handler =
-        policyHandlerRegistry.getHandler(decisionTable.getHitPolicy());
     // apply hit policy
     handler.apply(evaluationResult);
     return evaluationResult;
@@ -83,22 +90,72 @@ public class DecisionTableEvaluation implements DmnDecisionEvaluation {
       final DmnDecisionTableImpl decisionTable,
       final ScriptContext scriptContext,
       final DmnDecisionTableEvaluationEventImpl evaluationResult) {
-    final int inputSize = decisionTable.getInputs().size();
-    List<DmnDecisionTableRuleImpl> matchingRules = new ArrayList<>(decisionTable.getRules());
+    final List<DmnDecisionTableInputImpl> inputs = decisionTable.getInputs();
+    final List<DmnDecisionTableRuleImpl> rules = decisionTable.getRules();
+    final int inputSize = inputs.size();
+    final HitPolicyType hitPolicy = decisionTable.getHitPolicy();
+
+    if (hitPolicy == HitPolicyType.FIRST) {
+      final DmnEvaluatedInput[] cachedInputs = new DmnEvaluatedInput[inputSize];
+      final ScriptContext[] cachedContexts = new ScriptContext[inputSize];
+      DmnDecisionTableRuleImpl firstMatchingRule = null;
+      for (final DmnDecisionTableRuleImpl rule : rules) {
+        boolean matches = true;
+        for (int inputIdx = 0; inputIdx < inputSize; inputIdx++) {
+          final DmnDecisionTableInputImpl input = inputs.get(inputIdx);
+          if (cachedInputs[inputIdx] == null) {
+            final DmnEvaluatedInput evaluatedInput = evaluateInput(input, scriptContext);
+            cachedInputs[inputIdx] = evaluatedInput;
+            evaluationResult.getInputs().add(evaluatedInput);
+            cachedContexts[inputIdx] =
+                getLocalVariableContext(input, evaluatedInput, scriptContext);
+          }
+          final DmnExpressionImpl condition = rule.getConditions().get(inputIdx);
+          if (!isConditionApplicable(input, condition, cachedContexts[inputIdx])) {
+            matches = false;
+            break;
+          }
+        }
+        if (matches) {
+          firstMatchingRule = rule;
+          break;
+        }
+      }
+      setEvaluationOutput(
+          decisionTable,
+          firstMatchingRule != null
+              ? Collections.singletonList(firstMatchingRule)
+              : Collections.emptyList(),
+          scriptContext,
+          evaluationResult);
+      return;
+    }
+
+    List<DmnDecisionTableRuleImpl> matchingRules = new ArrayList<>(rules);
     for (int inputIdx = 0; inputIdx < inputSize; inputIdx++) {
+      if (matchingRules.isEmpty()) {
+        break;
+      }
       // evaluate input
-      final DmnDecisionTableInputImpl input = decisionTable.getInputs().get(inputIdx);
+      final DmnDecisionTableInputImpl input = inputs.get(inputIdx);
       final DmnEvaluatedInput evaluatedInput = evaluateInput(input, scriptContext);
       evaluationResult.getInputs().add(evaluatedInput);
 
-      // compose local variable context out of global variable context enhanced with the value of
-      // the current input.
+      // compose local variable context with zero-copy 1-entry overlay
       final ScriptContext localVariableContext =
           getLocalVariableContext(input, evaluatedInput, scriptContext);
 
       // filter rules applicable with this input
       matchingRules =
           evaluateInputForAvailableRules(inputIdx, input, matchingRules, localVariableContext);
+    }
+
+    if (hitPolicy == HitPolicyType.UNIQUE && matchingRules.size() > 1) {
+      final List<DmnEvaluatedDecisionRule> stubs = new ArrayList<>(matchingRules.size());
+      for (final DmnDecisionTableRuleImpl rule : matchingRules) {
+        stubs.add(new DmnEvaluatedDecisionRuleImpl(rule));
+      }
+      throw UniqueHitPolicyHandler.LOG.uniqueHitPolicyOnlyAllowsSingleMatchingRule(stubs);
     }
 
     setEvaluationOutput(decisionTable, matchingRules, scriptContext, evaluationResult);
@@ -143,10 +200,19 @@ public class DecisionTableEvaluation implements DmnDecisionEvaluation {
       final DmnDecisionTableInputImpl input,
       final DmnExpressionImpl condition,
       final ScriptContext scriptContext) {
+    if (condition.getScriptExpression() == ConstantScriptExpression.TRUE) {
+      return true;
+    }
     final Either<String, Boolean> resultEither =
         condition.getScriptExpression().evaluateBoolean(scriptContext);
-    final Boolean result = resultEither.get();
-    return Objects.equals(true, result);
+    if (resultEither.isLeft()) {
+      throw new DmnEvaluationException(
+          "Decision table condition evaluation failed: "
+              + condition.getExpression()
+              + ", reason: "
+              + resultEither.getLeft());
+    }
+    return Boolean.TRUE.equals(resultEither.get());
   }
 
   protected void setEvaluationOutput(
@@ -154,9 +220,13 @@ public class DecisionTableEvaluation implements DmnDecisionEvaluation {
       final List<DmnDecisionTableRuleImpl> matchingRules,
       final ScriptContext scriptContext,
       final DmnDecisionTableEvaluationEventImpl evaluationResult) {
+    if (matchingRules.isEmpty()) {
+      evaluationResult.setMatchingRules(Collections.emptyList());
+      return;
+    }
     final List<DmnDecisionTableOutputImpl> decisionTableOutputs = decisionTable.getOutputs();
-
-    final List<DmnEvaluatedDecisionRule> evaluatedDecisionRules = new ArrayList<>();
+    final List<DmnEvaluatedDecisionRule> evaluatedDecisionRules =
+        new ArrayList<>(matchingRules.size());
     for (final DmnDecisionTableRuleImpl matchingRule : matchingRules) {
       final DmnEvaluatedDecisionRule evaluatedRule =
           evaluateMatchingRule(decisionTableOutputs, matchingRule, scriptContext);
@@ -182,14 +252,64 @@ public class DecisionTableEvaluation implements DmnDecisionEvaluation {
       final DmnDecisionTableInputImpl input,
       final DmnEvaluatedInput evaluatedInput,
       final ScriptContext scriptContext) {
-    if (isNonEmptyExpression(input.getExpression())) {
-      final String inputVariableName = evaluatedInput.getInputVariable();
-      final Map<String, Object> currentVariable = new HashMap<>(scriptContext.getVariable());
-      currentVariable.put(inputVariableName, evaluatedInput.getValue());
-      currentVariable.put("inputVariableName", inputVariableName);
-      return () -> currentVariable;
-    } else {
-      return scriptContext;
+    final String inputVariableName = evaluatedInput.getInputVariable();
+    final Map<String, Object> base =
+        scriptContext != null && scriptContext.getVariable() != null
+            ? scriptContext.getVariable()
+            : Collections.emptyMap();
+    if (inputVariableName == null) {
+      return scriptContext != null ? scriptContext : () -> base;
+    }
+    final Object value =
+        isNonEmptyExpression(input.getExpression()) ? evaluatedInput.getValue() : null;
+    final Map<String, Object> overlay = new SingleOverlayMap(base, inputVariableName, value);
+    return () -> overlay;
+  }
+
+  /** 零拷贝单键覆写视图：避免每列输入对整个上下文变量 Map 执行全量 HashMap 复制。 */
+  private static final class SingleOverlayMap extends AbstractMap<String, Object> {
+    private final Map<String, Object> base;
+    private final String overlayKey;
+    private final Object overlayValue;
+
+    private SingleOverlayMap(
+        final Map<String, Object> base, final String overlayKey, final Object overlayValue) {
+      this.base = base;
+      this.overlayKey = overlayKey;
+      this.overlayValue = overlayValue;
+    }
+
+    @Override
+    public Object get(final Object key) {
+      return Objects.equals(overlayKey, key) ? overlayValue : base.get(key);
+    }
+
+    @Override
+    public boolean containsKey(final Object key) {
+      return Objects.equals(overlayKey, key) || base.containsKey(key);
+    }
+
+    @Override
+    public int size() {
+      return base.containsKey(overlayKey) ? base.size() : base.size() + 1;
+    }
+
+    @Override
+    public Set<Entry<String, Object>> entrySet() {
+      final Set<Entry<String, Object>> entries = new LinkedHashSet<>(size() * 2);
+      boolean replaced = false;
+      for (final Entry<String, Object> entry : base.entrySet()) {
+        if (Objects.equals(overlayKey, entry.getKey())) {
+          entries.add(new SimpleImmutableEntry<>(overlayKey, overlayValue));
+          replaced = true;
+        } else {
+          entries.add(entry);
+        }
+      }
+      if (!replaced) {
+        entries.add(new SimpleImmutableEntry<>(overlayKey, overlayValue));
+      }
+      return Collections.unmodifiableSet(entries);
     }
   }
 

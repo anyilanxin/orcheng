@@ -52,6 +52,15 @@ public class JobBatchActivateApiProcessor
   @Override
   public void processRecord(final BusinessLogRecord<JobBatchActivateRequestRecord> record) {
     final JobBatchActivateRequestRecord value = record.getValue();
+    if (value.getMaxJobsActivate() <= 0) {
+      writer.adErrorResponse(
+          record.getRequestId(), -1, "maxJobsActivate 必须大于 0: " + value.getMaxJobsActivate());
+      return;
+    }
+    if (value.getTimeout() <= 0) {
+      writer.adErrorResponse(record.getRequestId(), -1, "timeout 必须大于 0: " + value.getTimeout());
+      return;
+    }
     jobBatchRecord.reset();
     jobBatchRecord.setBatchJobId(writer.nextShardKey());
     jobBatchRecord.setMaxJobsActivate(value.getMaxJobsActivate());

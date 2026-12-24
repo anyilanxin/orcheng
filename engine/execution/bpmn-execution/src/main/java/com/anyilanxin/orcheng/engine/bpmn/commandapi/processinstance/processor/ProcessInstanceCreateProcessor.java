@@ -98,7 +98,8 @@ public class ProcessInstanceCreateProcessor
             .setVariables(request.getVariablesBuffer())
             .setStartActivityDefinitionKey(noneStartEvent.getId())
             .setProcessDefinitionId(processDefinition.getProcessDefinitionId())
-            .setProcessDefinitionKey(processDefinition.getProcessDefinitionKey());
+            .setProcessDefinitionKey(processDefinition.getProcessDefinitionKey())
+            .setTenantId(processDefinition.getTenantIdBuffer());
 
     // 添加异步请求
     final AsyncRequestRecord requestRecord =

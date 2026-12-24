@@ -19,8 +19,10 @@ package com.anyilanxin.orcheng.engine.dmn.hitpolicy.handler;
 
 import com.anyilanxin.orcheng.bpm.model.dmn.BuiltinAggregator;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.HitPolicyType;
+import com.anyilanxin.orcheng.bpm.parse.dmn.type.TypedValue;
+import com.anyilanxin.orcheng.bpm.parse.dmn.type.Variables;
 import com.anyilanxin.orcheng.engine.dmn.hitpolicy.AbstractCollectNumberHitPolicyHandler;
-import java.util.Collections;
+import java.math.BigDecimal;
 import java.util.List;
 
 public class CollectMaxHitPolicyHandler extends AbstractCollectNumberHitPolicyHandler {
@@ -36,17 +38,52 @@ public class CollectMaxHitPolicyHandler extends AbstractCollectNumberHitPolicyHa
 
   @Override
   protected Integer aggregateIntegerValues(final List<Integer> intValues) {
-    return Collections.max(intValues);
+    Integer max = null;
+    for (final Integer value : intValues) {
+      if (value != null && (max == null || value > max)) {
+        max = value;
+      }
+    }
+    return max;
   }
 
   @Override
   protected Long aggregateLongValues(final List<Long> longValues) {
-    return Collections.max(longValues);
+    Long max = null;
+    for (final Long value : longValues) {
+      if (value != null && (max == null || value > max)) {
+        max = value;
+      }
+    }
+    return max;
+  }
+
+  @Override
+  protected TypedValue aggregateBigDecimalTypedValues(final List<BigDecimal> decimalValues) {
+    BigDecimal max = null;
+    for (final BigDecimal value : decimalValues) {
+      if (value != null && (max == null || value.compareTo(max) > 0)) {
+        max = value;
+      }
+    }
+    return max == null ? null : Variables.untypedValue(max);
   }
 
   @Override
   protected Double aggregateDoubleValues(final List<Double> doubleValues) {
-    return Collections.max(doubleValues);
+    Double max = null;
+    for (final Double value : doubleValues) {
+      if (value == null) {
+        continue;
+      }
+      if (Double.isNaN(value)) {
+        throw LOG.invalidNumericAggregationValue(getAggregator(), value);
+      }
+      if (max == null || value > max) {
+        max = value;
+      }
+    }
+    return max;
   }
 
   @Override

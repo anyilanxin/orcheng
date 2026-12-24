@@ -119,6 +119,7 @@ public class BpmnProcessElementActivatedProcessor extends BpmnProcessElementAbst
     newInstanceRecord.setRootProcessInstanceId(record.getRootProcessInstanceId());
     newInstanceRecord.setProcessDefinitionKey(record.getProcessDefinitionKey());
     newInstanceRecord.setProcessDefinitionId(record.getProcessDefinitionId());
+    newInstanceRecord.setTenantId(record.getTenantIdBuffer());
     return newInstanceRecord;
   }
 }

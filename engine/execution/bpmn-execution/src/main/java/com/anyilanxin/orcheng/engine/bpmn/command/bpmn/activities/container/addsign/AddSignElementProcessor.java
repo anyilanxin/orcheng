@@ -186,16 +186,17 @@ public class AddSignElementProcessor implements BpmnActivityElementProcessor<Bpm
           !userTask.getAddSignTasks(activityContext.getActivityInstanceId()).isEmpty();
       final boolean hasChild =
           activityInstance.haveChildRecord(activityContext.getActivityInstanceId());
+      if (hasChild) {
+        // 先递归终止级联子组，回调 TERMINATING_AFTER 后再终止本组任务，避免双批并发竞争同一 batchAfter
+        batchBehavior.createActivityTerminatedBatch(
+            activityContext, ActivityInstanceLifeCycle.TERMINATING_AFTER);
+        return;
+      }
       if (hasTasks) {
         batchBehavior.createTaskTerminateBatch(activityContext);
+        return;
       }
-      if (hasChild) {
-        batchBehavior.createActivityTerminatedBatch(
-            activityContext, ActivityInstanceLifeCycle.TERMINATED);
-      }
-      if (!hasTasks && !hasChild) {
-        activityInstanceBehavior.toTerminated(activityContext);
-      }
+      activityInstanceBehavior.toTerminated(activityContext);
       return;
     }
     counters.terminated = counters.terminated + 1;
@@ -212,6 +213,18 @@ public class AddSignElementProcessor implements BpmnActivityElementProcessor<Bpm
       return;
     }
     advanceSequential(element, activityContext, counters);
+  }
+
+  @Override
+  public void onTerminatingAfter(
+      final BpmnAddSignUserTask element, final ActivityContent activityContext) {
+    final boolean hasTasks =
+        !userTask.getAddSignTasks(activityContext.getActivityInstanceId()).isEmpty();
+    if (hasTasks) {
+      batchBehavior.createTaskTerminateBatch(activityContext);
+    } else {
+      activityInstanceBehavior.toTerminated(activityContext);
+    }
   }
 
   /** 3-4：组终止完成——批回报续外层终止链（或顶级尝试父级终止） */

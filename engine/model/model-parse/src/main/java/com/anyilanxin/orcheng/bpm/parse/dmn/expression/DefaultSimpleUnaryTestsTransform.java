@@ -70,17 +70,26 @@ public class DefaultSimpleUnaryTestsTransform implements SimpleUnaryTestsTransfo
   @Override
   public String transformSimpleUnaryTests(
       final DmnExpressionImpl dmnExpression, final DmnDecisionTableInputImpl input) {
+    if (dmnExpression == null || dmnExpression.getExpression() == null) {
+      return "true";
+    }
+    final String rawExpression = dmnExpression.getExpression();
+    final String trimmed = rawExpression.trim();
+    if (trimmed.isEmpty() || "-".equals(trimmed)) {
+      return transform.get(DmnValueType.HYPHEN).transformSimpleUnaryTests(rawExpression, null);
+    }
     final DmnValueType dmnValueType =
-        DmnValueType.fromString(input.getExpression().getTypeDefinition().getTypeName());
+        input != null
+                && input.getExpression() != null
+                && input.getExpression().getTypeDefinition() != null
+            ? DmnValueType.fromString(input.getExpression().getTypeDefinition().getTypeName())
+            : null;
     if (dmnValueType != null) {
       final ExpressTransformer testTransform = transform.get(dmnValueType);
-      return testTransform.transformSimpleUnaryTests(
-          dmnExpression.getExpression(), input.getInputVariable());
-    } else if ("-".equals(input.getInputVariable())) {
-      final ExpressTransformer testTransform = transform.get(DmnValueType.HYPHEN);
-      return testTransform.transformSimpleUnaryTests(
-          dmnExpression.getExpression(), input.getInputVariable());
+      if (testTransform != null) {
+        return testTransform.transformSimpleUnaryTests(rawExpression, input.getInputVariable());
+      }
     }
-    return dmnExpression.getExpression();
+    return rawExpression;
   }
 }

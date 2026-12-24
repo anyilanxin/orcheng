@@ -16,11 +16,13 @@
  */
 package com.anyilanxin.orcheng.engine.bpmn.command.job.processor;
 
+import com.anyilanxin.orcheng.engine.bpmn.JobDeliveryPort;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.command.job.JobAbstractProcessor;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.job.JobRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.job.JobLifeCycle;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -48,11 +50,30 @@ public class JobTimeOutProcessor extends JobAbstractProcessor {
   @Override
   public void processRecord(final BusinessLogRecord<JobRecord> logRecord) {
     final long jobKey = logRecord.getKey();
-    final JobRecord value = logRecord.getValue();
-    if (value.getJobId() <= 0 || value.getDueDate() <= 0) {
-      LOG.debug("Timeout command skipped, job no longer activated [jobKey: {}]", jobKey);
+    final Optional<JobRecord> currentOpt = job.query(jobKey);
+    if (currentOpt.isEmpty()) {
+      LOG.debug("Timeout command skipped, job no longer exists [jobKey: {}]", jobKey);
       return;
     }
-    writer.addEvent(jobKey, JobLifeCycle.TIMED_OUT, logRecord.getRequestId(), value);
+    final JobRecord current = currentOpt.get();
+    final long expectedDueDate = logRecord.getValue().getDueDate();
+    if (current.getDueDate() <= 0 || current.getDueDate() != expectedDueDate) {
+      LOG.debug(
+          "Timeout command skipped, job no longer activated with deadline {} [jobKey: {}, currentDueDate: {}]",
+          expectedDueDate,
+          jobKey,
+          current.getDueDate());
+      return;
+    }
+    writer.addEvent(jobKey, JobLifeCycle.TIMED_OUT, logRecord.getRequestId(), current);
+    final JobDeliveryPort deliveryPort = writer.getJobDeliveryPort();
+    if (deliveryPort != null) {
+      final String jobType = current.getJobType();
+      writer.addSideEffect(
+          () -> {
+            deliveryPort.announceAvailable(jobType);
+            return true;
+          });
+    }
   }
 }

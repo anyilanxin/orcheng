@@ -33,6 +33,7 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.command.processinsta
 import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceState;
 import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.ProcessInstanceLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.ProcessInstanceState;
 import com.anyilanxin.orcheng.store.business.ImmutableBusinessRepository;
 import com.anyilanxin.orcheng.store.business.modules.activityinstance.ImmutableActivityInstanceRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.ImmutableBpmnResourceRepository;
@@ -128,6 +129,15 @@ public class CallActivityElementProcessor
             "当前绑定类型[" + bindingType.name() + "]未查询到任何流程定义");
         return;
       }
+      final BpmnProcess executableProcess = processDefinition.executableProcess();
+      final BpmnStartEvent noneStartEvent = executableProcess.getNoneStartEvent();
+      if (noneStartEvent == null) {
+        incidentBehavior.createActivityIncident(
+            activityContext,
+            ActivityInstanceLifeCycle.ACTIVATED,
+            "被调用流程[" + calledElementProcessId + "]未定义空开始事件");
+        return;
+      }
       final Either<String, Boolean> either =
           catchEventBehavior.subscribeBoundaryEvent(element.getBoundaryEvents(), activityContext);
       if (either.isLeft()) {
@@ -136,12 +146,10 @@ public class CallActivityElementProcessor
             activityContext, ActivityInstanceLifeCycle.ACTIVATED, either.getLeft());
         return;
       }
-      final BpmnProcess executableProcess = processDefinition.executableProcess();
       final ProcessDefinitionRecord processDefinitionRecord = processDefinition.processDefinition();
       final ProcessInstanceRecord processInstanceRecord =
           processInstance.getRecord(activityContext.getProcessInstanceId());
-      final BpmnStartEvent noneStartEvent = executableProcess.getNoneStartEvent();
-      final long processInstanceId = writer.nextShardKey();
+      final long processInstanceId = writer.nextShardKey(activityContext.getProcessInstanceId());
       final ProcessInstanceRecord record =
           new ProcessInstanceRecord()
               .setProcessInstanceId(processInstanceId)
@@ -153,7 +161,8 @@ public class CallActivityElementProcessor
               .setStartUserId(processInstanceRecord.getStartUserId())
               .setStartActivityDefinitionKey(noneStartEvent.getId())
               .setProcessDefinitionId(processDefinitionRecord.getProcessDefinitionId())
-              .setProcessDefinitionKey(processDefinitionRecord.getProcessDefinitionKey());
+              .setProcessDefinitionKey(processDefinitionRecord.getProcessDefinitionKey())
+              .setTenantId(processDefinitionRecord.getTenantIdBuffer());
 
       final boolean propagateAllParentVariablesEnabled = element.isPropagateAllParentVariables();
       if (propagateAllParentVariablesEnabled) {
@@ -172,7 +181,8 @@ public class CallActivityElementProcessor
           activityContext.getRequestId(),
           record);
     } else {
-      // 发布错误事件
+      incidentBehavior.createActivityIncident(
+          activityContext, ActivityInstanceLifeCycle.ACTIVATED, stringStringEither.getLeft());
       return;
     }
     activityInstanceBehavior.onActivated(element, activityContext);
@@ -194,12 +204,6 @@ public class CallActivityElementProcessor
     }
     final ActivityInstanceRecord value = activityContext.getValue();
     value.setEndTime(writer.millis());
-
-    writer.addEvent(
-        activityContext.getActivityInstanceId(),
-        ActivityInstanceLifeCycle.COMPLETED,
-        activityContext.getRequestId(),
-        value);
 
     // 如果需要响应父级活动实力，则响应父级活动实力处理信息
     if (activityContext.isFeedBackParentActivityInstance()) {
@@ -224,8 +228,19 @@ public class CallActivityElementProcessor
     value.setEndTime(writer.millis());
     catchEventBehavior.unsubscribeEvent(activityContext);
     activityInstanceBehavior.onTerminating(activityContext);
-    batchBehavior.createActivityTerminatedBatch(
-        activityContext, ActivityInstanceLifeCycle.TERMINATED);
+    final long callProcessInstanceId = value.getCallProcessInstanceId();
+    if (callProcessInstanceId > 0) {
+      final ProcessInstanceRecord childProcess = processInstance.getRecord(callProcessInstanceId);
+      if (childProcess != null
+          && childProcess.getState() != ProcessInstanceState.COMPLETED
+          && childProcess.getState() != ProcessInstanceState.TERMINATED
+          && childProcess.getState() != ProcessInstanceState.CANCELED) {
+        batchBehavior.createProcessInstanceDirectTerminatedBatch(
+            activityContext, callProcessInstanceId, ActivityInstanceLifeCycle.TERMINATED);
+        return;
+      }
+    }
+    activityInstanceBehavior.toTerminated(activityContext);
   }
 
   @Override

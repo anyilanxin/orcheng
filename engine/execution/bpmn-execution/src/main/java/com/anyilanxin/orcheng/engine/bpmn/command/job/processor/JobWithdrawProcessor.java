@@ -16,11 +16,13 @@
  */
 package com.anyilanxin.orcheng.engine.bpmn.command.job.processor;
 
+import com.anyilanxin.orcheng.engine.bpmn.JobDeliveryPort;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.command.job.JobAbstractProcessor;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.job.JobRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.job.JobLifeCycle;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -48,11 +50,35 @@ public class JobWithdrawProcessor extends JobAbstractProcessor {
   @Override
   public void processRecord(final BusinessLogRecord<JobRecord> logRecord) {
     final long jobKey = logRecord.getKey();
-    final JobRecord value = logRecord.getValue();
-    if (value.getJobId() <= 0 || value.getDueDate() <= 0) {
-      LOG.debug("回退命令跳过，job 已不在激活态 [jobKey: {}]", jobKey);
+    final Optional<JobRecord> currentOpt = job.query(jobKey);
+    if (currentOpt.isEmpty()) {
+      LOG.debug("回退命令跳过，job 已不存在 [jobKey: {}]", jobKey);
       return;
     }
-    writer.addEvent(jobKey, JobLifeCycle.TIMED_OUT, logRecord.getRequestId(), value);
+    final JobRecord current = currentOpt.get();
+    final JobRecord commandValue = logRecord.getValue();
+    final long expectedDueDate = commandValue.getDueDate();
+    if (current.getDueDate() <= 0 || current.getDueDate() != expectedDueDate) {
+      LOG.debug(
+          "回退命令跳过，job 激活租期已变更 [jobKey: {}, expectedDueDate: {}, currentDueDate: {}]",
+          jobKey,
+          expectedDueDate,
+          current.getDueDate());
+      return;
+    }
+    // 保留 fail 链路传入的 retries/retryBackOff/deniedReason 变更（若来自 PushFailureFallback 则与存储值一致）
+    current.setRetries(commandValue.getRetries());
+    current.setRetryBackOff(commandValue.getRetryBackOff());
+    current.setDeniedReason(commandValue.getDeniedReasonBuffer());
+    writer.addEvent(jobKey, JobLifeCycle.TIMED_OUT, logRecord.getRequestId(), current);
+    final JobDeliveryPort deliveryPort = writer.getJobDeliveryPort();
+    if (deliveryPort != null) {
+      final String jobType = current.getJobType();
+      writer.addSideEffect(
+          () -> {
+            deliveryPort.announceAvailable(jobType);
+            return true;
+          });
+    }
   }
 }

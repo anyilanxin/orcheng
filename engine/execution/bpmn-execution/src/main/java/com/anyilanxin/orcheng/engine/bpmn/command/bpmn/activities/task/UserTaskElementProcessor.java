@@ -145,11 +145,6 @@ public class UserTaskElementProcessor implements BpmnActivityElementProcessor<Bp
         .createActivityOutput(element, activityContext)
         .ifRight(
             _ -> {
-              writer.addEvent(
-                  activityContext.getActivityInstanceId(),
-                  ActivityInstanceLifeCycle.COMPLETED,
-                  activityContext.getRequestId(),
-                  activityContext.getValue());
               // 如果需要响应父级活动实力，则响应父级活动实力处理信息
               if (activityContext.isFeedBackParentActivityInstance()) {
                 activityInstanceBehavior.onCompleted(activityContext);

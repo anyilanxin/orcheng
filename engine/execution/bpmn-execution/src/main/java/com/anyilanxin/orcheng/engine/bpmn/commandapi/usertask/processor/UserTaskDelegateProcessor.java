@@ -52,7 +52,9 @@ public class UserTaskDelegateProcessor
   @Override
   public void innerProcessRecord(
       final BusinessLogRecord<UserTaskDelegateRequestRecord> record,
-      final UserTaskRecord userTask) {}
+      final UserTaskRecord userTask) {
+    writer.adErrorResponse(record.getRequestId(), -1, "业务暂未实现");
+  }
 
   @Override
   public CommandApiUserTaskValueLifeCycle valueLifeCycle() {

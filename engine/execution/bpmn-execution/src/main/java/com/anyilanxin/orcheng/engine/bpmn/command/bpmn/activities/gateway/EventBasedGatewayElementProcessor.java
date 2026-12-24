@@ -100,6 +100,7 @@ public class EventBasedGatewayElementProcessor
   @Override
   public void onTerminated(
       final BpmnEventBasedGateway element, final ActivityContent activityContext) {
+    activityInstanceBehavior.onTerminated(activityContext);
     if (activityContext.getBatchOperationReference() > 0) {
       batchBehavior.handleTerminatedBatchReference(activityContext);
     } else {

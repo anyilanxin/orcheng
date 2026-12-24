@@ -132,12 +132,6 @@ public class ScriptTaskElementProcessor implements BpmnActivityElementProcessor<
     final ActivityInstanceRecord value = activityContext.getValue();
     value.setEndTime(writer.millis());
 
-    writer.addEvent(
-        activityContext.getActivityInstanceId(),
-        ActivityInstanceLifeCycle.COMPLETED,
-        activityContext.getRequestId(),
-        value);
-
     // 如果需要响应父级活动实力，则响应父级活动实力处理信息
     if (activityContext.isFeedBackParentActivityInstance()) {
       activityInstanceBehavior.onCompleted(activityContext);
@@ -169,7 +163,7 @@ public class ScriptTaskElementProcessor implements BpmnActivityElementProcessor<
         ActivityInstanceLifeCycle.TERMINATED,
         activityContext.getRequestId(),
         activityContext.getValue());
-    if (activityContext.getOperationReferenceKey() > 0) {
+    if (activityContext.getBatchOperationReference() > 0) {
       batchBehavior.handleTerminatedBatchReference(activityContext);
     } else {
       activityInstanceBehavior.tryParentTerminating(activityContext);

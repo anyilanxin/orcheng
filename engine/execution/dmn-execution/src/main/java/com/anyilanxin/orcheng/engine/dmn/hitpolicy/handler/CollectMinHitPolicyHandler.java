@@ -19,8 +19,10 @@ package com.anyilanxin.orcheng.engine.dmn.hitpolicy.handler;
 
 import com.anyilanxin.orcheng.bpm.model.dmn.BuiltinAggregator;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.HitPolicyType;
+import com.anyilanxin.orcheng.bpm.parse.dmn.type.TypedValue;
+import com.anyilanxin.orcheng.bpm.parse.dmn.type.Variables;
 import com.anyilanxin.orcheng.engine.dmn.hitpolicy.AbstractCollectNumberHitPolicyHandler;
-import java.util.Collections;
+import java.math.BigDecimal;
 import java.util.List;
 
 public class CollectMinHitPolicyHandler extends AbstractCollectNumberHitPolicyHandler {
@@ -36,17 +38,52 @@ public class CollectMinHitPolicyHandler extends AbstractCollectNumberHitPolicyHa
 
   @Override
   protected Integer aggregateIntegerValues(final List<Integer> intValues) {
-    return Collections.min(intValues);
+    Integer min = null;
+    for (final Integer value : intValues) {
+      if (value != null && (min == null || value < min)) {
+        min = value;
+      }
+    }
+    return min;
   }
 
   @Override
   protected Long aggregateLongValues(final List<Long> longValues) {
-    return Collections.min(longValues);
+    Long min = null;
+    for (final Long value : longValues) {
+      if (value != null && (min == null || value < min)) {
+        min = value;
+      }
+    }
+    return min;
+  }
+
+  @Override
+  protected TypedValue aggregateBigDecimalTypedValues(final List<BigDecimal> decimalValues) {
+    BigDecimal min = null;
+    for (final BigDecimal value : decimalValues) {
+      if (value != null && (min == null || value.compareTo(min) < 0)) {
+        min = value;
+      }
+    }
+    return min == null ? null : Variables.untypedValue(min);
   }
 
   @Override
   protected Double aggregateDoubleValues(final List<Double> doubleValues) {
-    return Collections.min(doubleValues);
+    Double min = null;
+    for (final Double value : doubleValues) {
+      if (value == null) {
+        continue;
+      }
+      if (Double.isNaN(value)) {
+        throw LOG.invalidNumericAggregationValue(getAggregator(), value);
+      }
+      if (min == null || value < min) {
+        min = value;
+      }
+    }
+    return min;
   }
 
   @Override

@@ -22,6 +22,7 @@ import com.anyilanxin.orcheng.bpm.parse.dmn.element.DmnBusinessKnowledgeLogic;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.ElementType;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 import lombok.Setter;
 import lombok.ToString;
 
@@ -42,6 +43,9 @@ public class DmnBusinessKnowledgeImpl implements DmnBusinessKnowledge {
 
   /** 所包含的知识逻辑 */
   protected DmnBusinessKnowledgeLogic businessKnowledgeLogic;
+
+  /** 缓存的拓扑求值顺序（含自身，依赖在前） */
+  private volatile List<DmnBusinessKnowledge> topologicalOrder;
 
   @Override
   public String getKey() {
@@ -66,6 +70,17 @@ public class DmnBusinessKnowledgeImpl implements DmnBusinessKnowledge {
   /** 添加该业务知识依赖的其他业务知识 */
   public void addRequiredBusinessKnowledge(final DmnBusinessKnowledge businessKnowledge) {
     requiredBusinessKnowledge.add(businessKnowledge);
+    this.topologicalOrder = null;
+  }
+
+  /** 获取缓存的拓扑求值顺序（未计算时返回 null）。 */
+  public List<DmnBusinessKnowledge> getCachedTopologicalOrder() {
+    return topologicalOrder;
+  }
+
+  /** 缓存不可变的拓扑求值顺序。 */
+  public void setCachedTopologicalOrder(final List<DmnBusinessKnowledge> topologicalOrder) {
+    this.topologicalOrder = topologicalOrder;
   }
 
   /** 返回元素类型 {@link ElementType#BUSINESS_KNOWLEDGE} */

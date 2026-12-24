@@ -17,6 +17,7 @@
 package com.anyilanxin.orcheng.engine.bpmn.command.job.processor;
 
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.VariableBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.ActivityContent;
 import com.anyilanxin.orcheng.engine.bpmn.command.job.JobAbstractProcessor;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
@@ -54,13 +55,21 @@ public class JobCompleteProcessor extends JobAbstractProcessor {
   @Override
   public void processRecord(final BusinessLogRecord<JobRecord> logRecord) {
     final JobRecord value = logRecord.getValue();
+    final Map<String, Object> variables = value.getVariables();
+    final Map<String, Object> localVariables = value.getLocalVariables();
+    final String reserved = findReservedName(variables, localVariables);
+    if (reserved != null) {
+      writer.adErrorResponse(
+          logRecord.getRequestId(),
+          -1,
+          "变量名不允许使用引擎保留前缀 " + VariableBehavior.ENGINE_RESERVED_PREFIX + ": " + reserved);
+      return;
+    }
     value.setEndTime(writer.millis());
     value.setState(JobState.COMPLETED);
     value.setLifeCycle(JobLifeCycle.COMPLETED);
     writer.addEvent(value.getJobId(), JobLifeCycle.COMPLETED, logRecord.getRequestId(), value);
     final JobKindType jobKind = value.getJobKind();
-    final Map<String, Object> variables = value.getVariables();
-    final Map<String, Object> localVariables = value.getLocalVariables();
     processVariable(
         variables,
         value.getProcessInstanceId(),
@@ -102,12 +111,27 @@ public class JobCompleteProcessor extends JobAbstractProcessor {
             activityInstance.getRecord(userTaskRecord.getActivityInstanceId());
         processLocalVariable(localVariables, record, logRecord.getRequestId());
         writer.addCommand(
-            record.getTaskId(),
+            userTaskRecord.getTaskId(),
             UserTaskLifeCycle.LISTENER_COMPLETED,
             logRecord.getRequestId(),
-            record);
+            userTaskRecord);
       }
     }
+  }
+
+  private String findReservedName(
+      final Map<String, Object> variables, final Map<String, Object> localVariables) {
+    for (final String key : variables.keySet()) {
+      if (VariableBehavior.isReservedName(key)) {
+        return key;
+      }
+    }
+    for (final String key : localVariables.keySet()) {
+      if (VariableBehavior.isReservedName(key)) {
+        return key;
+      }
+    }
+    return null;
   }
 
   private void processLocalVariable(

@@ -82,6 +82,12 @@ public class BatchTerminateExecutorProcessProcessor extends AbstractBatchProcess
             record.getRequestId(),
             value);
       }
+    } else if (!activityInstance.haveChildRecord(value.getBatchBusinessId())) {
+      writer.addCommand(
+          value.getBatchId(),
+          ProcessInstanceBatchState.BATCH_COMPLETE,
+          record.getRequestId(),
+          value);
     }
   }
 }

@@ -35,9 +35,12 @@ import org.springframework.beans.factory.BeanFactory;
  */
 public final class AuthorizationHandler {
   private final LogEventWriter writer;
+  private BeanFactory cachedBeanFactory;
+  private AuthorizationCfg cachedCfg;
 
   public AuthorizationHandler(final LogEventWriter writer) {
     this.writer = writer;
+    cfg();
   }
 
   /** 取消流程实例：发起人匹配 → 代办人办理（实例上的代办人或代办名单含发起人）；实例无发起人信息（存量旧数据）无法证明归属，拒绝。 */
@@ -72,18 +75,18 @@ public final class AuthorizationHandler {
       return operator;
     }
     final List<String> candidateUsers = userTask.getCandidateUsers();
-    if (candidateUsers != null && !candidateUsers.isEmpty()) {
-      if (!candidateUsers.contains(operator.userId())) {
-        throw new AuthorizationDeniedException("操作人(" + operator.userId() + ")非任务候选审批人，无权签收");
-      }
+    final List<String> candidateGroups = userTask.getCandidateGroups();
+    final boolean hasCandidateUsers = candidateUsers != null && !candidateUsers.isEmpty();
+    final boolean hasCandidateGroups = candidateGroups != null && !candidateGroups.isEmpty();
+    if (!hasCandidateUsers && !hasCandidateGroups) {
       return operator;
     }
-    final List<String> candidateGroups = userTask.getCandidateGroups();
-    if (candidateGroups != null && !candidateGroups.isEmpty()) {
-      final boolean matched = operator.groups().stream().anyMatch(candidateGroups::contains);
-      if (!matched) {
-        throw new AuthorizationDeniedException("操作人所属组不在任务候选审批组内，无权签收");
-      }
+    final boolean userMatched = hasCandidateUsers && candidateUsers.contains(operator.userId());
+    final boolean groupMatched =
+        hasCandidateGroups && operator.groups().stream().anyMatch(candidateGroups::contains);
+    if (!userMatched && !groupMatched) {
+      throw new AuthorizationDeniedException(
+          "操作人(" + operator.userId() + ")非任务候选审批人且所属组不在任务候选审批组内，无权签收");
     }
     return operator;
   }
@@ -108,19 +111,18 @@ public final class AuthorizationHandler {
       return;
     }
     final List<String> candidateUsers = userTask.getCandidateUsers();
-    if (candidateUsers != null && !candidateUsers.isEmpty()) {
-      if (!candidateUsers.contains(operator.userId())) {
-        throw new AuthorizationDeniedException("操作人(" + operator.userId() + ")非任务候选审批人，无权完成任务");
-      }
+    final List<String> candidateGroups = userTask.getCandidateGroups();
+    final boolean hasCandidateUsers = candidateUsers != null && !candidateUsers.isEmpty();
+    final boolean hasCandidateGroups = candidateGroups != null && !candidateGroups.isEmpty();
+    if (!hasCandidateUsers && !hasCandidateGroups) {
       return;
     }
-    final List<String> candidateGroups = userTask.getCandidateGroups();
-    if (candidateGroups != null && !candidateGroups.isEmpty()) {
-      final boolean groupMatched = operator.groups().stream().anyMatch(candidateGroups::contains);
-      if (!groupMatched) {
-        throw new AuthorizationDeniedException(
-            "操作人(" + operator.userId() + ")所属组不在任务候选审批组内，无权完成任务");
-      }
+    final boolean userMatched = hasCandidateUsers && candidateUsers.contains(operator.userId());
+    final boolean groupMatched =
+        hasCandidateGroups && operator.groups().stream().anyMatch(candidateGroups::contains);
+    if (!userMatched && !groupMatched) {
+      throw new AuthorizationDeniedException(
+          "操作人(" + operator.userId() + ")非任务候选审批人且所属组不在任务候选审批组内，无权完成任务");
     }
   }
 
@@ -249,14 +251,19 @@ public final class AuthorizationHandler {
   }
 
   /**
-   * 从 Spring 容器解析 BrokerCfg 取内嵌授权配置（dist broker/restore profile 注册）；容器无该 bean（裸单测）视为未配置=功能关闭（默认关语义）
+   * 从 Spring 容器解析 BrokerCfg 取内嵌授权配置（dist broker/restore profile 注册）并按 BeanFactory 实例缓存；容器无该
+   * bean（裸单测）视为未配置=功能关闭（默认关语义）
    */
   private AuthorizationCfg cfg() {
     final BeanFactory beanFactory = writer.getBeanFactory();
     if (beanFactory == null) {
       return null;
     }
-    final BrokerCfg brokerCfg = beanFactory.getBeanProvider(BrokerCfg.class).getIfAvailable();
-    return brokerCfg == null ? null : brokerCfg.getAuthorization();
+    if (beanFactory != cachedBeanFactory) {
+      cachedBeanFactory = beanFactory;
+      final BrokerCfg brokerCfg = beanFactory.getBeanProvider(BrokerCfg.class).getIfAvailable();
+      cachedCfg = brokerCfg == null ? null : brokerCfg.getAuthorization();
+    }
+    return cachedCfg;
   }
 }

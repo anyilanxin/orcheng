@@ -16,10 +16,12 @@
  */
 package com.anyilanxin.orcheng.bpm.parse.dmn.transformation;
 
+import com.anyilanxin.orcheng.bpm.model.xml.instance.ModelElementInstance;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.*;
 import com.anyilanxin.orcheng.engine.script.ScriptEngine;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -33,8 +35,11 @@ public final class TransformContext {
   private final Map<String, DmnBusinessKnowledge> businessKnowledgeMap = new HashMap<>();
   private final Map<String, DmnDecision> dmnDecisionMap = new HashMap<>();
 
-  /** 已转换的通用运行时元素注册表（以元素 id 为键） */
-  private final Map<String, DmnElement> elementMap = new HashMap<>();
+  /** 按 XML 模型元素实例身份映射的运行时元素注册表（避免可选 id 缺失时的冲突） */
+  private final Map<ModelElementInstance, DmnElement> modelElementMap = new IdentityHashMap<>();
+
+  /** 已转换的通用运行时元素注册表（以 (ElementType, id) 复合键索引，仅收非空 id） */
+  private final Map<ElementKey, DmnElement> elementMap = new HashMap<>();
 
   private DmnDecisionRequirementsGraphImpl requirementsGraph;
 
@@ -59,32 +64,58 @@ public final class TransformContext {
   }
 
   /**
-   * 注册已转换的运行时元素（以元素 id 为键）。
+   * 按源 XML 模型元素实例身份注册已转换的运行时元素；若元素携带非空 id 则同步写入按 (类型, id) 索引的注册表。
+   *
+   * @param source 源 XML 模型元素实例
+   * @param element 已转换的运行时元素
+   */
+  public <T extends DmnElement> void addElement(
+      final ModelElementInstance source, final T element) {
+    if (source != null) {
+      modelElementMap.put(source, element);
+    }
+    addElement(element);
+  }
+
+  /**
+   * 按源 XML 模型元素实例身份获取已转换的运行时元素。
+   *
+   * @param source 源 XML 模型元素实例
+   * @return 对应的运行时元素，不存在时返回 null
+   */
+  @SuppressWarnings("unchecked")
+  public <T extends DmnElement> T getElement(final ModelElementInstance source) {
+    return source == null ? null : (T) modelElementMap.get(source);
+  }
+
+  /**
+   * 注册已转换的运行时元素（以 (ElementType, id) 为复合键；id 为 null 时跳过避免相互覆盖）。
    *
    * @param element 已转换的运行时元素
    */
   public <T extends DmnElement> void addElement(final T element) {
-    elementMap.put(getKey(element), element);
+    final String key = element.getKey();
+    if (key != null) {
+      elementMap.put(new ElementKey(element.getType(), key), element);
+    }
   }
 
   /**
    * 按元素类型与 id 获取已转换的运行时元素。
    *
-   * @param elementType 元素类型（当前实现仅按 id 寻址）
+   * @param elementType 元素类型
    * @param key 元素 id
-   * @return 对应的运行时元素，不存在时返回 null
+   * @return 对应的运行时元素，不存在或 key 为 null 时返回 null
    */
+  @SuppressWarnings("unchecked")
   public <T extends DmnElement> T getElement(final ElementType elementType, final String key) {
-    return (T) elementMap.get(getKey(elementType, key));
+    if (key == null) {
+      return null;
+    }
+    return (T) elementMap.get(new ElementKey(elementType, key));
   }
 
-  private <T extends DmnElement> String getKey(final T element) {
-    return getKey(element.getType(), element.getKey());
-  }
-
-  private String getKey(final ElementType elementType, final String key) {
-    return key;
-  }
+  private record ElementKey(ElementType type, String id) {}
 
   /**
    * 注册已转换的决策（以决策 key 为键）。

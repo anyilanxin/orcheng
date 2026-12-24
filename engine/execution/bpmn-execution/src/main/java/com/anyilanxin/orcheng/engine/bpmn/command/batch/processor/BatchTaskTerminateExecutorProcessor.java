@@ -28,9 +28,6 @@ import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.P
 import com.anyilanxin.orcheng.protocol.business.record.command.usertask.UserTaskLifeCycle;
 import com.anyilanxin.orcheng.store.business.ImmutableBusinessRepository;
 import com.anyilanxin.orcheng.store.business.modules.usertask.ImmutableUserTaskRepository;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
 
 /**
  * 加签整组终止批执行器：活动终止时名下在途任务（原任务+加签任务，行在即在途——终态任务删行天然过滤） 逐个终止，游标=已处理
@@ -58,12 +55,14 @@ public class BatchTaskTerminateExecutorProcessor extends AbstractBatchProcessor 
     return ProcessInstanceBatchState.ACTIVATE_TASK_TERMINATE;
   }
 
+  private record NextInFlight(UserTaskRecord first, boolean hasMore) {}
+
   @Override
   public void processRecord(final BusinessLogRecord<ProcessInstanceBatchRecord> record) {
     final ProcessInstanceBatchRecord value = record.getValue();
-    final List<UserTaskRecord> inFlight = collectInFlight(value);
-    if (!inFlight.isEmpty()) {
-      final UserTaskRecord first = inFlight.getFirst();
+    final NextInFlight next = findNextInFlight(value);
+    if (next.first() != null) {
+      final UserTaskRecord first = next.first();
       // 任务命令透传外层引用（非本批 id）：若名下任务终止链先于批收尾推进活动终止，
       // 活动 onTerminated 的批回报才能正确指向外层批（本批无行可查）
       writer.addCommand(
@@ -73,7 +72,7 @@ public class BatchTaskTerminateExecutorProcessor extends AbstractBatchProcessor 
           value.getBatchAfterOperationReference(),
           value.getBatchAfterBatchOperationReference(),
           first);
-      if (inFlight.size() > 1) {
+      if (next.hasMore()) {
         value.setCurrentExecutionId(first.getTaskId());
         writer.addCommand(
             value.getBatchId(),
@@ -98,28 +97,38 @@ public class BatchTaskTerminateExecutorProcessor extends AbstractBatchProcessor 
         record.getKey(), ProcessInstanceBatchState.BATCH_COMPLETED, record.getRequestId(), value);
   }
 
-  /** 收集活动名下在途任务：主体为组活动实例时只收组员（taskId 字段是锚任务非组员）；普通活动收原任务 + 组员关联，按 taskId 升序、跳过游标已处理者 */
-  private List<UserTaskRecord> collectInFlight(final ProcessInstanceBatchRecord value) {
-    final List<UserTaskRecord> tasks = new ArrayList<>();
+  /** 仅定位游标之后 taskId 最小的两条在途任务（O(N) 无排序开销）：主体为组活动实例时只收组员（taskId 字段是锚任务非组员）；普通活动收原任务 + 组员关联 */
+  private NextInFlight findNextInFlight(final ProcessInstanceBatchRecord value) {
+    final long cursor = value.getCurrentExecutionId();
+    UserTaskRecord first = null;
+    long firstId = Long.MAX_VALUE;
+    boolean hasMore = false;
     final ActivityInstanceRecord instance = activityInstance.getRecord(value.getBatchBusinessId());
     final boolean isGroup =
         instance != null
             && instance.getActivityDefinitionType() == BpmnElementType.ADD_SIGN_USER_TASK;
     if (instance != null && instance.getTaskId() > 0 && !isGroup) {
       final UserTaskRecord origin = userTask.getRecord(instance.getTaskId());
-      if (origin != null && origin.getTaskId() > value.getCurrentExecutionId()) {
-        tasks.add(origin);
+      if (origin != null && origin.getTaskId() > cursor) {
+        first = origin.copy();
+        firstId = first.getTaskId();
       }
     }
-    userTask
-        .getAddSignTasks(value.getBatchBusinessId())
-        .forEach(
-            task -> {
-              if (task.getTaskId() > value.getCurrentExecutionId()) {
-                tasks.add(task);
-              }
-            });
-    tasks.sort(Comparator.comparingLong(UserTaskRecord::getTaskId));
-    return tasks;
+    for (final UserTaskRecord task : userTask.getAddSignTasks(value.getBatchBusinessId())) {
+      final long taskId = task.getTaskId();
+      if (taskId <= cursor) {
+        continue;
+      }
+      if (taskId < firstId) {
+        if (first != null) {
+          hasMore = true;
+        }
+        first = task;
+        firstId = taskId;
+      } else if (taskId > firstId) {
+        hasMore = true;
+      }
+    }
+    return new NextInFlight(first, hasMore);
   }
 }

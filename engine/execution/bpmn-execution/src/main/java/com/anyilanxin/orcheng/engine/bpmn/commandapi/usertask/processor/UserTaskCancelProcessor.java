@@ -18,6 +18,8 @@ package com.anyilanxin.orcheng.engine.bpmn.commandapi.usertask.processor;
 
 import com.anyilanxin.orcheng.bpm.parse.bpmn.transformation.BpmnTransformer;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
+import com.anyilanxin.orcheng.engine.bpmn.authorization.AuthorizationDeniedException;
+import com.anyilanxin.orcheng.engine.bpmn.authorization.AuthorizationHandler;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.VariableBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.commandapi.usertask.UserTaskApiAbstractProcessor;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
@@ -45,6 +47,7 @@ public class UserTaskCancelProcessor
   private final ImmutableActivityInstanceRepository activityInstance;
   private final int shardId;
   private final VariableBehavior variableBehavior;
+  private final AuthorizationHandler authorization;
   private final UserTaskCancelResponseRecord response = new UserTaskCancelResponseRecord();
 
   public UserTaskCancelProcessor(final LogEventWriter writer) {
@@ -55,6 +58,7 @@ public class UserTaskCancelProcessor
     bpmnTransformer = writer.getBpmnTransformer();
     shardId = writer.getShardId();
     variableBehavior = writer.behavior().variableBehavior();
+    authorization = new AuthorizationHandler(writer);
   }
 
   @Override
@@ -65,12 +69,22 @@ public class UserTaskCancelProcessor
           record.getRequestId(), 0, "当前任务状态不允许此操作:" + userTask.getState().name());
       return;
     }
+    try {
+      authorization.checkCompleteTask(userTask);
+    } catch (final AuthorizationDeniedException e) {
+      writer.adErrorResponse(
+          record.getRequestId(), AuthorizationDeniedException.CODE, e.getMessage());
+      return;
+    }
 
     final ActivityInstanceRecord instanceRecord =
         activityInstance.getRecord(userTask.getActivityInstanceId());
     if (instanceRecord != null) {
       writer.addCommand(
-          ActivityInstanceLifeCycle.TERMINATING, record.getRequestId(), instanceRecord);
+          instanceRecord.getActivityInstanceId(),
+          ActivityInstanceLifeCycle.TERMINATING,
+          record.getRequestId(),
+          instanceRecord);
     } else {
       writer.adErrorResponse(record.getRequestId(), 0, "当前用户活动实力不存在，无法操作取消");
       return;
