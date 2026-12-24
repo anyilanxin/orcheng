@@ -98,6 +98,9 @@ public final class JobPollerImpl implements JobPoller {
                 return;
               }
 
+              if (!openSupplier.getAsBoolean()) {
+                return;
+              }
               final List<ActivatedJob> jobs = response.getJobs();
               jobs.forEach(jobConsumer);
               if (jobs.isEmpty()) {

@@ -57,6 +57,11 @@ public final class LanguageAwareBrokerClient implements BrokerClient {
   }
 
   @Override
+  public void unsubscribeJobAvailableNotification() {
+    delegate.unsubscribeJobAvailableNotification();
+  }
+
+  @Override
   public BrokerTopologyManager getTopologyManager() {
     return delegate.getTopologyManager();
   }

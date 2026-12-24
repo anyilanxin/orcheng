@@ -80,8 +80,8 @@ public final class ActivateJobsCommandImpl
 
   @Override
   public ActivateJobsCommandStep3 timeout(final Duration timeout) {
-    // PULL 语义：timeout 即服务端挂起时长（long-poll deadline）
-    requestBuilder.setDeadlineMs(timeout.toMillis());
+    // 锁租期与长轮询等待窗口解耦：写入 lockTimeoutMs
+    requestBuilder.setLockTimeoutMs(timeout.toMillis());
     return this;
   }
 
@@ -95,7 +95,7 @@ public final class ActivateJobsCommandImpl
 
   @Override
   public ActivateJobsCommandStep3 fetchVariables(final List<String> fetchVariables) {
-    // 变量裁剪由 broker 侧派发时决定；当前 wire 协议直传全量变量
+    requestBuilder.clearFetchVariables().addAllFetchVariables(fetchVariables);
     return this;
   }
 
@@ -107,6 +107,8 @@ public final class ActivateJobsCommandImpl
   @Override
   public FinalCommandStep<ActivateJobsResponse> requestTimeout(final Duration requestTimeout) {
     this.requestTimeout = requestTimeout;
+    // PULL 长轮询等待窗口独立于 job 锁租期
+    requestBuilder.setDeadlineMs(requestTimeout.toMillis());
     return this;
   }
 

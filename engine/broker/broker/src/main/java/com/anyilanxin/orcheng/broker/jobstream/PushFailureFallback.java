@@ -71,8 +71,14 @@ public final class PushFailureFallback extends Actor implements BiConsumer<Strea
             LOG.warn("分区 {} 无写入器, 无法处理 job {} 的推送失败(选举期间可能发生)", push.partitionId(), push.jobKey());
             return;
           }
-          final var record = push.record();
-          record.setDueDate(push.deadline());
+          // 构造精简回退命令（剥离推送前水合的全量变量，避免撑爆 Raft 日志并杜绝原地修改原 record）
+          final var source = push.record();
+          final var withdrawRecord =
+              new com.anyilanxin.orcheng.protocol.business.impl.record.command.job.JobRecord();
+          withdrawRecord.setDueDate(push.deadline());
+          withdrawRecord.setRetries(source.getRetries());
+          withdrawRecord.setRetryBackOff(source.getRetryBackOff());
+          withdrawRecord.setDeniedReason(source.getDeniedReasonBuffer());
           final var metadata = new RecordMetadata();
           metadata
               .recordType(RecordType.COMMAND)
@@ -82,7 +88,7 @@ public final class PushFailureFallback extends Actor implements BiConsumer<Strea
           final var result =
               writer.tryAppend(
                   WriteContext.INTER_PARTITION,
-                  RecordAppendEntryFactory.of(push.jobKey(), metadata, record));
+                  RecordAppendEntryFactory.of(push.jobKey(), metadata, withdrawRecord));
           if (!(result instanceof AppendResult.Appended)) {
             LOG.warn("job {} 的 WITHDRAW 回退写入被拒: {}", push.jobKey(), result);
           }

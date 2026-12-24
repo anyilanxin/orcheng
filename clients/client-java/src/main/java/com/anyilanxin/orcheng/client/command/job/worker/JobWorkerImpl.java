@@ -20,6 +20,7 @@ import java.util.Optional;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -27,22 +28,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 
 /**
- * The job worker wants to have enough jobs to work on. Most of this class' implementation deals
- * with the scheduling of polling for new jobs.
- *
- * <p>In order to get an initial set of jobs to work on, the job worker will schedule a first poll
- * on construction. If a poll does not provide any new jobs, another poll is scheduled with a delay
- * using the {@code pollInterval}.
- *
- * <p>If a poll successfully provides jobs, the worker submits each job to the job handler. Every
- * time a job is completed, the worker checks if it still has enough jobs to work on. If not, it
- * will poll for new jobs. To determine what is considered enough jobs it compares its number of
- * {@code remainingJobs} with the {@code activationThreshold}.
- *
- * <p>If a poll fails with an error response, a retry is scheduled with a delay using the {@code
- * retryDelaySupplier} to ask for a new {@code pollInterval}. By default, this retry delay supplier
- * is the {@link ExponentialBackoff}. This default is also used as a fallback for the user provided
- * backoff. On the next success, the {@code pollInterval} is reset to its original value.
+ * The job worker coordinates streaming push and long-polling pull with a unified in-flight budget
+ * ({@code remainingJobs + activeStreamJobs}).
  */
 public final class JobWorkerImpl implements JobWorker, Closeable {
 
@@ -55,12 +42,12 @@ public final class JobWorkerImpl implements JobWorker, Closeable {
   private static final Logger LOG = ClientLoggers.JOB_WORKER_LOGGER;
   private static final String SUPPLY_RETRY_DELAY_FAILURE_MESSAGE =
       "Expected to supply retry delay, but an exception was thrown. Falling back to default backoff supplier";
-  // job queue state
+
   private final int maxJobsActive;
   private final int activationThreshold;
   private final AtomicInteger remainingJobs;
+  private final AtomicInteger activeStreamJobs;
 
-  // job execution facilities
   private final Executor executor;
   private final JobRunnableFactory jobHandlerFactory;
   private final long initialPollInterval;
@@ -68,13 +55,14 @@ public final class JobWorkerImpl implements JobWorker, Closeable {
   private final BackoffSupplier backoffSupplier;
   private final JobWorkerMetrics metrics;
 
-  // state synchronization
   private final AtomicBoolean acquiringJobs = new AtomicBoolean(true);
   private final AtomicReference<JobPoller> claimableJobPoller;
   private final AtomicBoolean isPollScheduled = new AtomicBoolean(false);
+  private final AtomicReference<ScheduledFuture<?>> scheduledPollFuture = new AtomicReference<>();
 
   private volatile long pollInterval;
   private final ScheduledExecutorService scheduledExecutorService;
+  private final boolean ownsScheduler;
 
   public JobWorkerImpl(
       final int maxJobsActive,
@@ -86,12 +74,38 @@ public final class JobWorkerImpl implements JobWorker, Closeable {
       final BackoffSupplier backoffSupplier,
       final JobWorkerMetrics metrics,
       final Executor jobExecutor) {
+    this(
+        maxJobsActive,
+        executor,
+        false,
+        pollInterval,
+        jobHandlerFactory,
+        jobPoller,
+        jobStreamer,
+        backoffSupplier,
+        metrics,
+        jobExecutor);
+  }
+
+  public JobWorkerImpl(
+      final int maxJobsActive,
+      final ScheduledExecutorService executor,
+      final boolean ownsScheduler,
+      final Duration pollInterval,
+      final JobRunnableFactory jobHandlerFactory,
+      final JobPoller jobPoller,
+      final JobStreamer jobStreamer,
+      final BackoffSupplier backoffSupplier,
+      final JobWorkerMetrics metrics,
+      final Executor jobExecutor) {
     this.maxJobsActive = maxJobsActive;
     activationThreshold = Math.round(maxJobsActive * 0.3f);
     remainingJobs = new AtomicInteger(0);
+    activeStreamJobs = new AtomicInteger(0);
 
     this.executor = jobExecutor;
     scheduledExecutorService = executor;
+    this.ownsScheduler = ownsScheduler;
     this.jobHandlerFactory = jobHandlerFactory;
     this.jobStreamer = jobStreamer;
     initialPollInterval = pollInterval.toMillis();
@@ -116,36 +130,55 @@ public final class JobWorkerImpl implements JobWorker, Closeable {
 
   @Override
   public boolean isClosed() {
-    return !isOpen() && claimableJobPoller.get() != null && remainingJobs.get() <= 0;
+    return !isOpen()
+        && claimableJobPoller.get() != null
+        && remainingJobs.get() <= 0
+        && activeStreamJobs.get() <= 0;
   }
 
   @Override
   public void close() {
     acquiringJobs.set(false);
+    final ScheduledFuture<?> pending = scheduledPollFuture.getAndSet(null);
+    if (pending != null) {
+      pending.cancel(false);
+    }
+    isPollScheduled.set(false);
     jobStreamer.close();
-  }
-
-  /**
-   * Schedules a poll for jobs with a delay of {@code pollInterval}. Does not schedule twice if a
-   * poll is already scheduled.
-   */
-  private void schedulePoll() {
-    if (isPollScheduled.compareAndSet(false, true)) {
-      scheduledExecutorService.schedule(this::onScheduledPoll, pollInterval, TimeUnit.MILLISECONDS);
+    if (ownsScheduler) {
+      scheduledExecutorService.shutdown();
     }
   }
 
-  /** Frees up the scheduler and polls for new jobs. */
+  private void schedulePoll() {
+    if (!acquiringJobs.get()) {
+      return;
+    }
+    if (isPollScheduled.compareAndSet(false, true)) {
+      final ScheduledFuture<?> future =
+          scheduledExecutorService.schedule(
+              this::onScheduledPoll, pollInterval, TimeUnit.MILLISECONDS);
+      scheduledPollFuture.set(future);
+      if (!acquiringJobs.get()) {
+        future.cancel(false);
+      }
+    }
+  }
+
   private void onScheduledPoll() {
+    scheduledPollFuture.set(null);
     isPollScheduled.set(false);
-    final int actualRemainingJobs = remainingJobs.get();
-    if (shouldPoll(actualRemainingJobs)) {
+    if (shouldPoll(totalActiveJobs())) {
       tryPoll();
     }
   }
 
-  private boolean shouldPoll(final int remainingJobs) {
-    return acquiringJobs.get() && remainingJobs <= activationThreshold;
+  private int totalActiveJobs() {
+    return remainingJobs.get() + activeStreamJobs.get();
+  }
+
+  private boolean shouldPoll(final int totalActive) {
+    return acquiringJobs.get() && totalActive <= activationThreshold;
   }
 
   private void tryPoll() {
@@ -161,29 +194,28 @@ public final class JobWorkerImpl implements JobWorker, Closeable {
             });
   }
 
-  /**
-   * @return an optional job poller if not already in use, otherwise an empty optional
-   */
   private Optional<JobPoller> tryClaimJobPoller() {
     return Optional.ofNullable(claimableJobPoller.getAndSet(null));
   }
 
-  /** Release the job poller for the next try to poll */
   private void releaseJobPoller(final JobPoller jobPoller) {
     claimableJobPoller.set(jobPoller);
   }
 
   private void poll(final JobPoller jobPoller) {
-    // check the condition again within the critical section
-    // to avoid race conditions that would let us exceed the buffer size
-    final int actualRemainingJobs = remainingJobs.get();
-    if (!shouldPoll(actualRemainingJobs)) {
+    final int totalActive = totalActiveJobs();
+    if (!shouldPoll(totalActive)) {
       LOG.trace("Expected to activate for jobs, but still enough remain. Reschedule poll.");
       releaseJobPoller(jobPoller);
       schedulePoll();
       return;
     }
-    final int maxJobsToActivate = maxJobsActive - actualRemainingJobs;
+    final int maxJobsToActivate = maxJobsActive - totalActive;
+    if (maxJobsToActivate <= 0) {
+      releaseJobPoller(jobPoller);
+      schedulePoll();
+      return;
+    }
     jobPoller.poll(
         maxJobsToActivate,
         this::handleJob,
@@ -193,21 +225,17 @@ public final class JobWorkerImpl implements JobWorker, Closeable {
   }
 
   private void onPollSuccess(final JobPoller jobPoller, final int activatedJobs) {
-    // first release, then lookup remaining jobs, to allow handleJobFinished() to poll
     releaseJobPoller(jobPoller);
     final int actualRemainingJobs = remainingJobs.addAndGet(activatedJobs);
 
     if (jobStreamer.isOpen() && activatedJobs == 0) {
-      // to keep polling requests to a minimum, if streaming is enabled, and the response is empty,
-      // we back off on poll success responses.
       backoff(jobPoller);
       LOG.trace("No jobs to activate via polling, will backoff and poll in {}", pollInterval);
     } else {
       pollInterval = initialPollInterval;
-      if (actualRemainingJobs <= 0) {
+      if (actualRemainingJobs + activeStreamJobs.get() <= 0) {
         schedulePoll();
       }
-      // if jobs were activated, then successive polling happens due to handleJobFinished
     }
   }
 
@@ -239,8 +267,9 @@ public final class JobWorkerImpl implements JobWorker, Closeable {
     handleActivatedJob(job, this::handleJobFinished);
   }
 
-  private void handleStreamedJob(final ActivatedJob job) {
-    handleActivatedJob(job, this::handleStreamJobFinished);
+  private void handleStreamedJob(final ActivatedJob job, final Runnable flowRelease) {
+    activeStreamJobs.incrementAndGet();
+    handleActivatedJob(job, () -> handleStreamJobFinished(flowRelease));
   }
 
   private void handleActivatedJob(final ActivatedJob job, final Runnable finalizer) {
@@ -248,7 +277,6 @@ public final class JobWorkerImpl implements JobWorker, Closeable {
     try {
       executor.execute(jobHandlerFactory.create(job, finalizer));
     } catch (final RejectedExecutionException e) {
-      // 任务未提交成功，必须先执行收尾（remainingJobs 减计），否则轮询缓冲计数只增不减导致永久停摆
       metrics.jobHandled(1);
       finalizer.run();
 
@@ -268,13 +296,21 @@ public final class JobWorkerImpl implements JobWorker, Closeable {
 
   private void handleJobFinished() {
     final int actualRemainingJobs = remainingJobs.decrementAndGet();
-    if (!isPollScheduled.get() && shouldPoll(actualRemainingJobs)) {
+    if (!isPollScheduled.get() && shouldPoll(actualRemainingJobs + activeStreamJobs.get())) {
       tryPoll();
     }
     metrics.jobHandled(1);
   }
 
-  private void handleStreamJobFinished() {
-    metrics.jobHandled(1);
+  private void handleStreamJobFinished(final Runnable flowRelease) {
+    try {
+      final int remainingStreamJobs = activeStreamJobs.decrementAndGet();
+      if (!isPollScheduled.get() && shouldPoll(remainingJobs.get() + remainingStreamJobs)) {
+        tryPoll();
+      }
+      metrics.jobHandled(1);
+    } finally {
+      flowRelease.run();
+    }
   }
 }

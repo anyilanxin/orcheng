@@ -137,6 +137,18 @@ public class GrpcJobServiceImpl extends JobServiceGrpc.JobServiceImplBase implem
   public StreamObserver<JobServiceOuterClass.OpenStreamRequest> openJobStream(
       final StreamObserver<JobServiceOuterClass.JobDelivery> responseObserver) {
     final AtomicLong streamId = new AtomicLong(-1);
+    final Runnable deregisterOnCancel =
+        () -> {
+          final long id = streamId.getAndSet(-1);
+          if (id != -1) {
+            jobHub.deregisterStream(id, "cancelled");
+          }
+        };
+    if (responseObserver
+        instanceof
+        final ServerCallStreamObserver<JobServiceOuterClass.JobDelivery> serverObserver) {
+      serverObserver.setOnCancelHandler(deregisterOnCancel);
+    }
     return new StreamObserver<>() {
 
       @Override
@@ -164,6 +176,11 @@ public class GrpcJobServiceImpl extends JobServiceGrpc.JobServiceImplBase implem
                     message.getRegister().getTenantIdsList(),
                     message.getRegister().getFetchVariablesList(),
                     responseObserver);
+            if (id < 0) {
+              responseObserver.onError(
+                  Status.UNAVAILABLE.withDescription("Gateway is shutting down").asException());
+              return;
+            }
             streamId.set(id);
           }
           default -> LOG.debug("OpenJobStream request without kind ignored");
@@ -172,19 +189,19 @@ public class GrpcJobServiceImpl extends JobServiceGrpc.JobServiceImplBase implem
 
       @Override
       public void onError(final Throwable t) {
-        deregister("error: " + t.getMessage());
+        final long id = streamId.getAndSet(-1);
+        if (id != -1) {
+          jobHub.deregisterStream(id, "error: " + t.getMessage());
+        }
       }
 
       @Override
       public void onCompleted() {
-        deregister("completed");
-        responseObserver.onCompleted();
-      }
-
-      private void deregister(final String cause) {
-        final long id = streamId.get();
+        final long id = streamId.getAndSet(-1);
         if (id != -1) {
-          jobHub.deregisterStream(id, cause);
+          jobHub.completeStream(id, "completed");
+        } else {
+          responseObserver.onCompleted();
         }
       }
     };

@@ -38,6 +38,11 @@ public final class SseDeliveryObserver implements StreamObserver<JobDelivery> {
     this.sink = sink;
   }
 
+  /** SSE 背压可写探针：未取消且下游有需求时可写，否则由 DeliveryStream 拒写并触发 broker WITHDRAW 重派 */
+  public boolean isWritable() {
+    return !sink.isCancelled() && sink.requestedFromDownstream() > 0;
+  }
+
   @Override
   public void onNext(final JobDelivery delivery) {
     sink.next(ServerSentEvent.builder(JobVo.of(delivery)).event("job").build());

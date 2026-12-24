@@ -67,12 +67,15 @@ public final class JobStreamBootstrapStep extends AbstractBrokerStartupStep {
               final var subject = event.subject();
               switch (event.type()) {
                 case MEMBER_REMOVED -> coordinator.removeGateway(subject.id());
-                case METADATA_CHANGED -> applySnapshotProperty(coordinator, subject);
+                case MEMBER_ADDED, METADATA_CHANGED -> applySnapshotProperty(coordinator, subject);
                 default -> {}
               }
             };
     this.membershipListener = membershipListener;
-    brokerStartupContext.getAtomixCluster().getMembershipService().addListener(membershipListener);
+    final var membershipService = brokerStartupContext.getAtomixCluster().getMembershipService();
+    membershipService.addListener(membershipListener);
+    // 注册监听前已在线的网关不会再触发 MEMBER_ADDED，需补一次全量初始扫描
+    membershipService.getMembers().forEach(member -> applySnapshotProperty(coordinator, member));
 
     concurrencyControl.runOnCompletion(
         brokerStartupContext.getActorSchedulingService().submitActor(coordinator),

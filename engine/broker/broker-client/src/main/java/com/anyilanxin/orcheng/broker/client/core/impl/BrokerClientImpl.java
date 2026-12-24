@@ -413,4 +413,13 @@ public class BrokerClientImpl extends Actor implements BrokerClient {
                 })
             .join();
   }
+
+  @Override
+  public void unsubscribeJobAvailableNotification() {
+    final Subscription subscription = jobAvailableSubscription;
+    jobAvailableSubscription = null;
+    if (subscription != null) {
+      subscription.close();
+    }
+  }
 }

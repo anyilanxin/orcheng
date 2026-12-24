@@ -62,6 +62,13 @@ final class GatewayMetrics {
     }
   }
 
+  /** 长连接/长轮询流结束回调：不污染 {@code latencyEwmaMs}，且仅在真实传输故障（{@code UNAVAILABLE}）时施加错误惩罚。 */
+  void recordLongLivedStream(final Status status) {
+    if (status.getCode() == Status.Code.UNAVAILABLE) {
+      lastErrorEpochMilli.set(System.currentTimeMillis());
+    }
+  }
+
   /**
    * Higher is better. Base score is {@code 1 / (activeConnections + 1) / latency}; a 5-second error
    * window applies a 0.1x penalty.

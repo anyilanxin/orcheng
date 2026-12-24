@@ -43,6 +43,7 @@ import java.util.concurrent.TimeUnit;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.FluxSink;
 import reactor.core.publisher.Mono;
 
 /**
@@ -110,7 +111,9 @@ public class JobServiceImpl implements JobService {
       final String worker,
       final int maxBatch,
       final long deadlineMs,
-      final List<String> tenantIds) {
+      final long lockTimeoutMs,
+      final List<String> tenantIds,
+      final List<String> fetchVariables) {
     return Mono.create(
         sink -> {
           final PullRequest request =
@@ -119,7 +122,9 @@ public class JobServiceImpl implements JobService {
                   .setWorker(worker)
                   .setMaxBatch(maxBatch)
                   .setDeadlineMs(deadlineMs)
+                  .setLockTimeoutMs(lockTimeoutMs)
                   .addAllTenantIds(tenantIds)
+                  .addAllFetchVariables(fetchVariables)
                   .build();
           final Runnable cancelPull =
               jobHub.pullJobs(
@@ -160,7 +165,18 @@ public class JobServiceImpl implements JobService {
           final SseDeliveryObserver observer = new SseDeliveryObserver(sink);
           final long streamId =
               jobHub.registerStream(
-                  jobType, worker, capacity, timeoutMs, tenantIds, fetchVariables, observer);
+                  jobType,
+                  worker,
+                  capacity,
+                  timeoutMs,
+                  tenantIds,
+                  fetchVariables,
+                  observer,
+                  observer::isWritable);
+          if (streamId < 0) {
+            sink.error(new IllegalStateException("Gateway is shutting down"));
+            return;
+          }
           final ScheduledFuture<?> heartbeat =
               heartbeatScheduler.scheduleAtFixedRate(
                   () -> sink.next(keepAlive()), heartbeatMs, heartbeatMs, TimeUnit.MILLISECONDS);
@@ -169,7 +185,8 @@ public class JobServiceImpl implements JobService {
                 heartbeat.cancel(false);
                 jobHub.deregisterStream(streamId, "rest client disconnected");
               });
-        });
+        },
+        FluxSink.OverflowStrategy.IGNORE);
   }
 
   private static ServerSentEvent<JobVo> keepAlive() {

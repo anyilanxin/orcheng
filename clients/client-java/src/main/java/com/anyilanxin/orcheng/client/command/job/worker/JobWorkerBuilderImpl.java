@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 
 public final class JobWorkerBuilderImpl
@@ -174,11 +175,21 @@ public final class JobWorkerBuilderImpl
             maxJobsActive);
 
     final Executor jobExecutor;
+    final ScheduledExecutorService workerScheduler;
+    final boolean ownsWorkerScheduler;
     if (enableStreaming) {
       if (streamingTimeout != null) {
         ensurePositive("streamingTimeout", streamingTimeout);
       }
-
+      // 调度器（轮询定时器/流重连/租约轮换）与 handler 业务执行池隔离，防止默认单线程共享池饥饿自锁
+      workerScheduler =
+          Executors.newSingleThreadScheduledExecutor(
+              r -> {
+                final Thread thread = new Thread(r, "orcheng-job-worker-" + jobType);
+                thread.setDaemon(true);
+                return thread;
+              });
+      ownsWorkerScheduler = true;
       jobStreamer =
           new JobStreamerImpl(
               jobClient,
@@ -187,11 +198,14 @@ public final class JobWorkerBuilderImpl
               timeout,
               fetchVariables,
               getTenantIds(),
+              maxJobsActive,
               streamingTimeout,
               backoffSupplier,
-              executorService);
-      jobExecutor = new BlockingExecutor(executorService, maxJobsActive, timeout);
+              workerScheduler);
+      jobExecutor = executorService;
     } else {
+      workerScheduler = executorService;
+      ownsWorkerScheduler = false;
       jobStreamer = JobStreamer.noop();
       jobExecutor = executorService;
     }
@@ -199,7 +213,8 @@ public final class JobWorkerBuilderImpl
     final JobWorkerImpl jobWorker =
         new JobWorkerImpl(
             maxJobsActive,
-            executorService,
+            workerScheduler,
+            ownsWorkerScheduler,
             pollInterval,
             jobRunnableFactory,
             jobPoller,

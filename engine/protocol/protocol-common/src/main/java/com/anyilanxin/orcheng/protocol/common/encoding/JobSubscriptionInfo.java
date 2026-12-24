@@ -48,6 +48,7 @@ public final class JobSubscriptionInfo implements BufferReader, BufferWriter {
   private final MessageHeaderEncoder headerEncoder = new MessageHeaderEncoder();
   private final MessageHeaderDecoder headerDecoder = new MessageHeaderDecoder();
 
+  private long epoch;
   private long generation;
   private final List<Aggregate> aggregates = new ArrayList<>();
 
@@ -57,19 +58,42 @@ public final class JobSubscriptionInfo implements BufferReader, BufferWriter {
     public final List<Session> sessions = new ArrayList<>();
   }
 
-  /** 单条流会话：稳定会话 ID + 归属 worker + 处理超时。 */
+  /** 单条流会话：稳定会话 ID + 归属 worker + 处理超时 + 租户范围 + 期望水合变量。 */
   public static final class Session {
     public long sessionId;
     public String worker = "";
     public long timeoutMillis;
+    public List<String> tenantIds = new ArrayList<>();
+    public List<String> fetchVariables = new ArrayList<>();
 
     public Session() {}
 
     public Session(final long sessionId, final String worker, final long timeoutMillis) {
+      this(sessionId, worker, timeoutMillis, List.of(), List.of());
+    }
+
+    public Session(
+        final long sessionId,
+        final String worker,
+        final long timeoutMillis,
+        final List<String> tenantIds,
+        final List<String> fetchVariables) {
       this.sessionId = sessionId;
       this.worker = worker == null ? "" : worker;
       this.timeoutMillis = timeoutMillis;
+      this.tenantIds = tenantIds == null ? new ArrayList<>() : new ArrayList<>(tenantIds);
+      this.fetchVariables =
+          fetchVariables == null ? new ArrayList<>() : new ArrayList<>(fetchVariables);
     }
+  }
+
+  public long getEpoch() {
+    return epoch;
+  }
+
+  public JobSubscriptionInfo setEpoch(final long epoch) {
+    this.epoch = epoch;
+    return this;
   }
 
   public long getGeneration() {
@@ -91,6 +115,7 @@ public final class JobSubscriptionInfo implements BufferReader, BufferWriter {
   }
 
   public JobSubscriptionInfo reset() {
+    epoch = 0L;
     generation = 0L;
     aggregates.clear();
     return this;
@@ -123,6 +148,7 @@ public final class JobSubscriptionInfo implements BufferReader, BufferWriter {
     offset += headerDecoder.encodedLength();
     final JobSubscriptionInfoDecoder bodyDecoder = new JobSubscriptionInfoDecoder();
     bodyDecoder.wrap(buffer, offset, headerDecoder.blockLength(), headerDecoder.version());
+    epoch = bodyDecoder.epoch();
     generation = bodyDecoder.generation();
 
     final JobSubscriptionInfoDecoder.AggregatesDecoder aggregatesDecoder = bodyDecoder.aggregates();
@@ -133,11 +159,23 @@ public final class JobSubscriptionInfo implements BufferReader, BufferWriter {
           aggregatesDecoder.sessions();
       while (sessionsDecoder.hasNext()) {
         sessionsDecoder.next();
+        final long sessionId = sessionsDecoder.sessionId();
+        final long timeoutMillis = sessionsDecoder.timeoutMillis();
+        final List<String> tenantIds = new ArrayList<>();
+        final var tenantsDecoder = sessionsDecoder.tenantIds();
+        while (tenantsDecoder.hasNext()) {
+          tenantsDecoder.next();
+          tenantIds.add(tenantsDecoder.tenantId());
+        }
+        final List<String> fetchVariables = new ArrayList<>();
+        final var variablesDecoder = sessionsDecoder.fetchVariables();
+        while (variablesDecoder.hasNext()) {
+          variablesDecoder.next();
+          fetchVariables.add(variablesDecoder.variableName());
+        }
         aggregate.sessions.add(
             new Session(
-                sessionsDecoder.sessionId(),
-                sessionsDecoder.worker(),
-                sessionsDecoder.timeoutMillis()));
+                sessionId, sessionsDecoder.worker(), timeoutMillis, tenantIds, fetchVariables));
       }
       aggregate.jobType = aggregatesDecoder.jobType();
       aggregates.add(aggregate);
@@ -159,18 +197,24 @@ public final class JobSubscriptionInfo implements BufferReader, BufferWriter {
     final ExpandableArrayBuffer buffer = new ExpandableArrayBuffer(256);
     final JobSubscriptionInfoEncoder encoder = new JobSubscriptionInfoEncoder();
     encoder.wrapAndApplyHeader(buffer, 0, headerEncoder);
-    encoder.generation(generation);
+    encoder.epoch(epoch).generation(generation);
     final JobSubscriptionInfoEncoder.AggregatesEncoder aggregatesEncoder =
         encoder.aggregatesCount(aggregates.size());
     for (final Aggregate aggregate : aggregates) {
       final JobSubscriptionInfoEncoder.AggregatesEncoder.SessionsEncoder sessionsEncoder =
           aggregatesEncoder.sessionsCount(aggregate.sessions.size());
       for (final Session session : aggregate.sessions) {
-        sessionsEncoder
-            .next()
-            .sessionId(session.sessionId)
-            .timeoutMillis(session.timeoutMillis)
-            .worker(session.worker);
+        sessionsEncoder.next().sessionId(session.sessionId).timeoutMillis(session.timeoutMillis);
+        final var tenantsEncoder = sessionsEncoder.tenantIdsCount(session.tenantIds.size());
+        for (final String tenantId : session.tenantIds) {
+          tenantsEncoder.next().tenantId(tenantId);
+        }
+        final var variablesEncoder =
+            sessionsEncoder.fetchVariablesCount(session.fetchVariables.size());
+        for (final String variableName : session.fetchVariables) {
+          variablesEncoder.next().variableName(variableName);
+        }
+        sessionsEncoder.worker(session.worker);
       }
       aggregatesEncoder.jobType(aggregate.jobType);
       aggregatesEncoder.next();

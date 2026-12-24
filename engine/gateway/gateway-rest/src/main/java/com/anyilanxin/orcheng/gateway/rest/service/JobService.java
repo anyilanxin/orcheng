@@ -55,10 +55,18 @@ public interface JobService {
    * @param worker worker 名称
    * @param maxBatch 最多拉取数
    * @param deadlineMs 挂起窗口（ms），0 使用网关默认窗口
-   * @param tenantIds 租户过滤
+   * @param lockTimeoutMs 激活后的锁租期（ms），必须 > 0
+   * @param tenantIds 租户过滤（空展开为默认租户 {@code <default>}）
+   * @param fetchVariables 期望返回的变量名（空=全量）
    */
   Mono<PullVo> pull(
-      String type, String worker, int maxBatch, long deadlineMs, List<String> tenantIds);
+      String type,
+      String worker,
+      int maxBatch,
+      long deadlineMs,
+      long lockTimeoutMs,
+      List<String> tenantIds,
+      List<String> fetchVariables);
 
   /**
    * SSE 推送流：注册即订阅（快照经 SWIM 元数据通道扩散到 broker），job 逐条以 {@code event:job} 推送， 周期性注释帧保活；客户端断开即注销会话，在途推送按

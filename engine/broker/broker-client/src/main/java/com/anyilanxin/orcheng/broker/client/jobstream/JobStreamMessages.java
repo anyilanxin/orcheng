@@ -29,20 +29,26 @@ public final class JobStreamMessages {
   private JobStreamMessages() {}
 
   /**
-   * 网关订阅快照：generation 单调递增，broker 端按代次丢弃迟到旧快照（对账语义下乱序无害）。
+   * 网关订阅快照：按 {@code (epoch, generation)} 字典序单调递增，broker 端丢弃迟到旧快照（对账语义下乱序无害）。
    *
+   * @param epoch 网关启动纪元（重启后大于旧纪元，避免 generation 归零导致快照被丢弃）
    * @param generation 快照代次
    * @param aggregates 当前全部聚合注册（每 jobType 一条）
    */
-  public record SubscriptionSnapshot(long generation, List<Aggregate> aggregates) {
+  public record SubscriptionSnapshot(long epoch, long generation, List<Aggregate> aggregates) {
     /**
-     * 单个 jobType 的聚合注册：sessions 为**稳定会话 ID → worker 映射**——流上线分配 ID（网关内自增
-     * long），下线只删自身一项、其他会话位置不动（无重排），随快照全量对账。 broker 视图与推送扇出为 O(type)，与消费者数量解耦。
+     * 单个 jobType 的聚合注册：sessions 为**稳定会话 ID → 会话属性映射**——流上线分配 ID（网关内自增
+     * long），下线只删自身一项、其他会话位置不动（无重排），随快照全量对账。
      */
     public record Aggregate(String jobType, List<Session> sessions) {}
 
-    /** 单条流会话：稳定 ID + 归属 worker + 处理超时 */
-    public record Session(long sessionId, String worker, long timeoutMillis) {}
+    /** 单条流会话：稳定 ID + 归属 worker + 处理超时 + 租户范围 + 期望水合变量。 */
+    public record Session(
+        long sessionId,
+        String worker,
+        long timeoutMillis,
+        List<String> tenantIds,
+        List<String> fetchVariables) {}
   }
 
   /**

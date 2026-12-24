@@ -19,14 +19,14 @@ package com.anyilanxin.orcheng.broker.jobstream;
 import com.anyilanxin.orcheng.broker.client.jobstream.JobStreamCoordinator;
 import com.anyilanxin.orcheng.broker.client.jobstream.JobStreamCoordinator.PushPoint;
 import com.anyilanxin.orcheng.broker.client.jobstream.JobStreamMessages.StreamPush;
-import com.anyilanxin.orcheng.broker.client.jobstream.JobStreamSubjects;
 import com.anyilanxin.orcheng.cluster.cluster.messaging.ClusterEventService;
 import com.anyilanxin.orcheng.engine.bpmn.JobDeliveryPort;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.job.JobRecord;
+import java.util.List;
 import java.util.Optional;
 
 /**
- * 引擎侧投递端口的 broker 实现：协调器两级轮转选点（跨网关聚合 + 聚合内下标）并投递；无通道时宣告该类型可消费（唤醒网关挂起的长轮询）。
+ * 引擎侧投递端口的 broker 实现：协调器单游标轮转选点（含租户过滤、熔断与失败流排除）并投递；无通道时节流宣告该类型可消费（唤醒网关挂起的长轮询）。
  *
  * <p>无状态适配器，单实例跨分区共享；送达失败回退由协调器的 failureHandler 承担（见 {@link PushFailureFallback}），本类不感知。
  *
@@ -45,15 +45,18 @@ public final class CoordinatorJobStreamer implements JobDeliveryPort {
 
   @Override
   public void announceAvailable(final String jobType) {
-    eventService.broadcast(JobStreamSubjects.READY, jobType);
+    coordinator.announceAvailable(jobType, eventService);
   }
 
   @Override
-  public Optional<DeliveryChannel> pickStream(final String jobType) {
-    return coordinator.select(jobType).map(point -> new PointChannel(coordinator, point));
+  public Optional<DeliveryChannel> pickStream(
+      final long jobKey, final String jobType, final String tenantId) {
+    return coordinator
+        .select(jobKey, jobType, tenantId)
+        .map(point -> new PointChannel(coordinator, point));
   }
 
-  /** 绑定一次选定结果（网关 + 会话 ID + worker）：事件落 lockOwner 与推送载荷共用同一归属 */
+  /** 绑定一次选定结果（网关 + 会话 ID + worker + 变量偏好）：事件落 lockOwner 与推送载荷共用同一归属 */
   private record PointChannel(JobStreamCoordinator coordinator, PushPoint point)
       implements DeliveryChannel {
 
@@ -65,6 +68,11 @@ public final class CoordinatorJobStreamer implements JobDeliveryPort {
     @Override
     public long timeoutMillis() {
       return point.timeoutMillis();
+    }
+
+    @Override
+    public List<String> fetchVariables() {
+      return point.fetchVariables();
     }
 
     @Override

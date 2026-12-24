@@ -13,6 +13,7 @@
 package com.anyilanxin.orcheng.client.command.job.worker;
 
 import com.anyilanxin.orcheng.client.command.job.ActivatedJob;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import net.jcip.annotations.ThreadSafe;
 
@@ -25,6 +26,17 @@ interface JobStreamer extends AutoCloseable {
   boolean isOpen();
 
   void openStreamer(final Consumer<ActivatedJob> jobConsumer);
+
+  default void openStreamer(final BiConsumer<ActivatedJob, Runnable> jobConsumer) {
+    openStreamer(
+        job -> {
+          try {
+            jobConsumer.accept(job, () -> {});
+          } catch (final RuntimeException e) {
+            throw e;
+          }
+        });
+  }
 
   static JobStreamer noop() {
     return NoopJobStream.Singleton.INSTANCE.stream;

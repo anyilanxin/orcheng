@@ -82,4 +82,20 @@ class GatewayMetricsTest {
     metrics.setOnline(false);
     assertThat(metrics.online()).isFalse();
   }
+
+  @Test
+  void longLivedStreamDoesNotPolluteLatencyOrPenalizeCancelled() {
+    final GatewayMetrics metrics = new GatewayMetrics();
+    final double baseLatency = metrics.latencyEwmaMs();
+    final double baseScore = metrics.score();
+
+    metrics.recordLongLivedStream(Status.CANCELLED);
+    metrics.recordLongLivedStream(Status.DEADLINE_EXCEEDED);
+    assertThat(metrics.latencyEwmaMs()).isEqualTo(baseLatency);
+    assertThat(metrics.score()).isEqualTo(baseScore);
+
+    metrics.recordLongLivedStream(Status.UNAVAILABLE);
+    assertThat(metrics.latencyEwmaMs()).isEqualTo(baseLatency);
+    assertThat(metrics.score()).isLessThan(baseScore);
+  }
 }

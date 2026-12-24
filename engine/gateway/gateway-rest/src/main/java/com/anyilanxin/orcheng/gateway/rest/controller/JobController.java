@@ -108,9 +108,18 @@ public class JobController {
       @RequestParam(defaultValue = "10") @Min(value = 1, message = "maxBatch 至少为 1") final int maxBatch,
       @RequestParam(defaultValue = "0")
           @Min(value = 0, message = "deadlineMs 不能为负") @Max(value = 300_000, message = "deadlineMs 上限 5 分钟") final long deadlineMs,
-      @RequestParam(required = false) final List<String> tenantIds) {
+      @RequestParam(defaultValue = "60000") @Min(value = 1, message = "lockTimeoutMs 至少为 1ms") final long lockTimeoutMs,
+      @RequestParam(required = false) final List<String> tenantIds,
+      @RequestParam(required = false) final List<String> fetchVariables) {
     return jobService
-        .pull(type, worker, maxBatch, deadlineMs, tenantIds == null ? List.of() : tenantIds)
+        .pull(
+            type,
+            worker,
+            maxBatch,
+            deadlineMs,
+            lockTimeoutMs,
+            tenantIds == null ? List.of() : tenantIds,
+            fetchVariables == null ? List.of() : fetchVariables)
         .map(Result::ok);
   }
 
