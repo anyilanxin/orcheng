@@ -42,7 +42,7 @@ public record FlowControlParams(
 
   /** 窗口关闭（仅保序与水位记账，不做任何拒绝；字节维度同样关闭） */
   public static FlowControlParams disabled() {
-    return new FlowControlParams(Integer.MAX_VALUE, 1, Integer.MAX_VALUE, 0.0, 0);
+    return new FlowControlParams(0, 0, 0, 0.0, 0);
   }
 
   /** AIMD 窗口是否生效（窗口上限 ≥ 1 视为开启；0 或负值关闭） */

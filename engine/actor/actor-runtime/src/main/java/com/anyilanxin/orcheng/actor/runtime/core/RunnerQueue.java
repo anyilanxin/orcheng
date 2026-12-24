@@ -18,7 +18,7 @@ package com.anyilanxin.orcheng.actor.runtime.core;
 
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.LongAdder;
 
 /**
  * runner 任务队列：MC 添加（任意提交线程）+ MC 消费（owner 优先 + 空闲 thief 偷取）。 物理移除；gate 保证同一 cell 至多一个排队实例, 无需 claim
@@ -32,7 +32,7 @@ public final class RunnerQueue {
   private static final int SOFT_CAP = 4096;
 
   private final Queue<ActorCell> queue = new ConcurrentLinkedQueue<>();
-  private final AtomicLong size = new AtomicLong();
+  private final LongAdder size = new LongAdder();
 
   /**
    * 未饱和才入队（路由偏好用）。
@@ -42,24 +42,24 @@ public final class RunnerQueue {
    * @return false 表示软上限饱和, 调用方应换队列
    */
   public boolean offerIfNotSaturated(final ActorCell cell) {
-    if (size.get() >= SOFT_CAP) {
+    if (size.sum() >= SOFT_CAP) {
       return false;
     }
-    size.incrementAndGet();
+    size.increment();
     queue.offer(cell);
     return true;
   }
 
   /** 无条件入队（全池饱和时的兜底; 丢唤醒会让 cell 永久卡死 WAKING_UP, 宁可突破软上限） */
   public void offer(final ActorCell cell) {
-    size.incrementAndGet();
+    size.increment();
     queue.offer(cell);
   }
 
   public ActorCell poll() {
     final ActorCell cell = queue.poll();
     if (cell != null) {
-      size.decrementAndGet();
+      size.decrement();
     }
     return cell;
   }
@@ -69,6 +69,6 @@ public final class RunnerQueue {
   }
 
   public long size() {
-    return size.get();
+    return Math.max(0L, size.sum());
   }
 }

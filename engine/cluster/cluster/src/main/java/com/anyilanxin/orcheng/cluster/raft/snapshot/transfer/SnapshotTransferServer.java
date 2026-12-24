@@ -47,6 +47,9 @@ public final class SnapshotTransferServer {
   /** 传输单元累计字节上限（缺省 4MiB）。 */
   private static final int DEFAULT_MAX_BATCH_SIZE = 4 * 1024 * 1024;
 
+  private static final long SESSION_IDLE_TTL_NANOS =
+      java.util.concurrent.TimeUnit.MINUTES.toNanos(10);
+
   private static final Function<byte[], byte[]> IDENTITY = Function.identity();
 
   private final ClusterCommunicationService communicator;
@@ -89,7 +92,9 @@ public final class SnapshotTransferServer {
   private CompletableFuture<byte[]> serve(final byte[] payload) {
     final var request = SnapshotTransferCodec.decodeRequest(payload);
     return switch (request.command()) {
-      case PULL -> CompletableFuture.supplyAsync(() -> servePull(request.requestId()));
+      case PULL ->
+          CompletableFuture.supplyAsync(
+              () -> servePull(request.requestId()), SnapshotIoExecutor.executor());
       case COMPLETE -> {
         final var session = sessions.remove(request.requestId());
         if (session != null) {
@@ -102,8 +107,10 @@ public final class SnapshotTransferServer {
   }
 
   private byte[] servePull(final String transferId) {
+    evictExpiredSessions();
     final var session = sessions.computeIfAbsent(transferId, id -> newSession());
     synchronized (session) {
+      session.touch();
       if (!session.infoSent) {
         // 首个 PULL：应答信息分片（chunkName 承载镜像 id，content 为空）
         session.infoSent = true;
@@ -123,12 +130,31 @@ public final class SnapshotTransferServer {
         snapshot.snapshotId().asString(), snapshot.newChunkReader(UUID.randomUUID()));
   }
 
+  private void evictExpiredSessions() {
+    final long now = System.nanoTime();
+    sessions
+        .entrySet()
+        .removeIf(
+            entry -> {
+              if (now - entry.getValue().lastAccessNanos > SESSION_IDLE_TTL_NANOS) {
+                entry.getValue().closeBatcher();
+                return true;
+              }
+              return false;
+            });
+  }
+
   /** 拉取会话：镜像 id + 装批器 + 信息分片是否已发。 */
   private static final class PullSession {
     private final String snapshotId;
     private final SnapshotChunkBatcher batcher;
     private volatile boolean infoSent;
+    private volatile long lastAccessNanos = System.nanoTime();
     private boolean closed;
+
+    private void touch() {
+      lastAccessNanos = System.nanoTime();
+    }
 
     private PullSession(final String snapshotId, final SnapshotChunkReader reader) {
       this.snapshotId = snapshotId;

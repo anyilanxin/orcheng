@@ -436,6 +436,7 @@ final class LeaderAppender {
    * value.
    */
   private void restartSnapshotReplication(final RaftMemberContext member) {
+    member.closeSnapshotChunkBatcher();
     member.setNextSnapshotIndex(0);
     member.setNextSnapshotChunkId(null);
     final var currentSnapshot = raft.getCurrentSnapshot();
@@ -584,6 +585,7 @@ final class LeaderAppender {
     // If the install request was completed successfully, set the member's snapshotIndex and reset
     // the next snapshot index/offset.
     if (request.complete()) {
+      member.closeSnapshotChunkBatcher();
       member.setNextSnapshotIndex(0);
       member.setNextSnapshotChunkId(null);
       member.setSnapshotIndex(request.index());
@@ -979,6 +981,11 @@ final class LeaderAppender {
       // https://github.com/camunda/camunda/issues/9820 for context.
       return false;
     }
+    if (member.getNextSnapshotIndex() == persistedSnapshot.getIndex()
+        && member.getNextSnapshotChunk() != null) {
+      // 快照传输进行中（如分区合并后无日志落后触发的 >4 MiB 镜像）：必须继续发送后续批次
+      return true;
+    }
     if (raft.getLog().getFirstIndex() > member.getCurrentIndex()) {
       // Necessary events are not available anymore, we have to use the snapshot
       return true;
@@ -1099,8 +1106,7 @@ final class LeaderAppender {
    */
   private long computeHeartbeatTime() {
     return raft.getCluster()
-        .getQuorumFor(RaftMemberContext::getHeartbeatTime)
-        // No remote members, use current time because the local member is always reachable.
+        .getQuorumForLong(RaftMemberContext::getHeartbeatTime)
         .orElseGet(System::currentTimeMillis);
   }
 
@@ -1117,8 +1123,7 @@ final class LeaderAppender {
 
     final long commitIndex =
         raft.getCluster()
-            .getQuorumFor(RaftMemberContext::getMatchIndex)
-            // If there are no remote members, commit up to the last log index.
+            .getQuorumForLong(RaftMemberContext::getMatchIndex)
             .orElseGet(() -> raft.getLog().getLastIndex());
 
     // If the commit index has increased then update the commit index. Note that in order to ensure
@@ -1137,8 +1142,7 @@ final class LeaderAppender {
 
   private long computeResponseTime() {
     return raft.getCluster()
-        .getQuorumFor(RaftMemberContext::getResponseTime)
-        // No remote members, use current time because the local member is always reachable.
+        .getQuorumForLong(RaftMemberContext::getResponseTime)
         .orElseGet(System::currentTimeMillis);
   }
 

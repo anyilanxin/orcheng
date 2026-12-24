@@ -108,20 +108,25 @@ public final class LeaderRole extends ActiveRole implements LogAppender {
     lastZbEntry = findLastZeebeEntry();
 
     if (jointConsensus() || forcedConfiguration()) {
-      // Come out of joint consensus or forced configuration
-      raft.getThreadContext()
-          .execute(
-              () -> {
-                if (!isRunning()) {
-                  // The role was stopped between scheduling and running this task, e.g. because
-                  // the server stepped down or shut down. Do not append as an ex-leader; the next
-                  // elected leader resumes the exit from joint consensus.
-                  return;
-                }
-                final var currentMembers = raft.getCluster().getConfiguration().newMembers();
-                ongoingReconfigurationRequestFuture = new CompletableFuture<>();
-                leaveJointConsensus(currentMembers, raft.getCluster().getConfiguration());
-              });
+      // Come out of joint consensus or forced configuration only AFTER InitialEntry commits,
+      // guaranteeing C_old,new is committed in both C_old and C_new before appending C_new (Raft
+      // §6).
+      commitInitialEntriesFuture.whenComplete(
+          (v, err) -> {
+            if (err != null) {
+              return;
+            }
+            raft.getThreadContext()
+                .execute(
+                    () -> {
+                      if (!isRunning() || (!jointConsensus() && !forcedConfiguration())) {
+                        return;
+                      }
+                      final var currentMembers = raft.getCluster().getConfiguration().newMembers();
+                      ongoingReconfigurationRequestFuture = new CompletableFuture<>();
+                      leaveJointConsensus(currentMembers, raft.getCluster().getConfiguration());
+                    });
+          });
     }
 
     return super.start().thenRun(this::startTimers).thenApply(v -> this);

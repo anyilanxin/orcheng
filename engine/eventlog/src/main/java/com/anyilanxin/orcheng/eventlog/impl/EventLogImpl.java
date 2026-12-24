@@ -147,11 +147,16 @@ public final class EventLogImpl implements EventLog {
       sequencer.close();
       store.removeCommitListener(commitListener);
       flowControl.releaseAll();
+      metrics.close();
     }
   }
 
-  /** 存储提交通知 → 消费方唤醒（回调轻量，重活由消费方自己线程拉取） */
+  /** 存储提交通知 → 同步提交水位（Follower 路径）→ 消费方唤醒（回调轻量，重活由消费方自己线程拉取） */
   private void onCommit() {
+    final long committed = store.getLastCommittedPosition();
+    if (committed > 0) {
+      flowControl.onExternalCommit(committed);
+    }
     for (final RecordAvailableListener listener : listeners) {
       try {
         listener.onRecordAvailable();

@@ -113,7 +113,7 @@ final class OrderedCommitGate {
   /** 单个等待者：触发恰好一次或零次（取消/作废后零次），同步块保证 tryRun 与 cancel 的互斥判定 */
   private static final class Waiter implements CommitAwaitable {
 
-    private final Runnable action;
+    private Runnable action;
     private boolean done;
     private boolean aborted;
 
@@ -122,28 +122,33 @@ final class OrderedCommitGate {
     }
 
     void tryRun() {
+      final Runnable toRun;
       synchronized (this) {
         if (done || aborted) {
           return;
         }
         done = true;
+        toRun = action;
+        action = null;
       }
-      action.run();
+      toRun.run();
     }
 
     void abort() {
       synchronized (this) {
         aborted = true;
+        action = null;
       }
     }
 
     @Override
     public boolean cancel() {
       synchronized (this) {
-        if (done) {
+        if (done || aborted) {
           return false;
         }
         aborted = true;
+        action = null;
         return true;
       }
     }

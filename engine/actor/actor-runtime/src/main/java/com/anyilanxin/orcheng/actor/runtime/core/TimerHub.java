@@ -112,6 +112,10 @@ public final class TimerHub {
     return wheel.nextDeadline();
   }
 
+  public boolean isEmpty() {
+    return wheel.isEmpty();
+  }
+
   /** 取消：owner 直杀, 否则路由回调队列（回调执行前若到期，扫描按已取消标志跳过） */
   public void cancelTimer(final TimerSlot slot) {
     if (owner != null) {

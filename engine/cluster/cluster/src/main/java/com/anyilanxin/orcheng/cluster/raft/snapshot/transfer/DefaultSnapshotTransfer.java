@@ -208,14 +208,12 @@ public class DefaultSnapshotTransfer extends Actor implements SnapshotTransfer {
                   .onComplete(
                       (pending, receiveError) -> {
                         if (receiveError != null) {
-                          if (doneCommand == RequestCommand.RELEASE) {
-                            communicator.unicast(
-                                subject,
-                                SnapshotTransferCodec.encodeRequest(transferId, doneCommand),
-                                IDENTITY,
-                                target,
-                                true);
-                          }
+                          communicator.unicast(
+                              subject,
+                              SnapshotTransferCodec.encodeRequest(transferId, doneCommand),
+                              IDENTITY,
+                              target,
+                              true);
                           future.completeExceptionally(receiveError);
                           return;
                         }
@@ -381,14 +379,16 @@ public class DefaultSnapshotTransfer extends Actor implements SnapshotTransfer {
             ByteBuffer.wrap(infoContent.getBytes(StandardCharsets.UTF_8)),
             0);
     final var infoBatch = new SnapshotChunkBatch(TransferKind.FILE_CHUNKS, List.of(info), true);
+    final byte[] encodedInfo;
+    try {
+      encodedInfo = SnapshotTransferCodec.encodeChunkBatch(infoBatch);
+    } catch (final Exception e) {
+      batcher.close();
+      future.completeExceptionally(e);
+      return;
+    }
     communicator
-        .send(
-            subject,
-            SnapshotTransferCodec.encodeChunkBatch(infoBatch),
-            IDENTITY,
-            IDENTITY,
-            target,
-            chunkTimeout)
+        .send(subject, encodedInfo, IDENTITY, IDENTITY, target, chunkTimeout)
         .whenComplete(
             (bytes, error) -> {
               if (error != null) {
@@ -405,15 +405,18 @@ public class DefaultSnapshotTransfer extends Actor implements SnapshotTransfer {
       final SnapshotChunkBatcher batcher,
       final MemberId target,
       final String subject) {
-    final SnapshotChunkBatch batch = batcher.nextBatch(maxBatchSize);
+    final SnapshotChunkBatch batch;
+    final byte[] encodedBatch;
+    try {
+      batch = batcher.nextBatch(maxBatchSize);
+      encodedBatch = SnapshotTransferCodec.encodeChunkBatch(batch);
+    } catch (final Exception e) {
+      batcher.close();
+      future.completeExceptionally(e);
+      return;
+    }
     communicator
-        .send(
-            subject,
-            SnapshotTransferCodec.encodeChunkBatch(batch),
-            IDENTITY,
-            IDENTITY,
-            target,
-            chunkTimeout)
+        .send(subject, encodedBatch, IDENTITY, IDENTITY, target, chunkTimeout)
         .whenComplete(
             (bytes, error) -> {
               if (error != null) {
@@ -448,14 +451,13 @@ public class DefaultSnapshotTransfer extends Actor implements SnapshotTransfer {
       final RequestCommand doneCommand,
       final Throwable error) {
     pending.abort();
-    if (doneCommand == RequestCommand.RELEASE) {
-      communicator.unicast(
-          subject,
-          SnapshotTransferCodec.encodeRequest(transferId, doneCommand),
-          IDENTITY,
-          target,
-          true);
-    }
+    // 无论 COMPLETE 还是 RELEASE，失败时均须通知对端清理会话与读取器 FD
+    communicator.unicast(
+        subject,
+        SnapshotTransferCodec.encodeRequest(transferId, doneCommand),
+        IDENTITY,
+        target,
+        true);
     future.completeExceptionally(error);
   }
 }

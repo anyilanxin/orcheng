@@ -50,7 +50,13 @@ public final class SchedulingGate {
   public static final int RUNNING = 2;
 
   @SuppressWarnings("unused")
+  private long l0, l1, l2, l3, l4, l5, l6, l7;
+
+  @SuppressWarnings("unused")
   private volatile int state = WAITING;
+
+  @SuppressWarnings("unused")
+  private long r0, r1, r2, r3, r4, r5, r6, r7;
 
   /**
    * @return true 表示调用者是本片段的唤醒责任人（负责入队）

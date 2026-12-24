@@ -23,6 +23,7 @@ import com.anyilanxin.orcheng.cluster.raft.snapshot.SnapshotChunk;
 import com.anyilanxin.orcheng.cluster.raft.snapshot.SnapshotChunkBatch;
 import com.anyilanxin.orcheng.cluster.raft.snapshot.SnapshotException;
 import com.anyilanxin.orcheng.cluster.raft.snapshot.SnapshotId;
+import com.anyilanxin.orcheng.cluster.raft.snapshot.SnapshotIoExecutor;
 import com.anyilanxin.orcheng.cluster.raft.snapshot.SnapshotTransferCodec;
 import com.anyilanxin.orcheng.cluster.raft.snapshot.receive.ReceiveSnapshotStore;
 import com.anyilanxin.orcheng.cluster.raft.snapshot.receive.ReceivedSnapshot;
@@ -79,6 +80,7 @@ public final class SnapshotPushServer {
   // 合并流触发器：末批提交后调用，返回的 future 完成即整个合并流完成
   private final MergeFlowRunner mergeFlowRunner;
   private final AtomicReference<PushSession> session = new AtomicReference<>();
+  private final Object sessionLock = new Object();
   // 镜像 id → 合并流完成 future（完成等待请求据此应答；完成后保留至被消费或超过 TTL）
   private final Map<String, MergeEntry> pendingMerges = new ConcurrentHashMap<>();
 
@@ -149,7 +151,9 @@ public final class SnapshotPushServer {
   public void unregister() {
     communicator.unsubscribe(subject);
     communicator.unsubscribe(awaitSubject);
-    abortSession();
+    synchronized (sessionLock) {
+      abortSession();
+    }
     pendingMerges.clear();
   }
 
@@ -160,7 +164,7 @@ public final class SnapshotPushServer {
     } catch (final Exception e) {
       return CompletableFuture.failedFuture(e);
     }
-    return CompletableFuture.supplyAsync(() -> serveSync(batch));
+    return CompletableFuture.supplyAsync(() -> serveSync(batch), SnapshotIoExecutor.executor());
   }
 
   private byte[] serveSync(final SnapshotChunkBatch batch) {
@@ -173,30 +177,40 @@ public final class SnapshotPushServer {
         batch.chunks().size() == 1
             && first.getTotalLength() == 0
             && isInfoChunkName(first.getChunkName());
-    try {
-      if (infoBatch) {
-        final String snapshotId = first.getChunkName();
-        final InfoContent info = parseInfoContent(first);
-        final ReceivedSnapshot pending = store.newReceivedSnapshot(snapshotId).join();
-        // 覆盖旧会话：合并推送一次一个，整体重推时旧 pending 作废
-        abortSession();
-        session.set(new PushSession(pending, info.sourcePartition(), info.parameters()));
-      } else {
-        final var current = session.get();
-        if (current == null) {
-          throw new SnapshotException("No push session for incoming snapshot chunks");
+    PushSession current = null;
+    synchronized (sessionLock) {
+      try {
+        if (infoBatch) {
+          final String snapshotId = first.getChunkName();
+          final InfoContent info = parseInfoContent(first);
+          final ReceivedSnapshot pending = store.newReceivedSnapshot(snapshotId).join();
+          // 覆盖旧会话：合并推送一次一个，整体重推时旧 pending 作废
+          abortSession();
+          current = new PushSession(pending, info.sourcePartition(), info.parameters());
+          session.set(current);
+        } else {
+          current = session.get();
+          if (current == null) {
+            throw new SnapshotException("No push session for incoming snapshot chunks");
+          }
+          current.pending().write(batch).join();
+          if (!batch.hasMore()) {
+            session.set(null);
+            final var persisted = current.pending().persist().join();
+            triggerMergeFlow(persisted, current.sourcePartition(), current.parameters());
+          }
         }
-        current.pending().write(batch).join();
-        if (!batch.hasMore()) {
-          session.set(null);
-          final var persisted = current.pending().persist().join();
-          triggerMergeFlow(persisted, current.sourcePartition(), current.parameters());
+        return new byte[0];
+      } catch (final Exception e) {
+        if (current != null) {
+          if (session.compareAndSet(current, null)) {
+            current.pending().abort();
+          }
+        } else {
+          abortSession();
         }
+        throw new SnapshotException("Merge push failed: " + e.getMessage(), e);
       }
-      return new byte[0];
-    } catch (final Exception e) {
-      abortSession();
-      throw new SnapshotException("Merge push failed: " + e.getMessage(), e);
     }
   }
 

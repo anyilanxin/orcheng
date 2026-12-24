@@ -55,12 +55,14 @@ public final class BoundedKeySet {
 
   /** 以给定容量创建集合，每次变更后（以及创建时以 {@code 0}）向 {@code sizeReporter} 上报 大小。 */
   public BoundedKeySet(final int capacity, final IntConsumer sizeReporter) {
+    if (capacity <= 0) {
+      throw new IllegalArgumentException("capacity must be positive, got " + capacity);
+    }
     this.capacity = capacity;
     this.sizeReporter = sizeReporter;
 
-    // 超量预分配底层集合，使其在容量范围内永不触发扩容。
-    final var resizeThreshold = (int) Math.ceil(capacity * LOAD_FACTOR);
-    final var capacityToPreventResize = 2 * capacity - resizeThreshold;
+    // 超量预分配底层集合，使其在容量范围内永不触发扩容（保证 StampedLock 乐观读不撞见 rehash）。
+    final var capacityToPreventResize = (int) Math.ceil((capacity + 1) / (double) LOAD_FACTOR);
     keys = new LongHashSet(capacityToPreventResize, LOAD_FACTOR, true);
     sizeReporter.accept(0);
   }

@@ -30,7 +30,6 @@ import com.anyilanxin.orcheng.cluster.raft.cluster.RaftMember;
 import com.anyilanxin.orcheng.cluster.raft.cluster.RaftMember.Type;
 import com.anyilanxin.orcheng.cluster.raft.cluster.impl.DefaultRaftMember;
 import com.anyilanxin.orcheng.cluster.raft.cluster.impl.RaftClusterContext;
-import com.anyilanxin.orcheng.cluster.raft.journal.CheckedJournalException.FlushException;
 import com.anyilanxin.orcheng.cluster.raft.journal.SegmentInfo;
 import com.anyilanxin.orcheng.cluster.raft.logentry.EntryValidator;
 import com.anyilanxin.orcheng.cluster.raft.metadata.BusinessMetaManager;
@@ -847,7 +846,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     }
     try {
       raftLog.forceFlush();
-    } catch (final FlushException e) {
+    } catch (final Exception e) {
       LOGGER.warn("Failed to flush commit up to index %s, stepping down".formatted(target), e);
       // 退位触发 LeaderRole.stop() → appender.close()，在途 append future 由此失败
       transition(Role.FOLLOWER);
@@ -1287,6 +1286,9 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
       LOGGER.error("Failed to stop role {} on close", role.role(), e);
     }
 
+    // Close the business meta manager reader before closing the log.
+    CloseHelper.quietClose(businessMetaManager);
+
     // Close the log.
     try {
       raftLog.close();
@@ -1663,8 +1665,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
       this.term = term;
       leader = null;
       lastVotedFor = null;
-      meta.storeTerm(this.term);
-      meta.storeVote(lastVotedFor);
+      meta.storeTermAndVote(this.term, lastVotedFor);
       LOGGER.debug("Set term {}", term);
     }
   }

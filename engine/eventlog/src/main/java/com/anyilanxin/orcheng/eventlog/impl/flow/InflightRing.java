@@ -17,134 +17,213 @@
 package com.anyilanxin.orcheng.eventlog.impl.flow;
 
 /**
- * 在途批环形表：预分配定长槽位（1024），按 lastPosition 取模索引，O(1) 定位、零分配、无装箱。
+ * 在途批 FIFO 环形队列：按单调序列 {@code head}/{@code tail} 索引原始数组（初始 2 的幂容量，满容倍增扩容）。
  *
- * <p><b>只登记持有 AIMD 窗口占位的批次</b>（release 路径据此归还占位 + 采样 RTT）——内部上下文 批次不占任何流控状态，永不因本表溢出而失败。持位批次在途数 ≤
- * 窗口上限（准入保证）， 常规配置（默认上限 1000）下小于环形容量 1024；极端配置下的同槽覆盖由 {@link #add} 返回 被驱逐者、调用方归还占位优雅降级，绝不抛异常。
+ * <p>为什么不用 {@code lastPosition & MASK} 哈希槽：{@code USER_COMMAND} 与 {@code PROCESSING_RESULT}/ {@code
+ * SCHEDULED}/{@code INTER_PARTITION} 共享递增 position；仅登记用户批却按 position 取模寻址时， 中间穿插的非用户事件可轻易跨越 1024
+ * 槽距，导致 {@code nextActive} 漏扫或槽冲突跳游标，永久泄漏窗口与字节预留。 改为单调 FIFO 环后（依赖 {@code
+ * PositionSequencer.appendUnderLock} 严格按 {@code lastPosition} 升序入队）：
  *
- * <p>线程约定：add 由提交路径按 position 升序调用；markWritten/markCommitted 由存储回调线程 按提交序调用；release
- * 由处理/失败路径调用。各调用方单线程顺序推进，本类不做跨槽原子性承诺。
+ * <ul>
+ *   <li>{@link #add}：恒 O(1)，零碰撞、零误驱逐；
+ *   <li>{@link #popUpTo} / {@link #oldestPosition}：均摊 O(1) 从 {@code head} 推进；
+ *   <li>{@link #releaseExact}：在 {@code [head, tail)} 上二分查找打墓碑，O(log N)。
+ * </ul>
  *
  * @author zxuanhong
  * @since 2026.9.0
  */
 final class InflightRing {
 
-  private static final int SIZE = 1024;
-  private static final int MASK = SIZE - 1;
+  private static final int DEFAULT_INITIAL_CAPACITY = 1024;
 
-  private static final byte EMPTY = 0;
-  private static final byte APPENDING = 1;
-  private static final byte WRITTEN = 2;
-  private static final byte COMMITTED = 3;
+  private long[] positions;
+  private long[] appendedAtNanos;
+  private int[] frameBytes;
+  private int[] entryCounts;
+  private boolean[] active;
+  private int mask;
+  private long head;
+  private long tail;
 
-  private final long[] position = new long[SIZE];
-  private final long[] appendedAtNanos = new long[SIZE];
-  private final int[] frameBytes = new int[SIZE];
-  private final byte[] state = new byte[SIZE];
-  private long lastAdded = Long.MIN_VALUE;
+  /** 上一次 pop/release 命中的批字段（调用方在持锁下紧随读取，零对象分配） */
+  private long lastPoppedAppendedAtNanos;
 
-  /** 最近一次 {@link #add} 覆盖驱逐者的登记字节数（未驱逐为 0）；紧随 add 读取（提交路径串行） */
-  private int lastDisplacedBytes;
+  private int lastPoppedFrameBytes;
+  private int lastPoppedEntryCount;
 
-  /**
-   * 释放游标：小于它的 position 都已释放或从未登记。释放严格自低向高，{@link #nextActive} 从这里起找而不是从环底逐格扫——
-   * 消费侧每条日志事件都会调一次释放，在途批少时从环底扫要空走过千格。
-   */
-  private long releasedBelow = Long.MIN_VALUE;
+  InflightRing() {
+    this(DEFAULT_INITIAL_CAPACITY);
+  }
 
-  /**
-   * 登记在途批。目标槽位被占（全量回绕）时覆盖并返回被驱逐者的 position（其占位与字节预留由调用方 归还，字节数经 {@link #lastDisplacedBytes()}
-   * 读取）；槽位空闲返回 -1。
-   */
-  long add(final long lastPosition, final long nanos, final int bytes) {
-    final int slot = slot(lastPosition);
-    final long displaced = state[slot] != EMPTY ? position[slot] : -1;
-    lastDisplacedBytes = displaced >= 0 ? frameBytes[slot] : 0;
-    position[slot] = lastPosition;
+  InflightRing(final int minCapacity) {
+    final int capacity = nextPowerOfTwo(Math.max(DEFAULT_INITIAL_CAPACITY, minCapacity));
+    this.positions = new long[capacity];
+    this.appendedAtNanos = new long[capacity];
+    this.frameBytes = new int[capacity];
+    this.entryCounts = new int[capacity];
+    this.active = new boolean[capacity];
+    this.mask = capacity - 1;
+  }
+
+  /** 按 {@code lastPosition} 严格升序登记在途批；满容自动倍增扩容（零碰撞、零驱逐）。 */
+  void add(final long lastPosition, final long nanos, final int bytes, final int entryCount) {
+    if (tail - head == positions.length) {
+      grow();
+    }
+    final int slot = (int) (tail & mask);
+    positions[slot] = lastPosition;
     appendedAtNanos[slot] = nanos;
     frameBytes[slot] = bytes;
-    state[slot] = APPENDING;
-    if (displaced >= 0 && displaced >= releasedBelow) {
-      // 被驱逐者是环内最老的在途批，其槽位已归新批：游标越过它，后续扫描不会把新批误认成它
-      releasedBelow = displaced + 1;
-    }
-    if (lastPosition > lastAdded) {
-      lastAdded = lastPosition;
-    }
-    return displaced;
+    entryCounts[slot] = Math.max(1, entryCount);
+    active[slot] = true;
+    tail++;
   }
 
-  /** 最近一次 {@link #add} 驱逐者的登记字节数（调用方据此归还被驱逐者的字节预留） */
-  int lastDisplacedBytes() {
-    return lastDisplacedBytes;
+  /** 最老活跃批的 {@code lastPosition}；为空返回 {@link Long#MAX_VALUE}。 */
+  long oldestPosition() {
+    skipInactiveHead();
+    return head == tail ? Long.MAX_VALUE : positions[(int) (head & mask)];
   }
 
-  void markWritten(final long lastPosition) {
-    final int slot = slot(lastPosition);
-    if (state[slot] == APPENDING && position[slot] == lastPosition) {
-      state[slot] = WRITTEN;
-    }
+  boolean isEmpty() {
+    return oldestPosition() == Long.MAX_VALUE;
   }
 
-  void markCommitted(final long lastPosition) {
-    final int slot = slot(lastPosition);
-    if ((state[slot] == APPENDING || state[slot] == WRITTEN) && position[slot] == lastPosition) {
-      state[slot] = COMMITTED;
+  /**
+   * 弹出队首 {@code lastPosition <= maxPositionInclusive} 的首个活跃批。
+   *
+   * @return true 表示成功弹出（随即经 {@link #lastPoppedAppendedAtNanos()} / {@link #lastPoppedFrameBytes()}
+   *     读取字段）
+   */
+  boolean popUpTo(final long maxPositionInclusive) {
+    skipInactiveHead();
+    if (head == tail) {
+      return false;
     }
+    final int slot = (int) (head & mask);
+    if (positions[slot] > maxPositionInclusive) {
+      return false;
+    }
+    lastPoppedAppendedAtNanos = appendedAtNanos[slot];
+    lastPoppedFrameBytes = frameBytes[slot];
+    lastPoppedEntryCount = entryCounts[slot];
+    active[slot] = false;
+    head++;
+    skipInactiveHead();
+    return true;
+  }
+
+  /**
+   * 精确释放单个在途批（二分定位打墓碑，不误伤更早或更晚的活跃批）。
+   *
+   * @return true 表示找到且由活跃转为释放（可经 {@link #lastPoppedFrameBytes()} / {@link #lastPoppedEntryCount()}
+   *     读取字段）
+   */
+  boolean releaseExact(final long lastPosition) {
+    final long seq = findSequence(lastPosition);
+    if (seq < 0) {
+      return false;
+    }
+    final int slot = (int) (seq & mask);
+    if (!active[slot]) {
+      return false;
+    }
+    lastPoppedAppendedAtNanos = appendedAtNanos[slot];
+    lastPoppedFrameBytes = frameBytes[slot];
+    lastPoppedEntryCount = entryCounts[slot];
+    active[slot] = false;
+    skipInactiveHead();
+    return true;
+  }
+
+  long lastPoppedAppendedAtNanos() {
+    return lastPoppedAppendedAtNanos;
+  }
+
+  int lastPoppedFrameBytes() {
+    return lastPoppedFrameBytes;
+  }
+
+  int lastPoppedEntryCount() {
+    return lastPoppedEntryCount;
   }
 
   boolean isActive(final long lastPosition) {
-    final int slot = slot(lastPosition);
-    return state[slot] != EMPTY && position[slot] == lastPosition;
+    final long seq = findSequence(lastPosition);
+    return seq >= 0 && active[(int) (seq & mask)];
   }
 
-  /** 该批追加时刻（RTT 采样）；不在途返回 -1 */
-  long appendedAt(final long lastPosition) {
-    final int slot = slot(lastPosition);
-    return state[slot] != EMPTY && position[slot] == lastPosition ? appendedAtNanos[slot] : -1;
+  int size() {
+    return (int) (tail - head);
   }
 
-  /** 该批的登记字节数（字节预留归还）；槽位不活跃（已释放、未匹配身份或被回绕覆盖）返回 0 */
-  int frameBytesOf(final long lastPosition) {
-    final int slot = slot(lastPosition);
-    return state[slot] != EMPTY && position[slot] == lastPosition ? frameBytes[slot] : 0;
-  }
-
-  /** 精确释放单个槽位（处理完成/失败/驱逐）；仅在确实越过最老未释放游标时前移，避免乱序失败跳过更早活跃批 */
-  void release(final long lastPosition) {
-    final int slot = slot(lastPosition);
-    if (state[slot] != EMPTY && position[slot] == lastPosition) {
-      state[slot] = EMPTY;
+  private void skipInactiveHead() {
+    while (head < tail && !active[(int) (head & mask)]) {
+      head++;
     }
-    if (lastPosition == releasedBelow) {
-      releasedBelow = lastPosition + 1;
+    if (head == tail) {
+      head = 0;
+      tail = 0;
     }
   }
 
-  /** 前移释放游标（仅由按序全量释放的 {@code releaseUpTo} 调用） */
-  void advanceReleasedBelow(final long positionInclusive) {
-    if (positionInclusive >= releasedBelow) {
-      releasedBelow = positionInclusive + 1;
-    }
-  }
-
-  /** >= from 的最小活跃 position；无返回 {@link Long#MAX_VALUE} */
-  long nextActive(final long from) {
-    if (lastAdded == Long.MIN_VALUE) {
-      return Long.MAX_VALUE;
-    }
-    final long floor = lastAdded - SIZE + 1;
-    for (long p = Math.max(Math.max(from, releasedBelow), floor); p <= lastAdded; p++) {
-      final int slot = slot(p);
-      if (p >= from && state[slot] != EMPTY && position[slot] == p) {
-        return p;
+  private long findSequence(final long target) {
+    long lo = head;
+    long hi = tail - 1;
+    while (lo <= hi) {
+      final long mid = (lo + hi) >>> 1;
+      final long val = positions[(int) (mid & mask)];
+      if (val < target) {
+        lo = mid + 1;
+      } else if (val > target) {
+        hi = mid - 1;
+      } else {
+        return mid;
       }
     }
-    return Long.MAX_VALUE;
+    return -1L;
   }
 
-  private static int slot(final long lastPosition) {
-    return (int) (lastPosition & MASK);
+  private void grow() {
+    final int oldCap = positions.length;
+    final int newCap = oldCap << 1;
+    if (newCap <= 0) {
+      throw new IllegalStateException("InflightRing capacity overflow");
+    }
+    final long[] newPositions = new long[newCap];
+    final long[] newNanos = new long[newCap];
+    final int[] newBytes = new int[newCap];
+    final int[] newCounts = new int[newCap];
+    final boolean[] newActive = new boolean[newCap];
+    int write = 0;
+    for (long seq = head; seq < tail; seq++) {
+      final int oldSlot = (int) (seq & mask);
+      if (!active[oldSlot]) {
+        continue;
+      }
+      newPositions[write] = positions[oldSlot];
+      newNanos[write] = appendedAtNanos[oldSlot];
+      newBytes[write] = frameBytes[oldSlot];
+      newCounts[write] = entryCounts[oldSlot];
+      newActive[write] = true;
+      write++;
+    }
+    positions = newPositions;
+    appendedAtNanos = newNanos;
+    frameBytes = newBytes;
+    entryCounts = newCounts;
+    active = newActive;
+    mask = newCap - 1;
+    head = 0;
+    tail = write;
+  }
+
+  private static int nextPowerOfTwo(final int value) {
+    if (value >= (1 << 30)) {
+      return 1 << 30;
+    }
+    final int highest = Integer.highestOneBit(value - 1);
+    return highest == 0 ? 1 : highest << 1;
   }
 }

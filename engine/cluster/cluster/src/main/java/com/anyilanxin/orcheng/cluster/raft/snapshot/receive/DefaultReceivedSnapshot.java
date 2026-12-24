@@ -228,17 +228,17 @@ final class DefaultReceivedSnapshot implements ReceivedSnapshot {
     }
   }
 
-  /** 关闭当前文件通道（abort 路径用，不做完整性检查）。 */
+  /** 关闭当前文件通道（abort 路径用，不做完整性检查与 fsync，避免 force 异常跳过 close 泄漏 FD）。 */
   private void closeChannelQuietly() {
     if (channel != null) {
       try {
-        channel.force(true);
         channel.close();
       } catch (final IOException e) {
         LOGGER.debug("Failed to close file channel of {}", currentFileName, e);
+      } finally {
+        channel = null;
+        currentFileName = null;
       }
-      channel = null;
-      currentFileName = null;
     }
   }
 

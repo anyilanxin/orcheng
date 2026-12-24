@@ -56,8 +56,8 @@ public final class ActorCell {
   private final ManyToOneConcurrentLinkedQueue<ActorEnvelope> submitted =
       new ManyToOneConcurrentLinkedQueue<>();
   // 唤醒票: 每个唤醒源在 tryWakeup 前自增; owner 以 drain 起点快照对比检测
-  // "offer 对休眠中 owner 不可见" 的 JMM 竞态（volatile 全序封死）
-  private final AtomicInteger wakeTickets = new AtomicInteger();
+  // "offer 对休眠中 owner 不可见" 的 JMM 竞态（volatile 全序封死）；独立对象加 64B 填充避免伪共享
+  private final PaddedWakeTickets wakeTickets = new PaddedWakeTickets();
   private final List<SubscriptionSlot> subscriptions = new ArrayList<>();
   private final ArrayDeque<ActorEnvelope> selfPool = new ArrayDeque<>();
 
@@ -213,6 +213,19 @@ public final class ActorCell {
     jobSubmitted();
     fastLane.addLast(envelope);
     return future;
+  }
+
+  /** actor 内自提交无返回值（owner 线程; fast-lane 立即可见, 零 future 分配） */
+  public void submitInternalVoid(final ActorEnvelope.Kind kind, final Runnable action) {
+    final Phases current = phase;
+    if (current.isTerminal()) {
+      LOG.warn("向终态 actor '{}'（相位 {}）自提交的任务已丢弃。", getName(), current);
+      return;
+    }
+    final ActorEnvelope envelope = takeSelf();
+    envelope.wrap(kind, action, null);
+    jobSubmitted();
+    fastLane.addLast(envelope);
   }
 
   /** 无返回值提交（fire-and-forget） */
@@ -424,7 +437,17 @@ public final class ActorCell {
   /** 显式失败（control.fail; 任意相位致死）。非 owner 线程调用时经 submitted 队列转交 owner 执行。 */
   public void failNow(final Throwable error) {
     if (!phase.isTerminal()) {
-      if (pool != null && !isOnOwnerThread()) {
+      if (pool == null) {
+        synchronized (this) {
+          if (pool == null) {
+            if (!phase.isTerminal()) {
+              transitionFailed(error, null);
+            }
+            return;
+          }
+        }
+      }
+      if (!isOnOwnerThread()) {
         // fastLane/subscriptions 与 actor 失败钩子均为 owner 线程专属，死亡处理不能在调用方线程直闯
         final ActorEnvelope envelope = new ActorEnvelope();
         envelope.wrap(
@@ -463,9 +486,9 @@ public final class ActorCell {
   /** 排空执行循环：fastLane 优先 → submitted FIFO → 订阅轮询；全空后推进相位并收尾，预算耗尽让位时不推进相位。 */
   public void drain() {
     final int ticketsAtStart = wakeTickets.get();
+    boolean yielded = false;
     try {
       int executed = 0;
-      boolean yielded = false;
       while (true) {
         ActorEnvelope envelope = fastLane.poll();
         if (envelope == null) {
@@ -508,7 +531,7 @@ public final class ActorCell {
     } finally {
       // 任何退出路径（含死亡与未捕获 Error）都必须走休眠收尾：VirtualCarrier 以 终态+WAITING 判定退线程，
       // 跳过会令门停在 RUNNING、载体永久驻留
-      finishDrain(ticketsAtStart);
+      finishDrain(ticketsAtStart, yielded);
     }
   }
 
@@ -518,13 +541,13 @@ public final class ActorCell {
    * <p>复查的正确性依赖 {@link SchedulingGate#trySleep()} 的 StoreLoad 屏障：WAITING
    * 必须先于复查对其他线程可见，否则本方的复查与并发提交者的 CAS 会双向读到旧值而都不入队。
    *
-   * <p>复查只能依赖票差与队列非空: trySleep 之后门已放开, 并发唤醒可让其他 runner 接管并排空本 cell（增删订阅槽）, 无门扫描订阅列表会以 CME 杀死
-   * actor。订阅到期路径必然 wakeSignal 记票（fire 与记票间的纳秒级空隙由在途票兜住）, 票差已覆盖; 队列非空覆盖相位推进信封（advancePhase 的
-   * offerInternal 不记票）。
+   * <p>复查只能依赖票差、持门期间算出的 yielded 标志与队列非空: trySleep 之后门已放开, 并发唤醒可让其他 runner 接管并排空本 cell（增删订阅槽）,
+   * 无门扫描订阅列表会以 CME 杀死 actor。
    */
-  void finishDrain(final int ticketsAtStart) {
+  void finishDrain(final int ticketsAtStart, final boolean yielded) {
     gate.trySleep();
-    if ((wakeTickets.get() != ticketsAtStart || hasQueuedEnvelopes()) && gate.tryWakeup()) {
+    if ((yielded || wakeTickets.get() != ticketsAtStart || hasQueuedEnvelopes())
+        && gate.tryWakeup()) {
       routeSelf();
     }
   }
@@ -532,6 +555,10 @@ public final class ActorCell {
   /** 复查专用队列非空判断: fastLane/submitted 并发读不抛异常, 漏读路径必然伴随唤醒票（如 closeAsync 外部投递）。 */
   private boolean hasQueuedEnvelopes() {
     return !fastLane.isEmpty() || !submitted.isEmpty();
+  }
+
+  boolean hasPendingSubmitted() {
+    return !submitted.isEmpty();
   }
 
   /**
@@ -626,6 +653,13 @@ public final class ActorCell {
   }
 
   private void transitionFailed(final Throwable error, final ActorEnvelope current) {
+    if (phase.isTerminal()) {
+      // 终态不可逆（幂等）：避免订阅/动作内已调用 fail() 后再抛异常触发二次 onActorFailed 与指标双计
+      if (current != null) {
+        failEnvelope(current, error);
+      }
+      return;
+    }
     LOG.error("Actor '{}' 在相位 {} 失败；已进入终态，后续任务将被全部拒绝。", getName(), phase, error);
     phase = Phases.FAILED;
     if (metrics != null) {
@@ -748,6 +782,9 @@ public final class ActorCell {
   private void runOnActorClosedAndCleanup() {
     try {
       actor.internalOnActorClosed();
+    } catch (final Throwable t) {
+      // CLOSED 为终态：关闭钩子异常不可外抛至 handleFailure 把相位翻成 FAILED
+      LOG.error("Actor '{}' 的 onActorClosed 钩子执行失败", getName(), t);
     } finally {
       failAndClearSubscriptions("Actor '" + getName() + "' 已关闭");
       ActorEnvelope envelope;
@@ -793,6 +830,10 @@ public final class ActorCell {
         }
         jobExecuted(envelope);
         releaseIfDisposable(envelope);
+        if (phase.isTerminal()) {
+          // 订阅动作内显式调用 fail() 已清空 subscriptions，继续原地写回会越界或覆盖 onActorFailed 新建槽位
+          return anyDue;
+        }
         // 一次性订阅消费完即摘除：FutureSlot 与非 recurring 的 TimerSlot 都只触发一次，留在表里既泄漏又拖慢每轮扫描
         keep =
             !(slot instanceof FutureSlot
@@ -867,15 +908,20 @@ public final class ActorCell {
 
   private CellRunner currentRunner() {
     final CellRunner runner = homeRunner;
-    if (runner != null && runner.isOnOwnerThread()) {
+    if (isOnOwnerThread() && runner != null) {
       return runner;
     }
     throw new IllegalStateException("actor 操作必须在 actor " + getName() + " 内调用");
   }
 
   private boolean isOnOwnerThread() {
-    final CellRunner runner = homeRunner;
-    return runner != null && runner.isOnOwnerThread();
+    return control != null && control.isCalledFromWithinActor();
+  }
+
+  /** 缓存行填充计数器：隔离外部 MPSC 写 wakeTickets 与 owner 独占字段（fastLane/subscriptions/selfPool） */
+  private static final class PaddedWakeTickets extends AtomicInteger {
+    @SuppressWarnings("unused")
+    private long p0, p1, p2, p3, p4, p5, p6, p7;
   }
 
   /** runUntilDone 的让步标记 */

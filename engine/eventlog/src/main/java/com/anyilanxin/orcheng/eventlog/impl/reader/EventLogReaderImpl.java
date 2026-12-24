@@ -99,18 +99,31 @@ public final class EventLogReaderImpl implements EventLogReader {
       return true;
     }
     final long next = position + 1;
-    if (seekTo(next, false) && peekNext().getPosition() == next) {
-      return true; // 恰好命中下一条
-    }
-    // 落点越过 next（烧毁 gap）或无更晚条目（尾部追平）:
-    // 请求的 position 自身存在即视为定位成功——越过它并等待新事件（防重复处理）
-    if (seekTo(position, false) && peekNext() != null && peekNext().getPosition() == position) {
-      lastPosition = position;
-      peeked = false;
-      return true;
-    }
-    // 请求的 position 不存在（被裁剪或位于 gap 中）: 清空游标状态，避免返回 false 却残留半前进游标跳过有效记录
     resetCursor();
+    storeReader.seek(position);
+    while (advanceOne()) {
+      entry.wrap(block, decoder);
+      final long entryPosition = entry.getPosition();
+      if (entryPosition < position) {
+        continue;
+      }
+      if (entryPosition == position) {
+        // 越过 position 本身并等待下一条（尾部追平或 next 被烧毁）
+        lastPosition = position;
+        peeked = false;
+        return true;
+      }
+      if (entryPosition == next) {
+        peeked = true;
+        return true;
+      }
+      // 既无 position 也无 position+1：回退底层游标，避免已消费的首块（如 [2,3] 或 [10]）静默丢失
+      resetCursor();
+      storeReader.seek(position);
+      return false;
+    }
+    resetCursor();
+    storeReader.seek(position);
     return false;
   }
 
@@ -118,6 +131,7 @@ public final class EventLogReaderImpl implements EventLogReader {
   public void seekToFirstEntry() {
     checkOpen();
     resetCursor();
+    lastPosition = 0;
     storeReader.seek(0);
   }
 

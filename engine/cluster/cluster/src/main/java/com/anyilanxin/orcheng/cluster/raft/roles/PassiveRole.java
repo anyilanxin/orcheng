@@ -658,6 +658,8 @@ public class PassiveRole extends InactiveRole {
     // to this index.
     // Skip the snapshot and response successfully.
     if (raft.getCommitIndex() > request.index()) {
+      // 中途 commitIndex 越过正在接收的快照时必须中止并通知复制完成，否则业务状态永久滞留 INACTIVE
+      abortPendingSnapshots();
       return Either.left(
           logResponse(
               InstallResponse.builder()
@@ -1066,26 +1068,31 @@ public class PassiveRole extends InactiveRole {
       raft.getLog().forceFlush();
     } catch (final Exception e) {
       // 捕获 Exception 而非仅 FlushException：任一运行时异常逃逸都会让整批 future 悬空、
-      // leader 的 in-flight 永远等不到应答；先截断未刷盘尾部再整批按持久化水位失败应答交由 leader 重试
-      final long truncateTo = Math.max(raft.getCommitIndex(), failReportIndex);
-      if (raft.getLog().getLastIndex() > truncateTo) {
+      // leader 的 in-flight 永远等不到应答；截断水位须以 MetaStore 已持久化的 lastFlushedIndex 兜底，
+      // 避免重复 AppendRequest 遇瞬时刷盘错误时误截断已刷盘且已 ACK 给 Leader 的条目
+      final var metaStore = raft.getMetaStore();
+      final long durableIndex =
+          metaStore.hasLastFlushedIndex() ? Math.max(0L, metaStore.loadLastFlushedIndex()) : 0L;
+      final long safeWatermark =
+          Math.max(Math.max(raft.getCommitIndex(), durableIndex), failReportIndex);
+      if (raft.getLog().getLastIndex() > safeWatermark) {
         try {
           closeUncommittedReader();
-          raft.getLog().deleteAfter(truncateTo);
+          raft.getLog().deleteAfter(safeWatermark);
         } catch (final Exception truncateError) {
           log.error(
               "Failed to truncate unflushed entries after index {} following flush failure",
-              truncateTo,
+              safeWatermark,
               truncateError);
         }
       }
       log.warn(
           "Failed to flush {} pending appends, failing them at durable watermark {} for leader retry",
           acks.size(),
-          failReportIndex,
+          safeWatermark,
           e);
       for (final var ack : acks) {
-        failAppend(failReportIndex, ack.future());
+        failAppend(safeWatermark, ack.future());
       }
       return;
     }
@@ -1321,6 +1328,8 @@ public class PassiveRole extends InactiveRole {
         raftLog.getLastIndex(),
         snapshotIndex,
         snapshotIndex + 1);
+    // 日志被快照重置前先失败在途合并 ack，防止后续 flushAndAckPending 误应答已删除的旧条目
+    failPendingAcks();
     closeUncommittedReader();
     raftLog.reset(snapshotIndex + 1);
   }

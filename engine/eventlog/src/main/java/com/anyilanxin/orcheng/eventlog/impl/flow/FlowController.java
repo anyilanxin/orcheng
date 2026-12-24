@@ -22,36 +22,29 @@ import com.anyilanxin.orcheng.eventlog.FlowControlParams;
 import com.anyilanxin.orcheng.eventlog.LogFlowControl;
 import com.anyilanxin.orcheng.eventlog.WriteContext;
 import com.anyilanxin.orcheng.eventlog.impl.EventLogMetrics;
-import com.anyilanxin.orcheng.eventlog.storage.EventStore;
+import com.anyilanxin.orcheng.eventlog.storage.EventStore.AppendListener;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 
 /**
- * 流控总控：三态水位（append→write→commit→processed）+ AIMD 在途窗口背压（唯一准入控制，仅约束 {@link
- * WriteContext#USER_COMMAND}；内部上下文零耦合）。
+ * 流量控制聚合体：AIMD 窗口 + 在途 FIFO 环 + 三态水位（written/committed/processed）。
  *
- * <p>线程契约（各路径单线程或顺序化，热路径零分配）：
- *
- * <ul>
- *   <li>{@code tryAcquire/onAppend}：定序提交路径（firstPosition 升序串行）
- *   <li>{@code onWrite/onCommit/onFailure}：存储回调线程（提交序）
- *   <li>{@code onProcessed}：处理 actor（单线程）
- * </ul>
+ * <p>仅 {@link WriteContext#USER_COMMAND} 受背压窗口与在途字节上限约束；非用户上下文与流控零耦合。
  *
  * @author zxuanhong
  * @since 2026.9.0
  */
-public final class FlowController implements LogFlowControl, EventStore.AppendListener {
+public final class FlowController implements LogFlowControl, AppendListener {
 
-  private final AimdWindow window;
-  private final InflightRing inflight = new InflightRing();
   private final LongSupplier nanoClock;
   private final EventLogMetrics metrics;
-
-  /** 在途字节上限（0 或负＝维度关闭，预留/归还全部直通） */
-  private final long byteCeiling;
-
+  private final AimdWindow window; // null = 窗口关闭
+  private final long byteCeiling; // <= 0 = 在途字节维度关闭
   private final AtomicLong reservedBytes = new AtomicLong();
+  private final InflightRing inflight;
+
+  /** 当前在途最老批的 lastPosition；无在途批时为 {@link Long#MAX_VALUE}（无锁快返） */
+  private volatile long oldestInflightPosition = Long.MAX_VALUE;
 
   private final AtomicLong lastWritten = new AtomicLong();
   private final AtomicLong lastCommitted = new AtomicLong();
@@ -71,6 +64,9 @@ public final class FlowController implements LogFlowControl, EventStore.AppendLi
                 params.requestWindowMax(),
                 params.rttTolerance())
             : null;
+    // 初始容量封顶 4096（如 AIMD 上限为 Integer.MAX_VALUE 时不能预分配 GB 级数组），满容由 InflightRing 自动倍增
+    final int ringInit = params.aimdEnabled() ? Math.min(params.requestWindowMax(), 4096) : 1024;
+    this.inflight = new InflightRing(ringInit);
   }
 
   /**
@@ -112,7 +108,7 @@ public final class FlowController implements LogFlowControl, EventStore.AppendLi
 
   /** 预留后未入日志的归还（临界区内序列化失败等路径） */
   public void refundBytes(final int frameBytes) {
-    if (byteCeiling > 0) {
+    if (byteCeiling > 0 && frameBytes > 0) {
       reservedBytes.addAndGet(-frameBytes);
     }
   }
@@ -125,7 +121,7 @@ public final class FlowController implements LogFlowControl, EventStore.AppendLi
     return window == null || window.inflight() < window.window();
   }
 
-  /** 非破坏性余量探测（批数 + 字节双维度；字节维度与窗口同语境，关闭时只看批数） */
+  /** 非破坏性余量探测（批数 + 字节双维度；字节上限开启时独立生效） */
   public boolean canAcquire(final WriteContext context, final int batchSizeBytes) {
     if (context != WriteContext.USER_COMMAND) {
       return true;
@@ -133,15 +129,20 @@ public final class FlowController implements LogFlowControl, EventStore.AppendLi
     if (!canAcquire(context)) {
       return false;
     }
-    if (byteCeiling <= 0 || !windowActive()) {
+    if (byteCeiling <= 0) {
       return true;
     }
     return reservedBytes.get() + batchSizeBytes <= byteCeiling;
   }
 
-  /** AIMD 窗口是否生效（定序器据此决定登记标志） */
+  /** AIMD 窗口是否生效 */
   public boolean windowActive() {
     return window != null && window.enabled();
+  }
+
+  /** 批数窗口或字节上限任一生效即需登记在途环以便释放归还 */
+  public boolean trackingActive() {
+    return windowActive() || byteCeiling > 0;
   }
 
   /** 准入放行后未入日志的归还路径（临界区内拒绝）: 仅归还窗口占位, 不触在途环 */
@@ -152,27 +153,18 @@ public final class FlowController implements LogFlowControl, EventStore.AppendLi
   }
 
   /**
-   * 已定序（提交路径按序调用）。仅 {@code windowTaken=true}（持背压占位）的批次登记在途环（字节预留已在准入点完成，此处登记字节数供释放归还）；
-   * 内部上下文批次与流控零耦合——不登记、无生命周期、永不因流控状态失败。
+   * 已定序（提交路径按序调用）。仅 {@code tracked=true}（持背压占位或字节预留）的批次登记在途环； 内部上下文批次与流控零耦合——不登记、无生命周期、永不因流控状态失败。
    */
   public void onAppend(
       final long firstPosition,
       final long lastPosition,
       final int entryCount,
-      final boolean windowTaken,
+      final boolean tracked,
       final int frameBytes) {
-    if (windowTaken) {
-      final long displaced;
-      final int displacedBytes;
+    if (tracked) {
       synchronized (inflight) {
-        // 兜底（窗口上限 ≥ 环容量等极端配置）: 同槽覆盖驱逐而非失败, 被驱逐者占位与字节预留保守归还
-        displaced = inflight.add(lastPosition, nanoClock.getAsLong(), frameBytes);
-        displacedBytes = displaced >= 0 ? inflight.lastDisplacedBytes() : 0;
-      }
-      if (displaced >= 0) {
-        metrics.incEvicted(1);
-        window.release();
-        refundBytes(displacedBytes);
+        inflight.add(lastPosition, nanoClock.getAsLong(), frameBytes, entryCount);
+        oldestInflightPosition = inflight.oldestPosition();
       }
     }
     if (window != null) {
@@ -193,43 +185,60 @@ public final class FlowController implements LogFlowControl, EventStore.AppendLi
 
   @Override
   public void onWrite(final long index, final long lastPosition) {
-    synchronized (inflight) {
-      inflight.markWritten(lastPosition);
-    }
     maxCas(lastWritten, lastPosition);
     metrics.lastWritten(lastWritten.get());
   }
 
   @Override
   public void onCommit(final long index, final long lastPosition) {
-    synchronized (inflight) {
-      inflight.markCommitted(lastPosition);
-    }
     maxCas(lastCommitted, lastPosition);
     metrics.lastCommitted(lastCommitted.get());
     metrics.incCommit();
     commitGate.advance(lastPosition);
   }
 
+  /** Follower 提交回调推进水位与等待门（不重复计入 Leader commit 次数） */
+  public void onExternalCommit(final long committedPosition) {
+    if (committedPosition <= lastCommitted.get()) {
+      return;
+    }
+    maxCas(lastCommitted, committedPosition);
+    metrics.lastCommitted(lastCommitted.get());
+    commitGate.advance(committedPosition);
+  }
+
   @Override
   public void onFailure(final long lastPosition, final Throwable cause) {
-    // 仅精确释放失败单批（避免误杀 < lastPosition 尚未处理的正常在途批）
+    onFailureInternal(lastPosition, -1);
+  }
+
+  /** 同步提交失败入口：直接透传本批真实 entryCount 供 burn 指标精确计数 */
+  public void onFailure(final long lastPosition, final int entryCount, final Throwable cause) {
+    onFailureInternal(lastPosition, entryCount);
+  }
+
+  private void onFailureInternal(final long lastPosition, final int knownEntryCount) {
     final boolean released;
     final int bytes;
+    final int burnedEntries;
     synchronized (inflight) {
-      released = inflight.isActive(lastPosition);
+      released = inflight.releaseExact(lastPosition);
       if (released) {
-        bytes = inflight.frameBytesOf(lastPosition);
-        inflight.release(lastPosition);
+        bytes = inflight.lastPoppedFrameBytes();
+        burnedEntries = knownEntryCount > 0 ? knownEntryCount : inflight.lastPoppedEntryCount();
+        oldestInflightPosition = inflight.oldestPosition();
       } else {
         bytes = 0;
+        burnedEntries = knownEntryCount > 0 ? knownEntryCount : 1;
       }
     }
-    if (released && window != null) {
-      window.release();
+    if (released) {
+      if (window != null) {
+        window.release();
+      }
       refundBytes(bytes);
     }
-    metrics.incBurned(1);
+    metrics.incBurned(burnedEntries);
     if (window != null) {
       metrics.inflight(window.inflight());
     }
@@ -242,12 +251,15 @@ public final class FlowController implements LogFlowControl, EventStore.AppendLi
 
   @Override
   public void onProcessed(final long position) {
-    releaseUpTo(position, true);
+    if (position >= oldestInflightPosition) {
+      releaseUpTo(position, true);
+      if (window != null) {
+        metrics.window(window.window());
+        metrics.inflight(window.inflight());
+      }
+    }
     maxCas(lastProcessed, position);
     metrics.lastProcessed(lastProcessed.get());
-    if (window != null) {
-      metrics.inflight(window.inflight());
-    }
   }
 
   @Override
@@ -282,29 +294,25 @@ public final class FlowController implements LogFlowControl, EventStore.AppendLi
     maxCas(lastCommitted, lastPosition);
   }
 
-  /** 释放 position 之前所有在途批（环内仅含窗口批次，逐批归还占位与字节预留; processed 时采样 RTT） */
+  /** 释放 position 之前所有在途批（逐批归还占位与字节预留; processed 时采样 RTT） */
   private void releaseUpTo(final long position, final boolean processed) {
+    boolean releasedAny = false;
     synchronized (inflight) {
-      long next = inflight.nextActive(Long.MIN_VALUE);
-      while (next != Long.MAX_VALUE && next <= position) {
+      while (inflight.popUpTo(position)) {
+        releasedAny = true;
         if (window != null) {
           if (processed) {
-            final long appendedAt = inflight.appendedAt(next);
+            final long appendedAt = inflight.lastPoppedAppendedAtNanos();
             window.onSuccess(appendedAt < 0 ? 0 : nanoClock.getAsLong() - appendedAt);
           } else {
             window.release();
           }
         }
-        refundBytes(inflight.frameBytesOf(next));
-        inflight.release(next);
-        inflight.advanceReleasedBelow(next);
-        next = inflight.nextActive(next + 1);
+        refundBytes(inflight.lastPoppedFrameBytes());
       }
-      if (position > Long.MIN_VALUE && position != Long.MAX_VALUE) {
-        inflight.advanceReleasedBelow(position);
-      }
+      oldestInflightPosition = inflight.oldestPosition();
     }
-    if (byteCeiling > 0) {
+    if (releasedAny && byteCeiling > 0) {
       metrics.inflightBytes(reservedBytes.get());
     }
   }

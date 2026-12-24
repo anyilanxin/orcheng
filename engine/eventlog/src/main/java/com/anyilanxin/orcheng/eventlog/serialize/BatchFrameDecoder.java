@@ -64,14 +64,20 @@ public final class BatchFrameDecoder {
     // flags(1B) 暂不解释（bit0 预留 CRC）
     cursor.offset = BatchFrame.FIXED_HEADER_BYTES;
     final int bodyLength = VarInt.readUInt32(block, cursor);
-    frameEnd = cursor.offset + bodyLength;
-    if (frameEnd > block.capacity()) {
+    if (bodyLength < 0 || bodyLength > block.capacity() - cursor.offset) {
       throw notBatchFrame("batchLength 越界: body=" + bodyLength + " capacity=" + block.capacity());
     }
+    frameEnd = cursor.offset + bodyLength;
     firstPosition = VarInt.readUInt64(block, cursor);
     entryCount = VarInt.readUInt32(block, cursor);
+    if (entryCount < 0) {
+      throw notBatchFrame("entryCount 非法: " + entryCount);
+    }
     sourcePosition = VarInt.readInt64(block, cursor);
     timestamp = VarInt.readUInt64(block, cursor);
+    if (cursor.offset > frameEnd) {
+      throw notBatchFrame("批帧头超出 frameEnd");
+    }
     entryIndex = -1;
     return this;
   }
@@ -112,19 +118,27 @@ public final class BatchFrameDecoder {
     if (entryIndex + 1 >= entryCount) {
       return false;
     }
+    if (cursor.offset >= frameEnd) {
+      throw notBatchFrame("条目起始越界 @entry " + (entryIndex + 1));
+    }
     entryIndex++;
     entryKey = VarInt.readInt64(buffer, cursor);
+    if (cursor.offset >= frameEnd) {
+      throw notBatchFrame("entryFlags 越界 @entry " + entryIndex);
+    }
     entryFlags = buffer.getByte(cursor.offset++) & 0xFF;
     sourceIndex = VarInt.readInt32(buffer, cursor);
     metadataLength = VarInt.readUInt32(buffer, cursor);
     metadataOffset = cursor.offset;
-    if (metadataOffset + metadataLength > frameEnd) {
+    if (metadataLength < 0
+        || metadataOffset > frameEnd
+        || metadataLength > frameEnd - metadataOffset) {
       throw notBatchFrame("metadata 越界 @entry " + entryIndex);
     }
     cursor.offset += metadataLength;
     valueLength = VarInt.readUInt32(buffer, cursor);
     valueOffset = cursor.offset;
-    if (valueOffset + valueLength > frameEnd) {
+    if (valueLength < 0 || valueOffset > frameEnd || valueLength > frameEnd - valueOffset) {
       throw notBatchFrame("value 越界 @entry " + entryIndex);
     }
     cursor.offset += valueLength;
