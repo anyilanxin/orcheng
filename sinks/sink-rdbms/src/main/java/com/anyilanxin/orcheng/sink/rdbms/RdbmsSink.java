@@ -32,27 +32,35 @@ import com.anyilanxin.orcheng.sink.rdbms.handler.TimerRecordHandler;
 import com.anyilanxin.orcheng.sink.rdbms.handler.UserTaskRecordHandler;
 import com.anyilanxin.orcheng.sink.rdbms.handler.VariableRecordHandler;
 import com.anyilanxin.orcheng.sink.rdbms.mapper.Database;
+import com.anyilanxin.orcheng.sink.rdbms.mapper.Dialect;
 import com.anyilanxin.orcheng.sink.rdbms.mapper.SinkMappers;
 import com.anyilanxin.orcheng.sink.rdbms.model.SinkPositionDbModel;
 import com.anyilanxin.orcheng.sink.rdbms.write.BatchFlusher;
 import com.anyilanxin.orcheng.sink.rdbms.write.ChangeBuffer;
-import com.anyilanxin.orcheng.sink.rdbms.write.RowChange;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Timer;
-import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.util.EnumMap;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import org.apache.ibatis.session.SqlSession;
 import org.slf4j.Logger;
 
 /**
  * 把引擎事件流落到关系库的 {@link RecordSink} 实现。
  *
- * <p>写路径模型：记录按日志顺序到达本 sink 的单线程，转换层把每条记录翻译成表实体并以 save（insert）/ update 两种形态进入 {@link
- * ChangeBuffer}；缓冲按「形态 + 主键」收敛（同一窗口内同主键的连续 update 只剩最后一笔， insert 与 update
- * 保持先后、同事务内自然合并），刷盘时整窗进入同一个事务批量提交，成功后才向引擎确认位置。 任意一步失败则整体回滚，依赖引擎重投递收敛。
+ * <p>写路径模型：记录按日志顺序到达本 sink 的单线程，转换层把每条记录翻译成表实体并进入 {@link ChangeBuffer}；缓冲按「主键」做终态折叠 （同窗口内同主键的
+ * {@code INSERT+UPDATE} 直接合入 {@code INSERT}，连续 {@code UPDATE} 只保留最后一笔，重复 {@code INSERT}
+ * 保留首次创建时间）；刷盘时按「阶段→表」归组并在单事务内以方言原生幂等 UPSERT 批量提交，成功后才向引擎确认位置。
+ *
+ * <p>默认启用双缓冲异步刷盘（{@code asyncFlush=true}）：前台 actor 线程持续填充 {@code activeBuffer}，达到阈值或定时到期时切换给
+ * 专用后台单线程按序提交，最多 1 个在途批 + 1 个活跃批形成有界背压。任意批失败会保留失败快照并在后续记录入口重试，绝不跳过未落库窗口。
  *
  * <p>位置分两级：引擎侧确认位置只作压缩门槛与投递游标，仅承认框架实际投递过的确认；本 sink 在目标库维护自己的
  * 权威位置行（位置行与数据同事务提交），启动只读取用于跳过重放——低于位置行的记录直接跳过不落库，跳过窗口照常 确认让引擎位置追平。位置行不回推引擎：外部库可能跨数据世代（重建 data/
@@ -74,12 +82,16 @@ public final class RdbmsSink implements RecordSink {
   private Map<ValueType, RecordModelHandler> routes;
   private SinkController controller;
   private CancellableTask flushTask;
+  private ExecutorService flushExecutor;
+  private CompletableFuture<Void> inFlight;
+  private volatile ChangeBuffer failedBuffer;
+  private volatile Throwable asyncFailure;
   private Logger log;
   private Timer flushTimer;
   private Counter flushFailures;
   private int partitionId = SinkContext.PARTITION_ID_UNSET;
-  private long ackedPosition = -1L;
-  private long ownPosition = -1L;
+  private final AtomicLong ackedPosition = new AtomicLong(-1L);
+  private final AtomicLong ownPosition = new AtomicLong(-1L);
 
   @Override
   public void initialize(final SinkContext context) {
@@ -91,6 +103,7 @@ public final class RdbmsSink implements RecordSink {
     if (settings.isAutoDdl()) {
       database.migrate(settings);
     }
+    warnIfSuboptimalMysqlUrl(settings.getUrl(), database.dialect());
     flusher = new BatchFlusher();
     buffer = new ChangeBuffer();
     routes = defaultRoutes();
@@ -103,21 +116,55 @@ public final class RdbmsSink implements RecordSink {
         Counter.builder("orcheng.sink.rdbms.flush.failures")
             .description("failed flush attempts")
             .register(meters);
-    log.info("Rdbms sink initialized against {} ({})", settings.getUrl(), database.dialect());
+    log.info(
+        "Rdbms sink initialized against {} ({}, asyncFlush={}, flushThreshold={})",
+        settings.getUrl(),
+        database.dialect(),
+        settings.isAsyncFlush(),
+        settings.getFlushThreshold());
+  }
+
+  private void warnIfSuboptimalMysqlUrl(final String url, final Dialect dialect) {
+    if (dialect != Dialect.MYSQL) {
+      return;
+    }
+    if (!url.contains("rewriteBatchedStatements=true")) {
+      log.warn(
+          "MySQL JDBC url does not contain 'rewriteBatchedStatements=true'; batch writes will"
+              + " degrade to row-by-row round trips");
+    }
+    if (url.contains("useServerPrepStmts=true")) {
+      log.warn(
+          "MySQL JDBC url sets 'useServerPrepStmts=true', which may prevent client-side batch"
+              + " rewriting; consider 'useServerPrepStmts=false'");
+    }
   }
 
   @Override
   public void start(final SinkController controller) {
     this.controller = controller;
+    if (settings.isAsyncFlush()) {
+      final int pid = partitionId;
+      flushExecutor =
+          Executors.newSingleThreadExecutor(
+              runnable -> {
+                final var thread = new Thread(runnable, "orcheng-rdbms-flush-p" + pid);
+                thread.setDaemon(true);
+                return thread;
+              });
+    }
     recoverOwnPosition();
     scheduleFlush();
   }
 
   @Override
   public void sink(final BusinessEventRecord<?> record) {
+    // 若上一异步批失败，必须在接纳当前记录前严格按序重刷失败窗口，避免跳过未落库数据
+    retryFailedBufferIfAny();
+
     final long position = record.getPosition();
     buffer.advancePosition(position);
-    if (position <= ownPosition) {
+    if (position <= ownPosition.get()) {
       // 低于权威位置的重放记录：数据已随位置行同事务落库，跳过转换；位置照常推进让确认追平
       return;
     }
@@ -126,8 +173,12 @@ public final class RdbmsSink implements RecordSink {
       mapper.transition(record, buffer);
     }
     if (buffer.size() >= settings.getFlushThreshold()) {
-      // 背压：待写变更达到上限，在处理线程内同步刷盘；失败抛出，触发引擎对当前记录的重投递
-      flush();
+      // 背压：待写变更达到上限；异步模式下等待在途批完成后切换提交，同步模式下直接刷盘
+      if (settings.isAsyncFlush()) {
+        swapAndFlushAsync();
+      } else {
+        flush();
+      }
     }
   }
 
@@ -147,15 +198,21 @@ public final class RdbmsSink implements RecordSink {
       flushTask.cancel();
     }
     flushQuietly("close");
+    shutdownFlushExecutor();
     database.close();
     log.info("Rdbms sink closed");
   }
 
   @Override
   public void purge() {
+    awaitInFlightQuietly();
+    failedBuffer = null;
+    asyncFailure = null;
+    buffer = new ChangeBuffer();
     database.purge();
     // 集群级清理：引擎侧位置同样重置，权威位置归零并重建位置行（保持「活跃分区必有位置行」不变量）
-    ownPosition = -1L;
+    ownPosition.set(-1L);
+    ackedPosition.set(-1L);
     insertOwnPositionRow();
   }
 
@@ -168,85 +225,120 @@ public final class RdbmsSink implements RecordSink {
     database.removePartitionData(partitionId);
   }
 
-  /**
-   * 刷盘：整窗变更与位置行单事务提交（save 走 insert、update 走 update、清理走 delete），成功后确认位置。
-   * 失败时抛出——调用方若在记录处理路径上，引擎将重投递当前记录；缓冲内容未动，重试基于同一份快照。
-   */
+  /** 同步刷盘：等待在途异步批并重刷失败快照（如有），再将当前缓冲单事务批量提交。 失败时抛出——调用方若在记录处理路径上，引擎将重投递当前记录；缓冲内容未动，重试基于同一份快照。 */
   void flush() {
-    final var position = buffer.lastPosition();
-    if (buffer.isEmpty()) {
+    awaitInFlight();
+    retryFailedBufferIfAny();
+    flushBuffer(buffer);
+    buffer.clear();
+  }
+
+  private void swapAndFlushAsync() {
+    awaitInFlight();
+    retryFailedBufferIfAny();
+    final long position = buffer.lastPosition();
+    if (buffer.isEmpty() && position <= ownPosition.get()) {
+      return;
+    }
+    final var snapshot = buffer;
+    buffer = new ChangeBuffer();
+    buffer.advancePosition(position);
+    inFlight =
+        CompletableFuture.runAsync(
+            () -> {
+              try {
+                flushBuffer(snapshot);
+              } catch (final Throwable e) {
+                failedBuffer = snapshot;
+                asyncFailure = e;
+              }
+            },
+            flushExecutor);
+  }
+
+  private void retryFailedBufferIfAny() {
+    final var pending = failedBuffer;
+    if (pending == null) {
+      return;
+    }
+    try {
+      flushBuffer(pending);
+      failedBuffer = null;
+      asyncFailure = null;
+    } catch (final RuntimeException e) {
+      throw e;
+    } catch (final Exception e) {
+      final var cause = asyncFailure != null ? asyncFailure : e;
+      throw new IllegalStateException(
+          "Rdbms sink failed to retry flush at position " + pending.lastPosition(), cause);
+    }
+  }
+
+  private void flushBuffer(final ChangeBuffer target) {
+    final var position = target.lastPosition();
+    if (target.isEmpty()) {
       // 纯跳过/无变更窗口：数据无写入，但位置行仍要与确认点保持一致
       writeOwnPositionRow(position);
       acknowledge(position);
       return;
     }
     final var sample = Timer.start();
-    try {
-      try (final var session = database.openSession()) {
-        flusher.enqueue(session, buffer.view());
-        advanceOwnPosition(session, position);
-        session.commit();
-      } catch (final Exception e) {
-        if (!isIntegrityConstraintViolation(e)) {
-          throw e;
-        }
-        recoverWindow();
-        writeOwnPositionRow(position);
-      }
-      ownPosition = Math.max(ownPosition, position);
+    try (final var session = database.openSession()) {
+      flusher.enqueue(session, target.view());
+      advanceOwnPosition(session, position);
+      session.commit();
+      ownPosition.accumulateAndGet(position, Math::max);
     } catch (final Exception e) {
       flushFailures.increment();
       throw new IllegalStateException("Rdbms sink failed to flush at position " + position, e);
     } finally {
       sample.stop(flushTimer);
     }
-    buffer.clear();
     acknowledge(position);
   }
 
-  /**
-   * 崩溃落在「已提交、未确认」之间时，重投递会把创建事件原样再送一遍，批量 insert 撞主键。 这里逐条开独立事务重放本窗口： 撞主键的 insert 降级为按可变列
-   * update（行已在丢失确认的提交中落库，收敛到最新状态）， 其余变更照常执行——混合了重放行与新行的窗口也不会丢新行。
-   */
-  private void recoverWindow() {
-    for (final var change : buffer.view()) {
-      if (apply(change, false) || change.kind() != RowChange.Kind.INSERT) {
-        continue;
-      }
-      if (!apply(change, true)) {
-        throw new IllegalStateException(
-            "Rdbms sink failed to recover insert for " + change.table().name());
-      }
+  private void awaitInFlight() {
+    final var current = inFlight;
+    if (current == null) {
+      return;
+    }
+    inFlight = null;
+    try {
+      current.get();
+    } catch (final InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException("Interrupted while waiting for async rdbms flush", e);
+    } catch (final ExecutionException e) {
+      throw new IllegalStateException("Async rdbms flush failed", e.getCause());
     }
   }
 
-  private boolean apply(final RowChange change, final boolean insertAsUpdate) {
-    try (final var session = database.openSession()) {
-      flusher.enqueueSingle(session, change, insertAsUpdate);
-      session.commit();
-      return true;
+  private void awaitInFlightQuietly() {
+    try {
+      awaitInFlight();
     } catch (final Exception e) {
-      if (isIntegrityConstraintViolation(e)) {
-        return false;
-      }
-      throw e;
+      log.warn("Pending async rdbms flush failed before cleanup", e);
     }
   }
 
-  private static boolean isIntegrityConstraintViolation(final Throwable error) {
-    for (var cause = error; cause != null; cause = cause.getCause()) {
-      if (cause instanceof final SQLException sql
-          && sql.getSQLState() != null
-          && sql.getSQLState().startsWith("23")) {
-        return true;
-      }
+  private void shutdownFlushExecutor() {
+    if (flushExecutor == null) {
+      return;
     }
-    return false;
+    flushExecutor.shutdown();
+    try {
+      if (!flushExecutor.awaitTermination(10, TimeUnit.SECONDS)) {
+        flushExecutor.shutdownNow();
+      }
+    } catch (final InterruptedException e) {
+      Thread.currentThread().interrupt();
+      flushExecutor.shutdownNow();
+    }
   }
 
   private void acknowledge(final long position) {
-    if (position > ackedPosition) {
-      ackedPosition = position;
+    final long previous = ackedPosition.get();
+    if (position > previous && ackedPosition.compareAndSet(previous, position)) {
       controller.updatePosition(position);
     }
   }
@@ -261,8 +353,11 @@ public final class RdbmsSink implements RecordSink {
       insertOwnPositionRow();
       return;
     }
-    ownPosition = row.getExportedPosition();
-    log.info("Rdbms sink partition {} resumed from exported position {}", partitionId, ownPosition);
+    ownPosition.set(row.getExportedPosition());
+    log.info(
+        "Rdbms sink partition {} resumed from exported position {}",
+        partitionId,
+        ownPosition.get());
   }
 
   private SinkPositionDbModel findOwnPositionRow() {
@@ -280,21 +375,21 @@ public final class RdbmsSink implements RecordSink {
 
   /** 位置行推进，入队到调用方会话（与数据同事务提交）；位置不前进则不动。 */
   private void advanceOwnPosition(final SqlSession session, final long position) {
-    if (position > ownPosition) {
+    if (position > ownPosition.get()) {
       SinkMappers.from(session).sinkPosition().update(positionRow(position));
     }
   }
 
   /** 独立会话补写位置行：空窗口推进、恢复路径逐行提交后的收尾。 */
   private void writeOwnPositionRow(final long position) {
-    if (position <= ownPosition) {
+    if (position <= ownPosition.get()) {
       return;
     }
     try (final var session = database.openSession()) {
       advanceOwnPosition(session, position);
       session.commit();
     }
-    ownPosition = position;
+    ownPosition.accumulateAndGet(position, Math::max);
   }
 
   private SinkPositionDbModel positionRow(final long position) {
@@ -318,10 +413,18 @@ public final class RdbmsSink implements RecordSink {
 
   private void onFlushTimer() {
     try {
-      flush();
+      if (settings.isAsyncFlush()) {
+        if (inFlight != null && !inFlight.isDone()) {
+          return;
+        }
+        inFlight = null;
+        retryFailedBufferIfAny();
+        swapAndFlushAsync();
+      } else {
+        flush();
+      }
     } catch (final Exception e) {
-      // 定时刷盘失败不打断线程：位置未推进，后续记录达到阈值时会再次尝试
-      flushFailures.increment();
+      // 定时刷盘失败不打断线程：失败快照保留，下次触发或记录阈值时继续重试
       log.warn("Scheduled rdbms flush failed, will retry on next trigger", e);
     } finally {
       scheduleFlush();

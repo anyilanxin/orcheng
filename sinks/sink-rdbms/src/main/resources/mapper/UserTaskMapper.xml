@@ -18,7 +18,7 @@
   -->
 <mapper namespace="com.anyilanxin.orcheng.sink.rdbms.mapper.UserTaskMapper">
 
-  <insert id="insert" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.UserTaskDbModel">
+  <insert id="insert" databaseId="mysql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.UserTaskDbModel">
     INSERT INTO ${table.user_task} (
       task_id, activity_instance_id, process_instance_id, business_key, process_definition_id,
       process_definition_key, task_definition_key, task_definition_name, assignee, owner,
@@ -36,6 +36,127 @@
       #{endTime,jdbcType=TIMESTAMP}, #{duration}, #{revision}, #{shardId},
       #{addSignRole}, #{rootActivityInstanceId}, #{addSignPhase}, #{addSignMode},
       #{addSignCount}, #{addSignDepth}, #{addSignAllowed}, #{remainingAssignees}, #{afterSignAssignees}
+    )
+    ON DUPLICATE KEY UPDATE
+      assignee = VALUES(assignee),
+      owner = VALUES(owner),
+      delegate_user_id = VALUES(delegate_user_id),
+      priority = VALUES(priority),
+      due_date = VALUES(due_date),
+      follow_up_date = VALUES(follow_up_date),
+      state = VALUES(state),
+      end_time = VALUES(end_time),
+      duration = VALUES(duration),
+      revision = VALUES(revision),
+      add_sign_role = VALUES(add_sign_role),
+      root_activity_instance_id = VALUES(root_activity_instance_id),
+      add_sign_phase = VALUES(add_sign_phase),
+      add_sign_mode = VALUES(add_sign_mode),
+      add_sign_count = VALUES(add_sign_count),
+      add_sign_depth = VALUES(add_sign_depth),
+      add_sign_allowed = VALUES(add_sign_allowed),
+      remaining_assignees = VALUES(remaining_assignees),
+      after_sign_assignees = VALUES(after_sign_assignees)
+  </insert>
+
+  <insert id="insert" databaseId="postgresql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.UserTaskDbModel">
+    INSERT INTO ${table.user_task} (
+      task_id, activity_instance_id, process_instance_id, business_key, process_definition_id,
+      process_definition_key, task_definition_key, task_definition_name, assignee, owner,
+      delegate_user_id, priority, due_date,
+      follow_up_date, state, start_time, end_time, duration,
+      revision, shard_id, add_sign_role, root_activity_instance_id, add_sign_phase,
+      add_sign_mode, add_sign_count, add_sign_depth, add_sign_allowed, remaining_assignees,
+      after_sign_assignees
+    ) VALUES (
+      #{taskId}, #{activityInstanceId}, #{processInstanceId}, #{businessKey},
+      #{processDefinitionId}, #{definitionKey}, #{taskDefinitionKey}, #{taskName}, #{assignee},
+      #{owner}, #{delegateUserId}, #{priority}, #{dueTime,jdbcType=TIMESTAMP},
+      #{followUpTime,jdbcType=TIMESTAMP},
+      #{state}, #{startTime,jdbcType=TIMESTAMP},
+      #{endTime,jdbcType=TIMESTAMP}, #{duration}, #{revision}, #{shardId},
+      #{addSignRole}, #{rootActivityInstanceId}, #{addSignPhase}, #{addSignMode},
+      #{addSignCount}, #{addSignDepth}, #{addSignAllowed}, #{remainingAssignees}, #{afterSignAssignees}
+    )
+    ON CONFLICT (task_id) DO UPDATE SET
+      assignee = EXCLUDED.assignee,
+      owner = EXCLUDED.owner,
+      delegate_user_id = EXCLUDED.delegate_user_id,
+      priority = EXCLUDED.priority,
+      due_date = EXCLUDED.due_date,
+      follow_up_date = EXCLUDED.follow_up_date,
+      state = EXCLUDED.state,
+      end_time = EXCLUDED.end_time,
+      duration = EXCLUDED.duration,
+      revision = EXCLUDED.revision,
+      add_sign_role = EXCLUDED.add_sign_role,
+      root_activity_instance_id = EXCLUDED.root_activity_instance_id,
+      add_sign_phase = EXCLUDED.add_sign_phase,
+      add_sign_mode = EXCLUDED.add_sign_mode,
+      add_sign_count = EXCLUDED.add_sign_count,
+      add_sign_depth = EXCLUDED.add_sign_depth,
+      add_sign_allowed = EXCLUDED.add_sign_allowed,
+      remaining_assignees = EXCLUDED.remaining_assignees,
+      after_sign_assignees = EXCLUDED.after_sign_assignees
+  </insert>
+
+  <insert id="insert" databaseId="h2" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.UserTaskDbModel">
+    MERGE INTO ${table.user_task} AS t
+    USING (VALUES (
+      #{taskId}, #{activityInstanceId}, #{processInstanceId}, #{businessKey},
+      #{processDefinitionId}, #{definitionKey}, #{taskDefinitionKey}, #{taskName}, #{assignee},
+      #{owner}, #{delegateUserId}, #{priority}, #{dueTime,jdbcType=TIMESTAMP},
+      #{followUpTime,jdbcType=TIMESTAMP},
+      #{state}, #{startTime,jdbcType=TIMESTAMP},
+      #{endTime,jdbcType=TIMESTAMP}, #{duration}, #{revision}, #{shardId},
+      #{addSignRole}, #{rootActivityInstanceId}, #{addSignPhase}, #{addSignMode},
+      #{addSignCount}, #{addSignDepth}, #{addSignAllowed}, #{remainingAssignees}, #{afterSignAssignees}
+    )) AS s (
+      task_id, activity_instance_id, process_instance_id, business_key, process_definition_id,
+      process_definition_key, task_definition_key, task_definition_name, assignee, owner,
+      delegate_user_id, priority, due_date,
+      follow_up_date, state, start_time, end_time, duration,
+      revision, shard_id, add_sign_role, root_activity_instance_id, add_sign_phase,
+      add_sign_mode, add_sign_count, add_sign_depth, add_sign_allowed, remaining_assignees,
+      after_sign_assignees
+    )
+    ON t.task_id = s.task_id
+    WHEN MATCHED THEN UPDATE SET
+      t.assignee = s.assignee,
+      t.owner = s.owner,
+      t.delegate_user_id = s.delegate_user_id,
+      t.priority = s.priority,
+      t.due_date = s.due_date,
+      t.follow_up_date = s.follow_up_date,
+      t.state = s.state,
+      t.end_time = s.end_time,
+      t.duration = s.duration,
+      t.revision = s.revision,
+      t.add_sign_role = s.add_sign_role,
+      t.root_activity_instance_id = s.root_activity_instance_id,
+      t.add_sign_phase = s.add_sign_phase,
+      t.add_sign_mode = s.add_sign_mode,
+      t.add_sign_count = s.add_sign_count,
+      t.add_sign_depth = s.add_sign_depth,
+      t.add_sign_allowed = s.add_sign_allowed,
+      t.remaining_assignees = s.remaining_assignees,
+      t.after_sign_assignees = s.after_sign_assignees
+    WHEN NOT MATCHED THEN INSERT (
+      task_id, activity_instance_id, process_instance_id, business_key, process_definition_id,
+      process_definition_key, task_definition_key, task_definition_name, assignee, owner,
+      delegate_user_id, priority, due_date,
+      follow_up_date, state, start_time, end_time, duration,
+      revision, shard_id, add_sign_role, root_activity_instance_id, add_sign_phase,
+      add_sign_mode, add_sign_count, add_sign_depth, add_sign_allowed, remaining_assignees,
+      after_sign_assignees
+    ) VALUES (
+      s.task_id, s.activity_instance_id, s.process_instance_id, s.business_key, s.process_definition_id,
+      s.process_definition_key, s.task_definition_key, s.task_definition_name, s.assignee, s.owner,
+      s.delegate_user_id, s.priority, s.due_date,
+      s.follow_up_date, s.state, s.start_time, s.end_time, s.duration,
+      s.revision, s.shard_id, s.add_sign_role, s.root_activity_instance_id, s.add_sign_phase,
+      s.add_sign_mode, s.add_sign_count, s.add_sign_depth, s.add_sign_allowed, s.remaining_assignees,
+      s.after_sign_assignees
     )
   </insert>
 

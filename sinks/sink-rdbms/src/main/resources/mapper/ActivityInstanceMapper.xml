@@ -18,7 +18,8 @@
   -->
 <mapper namespace="com.anyilanxin.orcheng.sink.rdbms.mapper.ActivityInstanceMapper">
 
-  <insert id="insert" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.ActivityInstanceDbModel">
+  <!-- 幂等 UPSERT：跨窗口 ACTIVATING→ACTIVATED 与崩溃重投递零主键冲突回滚；严禁覆盖 start_time 等创建期列 -->
+  <insert id="insert" databaseId="mysql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.ActivityInstanceDbModel">
     INSERT INTO ${table.activity_instance} (
       activity_instance_id, process_instance_id, root_process_instance_id,
       parent_activity_instance_id, call_process_instance_id, process_definition_id,
@@ -34,6 +35,88 @@
       #{incidentId}, #{sequenceCounter}, #{startTime,jdbcType=TIMESTAMP},
       #{endTime,jdbcType=TIMESTAMP}, #{duration}, #{revision}, #{shardId},
       #{addSignState}
+    )
+    ON DUPLICATE KEY UPDATE
+      task_id = VALUES(task_id),
+      assignee = VALUES(assignee),
+      state = VALUES(state),
+      incident_id = VALUES(incident_id),
+      end_time = VALUES(end_time),
+      duration = VALUES(duration),
+      revision = VALUES(revision),
+      add_sign_state = VALUES(add_sign_state)
+  </insert>
+
+  <insert id="insert" databaseId="postgresql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.ActivityInstanceDbModel">
+    INSERT INTO ${table.activity_instance} (
+      activity_instance_id, process_instance_id, root_process_instance_id,
+      parent_activity_instance_id, call_process_instance_id, process_definition_id,
+      process_definition_key, activity_definition_key, activity_definition_name, activity_definition_type, task_id, assignee,
+      start_activity_definition_key, start_activity_instance_id, state,
+      incident_id, sequence_counter, start_time, end_time, duration, revision, shard_id,
+      add_sign_state
+    ) VALUES (
+      #{activityInstanceId}, #{processInstanceId}, #{rootProcessInstanceId},
+      #{parentActivityInstanceId}, #{callProcessInstanceId}, #{processDefinitionId},
+      #{definitionKey}, #{activityKey}, #{activityName}, #{activityType}, #{taskId}, #{assignee},
+      #{startActivityDefinitionKey}, #{startActivityInstanceId}, #{state},
+      #{incidentId}, #{sequenceCounter}, #{startTime,jdbcType=TIMESTAMP},
+      #{endTime,jdbcType=TIMESTAMP}, #{duration}, #{revision}, #{shardId},
+      #{addSignState}
+    )
+    ON CONFLICT (activity_instance_id) DO UPDATE SET
+      task_id = EXCLUDED.task_id,
+      assignee = EXCLUDED.assignee,
+      state = EXCLUDED.state,
+      incident_id = EXCLUDED.incident_id,
+      end_time = EXCLUDED.end_time,
+      duration = EXCLUDED.duration,
+      revision = EXCLUDED.revision,
+      add_sign_state = EXCLUDED.add_sign_state
+  </insert>
+
+  <insert id="insert" databaseId="h2" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.ActivityInstanceDbModel">
+    MERGE INTO ${table.activity_instance} AS t
+    USING (VALUES (
+      #{activityInstanceId}, #{processInstanceId}, #{rootProcessInstanceId},
+      #{parentActivityInstanceId}, #{callProcessInstanceId}, #{processDefinitionId},
+      #{definitionKey}, #{activityKey}, #{activityName}, #{activityType}, #{taskId}, #{assignee},
+      #{startActivityDefinitionKey}, #{startActivityInstanceId}, #{state},
+      #{incidentId}, #{sequenceCounter}, #{startTime,jdbcType=TIMESTAMP},
+      #{endTime,jdbcType=TIMESTAMP}, #{duration}, #{revision}, #{shardId},
+      #{addSignState}
+    )) AS s (
+      activity_instance_id, process_instance_id, root_process_instance_id,
+      parent_activity_instance_id, call_process_instance_id, process_definition_id,
+      process_definition_key, activity_definition_key, activity_definition_name, activity_definition_type, task_id, assignee,
+      start_activity_definition_key, start_activity_instance_id, state,
+      incident_id, sequence_counter, start_time, end_time, duration, revision, shard_id,
+      add_sign_state
+    )
+    ON t.activity_instance_id = s.activity_instance_id
+    WHEN MATCHED THEN UPDATE SET
+      t.task_id = s.task_id,
+      t.assignee = s.assignee,
+      t.state = s.state,
+      t.incident_id = s.incident_id,
+      t.end_time = s.end_time,
+      t.duration = s.duration,
+      t.revision = s.revision,
+      t.add_sign_state = s.add_sign_state
+    WHEN NOT MATCHED THEN INSERT (
+      activity_instance_id, process_instance_id, root_process_instance_id,
+      parent_activity_instance_id, call_process_instance_id, process_definition_id,
+      process_definition_key, activity_definition_key, activity_definition_name, activity_definition_type, task_id, assignee,
+      start_activity_definition_key, start_activity_instance_id, state,
+      incident_id, sequence_counter, start_time, end_time, duration, revision, shard_id,
+      add_sign_state
+    ) VALUES (
+      s.activity_instance_id, s.process_instance_id, s.root_process_instance_id,
+      s.parent_activity_instance_id, s.call_process_instance_id, s.process_definition_id,
+      s.process_definition_key, s.activity_definition_key, s.activity_definition_name, s.activity_definition_type, s.task_id, s.assignee,
+      s.start_activity_definition_key, s.start_activity_instance_id, s.state,
+      s.incident_id, s.sequence_counter, s.start_time, s.end_time, s.duration, s.revision, s.shard_id,
+      s.add_sign_state
     )
   </insert>
 

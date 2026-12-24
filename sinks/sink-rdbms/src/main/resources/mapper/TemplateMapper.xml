@@ -18,13 +18,43 @@
   -->
 <mapper namespace="com.anyilanxin.orcheng.sink.rdbms.mapper.TemplateMapper">
 
-  <insert id="insert" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.TemplateDbModel">
+  <insert id="insert" databaseId="mysql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.TemplateDbModel">
+    INSERT IGNORE INTO ${table.template} (
+      resource_definition_id, deployment_id, resource_name, version, tenant_id, checksum,
+      template_content, extended_data, shard_id
+    ) VALUES (
+      #{resourceDefinitionId}, #{deploymentId}, #{resourceName}, #{version}, #{tenantId}, #{checksum},
+      #{templateContent}, #{extendedData}, #{shardId}
+    )
+  </insert>
+
+  <insert id="insert" databaseId="postgresql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.TemplateDbModel">
     INSERT INTO ${table.template} (
       resource_definition_id, deployment_id, resource_name, version, tenant_id, checksum,
       template_content, extended_data, shard_id
     ) VALUES (
       #{resourceDefinitionId}, #{deploymentId}, #{resourceName}, #{version}, #{tenantId}, #{checksum},
       #{templateContent}, #{extendedData}, #{shardId}
+    )
+    ON CONFLICT (resource_definition_id) DO NOTHING
+  </insert>
+
+  <insert id="insert" databaseId="h2" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.TemplateDbModel">
+    MERGE INTO ${table.template} AS t
+    USING (VALUES (
+      #{resourceDefinitionId}, #{deploymentId}, #{resourceName}, #{version}, #{tenantId}, #{checksum},
+      #{templateContent}, #{extendedData}, #{shardId}
+    )) AS s (
+      resource_definition_id, deployment_id, resource_name, version, tenant_id, checksum,
+      template_content, extended_data, shard_id
+    )
+    ON t.resource_definition_id = s.resource_definition_id
+    WHEN NOT MATCHED THEN INSERT (
+      resource_definition_id, deployment_id, resource_name, version, tenant_id, checksum,
+      template_content, extended_data, shard_id
+    ) VALUES (
+      s.resource_definition_id, s.deployment_id, s.resource_name, s.version, s.tenant_id, s.checksum,
+      s.template_content, s.extended_data, s.shard_id
     )
   </insert>
 

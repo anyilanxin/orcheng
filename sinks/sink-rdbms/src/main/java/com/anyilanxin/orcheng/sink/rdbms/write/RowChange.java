@@ -97,9 +97,16 @@ public final class RowChange {
     return model;
   }
 
-  /** 缓冲合并用的稳定键：形态 + 表 + 主键。 */
+  /** 缓冲合并用的稳定键：形态 + 表 + 过滤列（仅 DELETE）+ 主键。 */
   String coalesceKey() {
-    return kind + ":" + table.name() + ":" + keyValues;
+    return kind == Kind.DELETE
+        ? kind + ":" + table.name() + ":" + filterColumn + ":" + keyValues
+        : kind + ":" + table.name() + ":" + keyValues;
+  }
+
+  /** 同实体主键对应的 INSERT 合并键（供 UPDATE / 重复 INSERT 折叠进已有 INSERT）。 */
+  String insertKey() {
+    return Kind.INSERT + ":" + table.name() + ":" + keyValues;
   }
 
   @Override

@@ -18,7 +18,21 @@
   -->
 <mapper namespace="com.anyilanxin.orcheng.sink.rdbms.mapper.ProcessDefinitionMapper">
 
-  <insert id="insert" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.ProcessDefinitionDbModel">
+  <insert id="insert" databaseId="mysql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.ProcessDefinitionDbModel">
+    INSERT IGNORE INTO ${table.process_definition} (
+      process_definition_id, process_definition_key, process_definition_name, version, version_tag,
+      history_time_to_live, deployment_id, resource_definition_id, resource_name, checksum,
+      starter_events, candidate_starter_groups, candidate_starter_users, resource_content,
+      shard_id, extended_data
+    ) VALUES (
+      #{processDefinitionId}, #{definitionKey}, #{definitionName}, #{version}, #{versionTag},
+      #{historyTimeToLive}, #{deploymentId}, #{resourceDefinitionId}, #{resourceName}, #{checksum},
+      #{starterEvents}, #{candidateStarterGroups}, #{candidateStarterUsers}, #{resourceContent},
+      #{shardId}, #{extendedData}
+    )
+  </insert>
+
+  <insert id="insert" databaseId="postgresql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.ProcessDefinitionDbModel">
     INSERT INTO ${table.process_definition} (
       process_definition_id, process_definition_key, process_definition_name, version, version_tag,
       history_time_to_live, deployment_id, resource_definition_id, resource_name, checksum,
@@ -29,6 +43,34 @@
       #{historyTimeToLive}, #{deploymentId}, #{resourceDefinitionId}, #{resourceName}, #{checksum},
       #{starterEvents}, #{candidateStarterGroups}, #{candidateStarterUsers}, #{resourceContent},
       #{shardId}, #{extendedData}
+    )
+    ON CONFLICT (process_definition_id) DO NOTHING
+  </insert>
+
+  <insert id="insert" databaseId="h2" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.ProcessDefinitionDbModel">
+    MERGE INTO ${table.process_definition} AS t
+    USING (VALUES (
+      #{processDefinitionId}, #{definitionKey}, #{definitionName}, #{version}, #{versionTag},
+      #{historyTimeToLive}, #{deploymentId}, #{resourceDefinitionId}, #{resourceName}, #{checksum},
+      #{starterEvents}, #{candidateStarterGroups}, #{candidateStarterUsers}, #{resourceContent},
+      #{shardId}, #{extendedData}
+    )) AS s (
+      process_definition_id, process_definition_key, process_definition_name, version, version_tag,
+      history_time_to_live, deployment_id, resource_definition_id, resource_name, checksum,
+      starter_events, candidate_starter_groups, candidate_starter_users, resource_content,
+      shard_id, extended_data
+    )
+    ON t.process_definition_id = s.process_definition_id
+    WHEN NOT MATCHED THEN INSERT (
+      process_definition_id, process_definition_key, process_definition_name, version, version_tag,
+      history_time_to_live, deployment_id, resource_definition_id, resource_name, checksum,
+      starter_events, candidate_starter_groups, candidate_starter_users, resource_content,
+      shard_id, extended_data
+    ) VALUES (
+      s.process_definition_id, s.process_definition_key, s.process_definition_name, s.version, s.version_tag,
+      s.history_time_to_live, s.deployment_id, s.resource_definition_id, s.resource_name, s.checksum,
+      s.starter_events, s.candidate_starter_groups, s.candidate_starter_users, s.resource_content,
+      s.shard_id, s.extended_data
     )
   </insert>
 
