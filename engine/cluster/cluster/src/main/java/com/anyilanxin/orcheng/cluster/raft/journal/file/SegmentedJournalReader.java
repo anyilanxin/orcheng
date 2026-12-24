@@ -255,9 +255,13 @@ class SegmentedJournalReader implements JournalReader {
   private boolean unsafeHasNext() {
     if (!currentReader.hasNext()) {
       if (!currentSegment.isOpen()) {
-        // When the segment has been deleted concurrently, we do not want to allow the readers to
-        // read further until the reader is reset.
-        return false;
+        // 读取途中所在 segment 被压缩/重置关闭：显式报错，禁止静默返回 EOF 导致消费端（如 Sink）永久假死
+        throw new IllegalStateException(
+            "Journal segment "
+                + currentSegment.index()
+                + " was closed or deleted while reading at index "
+                + currentReader.getNextIndex()
+                + "; reader must be reset");
       }
 
       final Segment nextSegment = journal.getNextSegment(currentSegment.index());

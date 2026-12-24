@@ -46,6 +46,7 @@ public final class DebugLogSink implements RecordSink {
   private Settings settings;
   private ObjectMapper json;
   private LogLine logLine;
+  private SinkController controller;
 
   /** 记录输出的日志级别，在 {@link #initialize(SinkContext)} 中解析。 */
   public enum LogLevel {
@@ -115,6 +116,7 @@ public final class DebugLogSink implements RecordSink {
 
   @Override
   public void start(final SinkController controller) {
+    this.controller = controller;
     logLine.log("Debug sink started");
 
     final var builder = JsonMapper.builder().disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS);
@@ -136,6 +138,7 @@ public final class DebugLogSink implements RecordSink {
     } catch (final JacksonException e) {
       logLine.log("Failed to serialize record {} to JSON", record, e);
     }
+    controller.updatePosition(record.getPosition());
   }
 
   /**

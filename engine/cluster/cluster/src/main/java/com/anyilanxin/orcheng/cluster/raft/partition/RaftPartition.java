@@ -48,6 +48,7 @@ import com.anyilanxin.orcheng.cluster.raft.snapshot.merge.SnapshotPushServer;
 import com.anyilanxin.orcheng.cluster.raft.snapshot.raft.RaftSnapshotStore;
 import com.anyilanxin.orcheng.cluster.raft.snapshot.transfer.DefaultSnapshotTransfer;
 import com.anyilanxin.orcheng.cluster.raft.storage.log.entry.MergeRecordEntry;
+import com.anyilanxin.orcheng.cluster.utils.VisibleForTesting;
 import com.anyilanxin.orcheng.cluster.utils.health.FailureListener;
 import com.anyilanxin.orcheng.cluster.utils.health.HealthMonitorable;
 import com.anyilanxin.orcheng.cluster.utils.health.HealthReport;
@@ -975,27 +976,39 @@ public final class RaftPartition implements Partition, HealthMonitorable {
    * (index, term)} 二元组）。强制拍摄时钳制结果不低于当前快照边界：边界只进不退，落后时重拍当前边界以刷新 内容（对应 camunda 在 exporter 未就绪时复用上一快照
    * index 的做法）。日志中找不到对应条目（数据世代更换后的陈旧 下限值等）时本次不构成约束。
    */
-  private SnapshotBound snapshotBound(final RaftPartitionServer current, final boolean force) {
+  @VisibleForTesting
+  SnapshotBound snapshotBound(final RaftPartitionServer current, final boolean force) {
     final long commitIndex = current.getCommitIndex();
     final long floor = snapshotProvider.getCompactionFloorPosition();
 
     long index = commitIndex;
     long term = -1L;
     if (floor != Long.MAX_VALUE) {
-      try (final var reader = current.openReader()) {
-        reader.seekToAsqn(floor);
-        if (reader.hasNext()) {
-          final var entry = reader.next();
-          if (entry.index() <= commitIndex) {
-            index = entry.index();
-            term = entry.term();
+      index = 0;
+      if (floor > 0) {
+        try (final var reader = current.openReader()) {
+          reader.seekToAsqn(floor);
+          if (reader.hasNext()) {
+            final var entry = reader.next();
+            if (entry.isApplicationEntry()
+                && entry.getApplicationEntry().lowestPosition() <= floor) {
+              if (entry.getApplicationEntry().highestPosition() <= floor) {
+                if (entry.index() <= commitIndex) {
+                  index = entry.index();
+                  term = entry.term();
+                }
+              } else {
+                // floor 落在批中间：保留当前批避免未消费的尾记录被压缩删除
+                index = Math.max(0, Math.min(entry.index() - 1, commitIndex));
+              }
+            }
+          } else {
+            LOG.debug(
+                "Partition {} found no entry at or below compaction floor position {}; "
+                    + "holding snapshot bound to protect unconsumed records",
+                partitionId,
+                floor);
           }
-        } else {
-          LOG.debug(
-              "Partition {} found no entry at or below compaction floor position {}; "
-                  + "snapshot bound unconstrained this round",
-              partitionId,
-              floor);
         }
       }
     }
@@ -1039,7 +1052,8 @@ public final class RaftPartition implements Partition, HealthMonitorable {
   }
 
   /** 快照边界二元组：镜像标识比较只看 {@code (index, term)}。 */
-  private record SnapshotBound(long index, long term) {}
+  @VisibleForTesting
+  record SnapshotBound(long index, long term) {}
 
   /** 周期拍摄入口：运行在快照 actor 线程，失败仅记录日志。 */
   private void takeSnapshotScheduled() {

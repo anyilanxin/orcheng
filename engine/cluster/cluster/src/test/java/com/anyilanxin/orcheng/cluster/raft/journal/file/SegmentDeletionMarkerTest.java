@@ -17,6 +17,7 @@
 package com.anyilanxin.orcheng.cluster.raft.journal.file;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.anyilanxin.orcheng.cluster.raft.journal.JournalMetaStore;
 import com.anyilanxin.orcheng.structpack.buffer.DirectBufferWriter;
@@ -113,9 +114,23 @@ public class SegmentDeletionMarkerTest {
 
     journal.deleteUntil(journal.getLastIndex());
 
-    // 只剩最后一个 segment：磁盘占用应精确等于该文件大小
+    // 仅剩最后一个 segment：磁盘占用应精确等于该文件大小
     assertThat(journalSizeGauge()).isEqualTo(remaining.length());
     assertThat(journalSizeGauge()).isLessThan(sizeBefore);
+  }
+
+  @Test
+  public void hasNextThrowsWhenCurrentSegmentIsDeleted() throws IOException {
+    openJournalWithRecords();
+
+    try (final var reader = journal.openReader()) {
+      reader.seekToFirst();
+      journal.deleteUntil(journal.getLastIndex());
+
+      assertThatThrownBy(reader::hasNext)
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("closed or deleted");
+    }
   }
 
   private File markerFile(final long segmentId) {

@@ -59,6 +59,7 @@ public class BusinessRaftSnapshotProvider
   private final RocksdbFactory rocksdbFactory;
   private Supplier<Long> processPositionSupplier = () -> -1L;
   private Supplier<Long> sinkPositionSupplier = () -> -1L;
+  private Supplier<Boolean> hasSinksSupplier = () -> false;
   private final RocksdbConfiguration rocksdbConfiguration;
   private static final Logger LOG = BrokerLoggers.CLUSTER_BUSINESS;
   private Path partitionDirectory;
@@ -108,11 +109,22 @@ public class BusinessRaftSnapshotProvider
         SNAPSHOT_TIME, timerClock.millis());
   }
 
-  /** 压缩下限取全部 sink 的最低已确认位置（repository 直读，同步）；{@code -1}（未装配 supplier 或尚无 sink 状态） 表示无约束，不阻塞日志压缩。 */
+  /**
+   * 压缩下限取引擎已处理位与全部 sink 最低已确认位的最小值：任一消费方存在但尚未确认（{@code -1}）时返回 {@code 0}（禁止推进压缩）；仅当 {@code
+   * hasSinks} 为 {@code false} 时视为无 sink 约束（{@link Long#MAX_VALUE}）。
+   */
   @Override
   public long getCompactionFloorPosition() {
-    final long lowest = sinkPositionSupplier.get();
-    return lowest < 0 ? Long.MAX_VALUE : lowest;
+    final long processed = processPositionSupplier.get();
+    final long processFloor = processed < 0 ? 0L : processed;
+    final long sinkFloor;
+    if (!hasSinksSupplier.get()) {
+      sinkFloor = Long.MAX_VALUE;
+    } else {
+      final long lowest = sinkPositionSupplier.get();
+      sinkFloor = lowest < 0 ? 0L : lowest;
+    }
+    return Math.min(processFloor, sinkFloor);
   }
 
   public void setProcessPositionSupplier(final Supplier<Long> processPositionSupplier) {
@@ -121,6 +133,10 @@ public class BusinessRaftSnapshotProvider
 
   public void setSinkPositionSupplier(final Supplier<Long> sinkPositionSupplier) {
     this.sinkPositionSupplier = sinkPositionSupplier;
+  }
+
+  public void setHasSinksSupplier(final Supplier<Boolean> hasSinksSupplier) {
+    this.hasSinksSupplier = hasSinksSupplier;
   }
 
   @Override

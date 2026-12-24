@@ -182,7 +182,7 @@ orcheng:
         # jar-path: /path/to/sink.jar  # 外部 sink jar（缺省从 classpath 加载）
         className: com.anyilanxin.orcheng.sink.rdbms.RdbmsSink
         args:
-          url: jdbc:mysql://localhost:3306/orcheng_process?allowPublicKeyRetrieval=true&useUnicode=true&characterEncoding=utf8&useSSL=false&rewriteBatchedStatement=true&serverTimezone=Asia/Shanghai
+          url: jdbc:mysql://localhost:3306/orcheng_process?allowPublicKeyRetrieval=true&useUnicode=true&characterEncoding=utf8&useSSL=false&rewriteBatchedStatements=true&serverTimezone=Asia/Shanghai
           #          url: jdbc:postgresql://localhost:5432/orcheng_process
           userName: root
           password: root

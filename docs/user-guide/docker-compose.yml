@@ -41,7 +41,7 @@ services:
       - ORCHENG_BROKER_RAFT_PARTITIONING_PARTITIONSCOUNT=4
       - ORCHENG_BROKER_RAFT_PARTITIONING_REPLICATIONFACTOR=3
       - ORCHENG_BROKER_SINKS_ANYISTANDLONEPROCESS_CLASSNAME=com.anyilanxin.orcheng.sink.rdbms.RdbmsSink
-      - ORCHENG_BROKER_SINKS_ANYISTANDLONEPROCESS_ARGS_URL=jdbc:mysql://localhost:3306/orcheng_process?allowPublicKeyRetrieval=true&useUnicode=true&characterEncoding=utf8&useSSL=false&rewriteBatchedStatement=true&serverTimezone=Asia/Shanghai
+      - ORCHENG_BROKER_SINKS_ANYISTANDLONEPROCESS_ARGS_URL=jdbc:mysql://localhost:3306/orcheng_process?allowPublicKeyRetrieval=true&useUnicode=true&characterEncoding=utf8&useSSL=false&rewriteBatchedStatements=true&serverTimezone=Asia/Shanghai
       - ORCHENG_BROKER_SINKS_ANYISTANDLONEPROCESS_ARGS_PASSWORD=root
       - ORCHENG_BROKER_SINKS_ANYISTANDLONEPROCESS_ARGS_USERNAME=root
       - ORCHENG_BROKER_SINKS_ANYISTANDLONEPROCESS_ARGS_TABLEPREFIX=ANYI_
@@ -69,7 +69,7 @@ services:
       - ORCHENG_BROKER_RAFT_PARTITIONING_PARTITIONSCOUNT=4
       - ORCHENG_BROKER_RAFT_PARTITIONING_REPLICATIONFACTOR=3
       - ORCHENG_BROKER_SINKS_ANYISTANDLONEPROCESS_CLASSNAME=com.anyilanxin.orcheng.sink.rdbms.RdbmsSink
-      - ORCHENG_BROKER_SINKS_ANYISTANDLONEPROCESS_ARGS_URL=jdbc:mysql://localhost:3306/orcheng_process?allowPublicKeyRetrieval=true&useUnicode=true&characterEncoding=utf8&useSSL=false&rewriteBatchedStatement=true&serverTimezone=Asia/Shanghai
+      - ORCHENG_BROKER_SINKS_ANYISTANDLONEPROCESS_ARGS_URL=jdbc:mysql://localhost:3306/orcheng_process?allowPublicKeyRetrieval=true&useUnicode=true&characterEncoding=utf8&useSSL=false&rewriteBatchedStatements=true&serverTimezone=Asia/Shanghai
       - ORCHENG_BROKER_SINKS_ANYISTANDLONEPROCESS_ARGS_PASSWORD=root
       - ORCHENG_BROKER_SINKS_ANYISTANDLONEPROCESS_ARGS_USERNAME=root
       - ORCHENG_BROKER_SINKS_ANYISTANDLONEPROCESS_ARGS_TABLEPREFIX=ANYI_
@@ -96,7 +96,7 @@ services:
       - ORCHENG_BROKER_RAFT_PARTITIONING_PARTITIONSCOUNT=4
       - ORCHENG_BROKER_RAFT_PARTITIONING_REPLICATIONFACTOR=3
       - ORCHENG_BROKER_SINKS_ANYISTANDLONEPROCESS_CLASSNAME=com.anyilanxin.orcheng.sink.rdbms.RdbmsSink
-      - ORCHENG_BROKER_SINKS_ANYISTANDLONEPROCESS_ARGS_URL=jdbc:mysql://localhost:3306/orcheng_process?allowPublicKeyRetrieval=true&useUnicode=true&characterEncoding=utf8&useSSL=false&rewriteBatchedStatement=true&serverTimezone=Asia/Shanghai
+      - ORCHENG_BROKER_SINKS_ANYISTANDLONEPROCESS_ARGS_URL=jdbc:mysql://localhost:3306/orcheng_process?allowPublicKeyRetrieval=true&useUnicode=true&characterEncoding=utf8&useSSL=false&rewriteBatchedStatements=true&serverTimezone=Asia/Shanghai
       - ORCHENG_BROKER_SINKS_ANYISTANDLONEPROCESS_ARGS_PASSWORD=root
       - ORCHENG_BROKER_SINKS_ANYISTANDLONEPROCESS_ARGS_USERNAME=root
       - ORCHENG_BROKER_SINKS_ANYISTANDLONEPROCESS_ARGS_TABLEPREFIX=ANYI_

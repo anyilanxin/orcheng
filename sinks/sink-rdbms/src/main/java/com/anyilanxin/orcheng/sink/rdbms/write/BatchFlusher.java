@@ -27,7 +27,9 @@ import com.anyilanxin.orcheng.sink.rdbms.model.TimerDbModel;
 import com.anyilanxin.orcheng.sink.rdbms.model.UserTaskCandidateDbModel;
 import com.anyilanxin.orcheng.sink.rdbms.model.UserTaskDbModel;
 import com.anyilanxin.orcheng.sink.rdbms.model.VariableDbModel;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.apache.ibatis.session.SqlSession;
 
@@ -123,16 +125,55 @@ public final class BatchFlusher {
   }
 
   /**
-   * 在给定会话上入队全部变更（调用方负责一次提交或回滚）。
+   * 在给定会话上按「阶段 → 表」归组入队全部变更（调用方负责一次提交或回滚）：
+   *
+   * <ol>
+   *   <li>任务候选刷新删（{@code DELETE ... WHERE task_id = ?}）
+   *   <li>全部 {@code INSERT}（同表连续入队）
+   *   <li>全部 {@code UPDATE}（同表连续入队）
+   *   <li>历史清理删（{@code DELETE ... WHERE process_instance_id = ?}，同表连续入队）
+   * </ol>
+   *
+   * <p>MyBatis {@code BatchExecutor} 仅在相邻语句为同一 {@code MappedStatement} 时合批；归组后整窗变更收敛为极少数连续批次， 完整激活
+   * JDBC {@code rewriteBatchedStatements=true} 多值批写。库表无外键约束，阶段顺序保持同主键 {@code
+   * DELETE→INSERT→UPDATE→DELETE} 语义不变。
    *
    * @return 入队的语句数
    */
   public int enqueue(final SqlSession session, final Iterable<RowChange> changes) {
+    final Map<TableSpec, List<RowChange>> taskDeleteGroups = new LinkedHashMap<>();
+    final Map<TableSpec, List<RowChange>> insertGroups = new LinkedHashMap<>();
+    final Map<TableSpec, List<RowChange>> updateGroups = new LinkedHashMap<>();
+    final Map<TableSpec, List<RowChange>> historyDeleteGroups = new LinkedHashMap<>();
+
+    for (final var change : changes) {
+      final var target =
+          switch (change.kind()) {
+            case INSERT -> insertGroups;
+            case UPDATE -> updateGroups;
+            case DELETE ->
+                "task_id".equals(change.filterColumn()) ? taskDeleteGroups : historyDeleteGroups;
+          };
+      target.computeIfAbsent(change.table(), ignored -> new ArrayList<>()).add(change);
+    }
+
     final var mappers = SinkMappers.from(session);
     var count = 0;
-    for (final var change : changes) {
-      route(change, mappers, false);
-      count++;
+    count += enqueueGroups(taskDeleteGroups, mappers);
+    count += enqueueGroups(insertGroups, mappers);
+    count += enqueueGroups(updateGroups, mappers);
+    count += enqueueGroups(historyDeleteGroups, mappers);
+    return count;
+  }
+
+  private int enqueueGroups(
+      final Map<TableSpec, List<RowChange>> groups, final SinkMappers mappers) {
+    var count = 0;
+    for (final var group : groups.values()) {
+      for (final var change : group) {
+        route(change, mappers, false);
+        count++;
+      }
     }
     return count;
   }
