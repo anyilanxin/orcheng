@@ -171,6 +171,8 @@ public class Gateway implements CloseableSilently {
 
   @Override
   public void close() {
+    brokerClient.unsubscribeJobAvailableNotification();
+    jobHub.close();
     jobStreamClient.close();
     gatewayGrpcService.close();
   }

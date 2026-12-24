@@ -29,6 +29,8 @@ import org.slf4j.Logger;
 final class OrchengSubchannelPicker extends SubchannelPicker {
   static final String NAME = "orchengP2C";
   private static final Logger LOG = ClientLoggers.LOGGER;
+  private static final String OPEN_JOB_STREAM_METHOD = "gateway_protocol.JobService/OpenJobStream";
+  private static final String PULL_JOBS_METHOD = "gateway_protocol.JobService/PullJobs";
 
   private final List<TrackedSubchannel> readyList;
 
@@ -52,12 +54,16 @@ final class OrchengSubchannelPicker extends SubchannelPicker {
       chosen = a.metrics().score() >= b.metrics().score() ? a : b;
     }
     LOG.debug("Routing request to gateway {}", chosen.address());
-    return withTracer(chosen);
+    final var descriptor = args.getMethodDescriptor();
+    final String methodName = descriptor == null ? null : descriptor.getFullMethodName();
+    final boolean longLived =
+        OPEN_JOB_STREAM_METHOD.equals(methodName) || PULL_JOBS_METHOD.equals(methodName);
+    return withTracer(chosen, longLived);
   }
 
-  private static PickResult withTracer(final TrackedSubchannel tracked) {
+  private static PickResult withTracer(final TrackedSubchannel tracked, final boolean longLived) {
     final Subchannel subchannel = tracked.subchannel();
-    final var tracerFactory = new MetricsStreamTracerFactory(tracked.metrics());
+    final var tracerFactory = new MetricsStreamTracerFactory(tracked.metrics(), longLived);
     return PickResult.withSubchannel(subchannel, tracerFactory);
   }
 }

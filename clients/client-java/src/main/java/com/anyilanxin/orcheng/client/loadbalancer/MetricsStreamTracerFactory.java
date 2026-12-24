@@ -26,9 +26,15 @@ import io.grpc.Status;
 final class MetricsStreamTracerFactory extends ClientStreamTracer.Factory {
 
   private final GatewayMetrics metrics;
+  private final boolean longLived;
 
   MetricsStreamTracerFactory(final GatewayMetrics metrics) {
+    this(metrics, false);
+  }
+
+  MetricsStreamTracerFactory(final GatewayMetrics metrics, final boolean longLived) {
     this.metrics = metrics;
+    this.longLived = longLived;
   }
 
   @Override
@@ -37,7 +43,12 @@ final class MetricsStreamTracerFactory extends ClientStreamTracer.Factory {
     return new ClientStreamTracer() {
       @Override
       public void streamClosed(final Status status) {
-        metrics.recordStream(startNano, status);
+        if (longLived) {
+          // 长流/长轮询存活时长不代表网关响应延迟，且租约轮换 CANCELLED 属正常行为
+          metrics.recordLongLivedStream(status);
+        } else {
+          metrics.recordStream(startNano, status);
+        }
       }
     };
   }

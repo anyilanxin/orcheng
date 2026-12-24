@@ -92,5 +92,8 @@ public interface BrokerClient extends AutoCloseable {
   /** 订阅 job 可用通知主题（fire-and-forget 唤醒通道） */
   void subscribeJobAvailableNotification(String topic, Consumer<String> handler);
 
+  /** 退订 job-ready 广播（网关优雅停机先于 close 调用，避免停机期间继续唤醒已关闭中枢） */
+  default void unsubscribeJobAvailableNotification() {}
+
   BrokerTopologyManager getTopologyManager();
 }

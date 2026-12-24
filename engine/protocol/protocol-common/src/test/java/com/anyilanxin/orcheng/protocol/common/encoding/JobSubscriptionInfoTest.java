@@ -34,11 +34,17 @@ class JobSubscriptionInfoTest {
 
   @Test
   void shouldRoundTripThroughProperties() {
-    final JobSubscriptionInfo info = new JobSubscriptionInfo().setGeneration(3);
+    final JobSubscriptionInfo info = new JobSubscriptionInfo().setEpoch(1700000000123L).setGeneration(3);
     final JobSubscriptionInfo.Aggregate orders = new JobSubscriptionInfo.Aggregate();
     orders.jobType = "order-process";
-    orders.sessions.add(new JobSubscriptionInfo.Session(11, "sdk-worker-1", 300_000));
-    orders.sessions.add(new JobSubscriptionInfo.Session(12, "other-worker", 60_000));
+    orders.sessions.add(
+        new JobSubscriptionInfo.Session(
+            11,
+            "sdk-worker-1",
+            300_000,
+            java.util.List.of("<default>", "tenant-a"),
+            java.util.List.of("orderId", "amount")));
+    orders.sessions.add(new JobSubscriptionInfo.Session(12, "中文-worker", 60_000));
     info.addAggregate(orders);
     final JobSubscriptionInfo.Aggregate payment = new JobSubscriptionInfo.Aggregate();
     payment.jobType = "payment";
@@ -47,19 +53,13 @@ class JobSubscriptionInfoTest {
     final Properties properties = new Properties();
     info.writeIntoProperties(properties);
     final String encoded = properties.getProperty(JobSubscriptionInfo.PROPERTY_NAME);
-    try {
-      java.nio.file.Files.writeString(
-          java.nio.file.Path.of("/tmp/js-frame.hex"),
-          java.util.HexFormat.of().formatHex(Base64.getDecoder().decode(encoded)));
-    } catch (final Exception e) {
-      throw new RuntimeException(e);
-    }
     assertNotNull(encoded);
     // 直接走 wrap 暴露编解码异常（不经过 fromProperties 的静默兜底）
     final byte[] bytes = Base64.getDecoder().decode(encoded);
     final JobSubscriptionInfo decoded = new JobSubscriptionInfo();
     decoded.wrap(new UnsafeBuffer(bytes), 0, bytes.length);
 
+    assertEquals(1700000000123L, decoded.getEpoch());
     assertEquals(3, decoded.getGeneration());
     assertEquals(2, decoded.getAggregates().size());
     assertEquals("order-process", decoded.getAggregates().get(0).jobType);
@@ -67,6 +67,16 @@ class JobSubscriptionInfoTest {
     assertEquals(11, decoded.getAggregates().get(0).sessions.get(0).sessionId);
     assertEquals("sdk-worker-1", decoded.getAggregates().get(0).sessions.get(0).worker);
     assertEquals(300_000, decoded.getAggregates().get(0).sessions.get(0).timeoutMillis);
+    assertEquals(
+        java.util.List.of("<default>", "tenant-a"),
+        decoded.getAggregates().get(0).sessions.get(0).tenantIds);
+    assertEquals(
+        java.util.List.of("orderId", "amount"),
+        decoded.getAggregates().get(0).sessions.get(0).fetchVariables);
+    assertEquals("中文-worker", decoded.getAggregates().get(0).sessions.get(1).worker);
+    assertEquals(java.util.List.of(), decoded.getAggregates().get(0).sessions.get(1).tenantIds);
+    assertEquals(
+        java.util.List.of(), decoded.getAggregates().get(0).sessions.get(1).fetchVariables);
     assertEquals("payment", decoded.getAggregates().get(1).jobType);
     assertEquals(0, decoded.getAggregates().get(1).sessions.size());
   }

@@ -284,8 +284,12 @@ message PullRequest {
   int32 maxBatch = 3;
   // 挂起超时（ms）；到期返回空批
   int64 deadlineMs = 4;
-  // 租户过滤
+  // 租户过滤（空列表在网关展开为默认租户 <default>）
   repeated string tenantIds = 5;
+  // 单条 job 激活后的锁超时（ms），必须 > 0（与长轮询挂起时长 deadlineMs 解耦）
+  int64 lockTimeoutMs = 6;
+  // 期望返回的变量名列表（空 = 返回全量作用域变量）
+  repeated string fetchVariables = 7;
 }
 
 message PullResponse {

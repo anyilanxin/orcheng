@@ -26,9 +26,6 @@ package com.anyilanxin.orcheng.broker.client.jobstream;
  * @since 2026.9.0
  */
 public final class JobStreamSubjects {
-  /** 网关成员属性名：订阅快照（SBE 帧 base64），SWIM checkMetadata 检出变更后 bump metadataVersion 随 gossip 扩散 */
-  public static final String SNAPSHOT_PROPERTY = "job-stream-snapshot";
-
   /** B→GW：实时流单条推送（请求-应答 PushResult；失败由 broker 侧本地回退） */
   public static final String PUSH = "job-stream-push";
 

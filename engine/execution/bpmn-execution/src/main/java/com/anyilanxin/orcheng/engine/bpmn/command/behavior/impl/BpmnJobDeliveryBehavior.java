@@ -66,7 +66,9 @@ public class BpmnJobDeliveryBehavior {
       return;
     }
     final String jobType = jobRecord.getJobType();
-    final Optional<JobDeliveryPort.DeliveryChannel> stream = deliveryPort.pickStream(jobType);
+    final String tenantId = bufferAsString(jobRecord.getTenantIdBuffer());
+    final Optional<JobDeliveryPort.DeliveryChannel> stream =
+        deliveryPort.pickStream(jobKey, jobType, tenantId);
     if (stream.isEmpty()) {
       writer.addSideEffect(
           () -> {
@@ -75,33 +77,47 @@ public class BpmnJobDeliveryBehavior {
           });
       return;
     }
+    final JobDeliveryPort.DeliveryChannel channel = stream.get();
     // 激活租期来源=流注册声明的处理超时（与上游语义一致）：丢失推送最迟在该租期内被到期扫描回收回 READY
-    final long deadline = clock.millis() + stream.get().timeoutMillis();
+    final long deadline = clock.millis() + channel.timeoutMillis();
     final JobBatchRecord jobBatchRecord = new JobBatchRecord();
     jobBatchRecord.setBatchJobId(writer.nextShardKey(jobKey));
     jobBatchRecord.setJobType(jobType);
     jobBatchRecord.setMaxJobsActivate(1);
-    // 消费归属：推送目标（聚合数组下标）选定的 worker 随事件落 lockOwner——记住谁消费的
-    jobBatchRecord.setWorker(stream.get().worker());
+    // 消费归属：推送目标选定的 worker 随事件落 lockOwner——记住谁消费的
+    jobBatchRecord.setWorker(channel.worker());
     jobBatchRecord.setDeadline(deadline);
     jobBatchRecord.jobKeys().add().setValue(jobKey);
     writer.addEvent(
         jobBatchRecord.getBatchJobId(), JobBatchLifeCycle.ACTIVATED, -1, jobBatchRecord);
 
     final int partitionId = writer.getPartitionId();
+    final var fetchVariables = channel.fetchVariables();
     writer.addSideEffect(
         () -> {
-          // 推送前水合作用域变量：流路径不经批量激活响应组装，连接器侧输入绑定依赖 job 变量
-          // （水合发生在事件提交后，作用域变量已可见；CREATED 事件先于此完成序列化，事件内容不受影响）
-          jobRecord.setVariables(
+          // 推送前水合作用域变量（按流订阅声明的 fetchVariables 裁剪，空列表=全量直传）
+          final Map<String, Object> scope =
               scopeVariables(
                   jobRecord.getProcessInstanceId(),
                   jobRecord.getActivityInstanceId(),
-                  jobRecord.getJobKind()));
+                  jobRecord.getJobKind());
+          jobRecord.setVariables(filterVariables(scope, fetchVariables));
           // 推送失败不回滚激活态：broker 侧写 WITHDRAW 回退，或由到期扫描回 READY（at-most-once 自愈）
-          stream.get().push(jobKey, partitionId, deadline, jobRecord);
+          channel.push(jobKey, partitionId, deadline, jobRecord);
           return true;
         });
+  }
+
+  private static Map<String, Object> filterVariables(
+      final Map<String, Object> scope, final Collection<String> fetchVariables) {
+    if (fetchVariables == null || fetchVariables.isEmpty()) {
+      return scope.isEmpty() ? EMPTY_MAP : scope;
+    }
+    final Map<String, Object> filtered = new HashMap<>(fetchVariables.size());
+    for (final String key : fetchVariables) {
+      filtered.put(key, scope.get(key));
+    }
+    return filtered;
   }
 
   public void collectVariable(final ValueArray<StringValue> variables, final JobInfoRecord record) {

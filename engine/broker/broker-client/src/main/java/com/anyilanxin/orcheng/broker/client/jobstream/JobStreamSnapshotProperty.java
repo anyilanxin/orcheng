@@ -40,21 +40,26 @@ public final class JobStreamSnapshotProperty {
   /** 把订阅快照编码为实体写入本地成员属性（原地覆写，是否传播由 SWIM 底层自行差分决定）。 */
   public static void publish(
       final ClusterMembershipService membership, final SubscriptionSnapshot snapshot) {
-    final JobSubscriptionInfo info = new JobSubscriptionInfo().setGeneration(snapshot.generation());
+    final JobSubscriptionInfo info =
+        new JobSubscriptionInfo().setEpoch(snapshot.epoch()).setGeneration(snapshot.generation());
     for (final SubscriptionSnapshot.Aggregate aggregate : snapshot.aggregates()) {
       final JobSubscriptionInfo.Aggregate target = new JobSubscriptionInfo.Aggregate();
       target.jobType = aggregate.jobType();
       for (final SubscriptionSnapshot.Session session : aggregate.sessions()) {
         target.sessions.add(
             new JobSubscriptionInfo.Session(
-                session.sessionId(), session.worker(), session.timeoutMillis()));
+                session.sessionId(),
+                session.worker(),
+                session.timeoutMillis(),
+                session.tenantIds(),
+                session.fetchVariables()));
       }
       info.addAggregate(target);
     }
     info.writeIntoProperties(membership.getLocalMember().properties());
   }
 
-  /** 解析成员属性中的订阅快照；缺属性或非法帧返回 {@code null}（代次幂等由协调器保证）。 */
+  /** 解析成员属性中的订阅快照；缺属性或非法帧返回 {@code null}（纪元+代次幂等由协调器保证）。 */
   public static SubscriptionSnapshot snapshotOf(final Member gateway) {
     final JobSubscriptionInfo info = JobSubscriptionInfo.fromProperties(gateway.properties());
     if (info == null) {
@@ -68,10 +73,14 @@ public final class JobStreamSnapshotProperty {
       for (final JobSubscriptionInfo.Session session : aggregate.sessions) {
         sessions.add(
             new SubscriptionSnapshot.Session(
-                session.sessionId, session.worker, session.timeoutMillis));
+                session.sessionId,
+                session.worker,
+                session.timeoutMillis,
+                List.copyOf(session.tenantIds),
+                List.copyOf(session.fetchVariables)));
       }
       aggregates.add(new SubscriptionSnapshot.Aggregate(aggregate.jobType, sessions));
     }
-    return new SubscriptionSnapshot(info.getGeneration(), aggregates);
+    return new SubscriptionSnapshot(info.getEpoch(), info.getGeneration(), aggregates);
   }
 }

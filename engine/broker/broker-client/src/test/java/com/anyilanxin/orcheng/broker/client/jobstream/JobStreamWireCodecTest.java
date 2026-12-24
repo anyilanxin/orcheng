@@ -86,39 +86,52 @@ class JobStreamWireCodecTest {
   void snapshotRoundTripKeepsSessions() {
     final var snapshot =
         new SubscriptionSnapshot(
+            1700000000123L,
             3,
             List.of(
                 new SubscriptionSnapshot.Aggregate(
                     "order-process",
                     List.of(
-                        new SubscriptionSnapshot.Session(11, "sdk-worker-1", 300_000),
-                        new SubscriptionSnapshot.Session(12, "other-worker", 60_000))),
+                        new SubscriptionSnapshot.Session(
+                            11, "sdk-worker-1", 300_000, List.of("<default>", "t1"), List.of("a")),
+                        new SubscriptionSnapshot.Session(
+                            12, "other-worker", 60_000, List.of("<default>"), List.of()))),
                 new SubscriptionSnapshot.Aggregate("payment", List.of())));
 
     // 快照编解码已收编为 protocol 层 JobSubscriptionInfo 实体，经成员属性对称读写验证
     final Properties properties = new Properties();
-    final JobSubscriptionInfo entity = new JobSubscriptionInfo().setGeneration(snapshot.generation());
+    final JobSubscriptionInfo entity =
+        new JobSubscriptionInfo()
+            .setEpoch(snapshot.epoch())
+            .setGeneration(snapshot.generation());
     for (final SubscriptionSnapshot.Aggregate aggregate : snapshot.aggregates()) {
       final var target = new JobSubscriptionInfo.Aggregate();
       target.jobType = aggregate.jobType();
       for (final SubscriptionSnapshot.Session session : aggregate.sessions()) {
         target.sessions.add(
             new JobSubscriptionInfo.Session(
-                session.sessionId(), session.worker(), session.timeoutMillis()));
+                session.sessionId(),
+                session.worker(),
+                session.timeoutMillis(),
+                session.tenantIds(),
+                session.fetchVariables()));
       }
       entity.addAggregate(target);
     }
     entity.writeIntoProperties(properties);
     final var decoded = JobStreamSnapshotProperty.snapshotOf(memberOf(properties));
 
+    assertThat(decoded.epoch()).isEqualTo(1700000000123L);
     assertThat(decoded.generation()).isEqualTo(3);
     assertThat(decoded.aggregates())
         .extracting(SubscriptionSnapshot.Aggregate::jobType)
         .containsExactly("order-process", "payment");
     assertThat(decoded.aggregates().getFirst().sessions())
         .containsExactly(
-            new SubscriptionSnapshot.Session(11, "sdk-worker-1", 300_000),
-            new SubscriptionSnapshot.Session(12, "other-worker", 60_000));
+            new SubscriptionSnapshot.Session(
+                11, "sdk-worker-1", 300_000, List.of("<default>", "t1"), List.of("a")),
+            new SubscriptionSnapshot.Session(
+                12, "other-worker", 60_000, List.of("<default>"), List.of()));
   }
 
   private static Member memberOf(final Properties properties) {

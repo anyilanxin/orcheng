@@ -16,8 +16,8 @@
  */
 package com.anyilanxin.orcheng.engine.bpmn.command.job.processor;
 
-import com.anyilanxin.orcheng.engine.bpmn.JobDeliveryPort;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.BpmnJobDeliveryBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.job.JobAbstractProcessor;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.job.JobRecord;
@@ -28,18 +28,20 @@ import org.slf4j.LoggerFactory;
 
 /**
  * job 超时命令处理：到期未 resolve 的已激活 job 写 TIMED_OUT 事件回待激活（READY）， 由存储 applier 清 deadline
- * 索引与激活痕迹，随后轮询/推送链路可重新消费。
+ * 索引与激活痕迹，随后优先重推健康流，无可用流时节流广播唤醒长轮询。
  *
- * <p>幂等防御：job 已不存在（期间已完成/删除）或未激活（无 deadline）时静默跳过—— 在途去重注册表只保证命令不重发，不保证处理时状态仍符合预期。
+ * <p>幂等防御：job 已不存在（期间已完成/删除）或激活租期已变更时静默跳过—— 在途去重注册表只保证命令不重发，不保证处理时状态仍符合预期。
  *
  * @author zxuanhong
  * @since 2026.9.0
  */
 public class JobTimeOutProcessor extends JobAbstractProcessor {
   private static final Logger LOG = LoggerFactory.getLogger(JobTimeOutProcessor.class);
+  private final BpmnJobDeliveryBehavior deliveryBehavior;
 
   public JobTimeOutProcessor(final LogEventWriter writer) {
     super(writer);
+    deliveryBehavior = writer.behavior().activationBehavior();
   }
 
   @Override
@@ -66,14 +68,7 @@ public class JobTimeOutProcessor extends JobAbstractProcessor {
       return;
     }
     writer.addEvent(jobKey, JobLifeCycle.TIMED_OUT, logRecord.getRequestId(), current);
-    final JobDeliveryPort deliveryPort = writer.getJobDeliveryPort();
-    if (deliveryPort != null) {
-      final String jobType = current.getJobType();
-      writer.addSideEffect(
-          () -> {
-            deliveryPort.announceAvailable(jobType);
-            return true;
-          });
-    }
+    // 拷贝一份供 side-effect 推送使用，避免共享 recordBuffer 被后续记录覆写
+    deliveryBehavior.deliver(jobKey, current.copy());
   }
 }

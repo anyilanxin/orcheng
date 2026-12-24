@@ -17,6 +17,7 @@
 package com.anyilanxin.orcheng.engine.bpmn;
 
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.job.JobRecord;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -30,11 +31,11 @@ import java.util.Optional;
  */
 public interface JobDeliveryPort {
 
-  /** 无可用消费通道时调用：宣告该 jobType 有新 job，唤醒挂起的长轮询（fire-and-forget） */
+  /** 无可用消费通道时调用：宣告该 jobType 有新 job，唤醒挂起的长轮询（fire-and-forget，协调器内短窗口节流） */
   void announceAvailable(String jobType);
 
-  /** 挑选该 jobType 当前可用的消费通道；空 = 无通道，调用方走可消费宣告 */
-  Optional<DeliveryChannel> pickStream(String jobType);
+  /** 挑选匹配该 {@code (jobType, tenantId)} 且未因本次 {@code jobKey} 刚失败的可用消费通道；空 = 无通道，调用方走可消费宣告 */
+  Optional<DeliveryChannel> pickStream(long jobKey, String jobType, String tenantId);
 
   /** 一条可投递的客户端通道 */
   interface DeliveryChannel {
@@ -44,6 +45,9 @@ public interface JobDeliveryPort {
 
     /** 注册声明的处理超时（ms）：推送路径的激活租期来源，超时未完成由到期扫描回 READY */
     long timeoutMillis();
+
+    /** 期望水合的变量名列表（空 = 全量直传） */
+    List<String> fetchVariables();
 
     /**
      * 投递单条已激活 job（非阻塞发送，实现内部合流出站）。

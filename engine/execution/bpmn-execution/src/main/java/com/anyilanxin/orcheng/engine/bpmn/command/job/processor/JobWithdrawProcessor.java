@@ -16,8 +16,8 @@
  */
 package com.anyilanxin.orcheng.engine.bpmn.command.job.processor;
 
-import com.anyilanxin.orcheng.engine.bpmn.JobDeliveryPort;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.BpmnJobDeliveryBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.job.JobAbstractProcessor;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.job.JobRecord;
@@ -27,19 +27,21 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * job 回退命令处理：流推送未送达（流断/网关写失败）时由 broker 侧追加 WITHDRAW 命令， 写 TIMED_OUT 事件回待激活
- * （READY），与到期回退走同一存储迁移——job 可立即被其他流或长轮询取走， 不必等满一个 deadline 周期。
+ * job 回退命令处理：流推送未送达（流断/网关写失败）或客户端 fail 重试时写 TIMED_OUT 事件回待激活（READY），
+ * 与到期回退走同一存储迁移——随后优先重推健康流（协调器排除刚失败的流避免死循环），无可用流时节流广播唤醒长轮询。
  *
- * <p>幂等防御与 {@link JobTimeOutProcessor} 一致：job 已不存在（期间已完成）或未激活时静默跳过。
+ * <p>幂等防御与 {@link JobTimeOutProcessor} 一致：job 已不存在（期间已完成）或激活租期已变更时静默跳过。
  *
  * @author zxuanhong
  * @since 2026.9.0
  */
 public class JobWithdrawProcessor extends JobAbstractProcessor {
   private static final Logger LOG = LoggerFactory.getLogger(JobWithdrawProcessor.class);
+  private final BpmnJobDeliveryBehavior deliveryBehavior;
 
   public JobWithdrawProcessor(final LogEventWriter writer) {
     super(writer);
+    deliveryBehavior = writer.behavior().activationBehavior();
   }
 
   @Override
@@ -71,14 +73,7 @@ public class JobWithdrawProcessor extends JobAbstractProcessor {
     current.setRetryBackOff(commandValue.getRetryBackOff());
     current.setDeniedReason(commandValue.getDeniedReasonBuffer());
     writer.addEvent(jobKey, JobLifeCycle.TIMED_OUT, logRecord.getRequestId(), current);
-    final JobDeliveryPort deliveryPort = writer.getJobDeliveryPort();
-    if (deliveryPort != null) {
-      final String jobType = current.getJobType();
-      writer.addSideEffect(
-          () -> {
-            deliveryPort.announceAvailable(jobType);
-            return true;
-          });
-    }
+    // 拷贝一份供 side-effect 推送使用，避免共享 recordBuffer 被后续记录覆写
+    deliveryBehavior.deliver(jobKey, current.copy());
   }
 }
