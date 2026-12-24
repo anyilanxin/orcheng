@@ -78,6 +78,7 @@ public final class PositionSupplierTransitionStep
               .setProcessPositionSupplier(
                   positionRepository::getLastSuccessfulProcessedRecordPosition);
           context.getSnapshotProvider().setSinkPositionSupplier(sinkRepository::getLowestPosition);
+          context.getSnapshotProvider().setHasSinksSupplier(sinkRepository::hasSinks);
           // sink 滞后背压闸门信号源同源晚绑定（commandapi 闸门在本步骤之前创建，repository 此刻才就绪）
           final CommandApiServiceImpl commandApiService = context.getCommandApiService();
           if (commandApiService != null) {
