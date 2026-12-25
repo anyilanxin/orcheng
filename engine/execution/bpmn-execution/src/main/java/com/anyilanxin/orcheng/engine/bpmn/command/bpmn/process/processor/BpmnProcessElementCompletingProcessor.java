@@ -16,6 +16,7 @@
  */
 package com.anyilanxin.orcheng.engine.bpmn.command.bpmn.process.processor;
 
+import com.anyilanxin.orcheng.bpm.model.bpmn.instance.orcheng.OrchengExecutionListenerEventType;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnProcess;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.Behavior;
@@ -59,12 +60,23 @@ public class BpmnProcessElementCompletingProcessor extends BpmnProcessElementAbs
         logRecord.getRequestId(),
         record);
 
-    record.setListenerType(ProcessInstanceListenerType.END);
-    record.setListenerIndex(0);
-    writer.addCommand(
-        record.getProcessInstanceId(),
-        ProcessInstanceLifeCycle.LISTENER_CREATE,
-        logRecord.getRequestId(),
-        record);
+    final var endListeners = element.getExecutionListeners(OrchengExecutionListenerEventType.end);
+    if (endListeners != null && !endListeners.isEmpty()) {
+      record.setListenerType(ProcessInstanceListenerType.END);
+      record.setListenerIndex(0);
+      writer.addCommand(
+          record.getProcessInstanceId(),
+          ProcessInstanceLifeCycle.LISTENER_CREATE,
+          logRecord.getRequestId(),
+          record);
+    } else {
+      record.setListenerType(ProcessInstanceListenerType.UNKNOW);
+      record.setListenerIndex(-1);
+      writer.addCommand(
+          record.getProcessInstanceId(),
+          ProcessInstanceLifeCycle.COMPLETED,
+          logRecord.getRequestId(),
+          record);
+    }
   }
 }

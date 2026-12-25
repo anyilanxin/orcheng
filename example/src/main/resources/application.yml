@@ -104,7 +104,7 @@ logging:
     rollingpolicy:
       max-history: 7
   register-shutdown-hook: true
-debug: true
+debug: false
 
 # api文档配置
 springdoc:

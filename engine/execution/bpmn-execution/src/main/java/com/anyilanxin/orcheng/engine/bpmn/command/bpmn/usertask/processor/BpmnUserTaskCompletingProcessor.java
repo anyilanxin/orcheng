@@ -51,8 +51,10 @@ public class BpmnUserTaskCompletingProcessor extends BpmnUserTaskElementAbstract
     writer.addEvent(
         value.getTaskId(), UserTaskLifeCycle.COMPLETING, logRecord.getRequestId(), value);
 
-    value.setListenerType(UserTaskListenerType.COMPLETE);
+    // 当前完成监听器处理器无条件直转 COMPLETED，跳过空 LISTENER_CREATE 命令减少日志写放大
+    value.setListenerType(UserTaskListenerType.UNKNOW);
+    value.setListenerIndex(-1);
     writer.addCommand(
-        value.getTaskId(), UserTaskLifeCycle.LISTENER_CREATE, logRecord.getRequestId(), value);
+        value.getTaskId(), UserTaskLifeCycle.COMPLETED, logRecord.getRequestId(), value);
   }
 }

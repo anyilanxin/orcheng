@@ -17,6 +17,7 @@
 package com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.event;
 
 import com.anyilanxin.orcheng.bpm.common.BpmnElementType;
+import com.anyilanxin.orcheng.bpm.model.bpmn.instance.orcheng.OrchengExecutionListenerEventType;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnBoundaryEvent;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.Behavior;
@@ -90,11 +91,7 @@ public final class BoundaryEventProcessor
       final long startActivityInstanceId = value.getStartActivityInstanceId();
       final ActivityInstanceRecord record = activityInstance.getRecord(startActivityInstanceId);
       if (record == null) {
-        writer.addCommand(
-            value.getActivityInstanceId(),
-            ActivityInstanceLifeCycle.LISTENER_CREATE,
-            activityContext.getRequestId(),
-            value);
+        triggerStartListenerOrActivate(element, activityContext);
         return;
       }
       // 转向批处理
@@ -106,22 +103,35 @@ public final class BoundaryEventProcessor
           ActivityInstanceLifeCycle.ACTIVATING_AFTER);
       return;
     }
-    writer.addCommand(
-        value.getActivityInstanceId(),
-        ActivityInstanceLifeCycle.LISTENER_CREATE,
-        activityContext.getRequestId(),
-        value);
+    triggerStartListenerOrActivate(element, activityContext);
   }
 
   @Override
   public void onActivatingAfter(
       final BpmnBoundaryEvent element, final ActivityContent activityContext) {
+    triggerStartListenerOrActivate(element, activityContext);
+  }
+
+  private void triggerStartListenerOrActivate(
+      final BpmnBoundaryEvent element, final ActivityContent activityContext) {
     final ActivityInstanceRecord value = activityContext.getValue();
-    value.setListenerType(ActivityInstanceListenerType.START);
-    value.setListenerIndex(0);
+    final var startListeners =
+        element.getExecutionListeners(OrchengExecutionListenerEventType.start);
+    if (startListeners != null && !startListeners.isEmpty()) {
+      value.setListenerType(ActivityInstanceListenerType.START);
+      value.setListenerIndex(0);
+      writer.addCommand(
+          value.getActivityInstanceId(),
+          ActivityInstanceLifeCycle.LISTENER_CREATE,
+          activityContext.getRequestId(),
+          value);
+      return;
+    }
+    value.setListenerType(ActivityInstanceListenerType.UNKNOW);
+    value.setListenerIndex(-1);
     writer.addCommand(
         value.getActivityInstanceId(),
-        ActivityInstanceLifeCycle.LISTENER_CREATE,
+        ActivityInstanceLifeCycle.ACTIVATED,
         activityContext.getRequestId(),
         value);
   }

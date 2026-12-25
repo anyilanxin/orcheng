@@ -127,11 +127,12 @@ public class BpmnUserTaskCreatingProcessor extends BpmnUserTaskElementAbstractPr
         logRecord.getRequestId(),
         userTaskRecord);
 
-    // 触发监听器
-    userTaskRecord.setListenerType(UserTaskListenerType.CREATE);
+    // 当前创建监听器处理器无条件直转 CREATED，跳过空 LISTENER_CREATE 命令减少日志写放大
+    userTaskRecord.setListenerType(UserTaskListenerType.UNKNOW);
+    userTaskRecord.setListenerIndex(-1);
     writer.addCommand(
         userTaskRecord.getTaskId(),
-        UserTaskLifeCycle.LISTENER_CREATE,
+        UserTaskLifeCycle.CREATED,
         logRecord.getRequestId(),
         userTaskRecord);
   }

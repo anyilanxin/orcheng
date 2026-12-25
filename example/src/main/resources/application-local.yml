@@ -14,8 +14,8 @@ spring:
 
 app:
   log-root-level: info
-  log-package-level: debug
-  log-orcheng-package-level: debug
+  log-package-level: info
+  log-orcheng-package-level: warn
   enable-doc: true # 是否打开swagger
 
 # 端口与请求前缀

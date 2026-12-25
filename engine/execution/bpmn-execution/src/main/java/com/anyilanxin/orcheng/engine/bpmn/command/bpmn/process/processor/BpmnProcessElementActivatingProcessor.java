@@ -16,6 +16,7 @@
  */
 package com.anyilanxin.orcheng.engine.bpmn.command.bpmn.process.processor;
 
+import com.anyilanxin.orcheng.bpm.model.bpmn.instance.orcheng.OrchengExecutionListenerEventType;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnProcess;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.Behavior;
@@ -100,12 +101,24 @@ public class BpmnProcessElementActivatingProcessor extends BpmnProcessElementAbs
     writer.addEvent(
         record.getProcessInstanceId(), ProcessInstanceLifeCycle.ACTIVATING, requestId, record);
 
-    record.setListenerType(ProcessInstanceListenerType.START);
-    record.setListenerIndex(0);
-    writer.addCommand(
-        record.getProcessInstanceId(),
-        ProcessInstanceLifeCycle.LISTENER_CREATE,
-        logRecord.getRequestId(),
-        record);
+    final var startListeners =
+        element.getExecutionListeners(OrchengExecutionListenerEventType.start);
+    if (startListeners != null && !startListeners.isEmpty()) {
+      record.setListenerType(ProcessInstanceListenerType.START);
+      record.setListenerIndex(0);
+      writer.addCommand(
+          record.getProcessInstanceId(),
+          ProcessInstanceLifeCycle.LISTENER_CREATE,
+          logRecord.getRequestId(),
+          record);
+    } else {
+      record.setListenerType(ProcessInstanceListenerType.UNKNOW);
+      record.setListenerIndex(-1);
+      writer.addCommand(
+          record.getProcessInstanceId(),
+          ProcessInstanceLifeCycle.ACTIVATED,
+          logRecord.getRequestId(),
+          record);
+    }
   }
 }

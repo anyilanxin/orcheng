@@ -16,6 +16,7 @@
  */
 package com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl;
 
+import com.anyilanxin.orcheng.bpm.model.bpmn.instance.orcheng.OrchengExecutionListenerEventType;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnFlowNode;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnSequenceFlow;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
@@ -66,13 +67,25 @@ public class ActivityInstanceBehavior {
         activityContext.getRequestId(),
         newInstanceRecord);
 
-    newInstanceRecord.setListenerType(ActivityInstanceListenerType.START);
-    newInstanceRecord.setListenerIndex(0);
-    writer.addCommand(
-        newInstanceRecord.getActivityInstanceId(),
-        ActivityInstanceLifeCycle.LISTENER_CREATE,
-        activityContext.getRequestId(),
-        newInstanceRecord);
+    final var startListeners =
+        element.getExecutionListeners(OrchengExecutionListenerEventType.start);
+    if (startListeners != null && !startListeners.isEmpty()) {
+      newInstanceRecord.setListenerType(ActivityInstanceListenerType.START);
+      newInstanceRecord.setListenerIndex(0);
+      writer.addCommand(
+          newInstanceRecord.getActivityInstanceId(),
+          ActivityInstanceLifeCycle.LISTENER_CREATE,
+          activityContext.getRequestId(),
+          newInstanceRecord);
+    } else {
+      newInstanceRecord.setListenerType(ActivityInstanceListenerType.UNKNOW);
+      newInstanceRecord.setListenerIndex(-1);
+      writer.addCommand(
+          newInstanceRecord.getActivityInstanceId(),
+          ActivityInstanceLifeCycle.ACTIVATED,
+          activityContext.getRequestId(),
+          newInstanceRecord);
+    }
   }
 
   public void onActivatingNoListener(
@@ -128,13 +141,24 @@ public class ActivityInstanceBehavior {
         activityContext.getRequestId(),
         newInstanceRecord);
 
-    newInstanceRecord.setListenerType(ActivityInstanceListenerType.END);
-    newInstanceRecord.setListenerIndex(0);
-    writer.addCommand(
-        newInstanceRecord.getActivityInstanceId(),
-        ActivityInstanceLifeCycle.LISTENER_CREATE,
-        activityContext.getRequestId(),
-        newInstanceRecord);
+    final var endListeners = element.getExecutionListeners(OrchengExecutionListenerEventType.end);
+    if (endListeners != null && !endListeners.isEmpty()) {
+      newInstanceRecord.setListenerType(ActivityInstanceListenerType.END);
+      newInstanceRecord.setListenerIndex(0);
+      writer.addCommand(
+          newInstanceRecord.getActivityInstanceId(),
+          ActivityInstanceLifeCycle.LISTENER_CREATE,
+          activityContext.getRequestId(),
+          newInstanceRecord);
+    } else {
+      newInstanceRecord.setListenerType(ActivityInstanceListenerType.UNKNOW);
+      newInstanceRecord.setListenerIndex(-1);
+      writer.addCommand(
+          newInstanceRecord.getActivityInstanceId(),
+          ActivityInstanceLifeCycle.COMPLETED,
+          activityContext.getRequestId(),
+          newInstanceRecord);
+    }
   }
 
   /** 处理onCompleted---->尝试触发父级任务Completing */

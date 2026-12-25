@@ -17,6 +17,7 @@
 package com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.sequenceflow;
 
 import com.anyilanxin.orcheng.bpm.common.BpmnElementType;
+import com.anyilanxin.orcheng.bpm.model.bpmn.instance.orcheng.OrchengExecutionListenerEventType;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnFlowNode;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnSequenceFlow;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
@@ -81,14 +82,25 @@ public class SequenceFlowElementProcessor
         activityContext.getRequestId(),
         newInstanceRecord);
 
-    // 触发监听器
-    newInstanceRecord.setListenerType(ActivityInstanceListenerType.TAKE);
-    newInstanceRecord.setListenerIndex(0);
-    writer.addCommand(
-        newInstanceRecord.getActivityInstanceId(),
-        ActivityInstanceLifeCycle.LISTENER_CREATE,
-        activityContext.getRequestId(),
-        newInstanceRecord);
+    final var takeListeners = element.getExecutionListeners(OrchengExecutionListenerEventType.take);
+    if (takeListeners != null && !takeListeners.isEmpty()) {
+      // 触发监听器
+      newInstanceRecord.setListenerType(ActivityInstanceListenerType.TAKE);
+      newInstanceRecord.setListenerIndex(0);
+      writer.addCommand(
+          newInstanceRecord.getActivityInstanceId(),
+          ActivityInstanceLifeCycle.LISTENER_CREATE,
+          activityContext.getRequestId(),
+          newInstanceRecord);
+    } else {
+      newInstanceRecord.setListenerType(ActivityInstanceListenerType.UNKNOW);
+      newInstanceRecord.setListenerIndex(-1);
+      writer.addCommand(
+          newInstanceRecord.getActivityInstanceId(),
+          ActivityInstanceLifeCycle.TAKEN,
+          activityContext.getRequestId(),
+          newInstanceRecord);
+    }
   }
 
   @Override

@@ -124,9 +124,9 @@ class BpmnUserTaskCreatingProcessorTest {
     assertThat(task.getCandidateUsers()).containsExactly("alice", "bob");
     assertThat(task.getState()).isEqualTo(UserTaskState.ACTIVE);
     verify(writer).addEvent(TASK_ID, UserTaskLifeCycle.CREATING, REQUEST_ID, task);
-    verify(writer)
-        .addCommand(TASK_ID, UserTaskLifeCycle.LISTENER_CREATE, REQUEST_ID, task);
-    assertThat(task.getListenerType()).isEqualTo(UserTaskListenerType.CREATE);
+    verify(writer).addCommand(TASK_ID, UserTaskLifeCycle.CREATED, REQUEST_ID, task);
+    assertThat(task.getListenerType()).isEqualTo(UserTaskListenerType.UNKNOW);
+    assertThat(task.getListenerIndex()).isEqualTo(-1);
     verify(writer, never()).addEvent(eq(INCIDENT_ID), any(), anyLong(), any());
   }
 
@@ -142,7 +142,9 @@ class BpmnUserTaskCreatingProcessorTest {
     process();
 
     assertThat(task.getCandidateGroups()).containsExactly("sales", "hr");
-    verify(writer).addCommand(TASK_ID, UserTaskLifeCycle.LISTENER_CREATE, REQUEST_ID, task);
+    verify(writer).addCommand(TASK_ID, UserTaskLifeCycle.CREATED, REQUEST_ID, task);
+    assertThat(task.getListenerType()).isEqualTo(UserTaskListenerType.UNKNOW);
+    assertThat(task.getListenerIndex()).isEqualTo(-1);
   }
 
   @Test
