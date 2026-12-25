@@ -55,6 +55,10 @@ public final class TimerHub {
     public void cancel() {
       if (slot.cancelOnce()) {
         cancelTimer(slot);
+        final ActorCell cell = slot.getCell();
+        if (cell != null) {
+          cell.onSubscriptionCancelled(slot);
+        }
       }
     }
   }
@@ -103,7 +107,9 @@ public final class TimerHub {
           }
           slot.fire();
           metrics.incTimerFired();
-          waker.wakeup(slot.getCell());
+          final ActorCell cell = slot.getCell();
+          cell.offerReady(slot);
+          waker.wakeup(cell);
         });
   }
 

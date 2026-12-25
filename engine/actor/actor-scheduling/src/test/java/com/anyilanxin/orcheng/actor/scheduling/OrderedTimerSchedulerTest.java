@@ -42,13 +42,20 @@ class OrderedTimerSchedulerTest {
   }
 
   @Test
+  void shouldFailClosedWriterInsteadOfRetryingForever() {
+    final var rejected = new AppendResult.Rejected(AppendResult.RejectionReason.CLOSED);
+
+    assertThrows(
+        IllegalStateException.class, () -> OrderedTimerScheduler.isAppendSuccessful(rejected));
+  }
+
+  @Test
   void shouldKeepTemporaryFailuresRetryable() {
     for (final var reason :
         new AppendResult.RejectionReason[] {
           AppendResult.RejectionReason.FROZEN,
           AppendResult.RejectionReason.REQUEST_WINDOW_EXHAUSTED,
-          AppendResult.RejectionReason.STORAGE_FAILURE,
-          AppendResult.RejectionReason.CLOSED
+          AppendResult.RejectionReason.STORAGE_FAILURE
         }) {
       assertFalse(OrderedTimerScheduler.isAppendSuccessful(new AppendResult.Rejected(reason)));
     }

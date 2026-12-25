@@ -70,6 +70,14 @@ public final class StartupProcess<CONTEXT> {
       final int index,
       final CompletableActorFuture<CONTEXT> result) {
     if (shutdownRequested.get()) {
+      if (index > 0) {
+        // 保留既有语义（shutdown 不等待在途步骤、且不重复调同一段 shutdown），但显式告警以便定位可能的资源泄漏
+        final StartupStep<CONTEXT> finishedStep = steps.get(index - 1);
+        logger.warn(
+            "Startup step {}: {} completed after shutdown was requested; its shutdown may have already run",
+            stepLabel(index - 1),
+            finishedStep.getName());
+      }
       // 与 failWith 同一语义: 逆序关闭已启动步骤（index 为尚未启动的下一步，上限为 steps.size()）再异常完成，否则已启动步骤的资源会泄漏
       final var shutdownError =
           new StartupProcessShutdownException("startup interrupted by shutdown");

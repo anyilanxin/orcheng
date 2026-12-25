@@ -142,9 +142,9 @@ class TimerRegressionTest {
   }
 
   private static int subscriptionCount(final ActorControl control) throws Exception {
-    final Field subscriptions = ActorCell.class.getDeclaredField("subscriptions");
-    subscriptions.setAccessible(true);
-    return ((List<?>) subscriptions.get(control.getCell())).size();
+    final Field count = ActorCell.class.getDeclaredField("subscriptionCount");
+    count.setAccessible(true);
+    return count.getInt(control.getCell());
   }
 
   /**

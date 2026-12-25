@@ -51,7 +51,7 @@ public final class SchedulerMetrics {
   private final ConcurrentHashMap<String, JobCounters> jobCounters = new ConcurrentHashMap<>();
 
   /** 单个池的 job 计数器（提交/执行/拒绝，拒绝按原因打标；拒绝是冷路径，按需注册） */
-  private static final class JobCounters {
+  static final class JobCounters {
     private final Counter submitted;
     private final Counter executed;
     private final ConcurrentHashMap<String, Counter> rejected = new ConcurrentHashMap<>();
@@ -68,6 +68,14 @@ public final class SchedulerMetrics {
               .tags("scheduler", schedulerTag, "pool", pool)
               .description(SchedulerMetricsDoc.JOB_EXECUTED.getDescription())
               .register(registry);
+    }
+
+    void incSubmitted() {
+      submitted.increment();
+    }
+
+    void incExecuted(final long count) {
+      executed.increment(count);
     }
 
     private void incRejected(
@@ -236,8 +244,11 @@ public final class SchedulerMetrics {
     jobCounters(pool).incRejected(registry, schedulerTag, pool, reason);
   }
 
-  /** 每个 job 的必经路径：先 get，未注册才走 computeIfAbsent（后者每次都要构造捕获 lambda） */
-  private JobCounters jobCounters(final String pool) {
+  /** 每个 job 的必经路径：先 get，未注册才走 computeIfAbsent（后者每次都要构造捕获 lambda）；registry 为 null 时返回 null */
+  JobCounters jobCounters(final String pool) {
+    if (registry == null) {
+      return null;
+    }
     JobCounters counters = jobCounters.get(pool);
     if (counters == null) {
       counters =

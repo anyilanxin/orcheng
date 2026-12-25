@@ -20,8 +20,11 @@ import com.anyilanxin.orcheng.actor.runtime.ActorSchedulingService;
 import com.anyilanxin.orcheng.actor.runtime.ConcurrencyControl;
 import com.anyilanxin.orcheng.actor.runtime.future.ActorFuture;
 import com.anyilanxin.orcheng.actor.runtime.future.ActorFutureCollector;
+import java.time.Duration;
 import java.util.EnumMap;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -30,8 +33,8 @@ import org.slf4j.LoggerFactory;
  * 一组固定的 {@link LaneActor 车道 actor}，每个 {@link ExecutionLane} 一个。
  *
  * <p>池以车道自身的调度提示启动每条车道，并将启动与关闭聚合为单个 future。车道 actor 失败时以新实例
- * 原子替换并重新提交（对齐"调度基座随分区存亡"的自愈语义），避免引擎主体仍在运行而调度车道永久死亡 导致定时任务静默丢失；失败与恢复经 {@link LaneFailureListener}
- * 通知上层。
+ * 原子替换并按指数退避重新提交（对齐"调度基座随分区存亡"的自愈语义），避免引擎主体仍在运行而调度车道永久死亡导致定时任务静默丢失；
+ * 只有超过稳定运行窗口后的新故障才会重置连续失败计数，防止"启动成功→立即失败"绕过重试上限。失败与恢复经 {@link LaneFailureListener} 通知上层。
  *
  * @param <L> 命令生命周期类型（在途去重的命名空间）
  * @author zxuanhong
@@ -41,14 +44,26 @@ public final class LanePool<L> {
 
   private static final Logger LOG = LoggerFactory.getLogger(LanePool.class);
   private static final int MAX_CONSECUTIVE_REBUILD_ATTEMPTS = 5;
+  private static final Duration DEFAULT_INITIAL_REBUILD_BACKOFF = Duration.ofMillis(100);
+  private static final Duration DEFAULT_MAX_REBUILD_BACKOFF = Duration.ofSeconds(30);
+  private static final Duration DEFAULT_STABLE_WINDOW = Duration.ofSeconds(30);
+
+  private static final class FailureState {
+    private int consecutiveFailures;
+    private long lastFailureNanos;
+    private boolean hasFailed;
+  }
 
   private final EnumMap<ExecutionLane, AtomicReference<LaneActor<L>>> actors =
       new EnumMap<>(ExecutionLane.class);
-  private final EnumMap<ExecutionLane, AtomicInteger> consecutiveFailures =
+  private final EnumMap<ExecutionLane, FailureState> failureStates =
       new EnumMap<>(ExecutionLane.class);
   private final ActorSchedulingService pool;
   private final TimerSchedulerFactory<L> factory;
   private final int partitionId;
+  private final long initialRebuildBackoffMillis;
+  private final long maxRebuildBackoffMillis;
+  private final long stableWindowNanos;
   private volatile LaneFailureListener failureListener;
   private volatile boolean shuttingDown;
 
@@ -56,12 +71,32 @@ public final class LanePool<L> {
       final ActorSchedulingService pool,
       final TimerSchedulerFactory<L> factory,
       final int partitionId) {
+    this(
+        pool,
+        factory,
+        partitionId,
+        DEFAULT_INITIAL_REBUILD_BACKOFF,
+        DEFAULT_MAX_REBUILD_BACKOFF,
+        DEFAULT_STABLE_WINDOW);
+  }
+
+  LanePool(
+      final ActorSchedulingService pool,
+      final TimerSchedulerFactory<L> factory,
+      final int partitionId,
+      final Duration initialRebuildBackoff,
+      final Duration maxRebuildBackoff,
+      final Duration stableWindow) {
     this.pool = pool;
     this.factory = factory;
     this.partitionId = partitionId;
+    this.initialRebuildBackoffMillis = Math.max(0L, initialRebuildBackoff.toMillis());
+    this.maxRebuildBackoffMillis =
+        Math.max(this.initialRebuildBackoffMillis, maxRebuildBackoff.toMillis());
+    this.stableWindowNanos = Math.max(0L, stableWindow.toNanos());
     for (final ExecutionLane lane : ExecutionLane.values()) {
       actors.put(lane, new AtomicReference<>(createActor(lane)));
-      consecutiveFailures.put(lane, new AtomicInteger());
+      failureStates.put(lane, new FailureState());
     }
   }
 
@@ -111,7 +146,7 @@ public final class LanePool<L> {
     if (shuttingDown) {
       return;
     }
-    final int attempt = consecutiveFailures.get(lane).incrementAndGet();
+    final int attempt = nextFailureAttempt(lane);
     if (attempt > MAX_CONSECUTIVE_REBUILD_ATTEMPTS) {
       LOG.error(
           "Lane actor exceeded max consecutive rebuild attempts ({}); giving up until restart. [lane: {}]",
@@ -120,14 +155,36 @@ public final class LanePool<L> {
       return;
     }
     final var ref = actors.get(lane);
+    final LaneActor<L> rebuilt = createActor(lane);
     // 仅当当前仍是失败实例时替换, 避免覆盖更新的重建
-    if (!ref.compareAndSet(failed, createActor(lane))) {
+    if (!ref.compareAndSet(failed, rebuilt)) {
       return;
     }
     if (shuttingDown) {
+      rebuilt.closeAsync();
       return;
     }
-    final LaneActor<L> rebuilt = ref.get();
+    final long delayMillis = computeBackoffMillis(attempt);
+    if (delayMillis == 0L) {
+      submitRebuilt(lane, rebuilt);
+    } else {
+      LOG.info(
+          "Scheduling lane actor rebuild after {}ms backoff (attempt {}/{}). [lane: {}]",
+          delayMillis,
+          attempt,
+          MAX_CONSECUTIVE_REBUILD_ATTEMPTS,
+          rebuilt.getName());
+      final Executor delayed =
+          CompletableFuture.delayedExecutor(delayMillis, TimeUnit.MILLISECONDS);
+      delayed.execute(() -> submitRebuilt(lane, rebuilt));
+    }
+  }
+
+  private void submitRebuilt(final ExecutionLane lane, final LaneActor<L> rebuilt) {
+    if (shuttingDown) {
+      rebuilt.closeAsync();
+      return;
+    }
     pool.submitActor(rebuilt, lane.schedulingHints())
         .onComplete(
             (ignored, error) -> {
@@ -135,7 +192,6 @@ public final class LanePool<L> {
                 LOG.error("Failed to submit rebuilt lane actor. [lane: {}]", lane, error);
                 return;
               }
-              consecutiveFailures.get(lane).set(0);
               LOG.info("Lane actor rebuilt successfully. [lane: {}]", rebuilt.getName());
               final var currentListener = failureListener;
               if (currentListener != null) {
@@ -147,5 +203,31 @@ public final class LanePool<L> {
     if (shuttingDown) {
       rebuilt.closeAsync();
     }
+  }
+
+  private int nextFailureAttempt(final ExecutionLane lane) {
+    final FailureState state = failureStates.get(lane);
+    final long now = System.nanoTime();
+    synchronized (state) {
+      // 不在 submitActor 完成时归零：否则"启动成功→立即失败"会无限绕过重试上限；
+      // 仅当距上次失败已稳定运行超过 stableWindowNanos 才视为新一轮故障
+      if (state.hasFailed && now - state.lastFailureNanos >= stableWindowNanos) {
+        state.consecutiveFailures = 0;
+      }
+      state.hasFailed = true;
+      state.lastFailureNanos = now;
+      return ++state.consecutiveFailures;
+    }
+  }
+
+  private long computeBackoffMillis(final int attempt) {
+    if (initialRebuildBackoffMillis == 0L) {
+      return 0L;
+    }
+    long delay = initialRebuildBackoffMillis;
+    for (int i = 1; i < attempt && delay < maxRebuildBackoffMillis; i++) {
+      delay = delay > maxRebuildBackoffMillis / 2 ? maxRebuildBackoffMillis : delay * 2;
+    }
+    return Math.min(delay, maxRebuildBackoffMillis);
   }
 }

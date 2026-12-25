@@ -182,7 +182,14 @@ class ActorSchedulingAuditRound2Test {
             TimerMetrics.noop(),
             LoggerFactory.getLogger(ActorSchedulingAuditRound2Test.class));
 
-    final var pool = new LanePool<>(scheduler, factory, 0);
+    final var pool =
+        new LanePool<>(
+            scheduler,
+            factory,
+            0,
+            Duration.ofMillis(10),
+            Duration.ofMillis(20),
+            Duration.ofSeconds(30));
     final var failures = new AtomicInteger();
     pool.setFailureListener(
         new LaneFailureListener() {

@@ -28,11 +28,13 @@ import java.lang.invoke.VarHandle;
 public abstract class SubscriptionSlot {
 
   private static final VarHandle CANCELLED;
+  private static final VarHandle READY_QUEUED;
 
   static {
     try {
-      CANCELLED =
-          MethodHandles.lookup().findVarHandle(SubscriptionSlot.class, "cancelled", boolean.class);
+      final MethodHandles.Lookup lookup = MethodHandles.lookup();
+      CANCELLED = lookup.findVarHandle(SubscriptionSlot.class, "cancelled", boolean.class);
+      READY_QUEUED = lookup.findVarHandle(SubscriptionSlot.class, "readyQueued", boolean.class);
     } catch (final ReflectiveOperationException e) {
       throw new ExceptionInInitializerError(e);
     }
@@ -40,6 +42,14 @@ public abstract class SubscriptionSlot {
 
   protected final Runnable action;
   protected volatile boolean cancelled;
+
+  @SuppressWarnings("unused")
+  private volatile boolean readyQueued;
+
+  // ActorCell 全量订阅侵入式双链表指针（仅 owner 线程读写，用于终态清理与 O(1) 摘除）
+  SubscriptionSlot subPrev;
+  SubscriptionSlot subNext;
+  boolean subLinked;
 
   protected SubscriptionSlot(final Runnable action) {
     this.action = action;
@@ -70,5 +80,23 @@ public abstract class SubscriptionSlot {
 
   public boolean isCancelled() {
     return cancelled;
+  }
+
+  /** 尝试将槽位标记为已入就绪队列（已取消或已入队时返回 false）。 */
+  boolean tryMarkQueued() {
+    return !cancelled && READY_QUEUED.compareAndSet(this, false, true);
+  }
+
+  /** 取消通知专用：忽略 cancelled 标志尝试入队，确保 owner 线程及时摘除。 */
+  boolean tryMarkQueuedIgnoreCancel() {
+    return READY_QUEUED.compareAndSet(this, false, true);
+  }
+
+  /**
+   * 消费者从就绪队列取出槽位后立刻清除标记。须用 volatile 写（StoreLoad 屏障）：确保先于随后的 cancelled/pollDue 读取可见， 避免与并发信号或取消的 CAS
+   * 互相错过而丢唤醒。
+   */
+  void clearQueued() {
+    READY_QUEUED.setVolatile(this, false);
   }
 }

@@ -82,5 +82,10 @@ public final class EngineTimerMetrics {
     public void observeRunTime(final long tookMillis) {
       duration.record(tookMillis, TimeUnit.MILLISECONDS);
     }
+
+    @Override
+    public void observeRunTimeNanos(final long tookNanos) {
+      duration.record(tookNanos, TimeUnit.NANOSECONDS);
+    }
   }
 }

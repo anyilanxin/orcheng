@@ -16,6 +16,7 @@
  */
 package com.anyilanxin.orcheng.actor.runtime.core;
 
+import com.anyilanxin.orcheng.actor.runtime.SchedulerLoggers;
 import com.anyilanxin.orcheng.actor.runtime.clock.ActorClock;
 import com.anyilanxin.orcheng.actor.runtime.clock.DefaultActorClock;
 import java.util.concurrent.ThreadFactory;
@@ -141,11 +142,8 @@ public final class StealingRunner implements CellRunner {
     try {
       cell.drain();
     } catch (final Throwable t) {
-      // drain 内部已按相位处理; 此处兜底并释放调度门
-      cell.failNow(t);
-      if (cell.getGate().state() == SchedulingGate.RUNNING) {
-        cell.getGate().trySleep();
-      }
+      // drain 内部已在持门期间处理逃逸异常并释放调度门；此处仅记日志，避免在无门状态下并发修改 cell 或误改他人门状态
+      SchedulerLoggers.SCHEDULER_LOGGER.error("Actor '{}' 排空异常逃逸出 drain", cell.getName(), t);
     } finally {
       context.setCurrentControl(null);
       if (mdcInjected) {

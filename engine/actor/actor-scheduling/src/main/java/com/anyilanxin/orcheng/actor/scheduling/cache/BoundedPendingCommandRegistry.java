@@ -121,17 +121,14 @@ public final class BoundedPendingCommandRegistry<L> implements PendingCommandReg
 
     @Override
     public void remove(final L lifeCycle, final long key) {
-      if (!sets.containsKey(lifeCycle)) {
-        return;
-      }
-      buffer(lifeCycle).remove(key);
+      throw new UnsupportedOperationException(
+          "StagedRegistry only buffers additions and cannot remove keys from the backing registry");
     }
 
     @Override
     public void clear() {
-      if (buffered != null) {
-        buffered.values().forEach(LongHashSet::clear);
-      }
+      throw new UnsupportedOperationException(
+          "StagedRegistry only buffers additions and cannot clear the backing registry");
     }
 
     @Override
@@ -151,7 +148,9 @@ public final class BoundedPendingCommandRegistry<L> implements PendingCommandReg
     @Override
     public void rollback() {
       if (!committed) {
-        clear();
+        if (buffered != null) {
+          buffered.values().forEach(LongHashSet::clear);
+        }
         return;
       }
       committed = false;

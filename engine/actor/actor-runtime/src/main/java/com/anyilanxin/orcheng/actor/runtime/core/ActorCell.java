@@ -24,7 +24,6 @@ import com.anyilanxin.orcheng.actor.runtime.SchedulerLoggers;
 import com.anyilanxin.orcheng.actor.runtime.future.ActorFuture;
 import com.anyilanxin.orcheng.actor.runtime.future.CompletableActorFuture;
 import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
@@ -58,13 +57,20 @@ public final class ActorCell {
   // 唤醒票: 每个唤醒源在 tryWakeup 前自增; owner 以 drain 起点快照对比检测
   // "offer 对休眠中 owner 不可见" 的 JMM 竞态（volatile 全序封死）；独立对象加 64B 填充避免伪共享
   private final PaddedWakeTickets wakeTickets = new PaddedWakeTickets();
-  private final List<SubscriptionSlot> subscriptions = new ArrayList<>();
+  // 全量订阅表（侵入式双链表，owner 线程独占，仅用于终态清理与 O(1) 摘除）
+  private SubscriptionSlot subHead;
+  private SubscriptionSlot subTail;
+  private int subscriptionCount;
+  // 就绪订阅队列（MPSC，事件源投递；drain O(1) 弹出消费，避免每次唤醒全表扫描）
+  private final ManyToOneConcurrentLinkedQueue<SubscriptionSlot> readySubscriptions =
+      new ManyToOneConcurrentLinkedQueue<>();
   private final ArrayDeque<ActorEnvelope> selfPool = new ArrayDeque<>();
 
   private volatile Phases phase = Phases.CREATED;
   private volatile CellRunner homeRunner;
   private volatile CellPool pool;
   private SchedulerMetrics metrics;
+  private SchedulerMetrics.JobCounters jobCounters;
 
   private ActorControl control;
   private volatile CompletableActorFuture<Void> startingFuture;
@@ -72,6 +78,8 @@ public final class ActorCell {
   private boolean cleanupFinished;
   private boolean closeRequestedBeforeStarted;
   private boolean yieldRequested;
+  private boolean inDrainLoop;
+  private int pendingExecutedJobs;
 
   public ActorCell(final Actor actor) {
     this.actor = actor;
@@ -91,11 +99,14 @@ public final class ActorCell {
     if (phase != Phases.CREATED) {
       return false;
     }
-    this.pool = pool;
     this.metrics = metrics;
+    this.jobCounters = metrics != null ? metrics.jobCounters(pool.poolName()) : null;
     phase = Phases.STARTING;
     startingFuture = new CompletableActorFuture<>();
     offerInternal(ActorEnvelope.Kind.LIFECYCLE, actor::internalOnActorStarting, startingFuture);
+    // 最后发布 pool（volatile 写）：tryWakeup 以 pool != null 为闸门，确保上述字段与 fastLane 中的 onActorStarting
+    // 先于任何 runner 接管可见，避免并发早期提交抢在 onActorStarting 之前执行或并发写 ArrayDeque
+    this.pool = pool;
     return true;
   }
 
@@ -109,6 +120,11 @@ public final class ActorCell {
 
   /** 唤醒信号入口（任意线程）: 先记票再过门 */
   public void wakeSignal() {
+    if (isOnOwnerThread() && inDrainLoop) {
+      // owner 线程在 drain 主循环内自唤醒（已完成 future 的 runOnCompletion、条件自 signal、runBehind）：
+      // 写入对自己立即可见，本轮后续轮询与预算让位检查都会接住，跳过记票与 CAS 避免多余重排
+      return;
+    }
     wakeTickets.incrementAndGet();
     tryWakeup();
   }
@@ -259,17 +275,19 @@ public final class ActorCell {
 
   public ActorCondition onCondition(final String conditionName, final Runnable action) {
     final ConditionSlot slot = new ConditionSlot(action);
-    subscriptions.add(slot);
+    addSubscription(slot);
     return new ActorCondition() {
       @Override
       public void signal() {
         slot.signal();
-        wakeSignal();
+        enqueueReady(slot);
       }
 
       @Override
       public void cancel() {
-        slot.cancel();
+        if (slot.cancelOnce()) {
+          onSubscriptionCancelled(slot);
+        }
       }
     };
   }
@@ -278,8 +296,8 @@ public final class ActorCell {
   public <T> void onFutureCompletion(
       final ActorFuture<T> future, final BiConsumer<T, Throwable> consumer) {
     final FutureSlot slot = new FutureSlot(future, (BiConsumer<Object, Throwable>) consumer);
-    subscriptions.add(slot);
-    future.block(this);
+    addSubscription(slot);
+    future.onComplete((ignoredV, ignoredE) -> enqueueReady(slot), Runnable::run);
   }
 
   public void onAllFuturesCompletion(
@@ -328,7 +346,70 @@ public final class ActorCell {
   }
 
   public void addSubscription(final SubscriptionSlot slot) {
-    subscriptions.add(slot);
+    if (slot.subLinked) {
+      return;
+    }
+    slot.subLinked = true;
+    slot.subPrev = subTail;
+    slot.subNext = null;
+    if (subTail != null) {
+      subTail.subNext = slot;
+    } else {
+      subHead = slot;
+    }
+    subTail = slot;
+    subscriptionCount++;
+  }
+
+  private void unlinkSubscription(final SubscriptionSlot slot) {
+    if (!slot.subLinked) {
+      return;
+    }
+    if (slot.subPrev != null) {
+      slot.subPrev.subNext = slot.subNext;
+    } else if (subHead == slot) {
+      subHead = slot.subNext;
+    }
+    if (slot.subNext != null) {
+      slot.subNext.subPrev = slot.subPrev;
+    } else if (subTail == slot) {
+      subTail = slot.subPrev;
+    }
+    slot.subPrev = null;
+    slot.subNext = null;
+    slot.subLinked = false;
+    subscriptionCount--;
+  }
+
+  int subscriptionCount() {
+    return subscriptionCount;
+  }
+
+  /** 将已就绪订阅投递至 MPSC 就绪队列（已入队或已取消时跳过）。 */
+  boolean offerReady(final SubscriptionSlot slot) {
+    if (slot.tryMarkQueued()) {
+      readySubscriptions.offer(slot);
+      return true;
+    }
+    return false;
+  }
+
+  private void enqueueReady(final SubscriptionSlot slot) {
+    if (offerReady(slot)) {
+      wakeSignal();
+    }
+  }
+
+  /** 取消订阅时的链表摘除：owner 线程 drain 内直接 O(1) 摘除，其余线程投递就绪队列由 owner 摘除。 */
+  void onSubscriptionCancelled(final SubscriptionSlot slot) {
+    if (isOnOwnerThread() && inDrainLoop) {
+      unlinkSubscription(slot);
+      return;
+    }
+    if (slot.tryMarkQueuedIgnoreCancel()) {
+      readySubscriptions.offer(slot);
+      wakeSignal();
+    }
   }
 
   /** 定时器（owner 线程调用; 路由到当前 runner 的 TimerHub） */
@@ -487,6 +568,7 @@ public final class ActorCell {
   public void drain() {
     final int ticketsAtStart = wakeTickets.get();
     boolean yielded = false;
+    inDrainLoop = true;
     try {
       int executed = 0;
       while (true) {
@@ -503,12 +585,15 @@ public final class ActorCell {
             releaseIfDisposable(envelope);
             continue;
           }
-          if (!execute(envelope)) {
+          final ExecuteOutcome outcome = execute(envelope);
+          if (outcome == ExecuteOutcome.FATAL) {
             return;
           }
-          jobExecuted(envelope);
-          // 主路径回池：fastLane 借出的信封执行完归还 selfPool（REPEAT/CLOSE_REQUEST 由方法内排除）
-          releaseIfDisposable(envelope);
+          if (outcome == ExecuteOutcome.EXECUTED) {
+            countExecuted(envelope);
+            // 主路径回池：信封仅在此处归还一次（REPEAT yield / CLOSE_REQUEST 由 ExecuteOutcome.RETAINED 排除）
+            releaseSelf(envelope);
+          }
           if (++executed >= DRAIN_BUDGET && hasPendingWork()) {
             // 预算让位：仍有工作时不推进相位，休眠复查会自行重排，让出载体线程一轮
             yielded = true;
@@ -516,7 +601,11 @@ public final class ActorCell {
           }
           continue;
         }
-        if (pollSubscriptions()) {
+        final int subResult = pollOneReadySubscription();
+        if (subResult < 0) {
+          return;
+        }
+        if (subResult > 0) {
           if (++executed >= DRAIN_BUDGET && hasPendingWork()) {
             yielded = true;
             break;
@@ -525,10 +614,23 @@ public final class ActorCell {
         }
         break;
       }
+      // 推进相位前复位：advancePhase 可能同步触发回调（如 startingFuture 完成）调 wakeSignal，
+      // 此时须正常记票以免 finishDrain 漏掉新唤醒
+      inDrainLoop = false;
       if (!yielded) {
         advancePhase();
+      } else if (phase == Phases.STARTING && fastLane.isEmpty() && readySubscriptions.isEmpty()) {
+        // STARTING 期间外部 submitted 持续涌入导致预算让位时，若 onActorStarting 及全部 fastLane 自提交任务
+        // 与就绪订阅已排空，仍推进至 STARTED，避免 startingFuture 永不完成且启动期外部任务失败误杀 actor
+        advancePhase();
       }
+    } catch (final Throwable t) {
+      // 在放开调度门之前处理逃逸异常（如 future 回调抛 Error），避免载体在无门状态下并发修改 cell 或误改他人门状态
+      LOG.error("Actor '{}' 排空执行发生未捕获异常；将在释放调度门前转入 FAILED。", getName(), t);
+      transitionFailed(t, null);
     } finally {
+      inDrainLoop = false;
+      flushExecutedJobs();
       // 任何退出路径（含死亡与未捕获 Error）都必须走休眠收尾：VirtualCarrier 以 终态+WAITING 判定退线程，
       // 跳过会令门停在 RUNNING、载体永久驻留
       finishDrain(ticketsAtStart, yielded);
@@ -552,36 +654,27 @@ public final class ActorCell {
     }
   }
 
-  /** 复查专用队列非空判断: fastLane/submitted 并发读不抛异常, 漏读路径必然伴随唤醒票（如 closeAsync 外部投递）。 */
+  /** 复查专用队列非空判断: fastLane/submitted/readySubscriptions 并发读不抛异常, 漏读路径必然伴随唤醒票。 */
   private boolean hasQueuedEnvelopes() {
-    return !fastLane.isEmpty() || !submitted.isEmpty();
+    return !fastLane.isEmpty() || !submitted.isEmpty() || !readySubscriptions.isEmpty();
   }
 
   boolean hasPendingSubmitted() {
     return !submitted.isEmpty();
   }
 
-  /**
-   * 是否有待处理工作。仅限持门状态调用（drain 主循环的预算让位检查）: 订阅列表扫描必须在 RUNNING 保护下, 门放开后其他 runner 可并发接管排空并增删订阅槽, 增强 for
-   * 会抛 CME。
-   */
+  /** 是否有待处理工作（全走 O(1) 队列检查，不再全表扫描订阅）。 */
   private boolean hasPendingWork() {
-    if (hasQueuedEnvelopes()) {
-      return true;
-    }
-    for (int i = 0, size = subscriptions.size(); i < size; i++) {
-      final SubscriptionSlot slot = subscriptions.get(i);
-      if (!slot.isCancelled() && slot.peekDue()) {
-        return true;
-      }
-    }
-    return false;
+    return hasQueuedEnvelopes();
   }
 
-  /**
-   * @return false = 致命失败（相位已转 FAILED）
-   */
-  private boolean execute(final ActorEnvelope envelope) {
+  private enum ExecuteOutcome {
+    EXECUTED,
+    RETAINED,
+    FATAL
+  }
+
+  private ExecuteOutcome execute(final ActorEnvelope envelope) {
     try {
       switch (envelope.getKind()) {
         case RUN, LIFECYCLE -> {
@@ -600,7 +693,10 @@ public final class ActorCell {
             completeEnvelope(envelope, result);
           }
         }
-        case CLOSE_REQUEST -> envelope.getAction().run();
+        case CLOSE_REQUEST -> {
+          envelope.getAction().run();
+          return ExecuteOutcome.RETAINED;
+        }
         case SUBSCRIPTION -> {
           final SubscriptionSlot slot = envelope.getSlot();
           if (slot instanceof final FutureSlot futureSlot) {
@@ -619,19 +715,18 @@ public final class ActorCell {
           if (yieldRequested) {
             yieldRequested = false;
             repeatInternal(envelope);
+            return ExecuteOutcome.RETAINED;
+          }
+          if (phase.isTerminal()) {
+            failEnvelopeIfPending(envelope, new IllegalStateException("Actor 已失败"));
           } else {
-            if (phase.isTerminal()) {
-              failEnvelopeIfPending(envelope, new IllegalStateException("Actor 已失败"));
-            } else {
-              completeEnvelope(envelope, null);
-            }
-            releaseSelf(envelope);
+            completeEnvelope(envelope, null);
           }
         }
       }
-      return true;
+      return ExecuteOutcome.EXECUTED;
     } catch (final Throwable t) {
-      return handleFailure(envelope, t);
+      return handleFailure(envelope, t) ? ExecuteOutcome.EXECUTED : ExecuteOutcome.FATAL;
     }
   }
 
@@ -644,8 +739,12 @@ public final class ActorCell {
           envelope.getKind(),
           phase,
           t);
-      actor.internalHandleFailure(t);
-      failEnvelope(envelope, t);
+      try {
+        actor.internalHandleFailure(t);
+      } catch (final Throwable hookError) {
+        LOG.error("Actor '{}' 的 handleFailure 钩子执行失败", getName(), hookError);
+      }
+      failEnvelopeIfPending(envelope, t);
       return true;
     }
     transitionFailed(t, envelope);
@@ -656,7 +755,7 @@ public final class ActorCell {
     if (phase.isTerminal()) {
       // 终态不可逆（幂等）：避免订阅/动作内已调用 fail() 后再抛异常触发二次 onActorFailed 与指标双计
       if (current != null) {
-        failEnvelope(current, error);
+        failEnvelopeIfPending(current, error);
       }
       return;
     }
@@ -665,9 +764,10 @@ public final class ActorCell {
     if (metrics != null) {
       metrics.incActorFailed();
     }
-    // 当前正在执行的信封已不在两级队列中，须单独失败其 future，否则提交方永挂
+    // 当前正在执行的信封已不在两级队列中，须单独失败其 future，否则提交方永挂；若 future 在回调抛出前已完成则跳过，
+    // 否则二次完成抛出的 IllegalStateException 会中断 transitionFailed 导致 onActorFailed 与 closeFuture 永不执行
     if (current != null) {
-      failEnvelope(current, error);
+      failEnvelopeIfPending(current, error);
     }
     ActorEnvelope envelope;
     while ((envelope = fastLane.poll()) != null) {
@@ -703,11 +803,14 @@ public final class ActorCell {
    * failConsumer 必须先于 cancel() 执行（对已取消槽位是 no-op）。
    */
   private void failAndClearSubscriptions(final String message) {
-    // 索引循环而非迭代器: failConsumer 同步执行消费方, 消费方回调里可能再向本 cell 注册订阅
-    // （如 shutdown 链某步失败后继续下一步时 runOnCompletion 重入）, 迭代器会抛 CME;
-    // 新增槽位追加在尾部, 索引循环能继续覆盖到, 同样被异常完成, 续接链不会静默丢失。
-    for (int i = 0; i < subscriptions.size(); i++) {
-      final SubscriptionSlot slot = subscriptions.get(i);
+    SubscriptionSlot ready;
+    while ((ready = readySubscriptions.poll()) != null) {
+      ready.clearQueued();
+    }
+    // 侵入式链表头部弹出并摘除：消费方回调若重入 addSubscription 追加到尾部，循环会继续覆盖并异常完成，不会 CME 或泄漏
+    while (subHead != null) {
+      final SubscriptionSlot slot = subHead;
+      unlinkSubscription(slot);
       if (slot instanceof final FutureSlot futureSlot) {
         try {
           futureSlot.failConsumer(new IllegalStateException(message));
@@ -725,7 +828,6 @@ public final class ActorCell {
         slot.cancel();
       }
     }
-    subscriptions.clear();
   }
 
   @SuppressWarnings("unchecked")
@@ -803,71 +905,69 @@ public final class ActorCell {
   }
 
   /**
-   * @return 任一订阅到期已消费则 true
-   *     <p>索引循环而非迭代器：订阅动作内可能再注册新订阅（如条件回调里 runOnCompletion）， 迭代器会抛
-   *     CME；索引循环容忍遍历中增删（新增的追加在尾部，本轮或下轮消费）。
-   *     <p>原地压缩而不是逐个 remove：保留下来的订阅前移、最后裁掉尾部。大量订阅同轮到期时逐个 remove 每次都要搬移其后的全部元素， 总代价随数量平方增长。
+   * 消费一条就绪订阅（O(1) 弹出 + O(1) 侵入式摘除，每条计 1 点 drain 预算）。
+   *
+   * @return 0=无就绪订阅；1=已处理一条；-1=致命失败（相位已转 FAILED）
    */
-  private boolean pollSubscriptions() {
-    boolean anyDue = false;
-    int write = 0;
-    for (int i = 0; i < subscriptions.size(); i++) {
-      final SubscriptionSlot slot = subscriptions.get(i);
-      boolean keep = true;
-      if (slot.isCancelled()) {
-        keep = false;
-      } else if (slot.pollDue()) {
-        anyDue = true;
-        final ActorEnvelope envelope = takeSelf();
-        envelope.wrapSubscription(slot);
-        if (!execute(envelope)) {
-          // actor 已进入终止相位：未处理的订阅（含当前这条）原序接回保留区之后
-          while (i < subscriptions.size()) {
-            subscriptions.set(write++, subscriptions.get(i++));
-          }
-          trimSubscriptions(write);
-          return anyDue;
-        }
-        jobExecuted(envelope);
-        releaseIfDisposable(envelope);
-        if (phase.isTerminal()) {
-          // 订阅动作内显式调用 fail() 已清空 subscriptions，继续原地写回会越界或覆盖 onActorFailed 新建槽位
-          return anyDue;
-        }
-        // 一次性订阅消费完即摘除：FutureSlot 与非 recurring 的 TimerSlot 都只触发一次，留在表里既泄漏又拖慢每轮扫描
-        keep =
-            !(slot instanceof FutureSlot
-                || (slot instanceof final TimerSlot timer && !timer.isRecurring()));
-      }
-      if (keep) {
-        subscriptions.set(write++, slot);
-      }
+  private int pollOneReadySubscription() {
+    final SubscriptionSlot slot = readySubscriptions.poll();
+    if (slot == null) {
+      return 0;
     }
-    trimSubscriptions(write);
-    return anyDue;
-  }
-
-  private void trimSubscriptions(final int size) {
-    while (subscriptions.size() > size) {
-      subscriptions.remove(subscriptions.size() - 1);
+    // 先以 volatile 写清空入队标记（StoreLoad 屏障），再读 cancelled 与到期状态，封死与并发信号/取消的漏唤醒竞态
+    slot.clearQueued();
+    if (phase.isTerminal() || slot.isCancelled()) {
+      unlinkSubscription(slot);
+      return 1;
     }
+    if (!slot.pollDue()) {
+      return 1;
+    }
+    final ActorEnvelope envelope = takeSelf();
+    envelope.wrapSubscription(slot);
+    final ExecuteOutcome outcome = execute(envelope);
+    if (outcome == ExecuteOutcome.FATAL) {
+      return -1;
+    }
+    if (outcome == ExecuteOutcome.EXECUTED) {
+      countExecuted(envelope);
+      releaseSelf(envelope);
+    }
+    if (phase.isTerminal()) {
+      return 1;
+    }
+    // 一次性订阅消费完即摘除（O(1)）：FutureSlot 与非 recurring 的 TimerSlot 都只触发一次
+    if (slot instanceof FutureSlot
+        || (slot instanceof final TimerSlot timer && !timer.isRecurring())) {
+      unlinkSubscription(slot);
+    }
+    return 1;
   }
 
   // ===== 指标 =====
 
   private void jobSubmitted() {
-    if (metrics != null && pool != null) {
-      metrics.incJobSubmitted(pool.poolName());
+    if (pool != null && jobCounters != null) {
+      jobCounters.incSubmitted();
     }
   }
 
-  /** 生命周期/关闭信封不计入 job 执行指标 */
-  private void jobExecuted(final ActorEnvelope envelope) {
-    if (metrics != null
-        && pool != null
+  /** 生命周期/关闭信封不计入 job 执行指标；drain 内累计，退出前批量上报 */
+  private void countExecuted(final ActorEnvelope envelope) {
+    if (jobCounters != null
         && envelope.getKind() != ActorEnvelope.Kind.LIFECYCLE
         && envelope.getKind() != ActorEnvelope.Kind.CLOSE_REQUEST) {
-      metrics.incJobExecuted(pool.poolName());
+      pendingExecutedJobs++;
+    }
+  }
+
+  private void flushExecutedJobs() {
+    if (pendingExecutedJobs > 0) {
+      final int count = pendingExecutedJobs;
+      pendingExecutedJobs = 0;
+      if (jobCounters != null) {
+        jobCounters.incExecuted(count);
+      }
     }
   }
 

@@ -62,7 +62,8 @@ public final class SchedulingGate {
    * @return true 表示调用者是本片段的唤醒责任人（负责入队）
    */
   public boolean tryWakeup() {
-    return STATE.compareAndSet(this, WAITING, WAKING_UP);
+    // 先做 volatile 读过滤非 WAITING 状态（保持与 trySleep 的 StoreLoad 全序一致），避免高并发提交时做注定失败的 CAS 独占缓存行
+    return state == WAITING && STATE.compareAndSet(this, WAITING, WAKING_UP);
   }
 
   /**

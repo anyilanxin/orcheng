@@ -39,6 +39,11 @@ public interface TimerMetrics {
   /** 记录执行任务所耗的墙钟时间（毫秒）。 */
   void observeRunTime(long tookMillis);
 
+  /** 记录执行任务所耗的墙钟时间（纳秒）；默认降级为毫秒兼容旧实现。 */
+  default void observeRunTimeNanos(final long tookNanos) {
+    observeRunTime(java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(tookNanos));
+  }
+
   /** 返回丢弃所有观测的指标实现。 */
   static TimerMetrics noop() {
     return new TimerMetrics() {

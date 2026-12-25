@@ -34,6 +34,7 @@ import java.util.function.Consumer;
 public final class HeapCommandBatch implements CommandBatch {
 
   private final List<CommandRecord> records = new ArrayList<>();
+  private final List<AppendEntry> unmodifiableEntries = Collections.unmodifiableList(records);
   private final CapacityProbe capacityProbe;
   private int byteSize;
 
@@ -61,15 +62,16 @@ public final class HeapCommandBatch implements CommandBatch {
       final int sourceIndex,
       final BufferWriter metadata,
       final BufferWriter valueWriter) {
-    // 先按元数据与值的编码长度过探针，通过后才物化快照：被拒的记录不做拷贝
-    final int recordLength = metadata.getLength() + valueWriter.getLength();
+    // 先按元数据与值的编码长度过探针，通过后才物化快照：被拒的记录不做拷贝；长度只算一次并复用
+    final int valueLength = valueWriter.getLength();
+    final int recordLength = metadata.getLength() + valueLength;
 
     if (!capacityProbe.test(records.size() + 1, byteSize + recordLength)) {
       return Either.left(
           new BatchCapacityExceededException(recordLength, records.size(), byteSize));
     }
 
-    records.add(CommandRecord.materialize(key, sourceIndex, metadata, valueWriter));
+    records.add(CommandRecord.materialize(key, sourceIndex, metadata, valueWriter, valueLength));
     byteSize += recordLength;
     return Either.right(null);
   }
@@ -80,11 +82,12 @@ public final class HeapCommandBatch implements CommandBatch {
       final int sourceIndex,
       final BufferWriter metadata,
       final BufferWriter valueWriter) {
-    final int recordLength = metadata.getLength() + valueWriter.getLength();
+    final int valueLength = valueWriter.getLength();
+    final int recordLength = metadata.getLength() + valueLength;
     if (!capacityProbe.test(records.size() + 1, byteSize + recordLength)) {
       return false;
     }
-    records.add(CommandRecord.materialize(key, sourceIndex, metadata, valueWriter));
+    records.add(CommandRecord.materialize(key, sourceIndex, metadata, valueWriter, valueLength));
     byteSize += recordLength;
     return true;
   }
@@ -110,7 +113,12 @@ public final class HeapCommandBatch implements CommandBatch {
   }
 
   @Override
+  public boolean isEmpty() {
+    return records.isEmpty();
+  }
+
+  @Override
   public List<AppendEntry> entries() {
-    return Collections.unmodifiableList(records);
+    return unmodifiableEntries;
   }
 }

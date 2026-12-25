@@ -60,6 +60,10 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
   private final AtomicLong nextSequence = new AtomicLong();
   private int cancelledCount;
   private static final int COMPACT_THRESHOLD = 1024;
+  private static final long MAX_HEAD_WAKE_DELAY_MILLIS = TimeUnit.HOURS.toMillis(1);
+  private static final long PERMANENT_ERROR_LOG_INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(30);
+  private long lastPermanentErrorLogNanos;
+  private boolean hasLoggedPermanentError;
 
   private volatile ActorControl carrier;
   private volatile EventLogWriter writer;
@@ -197,7 +201,7 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
           "Ignoring timer scheduling request because the ordered timer scheduler is not attached yet");
       return () -> {};
     }
-    final Entry entry = new Entry(epochMilli, nextSequence.getAndIncrement(), action, null);
+    final Entry entry = new Entry(epochMilli, nextSequence.getAndIncrement(), action, null, null);
     current.runVoid(entry::admit);
     return entry;
   }
@@ -210,7 +214,22 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
           "Ignoring timer scheduling request because the ordered timer scheduler is not attached yet");
       return () -> {};
     }
-    final Entry entry = new Entry(epochMilli, nextSequence.getAndIncrement(), null, job);
+    final Entry entry = new Entry(epochMilli, nextSequence.getAndIncrement(), null, job, null);
+    current.runVoid(entry::admit);
+    return entry;
+  }
+
+  private TimerHandle scheduleAfter(
+      final Duration delay, final TimerJob<L> job, final Runnable onAbort) {
+    final ActorControl current = carrier;
+    if (current == null) {
+      log.warn(
+          "Ignoring timer scheduling request because the ordered timer scheduler is not attached yet");
+      return () -> {};
+    }
+    final Entry entry =
+        new Entry(
+            clock.millis() + delay.toMillis(), nextSequence.getAndIncrement(), null, job, onAbort);
     current.runVoid(entry::admit);
     return entry;
   }
@@ -260,20 +279,40 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
             (result, error) -> {
               if (error != null || !Boolean.TRUE.equals(result)) {
                 staged.rollback();
-                log.warn(
-                    "Failed to append scheduled command batch; staged commands were rolled back",
-                    error);
+                logAppendFailure(batch.entries().size(), error);
               }
             },
             Runnable::run);
   }
 
-  /** 判定 append 是否成功；仅暂时性拒绝进入重试。确定性非法批次直接抛出，使重试 future 异常完成并触发 staging 回滚。 */
+  private void logAppendFailure(final int entryCount, final Throwable error) {
+    if (entryCount == 1 && error instanceof IllegalArgumentException) {
+      // 单条超限/非法记录会导致周期确认扫描反复命中：限速打印，避免日志风暴
+      final long now = System.nanoTime();
+      if (!hasLoggedPermanentError
+          || now - lastPermanentErrorLogNanos >= PERMANENT_ERROR_LOG_INTERVAL_NANOS) {
+        hasLoggedPermanentError = true;
+        lastPermanentErrorLogNanos = now;
+        log.warn(
+            "Single scheduled command batch is permanently invalid and was rolled back (rate-limited)",
+            error);
+      }
+      return;
+    }
+    log.warn("Failed to append scheduled command batch; staged commands were rolled back", error);
+  }
+
+  /** 判定 append 是否成功；仅暂时性拒绝进入重试。确定性非法批次或已关闭写入器直接抛出，使重试 future 异常完成并触发 staging 回滚。 */
   static boolean isAppendSuccessful(final AppendResult result) {
-    if (result instanceof final AppendResult.Rejected rejected
-        && rejected.reason() == AppendResult.RejectionReason.INVALID_ARGUMENT) {
-      throw new IllegalArgumentException(
-          "Scheduled command batch is permanently invalid: " + result);
+    if (result instanceof final AppendResult.Rejected rejected) {
+      if (rejected.reason() == AppendResult.RejectionReason.INVALID_ARGUMENT) {
+        throw new IllegalArgumentException(
+            "Scheduled command batch is permanently invalid: " + result);
+      }
+      if (rejected.reason() == AppendResult.RejectionReason.CLOSED) {
+        throw new IllegalStateException(
+            "Scheduled command batch cannot be appended because event log is closed: " + result);
+      }
     }
     return result instanceof AppendResult.Appended;
   }
@@ -324,9 +363,14 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
       headWake.cancel();
     }
     wakeArmedFor = head;
-    headWake =
-        current.schedule(
-            Duration.ofMillis(Math.max(head.deadline - clock.millis(), 0)), this::headWake);
+    final long now = clock.millis();
+    final long diff = head.deadline - now;
+    // 对延迟设上限并防减法溢出：epochMilli 接近 Long.MAX_VALUE 时避免溢出成负数导致忙旋
+    final long delayMillis =
+        head.deadline <= now
+            ? 0L
+            : (diff < 0L ? MAX_HEAD_WAKE_DELAY_MILLIS : Math.min(diff, MAX_HEAD_WAKE_DELAY_MILLIS));
+    headWake = current.schedule(Duration.ofMillis(delayMillis), this::headWake);
   }
 
   private void compactIfNeeded() {
@@ -376,7 +420,8 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
                 } finally {
                   rearm();
                 }
-              });
+              },
+              this::rearm);
       pending = next;
       // 双向 volatile 屏障（Dekker）：若 cancel() 在 scheduleAfter 与赋值 pending 之间执行，必须补取消 next
       if (cancelled) {
@@ -402,6 +447,7 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
     private final long sequence;
     private final Runnable plainAction;
     private final TimerJob<L> job;
+    private final Runnable onAbort;
     private volatile boolean cancelled;
     private boolean live = true;
     private boolean enqueued;
@@ -410,11 +456,13 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
         final long deadline,
         final long sequence,
         final Runnable plainAction,
-        final TimerJob<L> job) {
+        final TimerJob<L> job,
+        final Runnable onAbort) {
       this.deadline = deadline;
       this.sequence = sequence;
       this.plainAction = plainAction;
       this.job = job;
+      this.onAbort = onAbort;
     }
 
     private void admit() {
@@ -456,29 +504,36 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
 
     @Override
     public void run() {
+      if (cancelled) {
+        return;
+      }
+      if (abortCondition.getAsBoolean()) {
+        if (onAbort != null) {
+          onAbort.run();
+        }
+        return;
+      }
       final long now = clock.millis();
+      if (phaseSupplier.get() != ExecutionPhase.RUNNING) {
+        if (!cancelled && carrier != null) {
+          // 相位未就绪时重新入队受管（而非游离 current.schedule），保证 cancel/detach/close 可撤销
+          deadline = now + scanInterval.toMillis();
+          live = true;
+          admit();
+        }
+        return;
+      }
+      // 仅对真正执行的条目记录滞后与纳秒级耗时，避免重投/取消重复计入及亚毫秒截断为 0
       metrics.observeLag(Math.max(0L, now - deadline));
       final long start = System.nanoTime();
       try {
-        if (cancelled || abortCondition.getAsBoolean()) {
-          return;
-        }
-        if (phaseSupplier.get() != ExecutionPhase.RUNNING) {
-          if (!cancelled && carrier != null) {
-            // 相位未就绪时重新入队受管（而非游离 current.schedule），保证 cancel/detach/close 可撤销
-            deadline = now + scanInterval.toMillis();
-            live = true;
-            admit();
-          }
-          return;
-        }
         if (plainAction != null) {
           plainAction.run();
         } else {
           execute(job);
         }
       } finally {
-        metrics.observeRunTime(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
+        metrics.observeRunTimeNanos(System.nanoTime() - start);
       }
     }
 

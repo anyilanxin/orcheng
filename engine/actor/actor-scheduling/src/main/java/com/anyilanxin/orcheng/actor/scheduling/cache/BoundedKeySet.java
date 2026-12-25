@@ -74,7 +74,7 @@ public final class BoundedKeySet {
       if (keys.contains(key)) {
         return;
       }
-      evictExcess(keys.size() + 1);
+      evictExcessExcluding(keys.size() + 1, null);
       keys.add(key);
       reportSize();
     } finally {
@@ -103,7 +103,8 @@ public final class BoundedKeySet {
           keys.add(it.nextValue());
         }
       } else {
-        evictExcess(keys.size() + newCount);
+        // 淘汰时跳过 incoming 中已有的 key，否则 addAll 会把刚淘汰的 key 加回导致 size 突破 capacity
+        evictExcessExcluding(keys.size() + newCount, incoming);
         keys.addAll(incoming);
       }
       reportSize();
@@ -175,15 +176,20 @@ public final class BoundedKeySet {
     }
   }
 
-  private void evictExcess(final int projectedSize) {
+  private void evictExcessExcluding(final int projectedSize, final LongHashSet keep) {
     final int excess = projectedSize - capacity;
     if (excess <= 0) {
       return;
     }
+    int removed = 0;
     final var iterator = keys.iterator();
-    for (int removed = 0; removed < excess && iterator.hasNext(); removed++) {
-      iterator.nextValue();
+    while (removed < excess && iterator.hasNext()) {
+      final long candidate = iterator.nextValue();
+      if (keep != null && keep.contains(candidate)) {
+        continue;
+      }
       iterator.remove();
+      removed++;
     }
   }
 

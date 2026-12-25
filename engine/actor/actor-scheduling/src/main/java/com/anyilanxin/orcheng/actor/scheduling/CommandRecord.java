@@ -63,7 +63,17 @@ public record CommandRecord(
       final int sourceIndex,
       final BufferWriter metadata,
       final BufferWriter valueWriter) {
-    final var snapshot = new UnsafeBuffer(new byte[valueWriter.getLength()]);
+    return materialize(key, sourceIndex, metadata, valueWriter, valueWriter.getLength());
+  }
+
+  /** 将 {@code valueWriter} 的字节拷贝为独立快照（调用方已算过长度时复用 {@code valueLength}）。 */
+  static CommandRecord materialize(
+      final long key,
+      final int sourceIndex,
+      final BufferWriter metadata,
+      final BufferWriter valueWriter,
+      final int valueLength) {
+    final var snapshot = new UnsafeBuffer(new byte[valueLength]);
     valueWriter.write(snapshot, 0);
     return new CommandRecord(key, sourceIndex, metadata, new DirectBufferWriter().wrap(snapshot));
   }
