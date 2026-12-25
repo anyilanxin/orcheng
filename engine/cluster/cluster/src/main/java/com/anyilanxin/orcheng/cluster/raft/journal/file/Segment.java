@@ -294,15 +294,17 @@ final class Segment implements AutoCloseable, FlushableSegment {
    * @return A new segment reader.
    */
   SegmentReader createReader(final boolean verifyChecksum) {
-    checkOpen();
-    final SegmentReader reader =
-        new SegmentReader(
-            ensureMapped().asReadOnlyBuffer().position(0).order(ENDIANNESS),
-            this,
-            index,
-            verifyChecksum);
-    readers.add(reader);
-    return reader;
+    synchronized (this) {
+      checkOpen();
+      final SegmentReader reader =
+          new SegmentReader(
+              ensureMapped().asReadOnlyBuffer().position(0).order(ENDIANNESS),
+              this,
+              index,
+              verifyChecksum);
+      readers.add(reader);
+      return reader;
+    }
   }
 
   /**
@@ -311,12 +313,11 @@ final class Segment implements AutoCloseable, FlushableSegment {
    * @param reader the closed reader
    */
   void onReaderClosed(final SegmentReader reader) {
-    readers.remove(reader);
-    // When multiple readers are closed simultaneously, both readers might try to delete the file.
-    // This is ok, as safeDelete is idempotent. Hence we keep it simple, and doesn't add more
-    // concurrency control.
-    if (markedForDeletion && readers.isEmpty()) {
-      safeDelete();
+    synchronized (this) {
+      readers.remove(reader);
+      if (markedForDeletion && readers.isEmpty()) {
+        safeDelete();
+      }
     }
   }
 
@@ -337,18 +338,22 @@ final class Segment implements AutoCloseable, FlushableSegment {
   /** Closes the segment. */
   @Override
   public void close() {
-    open = false;
-    readers.forEach(SegmentReader::close);
-    releaseMapping();
-    closeChannelQuietly();
+    synchronized (this) {
+      open = false;
+      readers.forEach(SegmentReader::close);
+      releaseMapping();
+      closeChannelQuietly();
+    }
   }
 
   /** Deletes the segment. */
   void delete() {
-    open = false;
-    markForDeletion();
-    if (readers.isEmpty()) {
-      safeDelete();
+    synchronized (this) {
+      open = false;
+      markForDeletion();
+      if (readers.isEmpty()) {
+        safeDelete();
+      }
     }
   }
 
@@ -360,7 +365,9 @@ final class Segment implements AutoCloseable, FlushableSegment {
               readers.size()));
     }
     try {
-      releaseMapping();
+      // 不在压缩删段时显式 unmap：下游消费端持有的 JournalRecord / ApplicationEntry 仍是
+      // 指向该 MappedByteBuffer 的零拷贝 UnsafeBuffer 视图，立即 unmap 会在并发读取时触发 JVM SIGSEGV。
+      // 这里仅关闭 channel 并 unlink 标记文件，映射由 GC Cleaner 在所有视图不可达后安全回收。
       closeChannelQuietly();
       Files.deleteIfExists(file.getFileMarkedForDeletion());
     } catch (final IOException e) {

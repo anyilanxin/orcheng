@@ -20,7 +20,7 @@ import com.anyilanxin.orcheng.utils.micrometer.CustomMeterDocumentation;
 import io.micrometer.core.instrument.Meter.Type;
 
 /**
- * RocksDB 存储指标定义（前缀 {@code orcheng.rocksdb.}），全部指标常驻且不依赖原生 {@code Statistics}。
+ * RocksDB 存储指标定义（前缀 {@code orcheng.rocksdb.}），全部指标常驻。
  *
  * @author zxuanhong
  * @since 2026.12.1

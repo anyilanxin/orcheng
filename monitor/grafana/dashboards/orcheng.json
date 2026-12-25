@@ -4637,7 +4637,7 @@
                     "sort": "desc"
                 }
             },
-            "description": "后台 Compaction 完成事件采集的平均耗时与峰值耗时",
+            "description": "后台 Compaction 任务平均耗时（基于 RocksDB Pull Statistics）",
             "id": 109,
             "fieldConfig": {
                 "defaults": {"unit": "s"},
@@ -4645,26 +4645,15 @@
             },
             "title": "RocksDB Compaction 耗时（s）",
             "type": "timeseries",
-            "targets": [
-                {
-                    "datasource": {
-                        "uid": "${DS_PROMETHEUS}",
-                        "type": "prometheus"
-                    },
-                    "legendFormat": "mean · p{{partition}}",
-                    "expr": "sum(rate(orcheng_rocksdb_compaction_time_seconds_sum{job=~\"$job\",partition=~\"$partition\"}[5m])) by (job, partition) / sum(rate(orcheng_rocksdb_compaction_time_seconds_count{job=~\"$job\",partition=~\"$partition\"}[5m])) by (job, partition)",
-                    "refId": "A"
+            "targets": [{
+                "datasource": {
+                    "uid": "${DS_PROMETHEUS}",
+                    "type": "prometheus"
                 },
-                {
-                    "datasource": {
-                        "uid": "${DS_PROMETHEUS}",
-                        "type": "prometheus"
-                    },
-                    "legendFormat": "max · p{{partition}}",
-                    "expr": "max(orcheng_rocksdb_compaction_time_seconds_max{job=~\"$job\",partition=~\"$partition\"}) by (job, partition)",
-                    "refId": "B"
-                }
-            ],
+                "legendFormat": "mean · p{{partition}}",
+                "expr": "sum(rate(orcheng_rocksdb_compaction_time_seconds_sum{job=~\"$job\",partition=~\"$partition\"}[5m])) by (job, partition) / sum(rate(orcheng_rocksdb_compaction_time_seconds_count{job=~\"$job\",partition=~\"$partition\"}[5m])) by (job, partition)",
+                "refId": "A"
+            }],
             "gridPos": {
                 "w": 8,
                 "h": 8,

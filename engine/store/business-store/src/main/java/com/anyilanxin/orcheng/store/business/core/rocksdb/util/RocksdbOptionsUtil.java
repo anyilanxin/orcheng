@@ -464,9 +464,15 @@ public class RocksdbOptionsUtil {
     }
 
     if (metrics != null) {
-      final var compactionListener = metrics.createCompactionListener();
-      closeables.add(compactionListener);
-      dbOptions.setListeners(List.of(compactionListener));
+      // 不使用 AbstractEventListener(ON_COMPACTION_COMPLETED)：Spring Boot fat jar 的
+      // LaunchedClassLoader 下 RocksDB 后台 native 线程 FindClass(CompactionJobInfo) 返回 NULL，
+      // 会导致 jni_GetMethodID 空指针 SIGSEGV。改用仅保留 COMPACTION_TIME 直方图的最小化 Pull Statistics。
+      final var ignoredHistograms = EnumSet.complementOf(EnumSet.of(HistogramType.COMPACTION_TIME));
+      final var statistics = new Statistics(ignoredHistograms);
+      statistics.setStatsLevel(StatsLevel.EXCEPT_DETAILED_TIMERS);
+      closeables.add(statistics);
+      dbOptions.setStatistics(statistics);
+      metrics.bindStatistics(statistics);
     }
     return dbOptions;
   }

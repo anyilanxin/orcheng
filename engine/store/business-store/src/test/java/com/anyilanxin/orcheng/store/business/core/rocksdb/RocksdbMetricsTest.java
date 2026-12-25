@@ -21,10 +21,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.anyilanxin.orcheng.configuration.broker.rocksdb.RocksdbConfiguration;
 import com.anyilanxin.orcheng.store.business.core.rocksdb.metrics.RocksdbMetricsDoc;
 import com.anyilanxin.orcheng.store.business.core.types.StringType;
-import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.FunctionCounter;
+import io.micrometer.core.instrument.FunctionTimer;
 import io.micrometer.core.instrument.Gauge;
-import io.micrometer.core.instrument.Timer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
@@ -132,7 +131,7 @@ class RocksdbMetricsTest {
     assertThat(gauge(registry, RocksdbMetricsDoc.PENDING_COMPACTION_BYTES))
         .isGreaterThanOrEqualTo(0);
 
-    // 3. 写入多批并 flush + compactRange，实证无 Statistics 下 Compaction 事件回调生效
+    // 3. 写入多批并 flush + compactRange，实证 Pull Statistics 采集 Compaction 指标生效
     final String payload = "x".repeat(512);
     for (int round = 0; round < 2; round++) {
       for (int i = 0; i < 64; i++) {
@@ -153,15 +152,17 @@ class RocksdbMetricsTest {
     }
 
     assertThat(gauge(registry, RocksdbMetricsDoc.SST_SIZE_BYTES)).isGreaterThan(0);
-    final Timer compactionTimer =
+    final FunctionTimer compactionTimer =
         registry
             .get(RocksdbMetricsDoc.COMPACTION_TIME.getName())
             .tag("partition", PARTITION_TAG)
-            .timer();
+            .functionTimer();
     assertThat(compactionTimer.count()).isGreaterThan(0);
     assertThat(compactionTimer.totalTime(TimeUnit.NANOSECONDS)).isGreaterThanOrEqualTo(0);
-    assertThat(counter(registry, RocksdbMetricsDoc.COMPACTION_BYTES_READ)).isGreaterThan(0);
-    assertThat(counter(registry, RocksdbMetricsDoc.COMPACTION_BYTES_WRITTEN)).isGreaterThan(0);
+    assertThat(functionCounter(registry, RocksdbMetricsDoc.COMPACTION_BYTES_READ))
+        .isGreaterThan(0);
+    assertThat(functionCounter(registry, RocksdbMetricsDoc.COMPACTION_BYTES_WRITTEN))
+        .isGreaterThan(0);
 
     // 4. 关库后全部 meter 干净摘除且二次 close 幂等
     db.close();
@@ -206,11 +207,6 @@ class RocksdbMetricsTest {
     final FunctionCounter fc =
         registry.get(doc.getName()).tag("partition", PARTITION_TAG).functionCounter();
     return fc.count();
-  }
-
-  private static double counter(final SimpleMeterRegistry registry, final RocksdbMetricsDoc doc) {
-    final Counter counter = registry.get(doc.getName()).tag("partition", PARTITION_TAG).counter();
-    return counter.count();
   }
 
   private static double gauge(final SimpleMeterRegistry registry, final RocksdbMetricsDoc doc) {
