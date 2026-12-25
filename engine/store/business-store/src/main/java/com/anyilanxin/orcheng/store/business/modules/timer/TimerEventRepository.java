@@ -22,10 +22,12 @@ import com.anyilanxin.orcheng.store.business.BusinessRepositoryColumnFamilies;
 import com.anyilanxin.orcheng.store.business.DataSplitRegister;
 import com.anyilanxin.orcheng.store.business.RockShardDataSplit;
 import com.anyilanxin.orcheng.store.business.core.ColumnFamily;
+import com.anyilanxin.orcheng.store.business.core.KeyValuePairVisitor;
 import com.anyilanxin.orcheng.store.business.core.KvStore;
 import com.anyilanxin.orcheng.store.business.core.TransactionContext;
 import com.anyilanxin.orcheng.store.business.core.types.*;
 import com.anyilanxin.orcheng.store.business.modules.timer.record.TimerEntity;
+import java.util.function.LongPredicate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -212,13 +214,30 @@ public class TimerEventRepository implements MutableTimerEventRepository, RockSh
   @Override
   public Long processTimersWithDueDateBefore(
       final long timestamp, final TimerVisitor timerVisitor) {
+    return processTimersWithDueDateBefore(timestamp, _ -> false, timerVisitor);
+  }
+
+  @Override
+  public Long processTimersWithDueDateBefore(
+      final long timestamp,
+      final LongPredicate shouldStopBeforeRead,
+      final TimerVisitor timerVisitor) {
+    return processTimersWithDueDateBefore(timestamp, -1L, shouldStopBeforeRead, timerVisitor);
+  }
+
+  @Override
+  public Long processTimersWithDueDateBefore(
+      final long timestamp,
+      final long startDueDate,
+      final LongPredicate shouldStopBeforeRead,
+      final TimerVisitor timerVisitor) {
     nextDueDate = -1L;
-    dueDateTimerIdColumnFamily.whileTrue(
+    final KeyValuePairVisitor<CompositeKeyType<LongType, LongType>, NilType> visitor =
         (key, _) -> {
           final var dueDate = key.getFirst().getValue();
           final var timerId = key.getSecond();
           boolean consumed = false;
-          if (dueDate <= timestamp) {
+          if (dueDate <= timestamp && !shouldStopBeforeRead.test(timerId.getValue())) {
             timerIdDbKey.wrapLong(timerId.getValue());
             entityDbValue.reset();
             if (timerColumnFamily.get(timerIdDbKey) == null) {
@@ -230,7 +249,15 @@ public class TimerEventRepository implements MutableTimerEventRepository, RockSh
             nextDueDate = dueDate;
           }
           return consumed;
-        });
+        };
+    if (startDueDate >= 0) {
+      // 从已知存活下界 seek，避免每轮线性跳过 memtable 头部已删除的 tombstone
+      dueDateDbKey.wrapLong(startDueDate);
+      timerIdDbKey.wrapLong(0L);
+      dueDateTimerIdColumnFamily.whileTrue(dueDateTimerIdDbCompositeKey, visitor);
+    } else {
+      dueDateTimerIdColumnFamily.whileTrue(visitor);
+    }
     LOG.trace("nextDueDate: {}", nextDueDate);
     return nextDueDate;
   }

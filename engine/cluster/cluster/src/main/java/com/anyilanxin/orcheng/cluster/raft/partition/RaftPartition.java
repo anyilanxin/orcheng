@@ -21,6 +21,7 @@ import static com.google.common.base.MoreObjects.toStringHelper;
 
 import com.anyilanxin.orcheng.actor.runtime.Actor;
 import com.anyilanxin.orcheng.actor.runtime.ActorSchedulingService;
+import com.anyilanxin.orcheng.actor.runtime.SchedulingHints;
 import com.anyilanxin.orcheng.cluster.cluster.Member;
 import com.anyilanxin.orcheng.cluster.cluster.MemberId;
 import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
@@ -330,7 +331,7 @@ public final class RaftPartition implements Partition, HealthMonitorable {
             snapshotStore,
             config.getSnapshotRequestTimeout(),
             config.getSnapshotTransferMaxBatchSize());
-    actorSchedulingService.submitActor(transfer);
+    actorSchedulingService.submitActor(transfer, SchedulingHints.IO_BOUND);
     return transfer
         .getBootstrapSnapshot(sourcePartitionId, memberId)
         .toCompletableFuture()
@@ -489,7 +490,7 @@ public final class RaftPartition implements Partition, HealthMonitorable {
             mergeSnapshotStore,
             config.getSnapshotRequestTimeout(),
             config.getSnapshotTransferMaxBatchSize());
-    actorSchedulingService.submitActor(transfer);
+    actorSchedulingService.submitActor(transfer, SchedulingHints.IO_BOUND);
     final String transferId = java.util.UUID.randomUUID().toString();
     return transfer
         .pullTransferSnapshot(sourcePartitionId, sourceMember, transferId, parameters)
@@ -611,7 +612,7 @@ public final class RaftPartition implements Partition, HealthMonitorable {
             snapshotStore,
             config.getSnapshotRequestTimeout(),
             config.getSnapshotTransferMaxBatchSize());
-    actorSchedulingService.submitActor(transfer);
+    actorSchedulingService.submitActor(transfer, SchedulingHints.IO_BOUND);
     return transfer
         .pushSnapshot(snapshot, partitionId, targetPartitionId, targetMember, parameters)
         .toCompletableFuture()
@@ -885,7 +886,7 @@ public final class RaftPartition implements Partition, HealthMonitorable {
     }
 
     actorSchedulingService
-        .submitActor(snapshotActor)
+        .submitActor(snapshotActor, SchedulingHints.IO_BOUND)
         .onComplete(
             (_, throwable) -> {
               if (throwable != null) {

@@ -28,8 +28,10 @@ import com.anyilanxin.orcheng.utils.AtomicUtil;
 import java.time.Duration;
 import java.time.InstantSource;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.function.LongPredicate;
 import java.util.function.LongUnaryOperator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -53,13 +55,16 @@ public class TimerDueDateChecker implements SchedulerCheckerAware<ValueLifeCycle
   /** 一轮扫描触发过命令、且已扫完全部到期定时器时的确认扫描延迟：成功处理后存储已删，扫描自然转入休眠； 追加/处理失败并释放登记后，到期记录仍存在，由该扫描按此节奏重新触发。 */
   private static final long CONFIRMATION_INTERVAL = Duration.ofMillis(40).toMillis();
 
+  /** 队首已在途（{@code isPending}）时的轮询间隔：避免按 1ms 反复空扫 RocksDB 与主引擎争抢 CPU/缓存。 */
+  private static final long IN_FLIGHT_POLL_INTERVAL = Duration.ofMillis(20).toMillis();
+
   /** 单轮扫描的时间预算：超过即让出车道，没扫完的到期定时器按最小重排间隔续扫。 */
   private static final long SCAN_BUDGET = Duration.ofMillis(20).toMillis();
 
   private static final long PHANTOM_STALENESS = Duration.ofMillis(500).toMillis();
   private ScheduleDelayed scheduleService;
   private final long minRescheduleInterval;
-  private final Function<CommandCollector<ValueLifeCycle>, Long> visitor;
+  private final TriggerTimersSideEffect visitor;
   private final boolean yieldingDueDateChecker = true;
 
   /** 跟踪 checker 的下一次执行；没有已排程的执行时值为 None 哨兵。 */
@@ -129,6 +134,8 @@ public class TimerDueDateChecker implements SchedulerCheckerAware<ValueLifeCycle
    * @param dueDate 下一次执行的到期时间
    */
   public void schedule(final long dueDate) {
+    // 任何新排程/重扫(-1)先回退 seek 下界游标，保证下一轮能看到比游标更早的到期记录。
+    visitor.rewindCursor(dueDate);
     reschedule(now -> Math.max(dueDate - now, minRescheduleInterval));
   }
 
@@ -142,12 +149,23 @@ public class TimerDueDateChecker implements SchedulerCheckerAware<ValueLifeCycle
             nextExecution,
             currentlyPlanned -> {
               final var now = clock.millis();
-              final long scheduleFor = now + delayFromNow.applyAsLong(now);
-              if (!(currentlyPlanned instanceof final NextExecution.Scheduled currentlyScheduled)
-                  || isPhantom(currentlyScheduled, now)
-                  || (currentlyScheduled.scheduledFor() - scheduleFor > minRescheduleInterval)) {
-                final var task = scheduleService.scheduleAt(scheduleFor, this::execute);
-                return Optional.of(new NextExecution.Scheduled(scheduleFor, task));
+              final long requestedScheduleFor = now + delayFromNow.applyAsLong(now);
+              if (!(currentlyPlanned instanceof final NextExecution.Scheduled currentlyScheduled)) {
+                final var task = scheduleService.scheduleAt(requestedScheduleFor, this::execute);
+                return Optional.of(new NextExecution.Scheduled(requestedScheduleFor, task));
+              }
+              if (isPhantom(currentlyScheduled, now)) {
+                // 已有排程已逾期超阈值（底层延迟或提交丢失）：立即按最小重排间隔补扫，
+                // 不得被新任务的未来到期时间推迟，否则会制造长达新任务周期的扫描黑洞。
+                final long immediateScheduleFor =
+                    Math.min(requestedScheduleFor, now + minRescheduleInterval);
+                final var task = scheduleService.scheduleAt(immediateScheduleFor, this::execute);
+                return Optional.of(new NextExecution.Scheduled(immediateScheduleFor, task));
+              }
+              if (currentlyScheduled.scheduledFor() - requestedScheduleFor
+                  > minRescheduleInterval) {
+                final var task = scheduleService.scheduleAt(requestedScheduleFor, this::execute);
+                return Optional.of(new NextExecution.Scheduled(requestedScheduleFor, task));
               }
               return Optional.empty();
             },
@@ -192,9 +210,9 @@ public class TimerDueDateChecker implements SchedulerCheckerAware<ValueLifeCycle
     // 避免，但取消本就是尽力而为、无法可靠阻止执行，因此无法完全杜绝这种情况。
     nextExecution.set(new NextExecution.None());
 
-    final long nextDueDate;
+    final ScanResult scanResult;
     try {
-      nextDueDate = visitor.apply(output);
+      scanResult = visitor.apply(output);
     } catch (final RuntimeException e) {
       // 不做原地重试：持续性故障下重试只是固定节奏的日志风暴，问题照旧被掩盖。这里让所在车道 actor 失败，
       // 由 LanePool 重建车道并上报定时任务不健康，重建完成后经 rearm 重新排程本检查器。
@@ -207,10 +225,19 @@ public class TimerDueDateChecker implements SchedulerCheckerAware<ValueLifeCycle
       throw e;
     }
     final CommandBatch batch = output.build();
+    final long nextDueDate = scanResult.nextDueDate();
+    if (batch.isEmpty() && nextDueDate > 0) {
+      // 仅在当轮未消费任何记录时推进下界游标：确保批次 append/处理回滚时不会被游标跳过。
+      visitor.advanceCursor(nextDueDate);
+    }
     if (nextDueDate > 0) {
-      // 扫描停在某个定时器上：它是已触发待处理的在途队首（到期时间已过，按最小间隔轮询到它被处理）、
-      // 或还没到期的下一个定时器（到点唤醒），或因时间预算/批次容量没扫到的到期记录（按最小间隔续扫）。
-      schedule(nextDueDate);
+      if (scanResult.blockedByPending()) {
+        // 队首已在途待引擎消化：按在途轮询间隔退避，避免 1ms 高频空扫 RocksDB。
+        reschedule(now -> Math.max(nextDueDate - now, IN_FLIGHT_POLL_INTERVAL));
+      } else {
+        // 扫描停在还没到期的下一个定时器（到点唤醒），或因时间预算/批次容量没扫到的到期记录（按最小间隔续扫）。
+        schedule(nextDueDate);
+      }
     } else if (!batch.isEmpty()) {
       // 已扫完全部到期定时器：每个非空批次保留一次确认扫描——成功处理后存储已删，扫描自然转入休眠；
       // append/处理失败并释放登记后，到期记录仍存在，可由该扫描重新触发，避免此后没有排程造成停排。
@@ -219,13 +246,17 @@ public class TimerDueDateChecker implements SchedulerCheckerAware<ValueLifeCycle
     return batch;
   }
 
+  protected record ScanResult(long nextDueDate, boolean blockedByPending) {}
+
   protected static final class TriggerTimersSideEffect
-      implements Function<CommandCollector<ValueLifeCycle>, Long> {
+      implements Function<CommandCollector<ValueLifeCycle>, ScanResult> {
 
     private final InstantSource clock;
 
     private final ImmutableTimerEventRepository repositoryTimer;
     private final boolean yieldControl;
+    private final AtomicLong pendingEarlierDueDate = new AtomicLong(Long.MAX_VALUE);
+    private volatile long seekFloorDueDate = -1L;
 
     public TriggerTimersSideEffect(
         final ImmutableTimerEventRepository repositoryTimer,
@@ -236,29 +267,57 @@ public class TimerDueDateChecker implements SchedulerCheckerAware<ValueLifeCycle
       this.yieldControl = yieldControl;
     }
 
+    void rewindCursor(final long dueDate) {
+      pendingEarlierDueDate.accumulateAndGet(dueDate, Math::min);
+    }
+
+    void advanceCursor(final long nextDueDate) {
+      seekFloorDueDate = nextDueDate;
+    }
+
     @Override
-    public Long apply(final CommandCollector<ValueLifeCycle> output) {
+    public ScanResult apply(final CommandCollector<ValueLifeCycle> output) {
       final var now = clock.millis();
+      final long earlier = pendingEarlierDueDate.getAndSet(Long.MAX_VALUE);
+      final long startDueDate =
+          (earlier < 0 || seekFloorDueDate < 0) ? -1L : Math.min(seekFloorDueDate, earlier);
+      // 先落盘回退后的起点：若本轮消费了更早记录且随后回滚，下一轮仍能从 startDueDate 重扫。
+      seekFloorDueDate = startDueDate;
 
       final var yieldAfter = now + SCAN_BUDGET;
-
-      final ImmutableTimerEventRepository.TimerVisitor timerVisitor;
-      if (yieldControl) {
-        timerVisitor =
-            new YieldingDecorator(clock, yieldAfter, new WriteTriggerTimerCommandVisitor(output));
-      } else {
-        timerVisitor = new WriteTriggerTimerCommandVisitor(output);
-      }
-      return repositoryTimer.processTimersWithDueDateBefore(now, timerVisitor);
+      final var blockedByPending = new boolean[1];
+      final var delegate = new WriteTriggerTimerCommandVisitor(output, blockedByPending);
+      final YieldingDecorator yieldDecorator =
+          yieldControl ? new YieldingDecorator(clock, yieldAfter, delegate) : null;
+      final ImmutableTimerEventRepository.TimerVisitor timerVisitor =
+          yieldDecorator != null ? yieldDecorator : delegate;
+      final LongPredicate shouldStopBeforeRead =
+          timerId -> {
+            if (yieldDecorator != null && yieldDecorator.shouldYield()) {
+              return true;
+            }
+            if (output.isPending(TimerLifeCycle.TRIGGER, timerId)) {
+              blockedByPending[0] = true;
+              return true;
+            }
+            return false;
+          };
+      final long nextDueDate =
+          repositoryTimer.processTimersWithDueDateBefore(
+              now, startDueDate, shouldStopBeforeRead, timerVisitor);
+      return new ScanResult(nextDueDate, blockedByPending[0]);
     }
   }
 
   protected static final class WriteTriggerTimerCommandVisitor
       implements ImmutableTimerEventRepository.TimerVisitor {
     private final CommandCollector<ValueLifeCycle> output;
+    private final boolean[] blockedByPending;
 
-    public WriteTriggerTimerCommandVisitor(final CommandCollector<ValueLifeCycle> output) {
+    public WriteTriggerTimerCommandVisitor(
+        final CommandCollector<ValueLifeCycle> output, final boolean[] blockedByPending) {
       this.output = output;
+      this.blockedByPending = blockedByPending;
     }
 
     @Override
@@ -266,6 +325,7 @@ public class TimerDueDateChecker implements SchedulerCheckerAware<ValueLifeCycle
       // 在途不等于已消费：停在头部并保留其 dueDate，让 execute() 继续重排；既避免重复写日志，
       // 也避免全部跳过后 nextDueDate=-1 导致处理回滚时再也没有重试扫描。
       if (output.isPending(TimerLifeCycle.TRIGGER, timer.getTimerId())) {
+        blockedByPending[0] = true;
         return false;
       }
       // 追加失败（批次/日志写入器满容）时必须返回 false：让迭代停在该定时器上，
@@ -291,10 +351,14 @@ public class TimerDueDateChecker implements SchedulerCheckerAware<ValueLifeCycle
       this.giveYieldAfter = giveYieldAfter;
     }
 
+    boolean shouldYield() {
+      // 时间预算在进入 visitor 前的索引/点查已消耗；首条必须完成尝试，否则慢读下每轮都零进展。
+      return visited && clock.millis() >= giveYieldAfter;
+    }
+
     @Override
     public boolean visit(final TimerEventRecord timer) {
-      // 时间预算在进入 visitor 前的索引/点查已消耗；首条必须完成尝试，否则慢读下每轮都零进展。
-      if (visited && clock.millis() >= giveYieldAfter) {
+      if (shouldYield()) {
         return false;
       }
       visited = true;

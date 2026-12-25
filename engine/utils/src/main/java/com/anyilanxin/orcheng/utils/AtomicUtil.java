@@ -35,16 +35,20 @@ public final class AtomicUtil {
       final AtomicReference<T> ref,
       final Function<T, Optional<T>> replacer,
       final Consumer<T> rollback) {
-    T currentVal;
-    T newVal;
-    do {
-      currentVal = ref.get();
-      newVal = replacer.apply(currentVal).orElse(currentVal);
+    while (true) {
+      final T currentVal = ref.get();
+      final Optional<T> replacement = replacer.apply(currentVal);
+      if (replacement.isEmpty()) {
+        return null;
+      }
+      final T newVal = replacement.get();
+      if (newVal == currentVal) {
+        return null;
+      }
       if (ref.compareAndSet(currentVal, newVal)) {
-        break;
+        return currentVal;
       }
       rollback.accept(newVal);
-    } while (true);
-    return currentVal == newVal ? null : currentVal;
+    }
   }
 }
