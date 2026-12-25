@@ -22,6 +22,7 @@ import com.anyilanxin.orcheng.store.business.core.ColumnFamilies;
 import com.anyilanxin.orcheng.store.business.core.ColumnFamily;
 import com.anyilanxin.orcheng.store.business.core.KeyValuePairVisitor;
 import com.anyilanxin.orcheng.store.business.core.TransactionContext;
+import com.anyilanxin.orcheng.store.business.core.rocksdb.metrics.RocksdbMetrics;
 import com.anyilanxin.orcheng.store.business.core.types.NullKeyType;
 import com.anyilanxin.orcheng.store.business.core.types.StoreKey;
 import com.anyilanxin.orcheng.store.business.core.types.StoreValue;
@@ -61,6 +62,7 @@ public final class DefaultColumnFamily<Key extends StoreKey, Value extends Store
   private final ReadOptions prefixReadOptions;
   private final ReadOptions defaultReadOptions;
   private final ReadOptions reverseReadOptions;
+  private final RocksdbMetrics metrics;
   private int keyLength = 0;
   private final ExpandableArrayBuffer keyWriteBuffer = new ExpandableArrayBuffer(500);
   private final DirectBuffer keyViewBuffer = new UnsafeBuffer(0, 0);
@@ -102,6 +104,7 @@ public final class DefaultColumnFamily<Key extends StoreKey, Value extends Store
     prefixReadOptions = rocksdbOptions.prefixReadOptions();
     defaultReadOptions = rocksdbOptions.defaultReadOptions();
     reverseReadOptions = rocksdbOptions.reverseReadOptions();
+    metrics = rocksdbOptions.metrics();
     this.familyHandle = familyHandle;
     this.valueInstance = valueInstance;
     this.keyInstance = keyInstance;
@@ -173,16 +176,23 @@ public final class DefaultColumnFamily<Key extends StoreKey, Value extends Store
   private boolean toInstance(
       final RocksIterator iterator, final KeyValuePairVisitor<Key, Value> visitor) {
     final byte[] key = iterator.key();
+    final int keyBytesLen;
     if (key != null) {
+      keyBytesLen = key.length;
       // 包装时去除 key 中的列族前缀部分
-      keyViewBuffer.wrap(key, Integer.BYTES, key.length - Integer.BYTES);
+      keyViewBuffer.wrap(key, Integer.BYTES, keyBytesLen - Integer.BYTES);
     } else {
+      keyBytesLen = 0;
       keyViewBuffer.wrap(ZERO_SIZE_ARRAY);
     }
     keyInstance.wrap(keyViewBuffer, 0, keyViewBuffer.capacity());
 
-    valueViewBuffer.wrap(iterator.value());
+    final byte[] value = iterator.value();
+    valueViewBuffer.wrap(value);
     valueInstance.wrap(valueViewBuffer, 0, valueViewBuffer.capacity());
+    if (metrics != null) {
+      metrics.recordRead(keyBytesLen + value.length);
+    }
     return visitor.visit(keyInstance, valueInstance);
   }
 
@@ -203,6 +213,9 @@ public final class DefaultColumnFamily<Key extends StoreKey, Value extends Store
                 valueLength,
                 familyNativeHandle,
                 false);
+            if (metrics != null) {
+              metrics.recordWrite(keyLength + valueLength);
+            }
           } catch (final Throwable e) {
             LangUtil.rethrowUnchecked(e);
           }
@@ -227,6 +240,9 @@ public final class DefaultColumnFamily<Key extends StoreKey, Value extends Store
                         keyLength,
                         familyNativeHandle);
             found[0] = bytes != null;
+            if (bytes != null && metrics != null) {
+              metrics.recordRead(keyLength + bytes.length);
+            }
             valueViewBuffer.wrap(Objects.requireNonNullElse(bytes, ZERO_SIZE_ARRAY));
           } catch (final Throwable e) {
             LangUtil.rethrowUnchecked(e);
@@ -494,6 +510,9 @@ public final class DefaultColumnFamily<Key extends StoreKey, Value extends Store
                 keyLength,
                 familyNativeHandle,
                 false);
+            if (metrics != null) {
+              metrics.recordWrite(keyLength);
+            }
           } catch (final Throwable e) {
             LangUtil.rethrowUnchecked(e);
           }
@@ -518,6 +537,9 @@ public final class DefaultColumnFamily<Key extends StoreKey, Value extends Store
                         keyLength,
                         familyNativeHandle);
             found[0] = bytes != null;
+            if (bytes != null && metrics != null) {
+              metrics.recordRead(keyLength + bytes.length);
+            }
           } catch (final Throwable e) {
             LangUtil.rethrowUnchecked(e);
           }
@@ -576,6 +598,9 @@ public final class DefaultColumnFamily<Key extends StoreKey, Value extends Store
                       break;
                     }
                     count[0]++;
+                    if (metrics != null) {
+                      metrics.recordRead(keyBytes.length);
+                    }
                   }
                 });
           }

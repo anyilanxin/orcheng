@@ -16,7 +16,6 @@
  */
 package com.anyilanxin.orcheng.configuration.broker;
 
-import com.anyilanxin.orcheng.configuration.broker.rocksdb.AccessMetricsConfiguration;
 import com.anyilanxin.orcheng.configuration.broker.rocksdb.ColumnFamilyCfg;
 import com.anyilanxin.orcheng.configuration.broker.rocksdb.ColumnFamilyConfiguration;
 import com.anyilanxin.orcheng.configuration.broker.rocksdb.KeyCommonPrefixOptimization;
@@ -48,8 +47,6 @@ public final class RocksdbCfg implements ConfigurationEntry {
   /** 每物理列族独立配置段（键为 default/local/global/history）。未配置的列族走该列族按用途的代码内默认调优。 */
   private Map<String, ColumnFamilyCfg> columnFamilies;
 
-  private boolean enableStatistics = RocksdbConfiguration.DEFAULT_STATISTICS_ENABLED;
-  private AccessMetricsConfiguration.Kind accessMetrics = AccessMetricsConfiguration.Kind.NONE;
   private DataSize memoryLimit = DataSize.ofBytes(RocksdbConfiguration.DEFAULT_MEMORY_LIMIT);
   private int maxOpenFiles = RocksdbConfiguration.DEFAULT_UNLIMITED_MAX_OPEN_FILES;
   private int maxWriteBufferNumber = RocksdbConfiguration.DEFAULT_MAX_WRITE_BUFFER_NUMBER;
@@ -164,7 +161,6 @@ public final class RocksdbCfg implements ConfigurationEntry {
         .setMaxWriteBufferNumber(maxWriteBufferNumber)
         .setMemoryLimit(memoryLimit.toBytes())
         .setMinWriteBufferNumberToMerge(minWriteBufferNumberToMerge)
-        .setStatisticsEnabled(enableStatistics)
         .setIoRateBytesPerSecond(ioRateBytesPerSecond)
         .setWalDisabled(disableWal)
         .setSstPartitioningEnabled(enableSstPartitioning)

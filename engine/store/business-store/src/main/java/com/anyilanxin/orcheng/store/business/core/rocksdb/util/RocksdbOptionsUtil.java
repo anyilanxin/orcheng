@@ -21,8 +21,8 @@ import com.anyilanxin.orcheng.configuration.broker.rocksdb.CompressionAlgorithm;
 import com.anyilanxin.orcheng.configuration.broker.rocksdb.KeyCommonPrefixOptimization;
 import com.anyilanxin.orcheng.configuration.broker.rocksdb.RocksdbConfiguration;
 import com.anyilanxin.orcheng.store.business.core.PredefinedColumnFamily;
-import com.anyilanxin.orcheng.store.business.core.rocksdb.RocksDBMetricsBinder;
 import com.anyilanxin.orcheng.store.business.core.rocksdb.RocksdbOptions;
+import com.anyilanxin.orcheng.store.business.core.rocksdb.metrics.RocksdbMetrics;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -116,8 +116,12 @@ public class RocksdbOptionsUtil {
       closeables.add(options);
       cfOptions.put(family.getFamily(), options);
     }
-    final var dbOptions =
-        createDefaultDbOptions(closeables, registry, partitionId, rocksDbConfiguration);
+    final var metrics =
+        registry == null ? null : new RocksdbMetrics(registry, partitionId, blockCache);
+    if (metrics != null) {
+      closeables.add(metrics);
+    }
+    final var dbOptions = createDefaultDbOptions(closeables, metrics, rocksDbConfiguration);
     closeables.add(dbOptions);
 
     final var writeOptions = createWriteOptions(rocksDbConfiguration);
@@ -134,7 +138,8 @@ public class RocksdbOptionsUtil {
         writeOptions,
         prefixReadOptions,
         defaultReadOptions,
-        reverseReadOptions);
+        reverseReadOptions,
+        metrics);
   }
 
   /** 创建所有列族共享的 LRU block cache */
@@ -395,8 +400,7 @@ public class RocksdbOptionsUtil {
 
   private static DBOptions createDefaultDbOptions(
       final List<AutoCloseable> closeables,
-      final MeterRegistry registry,
-      final int partitionId,
+      final RocksdbMetrics metrics,
       final RocksdbConfiguration rocksDbConfiguration) {
     final var props = new Properties();
     props.put("file_checksum_gen_factory", "FileChecksumGenCrc32cFactory");
@@ -459,18 +463,10 @@ public class RocksdbOptionsUtil {
       dbOptions.setRateLimiter(rateLimiter);
     }
 
-    if (rocksDbConfiguration.isStatisticsEnabled()) {
-      final var statistics = new Statistics();
-      if (registry != null) {
-        final var metricsBinder = new RocksDBMetricsBinder(statistics, registry, partitionId);
-        closeables.add(metricsBinder);
-      }
-      closeables.add(statistics);
-      statistics.setStatsLevel(StatsLevel.ALL);
-      dbOptions
-          .setStatistics(statistics)
-          // 不做性能分析时可关闭
-          .setStatsDumpPeriodSec(20);
+    if (metrics != null) {
+      final var compactionListener = metrics.createCompactionListener();
+      closeables.add(compactionListener);
+      dbOptions.setListeners(List.of(compactionListener));
     }
     return dbOptions;
   }
