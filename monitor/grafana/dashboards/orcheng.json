@@ -4445,6 +4445,283 @@
                 "x": 0,
                 "y": 32
             }
+        },
+        {
+            "collapsed": false,
+            "panels": [],
+            "id": 105,
+            "title": "RocksDB 存储",
+            "type": "row",
+            "gridPos": {
+                "w": 24,
+                "h": 1,
+                "x": 0,
+                "y": 93
+            }
+        },
+        {
+            "datasource": {
+                "uid": "${DS_PROMETHEUS}",
+                "type": "prometheus"
+            },
+            "options": {
+                "legend": {
+                    "showLegend": true,
+                    "placement": "bottom",
+                    "displayMode": "list"
+                },
+                "tooltip": {
+                    "mode": "multi",
+                    "sort": "desc"
+                }
+            },
+            "description": "Java 侧自采：读含 get/exists 与全量迭代命中字节，写含 put/delete 字节",
+            "id": 106,
+            "fieldConfig": {
+                "defaults": {"unit": "Bps"},
+                "overrides": []
+            },
+            "title": "RocksDB 读写速率（B/s，按分区）",
+            "type": "timeseries",
+            "targets": [
+                {
+                    "datasource": {
+                        "uid": "${DS_PROMETHEUS}",
+                        "type": "prometheus"
+                    },
+                    "legendFormat": "read · p{{partition}}",
+                    "expr": "rate(orcheng_rocksdb_bytes_read_total{job=~\"$job\",partition=~\"$partition\"}[5m])",
+                    "refId": "A"
+                },
+                {
+                    "datasource": {
+                        "uid": "${DS_PROMETHEUS}",
+                        "type": "prometheus"
+                    },
+                    "legendFormat": "write · p{{partition}}",
+                    "expr": "rate(orcheng_rocksdb_bytes_written_total{job=~\"$job\",partition=~\"$partition\"}[5m])",
+                    "refId": "B"
+                }
+            ],
+            "gridPos": {
+                "w": 12,
+                "h": 8,
+                "x": 0,
+                "y": 94
+            }
+        },
+        {
+            "datasource": {
+                "uid": "${DS_PROMETHEUS}",
+                "type": "prometheus"
+            },
+            "options": {
+                "legend": {
+                    "showLegend": true,
+                    "placement": "bottom",
+                    "displayMode": "list"
+                },
+                "tooltip": {
+                    "mode": "multi",
+                    "sort": "desc"
+                }
+            },
+            "description": "共享 LRU Block Cache 已用/Pin 字节与全部 Memtable 占用字节",
+            "id": 107,
+            "fieldConfig": {
+                "defaults": {"unit": "bytes"},
+                "overrides": []
+            },
+            "title": "RocksDB 内存占用（按分区）",
+            "type": "timeseries",
+            "targets": [
+                {
+                    "datasource": {
+                        "uid": "${DS_PROMETHEUS}",
+                        "type": "prometheus"
+                    },
+                    "legendFormat": "cache used · p{{partition}}",
+                    "expr": "orcheng_rocksdb_block_cache_usage_bytes{job=~\"$job\",partition=~\"$partition\"}",
+                    "refId": "A"
+                },
+                {
+                    "datasource": {
+                        "uid": "${DS_PROMETHEUS}",
+                        "type": "prometheus"
+                    },
+                    "legendFormat": "cache pinned · p{{partition}}",
+                    "expr": "orcheng_rocksdb_block_cache_pinned_bytes{job=~\"$job\",partition=~\"$partition\"}",
+                    "refId": "B"
+                },
+                {
+                    "datasource": {
+                        "uid": "${DS_PROMETHEUS}",
+                        "type": "prometheus"
+                    },
+                    "legendFormat": "memtable · p{{partition}}",
+                    "expr": "orcheng_rocksdb_memtable_size_bytes{job=~\"$job\",partition=~\"$partition\"}",
+                    "refId": "C"
+                }
+            ],
+            "gridPos": {
+                "w": 12,
+                "h": 8,
+                "x": 12,
+                "y": 94
+            }
+        },
+        {
+            "datasource": {
+                "uid": "${DS_PROMETHEUS}",
+                "type": "prometheus"
+            },
+            "options": {
+                "legend": {
+                    "showLegend": true,
+                    "placement": "bottom",
+                    "displayMode": "list"
+                },
+                "tooltip": {
+                    "mode": "multi",
+                    "sort": "desc"
+                }
+            },
+            "description": "全部 SST 文件磁盘占用与估算待 Compaction 字节数",
+            "id": 108,
+            "fieldConfig": {
+                "defaults": {"unit": "bytes"},
+                "overrides": []
+            },
+            "title": "RocksDB SST 与待压实积压（按分区）",
+            "type": "timeseries",
+            "targets": [
+                {
+                    "datasource": {
+                        "uid": "${DS_PROMETHEUS}",
+                        "type": "prometheus"
+                    },
+                    "legendFormat": "sst · p{{partition}}",
+                    "expr": "orcheng_rocksdb_sst_size_bytes{job=~\"$job\",partition=~\"$partition\"}",
+                    "refId": "A"
+                },
+                {
+                    "datasource": {
+                        "uid": "${DS_PROMETHEUS}",
+                        "type": "prometheus"
+                    },
+                    "legendFormat": "pending · p{{partition}}",
+                    "expr": "orcheng_rocksdb_compaction_pending_bytes{job=~\"$job\",partition=~\"$partition\"}",
+                    "refId": "B"
+                }
+            ],
+            "gridPos": {
+                "w": 8,
+                "h": 8,
+                "x": 0,
+                "y": 102
+            }
+        },
+        {
+            "datasource": {
+                "uid": "${DS_PROMETHEUS}",
+                "type": "prometheus"
+            },
+            "options": {
+                "legend": {
+                    "showLegend": true,
+                    "placement": "bottom",
+                    "displayMode": "list"
+                },
+                "tooltip": {
+                    "mode": "multi",
+                    "sort": "desc"
+                }
+            },
+            "description": "后台 Compaction 完成事件采集的平均耗时与峰值耗时",
+            "id": 109,
+            "fieldConfig": {
+                "defaults": {"unit": "s"},
+                "overrides": []
+            },
+            "title": "RocksDB Compaction 耗时（s）",
+            "type": "timeseries",
+            "targets": [
+                {
+                    "datasource": {
+                        "uid": "${DS_PROMETHEUS}",
+                        "type": "prometheus"
+                    },
+                    "legendFormat": "mean · p{{partition}}",
+                    "expr": "sum(rate(orcheng_rocksdb_compaction_time_seconds_sum{job=~\"$job\",partition=~\"$partition\"}[5m])) by (job, partition) / sum(rate(orcheng_rocksdb_compaction_time_seconds_count{job=~\"$job\",partition=~\"$partition\"}[5m])) by (job, partition)",
+                    "refId": "A"
+                },
+                {
+                    "datasource": {
+                        "uid": "${DS_PROMETHEUS}",
+                        "type": "prometheus"
+                    },
+                    "legendFormat": "max · p{{partition}}",
+                    "expr": "max(orcheng_rocksdb_compaction_time_seconds_max{job=~\"$job\",partition=~\"$partition\"}) by (job, partition)",
+                    "refId": "B"
+                }
+            ],
+            "gridPos": {
+                "w": 8,
+                "h": 8,
+                "x": 8,
+                "y": 102
+            }
+        },
+        {
+            "datasource": {
+                "uid": "${DS_PROMETHEUS}",
+                "type": "prometheus"
+            },
+            "options": {
+                "legend": {
+                    "showLegend": true,
+                    "placement": "bottom",
+                    "displayMode": "list"
+                },
+                "tooltip": {
+                    "mode": "multi",
+                    "sort": "desc"
+                }
+            },
+            "description": "后台 Compaction 任务输入读取与输出写入速率",
+            "id": 110,
+            "fieldConfig": {
+                "defaults": {"unit": "Bps"},
+                "overrides": []
+            },
+            "title": "RocksDB Compaction 读写速率（B/s）",
+            "type": "timeseries",
+            "targets": [
+                {
+                    "datasource": {
+                        "uid": "${DS_PROMETHEUS}",
+                        "type": "prometheus"
+                    },
+                    "legendFormat": "read · p{{partition}}",
+                    "expr": "rate(orcheng_rocksdb_compaction_bytes_read_total{job=~\"$job\",partition=~\"$partition\"}[5m])",
+                    "refId": "A"
+                },
+                {
+                    "datasource": {
+                        "uid": "${DS_PROMETHEUS}",
+                        "type": "prometheus"
+                    },
+                    "legendFormat": "write · p{{partition}}",
+                    "expr": "rate(orcheng_rocksdb_compaction_bytes_written_total{job=~\"$job\",partition=~\"$partition\"}[5m])",
+                    "refId": "B"
+                }
+            ],
+            "gridPos": {
+                "w": 8,
+                "h": 8,
+                "x": 16,
+                "y": 102
+            }
         }
     ],
     "timezone": "browser",

@@ -17,6 +17,7 @@
 package com.anyilanxin.orcheng.store.business.core.rocksdb;
 
 import com.anyilanxin.orcheng.store.business.core.PredefinedColumnFamily;
+import com.anyilanxin.orcheng.store.business.core.rocksdb.metrics.RocksdbMetrics;
 import java.util.Map;
 import org.rocksdb.ColumnFamilyOptions;
 import org.rocksdb.DBOptions;
@@ -34,6 +35,7 @@ import org.rocksdb.WriteOptions;
  *     为键，仅包含上层声明使用的实体列族（default 恒有）
  * @param reverseReadOptions 逆序迭代专用读选项（total order seek）：反向扫描的定位键（虚拟列族号+1 上界、 游标严格前驱）与目标前缀不同，prefix
  *     模式（前缀布隆短路 + PrefixSameAsStart）会误判为空
+ * @param metrics 分区级 RocksDB 自采指标句柄；未传入 {@code MeterRegistry}（如只读快照/拆分临时库）时为 {@code null}
  * @author zxuanhong
  * @since 2026.9.0
  */
@@ -43,4 +45,5 @@ public record RocksdbOptions(
     WriteOptions writeOptions,
     ReadOptions prefixReadOptions,
     ReadOptions defaultReadOptions,
-    ReadOptions reverseReadOptions) {}
+    ReadOptions reverseReadOptions,
+    RocksdbMetrics metrics) {}

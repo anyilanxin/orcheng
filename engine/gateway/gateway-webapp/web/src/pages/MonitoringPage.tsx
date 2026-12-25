@@ -64,7 +64,7 @@ interface LineDef {
 }
 interface ChartDef {
   titleKey: string;
-  unit: 'count' | 'ops' | 'bytes' | 'bytesps' | 'ms' | 'pct';
+  unit: 'count' | 'ops' | 'bytes' | 'bytesps' | 'ms';
   lines: LineDef[];
   /** 独占整行（多系列需要大版面的图） */
   wide?: boolean;
@@ -169,7 +169,6 @@ const SECTIONS: SectionDef[] = [
       {
         titleKey: 'app.monitoring.c11',
         unit: 'bytesps',
-        hintKey: 'app.monitoring.rocksHint',
         lines: [
           { match: 'orcheng.rocksdb.bytes.read', nameKey: 'app.monitoring.rocksRead' },
           { match: 'orcheng.rocksdb.bytes.written', nameKey: 'app.monitoring.rocksWrite' },
@@ -177,9 +176,11 @@ const SECTIONS: SectionDef[] = [
       },
       {
         titleKey: 'app.monitoring.c12',
-        unit: 'pct',
-        hintKey: 'app.monitoring.rocksHint',
-        lines: [{ match: 'rocksdb.cache.ratio', nameKey: 'app.monitoring.cacheRatio' }],
+        unit: 'bytes',
+        lines: [
+          { match: 'orcheng.rocksdb.block.cache.usage.bytes', nameKey: 'app.monitoring.blockCacheUsage' },
+          { match: 'orcheng.rocksdb.memtable.size.bytes', nameKey: 'app.monitoring.memtableSize' },
+        ],
       },
       {
         titleKey: 'app.monitoring.c13',
@@ -390,8 +391,6 @@ export default function MonitoringPage() {
         }
         const formatY = (v: number) => {
           switch (chart.unit) {
-            case 'pct':
-              return `${(v * 100).toFixed(0)}%`;
             case 'bytes':
               return fmtBytes(v);
             case 'bytesps':

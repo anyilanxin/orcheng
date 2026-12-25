@@ -20,6 +20,7 @@ import com.anyilanxin.orcheng.cluster.cluster.AtomixCluster;
 import com.anyilanxin.orcheng.cluster.cluster.monitoring.MonitoringSnapshotService;
 import com.anyilanxin.orcheng.cluster.cluster.monitoring.MonitoringSnapshotVo;
 import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.FunctionCounter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.Meter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -68,8 +69,6 @@ public class DefaultMonitoringSnapshotService implements MonitoringSnapshotServi
   private static final String M_SINK_COMMITTED = "orcheng.sink.position.committed";
   private static final String M_BP_REJECTING = "commandapi.backpressure.rejecting";
   private static final String M_QUEUE_DEPTH = "scheduler.queue.depth";
-  private static final String M_CACHE_HIT = "orcheng.rocksdb.block.cache.hit";
-  private static final String M_CACHE_MISS = "orcheng.rocksdb.block.cache.miss";
   private static final String M_DISK_DIRECTORY = "orcheng.disk.directory.bytes";
 
   /** 消息载荷 JSON 编码（字段名即与消费方的跨进程契约） */
@@ -135,7 +134,7 @@ public class DefaultMonitoringSnapshotService implements MonitoringSnapshotServi
     TIMER_MAX_MS
   }
 
-  /** 时序 catalog（C1–C14，sink 滞后与缓存命中率为派生序列见 appendDerived） */
+  /** 时序 catalog（C1–C14，sink 滞后为派生序列见 appendSinkLag） */
   private static final List<Spec> SPECS =
       List.of(
           // C1 EL 三个水位
@@ -160,9 +159,12 @@ public class DefaultMonitoringSnapshotService implements MonitoringSnapshotServi
           new Spec("atomix_journal_append_rate", Read.RATE),
           new Spec("atomix_journal_append_data_rate", Read.RATE),
           new Spec("atomix_journal_size_bytes", Read.GAUGE),
-          // C11 RocksDB 读写（ticker 累计值差分）
+          // C11 RocksDB 读写（Java 自采 FunctionCounter 累计值差分）
           new Spec("orcheng.rocksdb.bytes.read", Read.RATE),
           new Spec("orcheng.rocksdb.bytes.written", Read.RATE),
+          // C12 RocksDB 内存占用（Block Cache 已用 + Memtable 已用，常驻 Pull Gauge）
+          new Spec("orcheng.rocksdb.block.cache.usage.bytes", Read.GAUGE),
+          new Spec("orcheng.rocksdb.memtable.size.bytes", Read.GAUGE),
           // C13 选举
           new Spec("atomix_election_triggered_count", Read.RATE),
           new Spec("atomix_election_latency_in_ms", Read.GAUGE),
@@ -184,7 +186,6 @@ public class DefaultMonitoringSnapshotService implements MonitoringSnapshotServi
       }
     }
     appendSinkLag(wall);
-    appendCacheRatio(wall);
     lastSampleNanos = nowNanos;
     lastSampledAtMillis = wall;
     return snapshotVo();
@@ -203,9 +204,15 @@ public class DefaultMonitoringSnapshotService implements MonitoringSnapshotServi
     buffer(key, tags).append(new MonitoringSnapshotVo.Point(wall, value));
   }
 
-  /** 速率差分的原始累计值：Counter 取 count；RocksDB ticker 以 Gauge 形态暴露累计值，取 value */
+  /** 速率差分的原始累计值：兼容 Counter、FunctionCounter（RocksDB 自采读写字节）与 Gauge 三形态 */
   private static double cumulativeOf(final Meter meter) {
-    return meter instanceof Counter counter ? counter.count() : ((Gauge) meter).value();
+    if (meter instanceof Counter counter) {
+      return counter.count();
+    }
+    if (meter instanceof FunctionCounter functionCounter) {
+      return functionCounter.count();
+    }
+    return ((Gauge) meter).value();
   }
 
   /** timer 均值：尚无观测时为 0 */
@@ -237,28 +244,6 @@ public class DefaultMonitoringSnapshotService implements MonitoringSnapshotServi
       final Map<String, String> tags = Map.of("sink", entry.getKey());
       buffer(seriesKey("sink.lag", tags), tags)
           .append(new MonitoringSnapshotVo.Point(wall, entry.getValue() - committedValue));
-    }
-  }
-
-  /** C12 块缓存命中率：hit 速率 / (hit 速率 + miss 速率)，按 partition 维度；无访问记 0 */
-  private void appendCacheRatio(final long wall) {
-    for (final Meter hit : meterRegistry.find(M_CACHE_HIT).meters()) {
-      final String partition = hit.getId().getTag("partition");
-      if (partition == null) {
-        continue;
-      }
-      final Meter miss = meterRegistry.find(M_CACHE_MISS).tag("partition", partition).meter();
-      if (miss == null) {
-        continue;
-      }
-      final Map<String, String> tags = sortedTags(hit);
-      final String hitKey = seriesKey("rocksdb.cache.hit.rate", tags);
-      final String missKey = seriesKey("rocksdb.cache.miss.rate", tags);
-      final double hitRate = rateOf(hitKey, ((Gauge) hit).value());
-      final double missRate = rateOf(missKey, ((Gauge) miss).value());
-      final double total = hitRate + missRate;
-      buffer(seriesKey("rocksdb.cache.ratio", tags), tags)
-          .append(new MonitoringSnapshotVo.Point(wall, total > 0 ? hitRate / total : 0));
     }
   }
 

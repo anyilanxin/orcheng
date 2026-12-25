@@ -34,7 +34,6 @@ public final class RocksdbConfiguration {
   public static final int DEFAULT_UNLIMITED_MAX_OPEN_FILES = -1;
   public static final int DEFAULT_MAX_WRITE_BUFFER_NUMBER = 6;
   public static final int DEFAULT_MIN_WRITE_BUFFER_NUMBER_TO_MERGE = 3;
-  public static final boolean DEFAULT_STATISTICS_ENABLED = false;
 
   /**
    * 注意：只有一个列族时禁用 WAL 是安全的；存在多个列族时，checkpoint 期间跨列族的一致性由 WAL 保证。
@@ -160,7 +159,6 @@ public final class RocksdbConfiguration {
    */
   private Map<String, ColumnFamilyConfiguration> columnFamilies = new HashMap<>();
 
-  private boolean statisticsEnabled = DEFAULT_STATISTICS_ENABLED;
   private long memoryLimit = DEFAULT_MEMORY_LIMIT;
   private int maxWriteBufferNumber = DEFAULT_MAX_WRITE_BUFFER_NUMBER;
   private int minWriteBufferNumberToMerge = DEFAULT_MIN_WRITE_BUFFER_NUMBER_TO_MERGE;
@@ -219,15 +217,6 @@ public final class RocksdbConfiguration {
   public RocksdbConfiguration setColumnFamilies(
       final Map<String, ColumnFamilyConfiguration> columnFamilies) {
     this.columnFamilies = columnFamilies;
-    return this;
-  }
-
-  public boolean isStatisticsEnabled() {
-    return statisticsEnabled;
-  }
-
-  public RocksdbConfiguration setStatisticsEnabled(final boolean statisticsEnabled) {
-    this.statisticsEnabled = statisticsEnabled;
     return this;
   }
 

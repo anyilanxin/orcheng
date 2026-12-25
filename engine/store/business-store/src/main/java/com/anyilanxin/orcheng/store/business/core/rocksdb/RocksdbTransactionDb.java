@@ -109,6 +109,9 @@ public final class RocksdbTransactionDb implements KvStore {
       initializeTransaction(handles, rocksdbOptions, columnFamilyDescriptors);
     }
     RocksdbUtil.handleInitializeResult(columnFamilyHandles, handles);
+    if (rocksdbOptions.metrics() != null) {
+      rocksdbOptions.metrics().bindDb(rocksDB);
+    }
   }
 
   private void initializeOptimistic(
@@ -282,6 +285,10 @@ public final class RocksdbTransactionDb implements KvStore {
       return;
     }
     closed = true;
+    // 在释放任何 native 句柄之前先摘除指标并置空引用（写锁等待进行中的低频 scrape 结束），防关库期 UAF
+    if (rocksdbOptions.metrics() != null) {
+      rocksdbOptions.metrics().unbind();
+    }
     Collections.reverse(closeables);
     for (final AutoCloseable autoCloseable : closeables) {
       autoCloseable.close();
