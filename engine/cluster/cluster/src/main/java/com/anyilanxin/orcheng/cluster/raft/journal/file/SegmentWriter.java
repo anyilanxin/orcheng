@@ -109,7 +109,7 @@ final class SegmentWriter {
       reset(fullBuffer, 0, false);
     }
     // 拷贝末条记录为独立小切片，避免 lastEntry 钉住整段 32–128 MiB 的 initBuffer 堆数组
-    if (lastEntry != null) {
+    if (lastEntry != null && lastEntry.serializedRecord().byteArray() == null) {
       lastEntry = compactCopy(lastEntry);
     }
   }
@@ -119,6 +119,16 @@ final class SegmentWriter {
     buffer = mapped;
     writeBuffer.wrap(mapped);
     mapped.position(appendedBytes + descriptorLength);
+  }
+
+  /** 解除写映射引用并在 unmap 前将 {@code lastEntry} 转为堆上副本，避免悬空内存访问。 */
+  void detachBuffer() {
+    buffer = null;
+    writeBuffer.wrap(0, 0);
+    final JournalRecord currentLast = lastEntry;
+    if (currentLast != null && currentLast.serializedRecord().byteArray() == null) {
+      lastEntry = compactCopy(currentLast);
+    }
   }
 
   /** 写映射是否已挂接（未挂接时只可查询游标，不可追加/截断） */

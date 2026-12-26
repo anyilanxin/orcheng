@@ -124,6 +124,7 @@ final class Segment implements AutoCloseable, FlushableSegment {
   void releaseMapping() {
     synchronized (this) {
       if (buffer != null) {
+        writer.detachBuffer();
         IoUtil.unmap(buffer);
         buffer = null;
       }
@@ -365,9 +366,9 @@ final class Segment implements AutoCloseable, FlushableSegment {
               readers.size()));
     }
     try {
-      // 不在压缩删段时显式 unmap：下游消费端持有的 JournalRecord / ApplicationEntry 仍是
-      // 指向该 MappedByteBuffer 的零拷贝 UnsafeBuffer 视图，立即 unmap 会在并发读取时触发 JVM SIGSEGV。
-      // 这里仅关闭 channel 并 unlink 标记文件，映射由 GC Cleaner 在所有视图不可达后安全回收。
+      // JournalRecordReaderUtil.read 已将记录体部拷贝至堆数组，且进入本方法时 readers 为空并持有 Segment 锁，
+      // 此时立即解除映射可杜绝 G1 不触发 Old GC 导致 mapped 缓冲单调泄漏，也不会引发 SIGSEGV。
+      releaseMapping();
       closeChannelQuietly();
       Files.deleteIfExists(file.getFileMarkedForDeletion());
     } catch (final IOException e) {

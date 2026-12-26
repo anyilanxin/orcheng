@@ -24,6 +24,8 @@ import com.anyilanxin.orcheng.structpack.buffer.DirectBufferWriter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.File;
 import java.io.IOException;
+import java.lang.management.BufferPoolMXBean;
+import java.lang.management.ManagementFactory;
 import java.util.Arrays;
 import java.util.Comparator;
 import org.agrona.concurrent.UnsafeBuffer;
@@ -131,6 +133,34 @@ public class SegmentDeletionMarkerTest {
           .isInstanceOf(IllegalStateException.class)
           .hasMessageContaining("closed or deleted");
     }
+  }
+
+  @Test
+  public void deletedSegmentUnmapsImmediatelyAndKeepsReadRecordValid() throws IOException {
+    openJournalWithRecords();
+    final var mappedPool =
+        ManagementFactory.getPlatformMXBeans(BufferPoolMXBean.class).stream()
+            .filter(pool -> "mapped".equals(pool.getName()))
+            .findFirst()
+            .orElseThrow();
+    final com.anyilanxin.orcheng.cluster.raft.journal.JournalRecord record;
+    try (final var reader = journal.openReader()) {
+      reader.seekToFirst();
+      record = reader.next();
+      assertThat(record.serializedRecord().byteArray()).isNotNull();
+      assertThat(record.data().byteArray()).isNotNull();
+    }
+    final byte[] expected = new byte[record.data().capacity()];
+    record.data().getBytes(0, expected);
+
+    final long mappedBefore = mappedPool.getMemoryUsed();
+    journal.deleteUntil(journal.getLastIndex());
+    final long mappedAfter = mappedPool.getMemoryUsed();
+
+    assertThat(mappedAfter).isLessThan(mappedBefore);
+    final byte[] afterUnmap = new byte[record.data().capacity()];
+    record.data().getBytes(0, afterUnmap);
+    assertThat(afterUnmap).isEqualTo(expected);
   }
 
   private File markerFile(final long segmentId) {

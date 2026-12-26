@@ -86,17 +86,18 @@ public final class JournalRecordReaderUtil {
       assertChecksum(recordView, headerLength, bodyLength, header);
     }
 
-    final JournalRecordData body = serializer.readData(recordView, headerLength);
+    // 将体部拷贝为独立堆数组：避免 Zero-Copy UnsafeBuffer 指向 MappedByteBuffer 导致段删除 unmap 后触发 SIGSEGV
+    final byte[] rawBytes = new byte[bodyLength];
+    recordView.getBytes(headerLength, rawBytes, 0, bodyLength);
+    final var raw = new UnsafeBuffer(rawBytes);
+
+    final JournalRecordData body = serializer.readData(raw, 0);
     if (body != null && body.index() != expectedIndex) {
       buffer.reset();
       throw new InvalidIndex("索引不连续：此处应为 %d，实际为 %d".formatted(expectedIndex, body.index()));
     }
 
     buffer.position(recordOffset + headerLength + bodyLength);
-
-    // raw 视图按内存地址直接指向映射页；segment 被 unmap 后继续访问会令 JVM 崩溃，
-    // 见 https://github.com/camunda/camunda/issues/57609
-    final var raw = new UnsafeBuffer(buffer, recordOffset + headerLength, bodyLength);
     return new PersistedJournalRecord(header, body, raw, frameLength + headerLength + bodyLength);
   }
 
