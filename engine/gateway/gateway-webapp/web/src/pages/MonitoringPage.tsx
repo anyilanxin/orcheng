@@ -16,7 +16,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CloudUploadOutlined, DashboardOutlined, FieldTimeOutlined, PartitionOutlined } from '@ant-design/icons';
-import { Select } from 'antd';
+import { Segmented, Select } from 'antd';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api';
 import { usePolling } from '../usePolling';
@@ -224,13 +224,16 @@ const fmtDuration = (seconds: number) => {
   return `${m}m`;
 };
 
-/** 时间轴固定最大窗口：只显示最近 30 分钟数据，更早的数据直接移除 */
-const MAX_WINDOW_MS = 30 * 60 * 1000;
+/** 时间轴可选窗口（分钟）：默认 5m，硬上限 30m（与后端观察窗一致，超期旧点直接移除） */
+const WINDOW_OPTIONS = [5, 10, 15, 30] as const;
+type WindowMinutes = (typeof WINDOW_OPTIONS)[number];
+const DEFAULT_WINDOW_MINUTES: WindowMinutes = 5;
 
 export default function MonitoringPage() {
   const { t } = useTranslation();
   const { mode } = useThemeMode();
   const brokers = useBrokers();
+  const [windowMinutes, setWindowMinutes] = useState<WindowMinutes>(DEFAULT_WINDOW_MINUTES);
   /** 切换节点：broker memberId（监控数据来自 broker 节点，无本节点视角）；undefined = 初始化中 */
   const [node, setNode] = useState<string>();
   useEffect(() => {
@@ -307,15 +310,20 @@ export default function MonitoringPage() {
             points: s.points,
           }));
         });
-        // 固定最多保留最近 30 分钟：超出窗口的旧点直接移除，窗口随最新点实时向右滚动
+        // 固定所选窗口跨度（类似股票分时图，硬上限 30 分钟）：
+        // - 未满窗口时锁定起点 [firstT, firstT + windowMs]，坐标轴与已绘曲线静止不动，只有最前端向右延伸
+        // - 满窗口后转为滑动窗口 [lastT - windowMs, lastT]，超出窗口的旧点直接移除
+        const windowMs = windowMinutes * 60 * 1000;
         let lastT = Number.NEGATIVE_INFINITY;
+        let oldestRawT = Number.POSITIVE_INFINITY;
         for (const line of rawLines) {
           for (const point of line.points) {
             if (point.t > lastT) lastT = point.t;
+            if (point.t < oldestRawT) oldestRawT = point.t;
           }
         }
         const hasTime = Number.isFinite(lastT);
-        const cutoff = hasTime ? lastT - MAX_WINDOW_MS : Number.NEGATIVE_INFINITY;
+        const cutoff = hasTime ? lastT - windowMs : Number.NEGATIVE_INFINITY;
         let firstT = Number.POSITIVE_INFINITY;
         const lines = rawLines.map((line) => {
           const filtered: [number, number][] = [];
@@ -327,6 +335,12 @@ export default function MonitoringPage() {
           }
           return { name: line.name, points: filtered };
         });
+        const xBounds =
+          hasTime && Number.isFinite(firstT)
+            ? oldestRawT <= cutoff
+              ? { min: cutoff, max: lastT }
+              : { min: firstT, max: firstT + windowMs }
+            : {};
         const formatY = (v: number) => {
           switch (chart.unit) {
             case 'bytes':
@@ -348,7 +362,7 @@ export default function MonitoringPage() {
           grid: { left: 10, right: 18, top: 14, bottom: lines.length > 1 ? 26 : 8, containLabel: true },
           xAxis: {
             type: 'time',
-            ...(hasTime && Number.isFinite(firstT) ? { min: firstT, max: lastT } : {}),
+            ...xBounds,
             axisLine: { lineStyle: { color: cssVar('--accent-line') } },
             axisTick: { show: false },
             axisLabel: { color: cssVar('--muted'), hideOverlap: true },
@@ -359,18 +373,34 @@ export default function MonitoringPage() {
             axisLabel: { color: cssVar('--muted'), formatter: formatY },
             splitLine: { lineStyle: { color: cssVar('--line-soft') } },
           },
-          series: lines.map((line, index) => ({
-            name: line.name,
-            type: 'line',
-            showSymbol: false,
-            data: line.points,
-            lineStyle: { width: 1.6 },
-            color: PALETTE[index % PALETTE.length],
-            emphasis: { focus: 'series' },
-          })),
+          series: lines.map((line, index) => {
+            const color = PALETTE[index % PALETTE.length];
+            const lastPoint = line.points[line.points.length - 1];
+            return {
+              name: line.name,
+              type: 'line',
+              showSymbol: false,
+              data: line.points,
+              lineStyle: { width: 1.6 },
+              color,
+              emphasis: { focus: 'series' },
+              ...(lastPoint
+                ? {
+                    markPoint: {
+                      symbol: 'circle',
+                      symbolSize: 6,
+                      silent: true,
+                      label: { show: false },
+                      itemStyle: { color },
+                      data: [{ coord: lastPoint }],
+                    },
+                  }
+                : {}),
+            };
+          }),
         };
       },
-    [data, t, mode],
+    [data, t, mode, windowMinutes],
   );
 
   const cpuStat = summary['process.cpu.usage'];
@@ -400,14 +430,25 @@ export default function MonitoringPage() {
         description={t('app.monitoring.heroDesc')}
         visual={<MonitoringVisual />}
         toolbar={
-          <Select
-            className="monitoring-node-select"
-            value={node}
-            onChange={(value) => setNode(value)}
-            options={nodeOptions}
-            placeholder={t('app.monitoring.nodePlaceholder')}
-            aria-label={t('app.monitoring.nodeLabel')}
-          />
+          <>
+            <Select
+              className="monitoring-node-select"
+              value={node}
+              onChange={(value) => setNode(value)}
+              options={nodeOptions}
+              placeholder={t('app.monitoring.nodePlaceholder')}
+              aria-label={t('app.monitoring.nodeLabel')}
+            />
+            <Segmented<WindowMinutes>
+              value={windowMinutes}
+              onChange={(value) => setWindowMinutes(value)}
+              options={WINDOW_OPTIONS.map((minutes) => ({
+                value: minutes,
+                label: t('app.monitoring.windowMinutes', { count: minutes }),
+              }))}
+              aria-label={t('app.monitoring.windowLabel')}
+            />
+          </>
         }
       />
 
