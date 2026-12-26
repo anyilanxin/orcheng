@@ -84,6 +84,7 @@ public final class ProcessInstanceRecordHandler implements RecordModelHandler {
       model.setDelegateUserId(value.getDelegateUserId());
       model.setState(nameOf(value.getState()));
       model.setStartTime(RecordModelHandler.at(record.getTimestamp()));
+      model.setDuration(durationOf(value.getEndTime(), value.getDuration()));
       model.setRevision(value.getRev());
       model.setShardId(record.getShardId());
       buffer.offer(
@@ -96,6 +97,10 @@ public final class ProcessInstanceRecordHandler implements RecordModelHandler {
     model.setState(nameOf(value.getState()));
     model.setEndTime(
         END_EVENTS.contains(lifecycle) ? RecordModelHandler.at(record.getTimestamp()) : null);
+    model.setDuration(
+        END_EVENTS.contains(lifecycle)
+            ? durationOf(value.getEndTime(), value.getDuration())
+            : null);
     model.setStartUser(value.getStartUserId());
     model.setDelegateUserId(value.getDelegateUserId());
     model.setRevision(value.getRev());
@@ -104,6 +109,10 @@ public final class ProcessInstanceRecordHandler implements RecordModelHandler {
 
   private static Long positive(final long id) {
     return id > 0 ? id : null;
+  }
+
+  private static Long durationOf(final long endTime, final long duration) {
+    return endTime > 0 && duration >= 0 ? duration : null;
   }
 
   private static String nameOf(final Enum<?> state) {

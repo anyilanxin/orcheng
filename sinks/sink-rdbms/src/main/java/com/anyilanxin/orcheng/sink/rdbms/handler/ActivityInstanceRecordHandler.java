@@ -84,7 +84,7 @@ public final class ActivityInstanceRecordHandler implements RecordModelHandler {
     model.setState(nameOf(value.getState()));
     model.setIncidentId(positive(value.getIncidentId()));
     model.setEndTime(RecordModelHandler.at(value.getEndTime()));
-    model.setDuration(positive(value.getDuration()));
+    model.setDuration(durationOf(value.getEndTime(), value.getDuration()));
     model.setRevision(value.getRev());
     model.setAddSignState(nameOf(value.getAddSignState()));
     buffer.offer(
@@ -113,7 +113,7 @@ public final class ActivityInstanceRecordHandler implements RecordModelHandler {
     model.setSequenceCounter(value.getSequenceCounter());
     model.setStartTime(RecordModelHandler.at(value.getStartTime()));
     model.setEndTime(RecordModelHandler.at(value.getEndTime()));
-    model.setDuration(positive(value.getDuration()));
+    model.setDuration(durationOf(value.getEndTime(), value.getDuration()));
     model.setRevision(value.getRev());
     model.setAddSignState(nameOf(value.getAddSignState()));
     model.setShardId(record.getShardId());
@@ -122,6 +122,10 @@ public final class ActivityInstanceRecordHandler implements RecordModelHandler {
 
   private static Long positive(final long id) {
     return id > 0 ? id : null;
+  }
+
+  private static Long durationOf(final long endTime, final long duration) {
+    return endTime > 0 && duration >= 0 ? duration : null;
   }
 
   private static String blankToNull(final String value) {

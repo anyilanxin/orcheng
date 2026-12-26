@@ -42,6 +42,7 @@ final class RowChangeMerger {
       final var s = (ProcessInstanceDbModel) incoming;
       t.setState(s.getState());
       t.setEndTime(s.getEndTime());
+      t.setDuration(s.getDuration());
       t.setStartUser(s.getStartUser());
       t.setDelegateUserId(s.getDelegateUserId());
       t.setRevision(s.getRevision());

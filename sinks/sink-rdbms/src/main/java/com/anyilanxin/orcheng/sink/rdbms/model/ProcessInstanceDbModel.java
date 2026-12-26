@@ -33,6 +33,7 @@ public class ProcessInstanceDbModel {
   private String state;
   private Timestamp startTime;
   private Timestamp endTime;
+  private Long duration;
   private Integer revision;
   private Integer shardId;
 }

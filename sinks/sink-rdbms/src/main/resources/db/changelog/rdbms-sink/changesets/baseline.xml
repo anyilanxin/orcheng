@@ -80,6 +80,7 @@
       </column>
       <column name="start_time" type="${ts.type}"/>
       <column name="end_time" type="${ts.type}"/>
+      <column name="duration" type="BIGINT"/>
       <column name="revision" type="INT"/>
       <column name="shard_id" type="INT"/>
     </createTable>

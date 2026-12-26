@@ -389,6 +389,9 @@ final class Fakes {
     long processDefinitionId = 1001;
     String startUserId = "alice";
     String delegateUserId = "";
+    long startTime;
+    long endTime;
+    long duration = -1L;
     ProcessInstanceState state = ProcessInstanceState.ACTIVATED;
 
     @Override
@@ -503,17 +506,17 @@ final class Fakes {
 
     @Override
     public long getStartTime() {
-      return 0;
+      return startTime;
     }
 
     @Override
     public long getEndTime() {
-      return 0;
+      return endTime;
     }
 
     @Override
     public long getDuration() {
-      return 0;
+      return duration;
     }
   }
 

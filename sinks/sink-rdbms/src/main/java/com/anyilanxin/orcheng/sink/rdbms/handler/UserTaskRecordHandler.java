@@ -86,7 +86,7 @@ public final class UserTaskRecordHandler implements RecordModelHandler {
       model.setState(nameOf(value.getState()));
       model.setStartTime(RecordModelHandler.at(value.getStartTime()));
       model.setEndTime(RecordModelHandler.at(value.getEndTime()));
-      model.setDuration(value.getDuration() > 0 ? value.getDuration() : null);
+      model.setDuration(durationOf(value.getEndTime(), value.getDuration()));
       model.setRevision(value.getRev());
       model.setShardId(record.getShardId());
       fillAddSign(model, value);
@@ -104,7 +104,7 @@ public final class UserTaskRecordHandler implements RecordModelHandler {
     model.setFollowUpTime(RecordModelHandler.at(value.getFollowUpDate()));
     model.setState(nameOf(value.getState()));
     model.setEndTime(RecordModelHandler.at(value.getEndTime()));
-    model.setDuration(value.getDuration() > 0 ? value.getDuration() : null);
+    model.setDuration(durationOf(value.getEndTime(), value.getDuration()));
     model.setRevision(value.getRev());
     fillAddSign(model, value);
     buffer.offer(RowChange.update(USER_TASK, List.of(value.getTaskId()), model));
@@ -181,5 +181,9 @@ public final class UserTaskRecordHandler implements RecordModelHandler {
 
   private static String nameOf(final Enum<?> state) {
     return state == null ? null : state.name();
+  }
+
+  private static Long durationOf(final long endTime, final long duration) {
+    return endTime > 0 && duration >= 0 ? duration : null;
   }
 }

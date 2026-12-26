@@ -23,15 +23,16 @@
     INSERT INTO ${table.process_instance} (
       process_instance_id, parent_process_instance_id, root_process_instance_id, business_key,
       process_definition_id, process_definition_key, process_definition_name, start_user_id, delegate_user_id,
-      state, start_time, end_time, revision, shard_id
+      state, start_time, end_time, duration, revision, shard_id
     ) VALUES (
       #{processInstanceId}, #{parentProcessInstanceId}, #{rootProcessInstanceId}, #{businessKey},
       #{processDefinitionId}, #{definitionKey}, #{definitionName}, #{startUser}, #{delegateUserId},
-      #{state}, #{startTime,jdbcType=TIMESTAMP}, #{endTime,jdbcType=TIMESTAMP}, #{revision}, #{shardId}
+      #{state}, #{startTime,jdbcType=TIMESTAMP}, #{endTime,jdbcType=TIMESTAMP}, #{duration}, #{revision}, #{shardId}
     )
     ON DUPLICATE KEY UPDATE
       state = VALUES(state),
       end_time = VALUES(end_time),
+      duration = VALUES(duration),
       start_user_id = VALUES(start_user_id),
       delegate_user_id = VALUES(delegate_user_id),
       revision = VALUES(revision)
@@ -41,15 +42,16 @@
     INSERT INTO ${table.process_instance} (
       process_instance_id, parent_process_instance_id, root_process_instance_id, business_key,
       process_definition_id, process_definition_key, process_definition_name, start_user_id, delegate_user_id,
-      state, start_time, end_time, revision, shard_id
+      state, start_time, end_time, duration, revision, shard_id
     ) VALUES (
       #{processInstanceId}, #{parentProcessInstanceId}, #{rootProcessInstanceId}, #{businessKey},
       #{processDefinitionId}, #{definitionKey}, #{definitionName}, #{startUser}, #{delegateUserId},
-      #{state}, #{startTime,jdbcType=TIMESTAMP}, #{endTime,jdbcType=TIMESTAMP}, #{revision}, #{shardId}
+      #{state}, #{startTime,jdbcType=TIMESTAMP}, #{endTime,jdbcType=TIMESTAMP}, #{duration}, #{revision}, #{shardId}
     )
     ON CONFLICT (process_instance_id) DO UPDATE SET
       state = EXCLUDED.state,
       end_time = EXCLUDED.end_time,
+      duration = EXCLUDED.duration,
       start_user_id = EXCLUDED.start_user_id,
       delegate_user_id = EXCLUDED.delegate_user_id,
       revision = EXCLUDED.revision
@@ -60,27 +62,28 @@
     USING (VALUES (
       #{processInstanceId}, #{parentProcessInstanceId}, #{rootProcessInstanceId}, #{businessKey},
       #{processDefinitionId}, #{definitionKey}, #{definitionName}, #{startUser}, #{delegateUserId},
-      #{state}, #{startTime,jdbcType=TIMESTAMP}, #{endTime,jdbcType=TIMESTAMP}, #{revision}, #{shardId}
+      #{state}, #{startTime,jdbcType=TIMESTAMP}, #{endTime,jdbcType=TIMESTAMP}, #{duration}, #{revision}, #{shardId}
     )) AS s (
       process_instance_id, parent_process_instance_id, root_process_instance_id, business_key,
       process_definition_id, process_definition_key, process_definition_name, start_user_id, delegate_user_id,
-      state, start_time, end_time, revision, shard_id
+      state, start_time, end_time, duration, revision, shard_id
     )
     ON t.process_instance_id = s.process_instance_id
     WHEN MATCHED THEN UPDATE SET
       t.state = s.state,
       t.end_time = s.end_time,
+      t.duration = s.duration,
       t.start_user_id = s.start_user_id,
       t.delegate_user_id = s.delegate_user_id,
       t.revision = s.revision
     WHEN NOT MATCHED THEN INSERT (
       process_instance_id, parent_process_instance_id, root_process_instance_id, business_key,
       process_definition_id, process_definition_key, process_definition_name, start_user_id, delegate_user_id,
-      state, start_time, end_time, revision, shard_id
+      state, start_time, end_time, duration, revision, shard_id
     ) VALUES (
       s.process_instance_id, s.parent_process_instance_id, s.root_process_instance_id, s.business_key,
       s.process_definition_id, s.process_definition_key, s.process_definition_name, s.start_user_id, s.delegate_user_id,
-      s.state, s.start_time, s.end_time, s.revision, s.shard_id
+      s.state, s.start_time, s.end_time, s.duration, s.revision, s.shard_id
     )
   </insert>
 
@@ -90,6 +93,7 @@
     UPDATE ${table.process_instance}
     SET state = #{state},
         end_time = #{endTime,jdbcType=TIMESTAMP},
+        duration = #{duration},
         start_user_id = #{startUser},
         delegate_user_id = #{delegateUserId},
         revision = #{revision}

@@ -77,7 +77,7 @@ public final class JobRecordHandler implements RecordModelHandler {
       model.setDeniedReason(value.getDeniedReason());
       model.setStartTime(RecordModelHandler.at(value.getStartTime()));
       model.setEndTime(RecordModelHandler.at(value.getEndTime()));
-      model.setDuration(value.getDuration() > 0 ? value.getDuration() : null);
+      model.setDuration(durationOf(value.getEndTime(), value.getDuration()));
       model.setVariablesJson(JsonValues.toJson(value.getVariables()));
       model.setLocalVariablesJson(JsonValues.toJson(value.getLocalVariables()));
       model.setRevision(value.getRev());
@@ -97,7 +97,7 @@ public final class JobRecordHandler implements RecordModelHandler {
     model.setIncidentId(value.getIncidentId() > 0 ? value.getIncidentId() : null);
     model.setDeniedReason(value.getDeniedReason());
     model.setEndTime(RecordModelHandler.at(value.getEndTime()));
-    model.setDuration(value.getDuration() > 0 ? value.getDuration() : null);
+    model.setDuration(durationOf(value.getEndTime(), value.getDuration()));
     model.setVariablesJson(JsonValues.toJson(value.getVariables()));
     model.setLocalVariablesJson(JsonValues.toJson(value.getLocalVariables()));
     model.setRevision(value.getRev());
@@ -106,5 +106,9 @@ public final class JobRecordHandler implements RecordModelHandler {
 
   private static String nameOf(final Enum<?> state) {
     return state == null ? null : state.name();
+  }
+
+  private static Long durationOf(final long endTime, final long duration) {
+    return endTime > 0 && duration >= 0 ? duration : null;
   }
 }

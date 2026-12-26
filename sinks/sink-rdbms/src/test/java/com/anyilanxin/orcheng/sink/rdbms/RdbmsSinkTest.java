@@ -164,18 +164,58 @@ class RdbmsSinkTest {
 
     final var finished = new Fakes.ProcessInstanceValue();
     finished.state = ProcessInstanceState.COMPLETED;
+    finished.startTime = 1_000L;
+    finished.endTime = 1_600L;
+    finished.duration = 600L;
     emit(2L, ValueType.PROCESS_INSTANCE, ProcessInstanceLifeCycle.COMPLETED, finished);
     sink.flush();
 
-    // update 语句不触碰 start_time：终态更新后创建时间仍在、结束时间已写；发起人随事件取记录当前值，记录未改则行上不变（H2 下同样成立）
+    // update 语句不触碰 start_time：终态更新后创建时间仍在、结束时间与耗时已写；发起人随事件取记录当前值，记录未改则行上不变（H2 下同样成立）
     try (var session = verifyFactory.openSession()) {
       final var mapper = session.getMapper(VerificationMapper.class);
       assertThat(mapper.totalRows()).isOne();
       assertThat(mapper.instanceRow())
           .containsEntry("STATE", "COMPLETED")
           .containsEntry("START_USER_ID", "alice")
+          .containsEntry("DURATION", 600L)
           .containsKey("START_TIME")
           .containsKey("END_TIME");
+    }
+  }
+
+  @Test
+  void shouldPersistZeroDurationWhenActivityAndProcessFinishInSameMillisecond() {
+    final var activityStart = new Fakes.ActivityInstanceValue();
+    activityStart.activityInstanceId = 5001L;
+    activityStart.startTime = 2_000L;
+    activityStart.endTime = -1L;
+    activityStart.duration = -1L;
+    emit(1L, ValueType.ACTIVITY, ActivityInstanceLifeCycle.ACTIVATED, activityStart);
+
+    final var activityEnd = new Fakes.ActivityInstanceValue();
+    activityEnd.activityInstanceId = 5001L;
+    activityEnd.startTime = 2_000L;
+    activityEnd.endTime = 2_000L;
+    activityEnd.duration = 0L;
+    emit(2L, ValueType.ACTIVITY, ActivityInstanceLifeCycle.COMPLETED, activityEnd);
+
+    final var piStart = new Fakes.ProcessInstanceValue();
+    piStart.processInstanceId = 6001L;
+    emit(3L, ValueType.PROCESS_INSTANCE, ProcessInstanceLifeCycle.ACTIVATED, piStart);
+
+    final var piEnd = new Fakes.ProcessInstanceValue();
+    piEnd.processInstanceId = 6001L;
+    piEnd.state = ProcessInstanceState.COMPLETED;
+    piEnd.startTime = 2_000L;
+    piEnd.endTime = 2_000L;
+    piEnd.duration = 0L;
+    emit(4L, ValueType.PROCESS_INSTANCE, ProcessInstanceLifeCycle.COMPLETED, piEnd);
+    sink.flush();
+
+    try (var session = verifyFactory.openSession()) {
+      final var mapper = session.getMapper(VerificationMapper.class);
+      assertThat(mapper.activityInstanceRow()).containsEntry("DURATION", 0L);
+      assertThat(mapper.instanceRow()).containsEntry("DURATION", 0L);
     }
   }
 

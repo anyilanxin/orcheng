@@ -63,6 +63,7 @@ public final class Tables {
               "state",
               "start_time",
               "end_time",
+              "duration",
               "revision",
               "shard_id"),
           List.of("process_instance_id"));
