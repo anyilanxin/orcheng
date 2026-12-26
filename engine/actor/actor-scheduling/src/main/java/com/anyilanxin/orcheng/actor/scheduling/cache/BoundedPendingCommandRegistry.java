@@ -77,6 +77,12 @@ public final class BoundedPendingCommandRegistry<L> implements PendingCommandReg
   }
 
   @Override
+  public int size(final L lifeCycle) {
+    final var set = sets.get(lifeCycle);
+    return set == null ? 0 : set.size();
+  }
+
+  @Override
   public void clear() {
     sets.values().forEach(BoundedKeySet::clear);
   }
@@ -123,6 +129,19 @@ public final class BoundedPendingCommandRegistry<L> implements PendingCommandReg
     public void remove(final L lifeCycle, final long key) {
       throw new UnsupportedOperationException(
           "StagedRegistry only buffers additions and cannot remove keys from the backing registry");
+    }
+
+    @Override
+    public int size(final L lifeCycle) {
+      final var set = sets.get(lifeCycle);
+      if (set == null) {
+        return 0;
+      }
+      final int bufferedCount =
+          buffered == null
+              ? 0
+              : (buffered.get(lifeCycle) == null ? 0 : buffered.get(lifeCycle).size());
+      return set.size() + bufferedCount;
     }
 
     @Override

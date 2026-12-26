@@ -37,6 +37,11 @@ public interface PendingCommandRegistry<L> {
   /** 遗忘 {@code lifeCycle} 下 {@code key} 的在途命令。 */
   void remove(L lifeCycle, long key);
 
+  /** 返回 {@code lifeCycle} 下当前登记的在途命令数量。 */
+  default int size(final L lifeCycle) {
+    return 0;
+  }
+
   /** 遗忘所有在途命令。 */
   void clear();
 

@@ -125,7 +125,78 @@ class OrderedTimerSchedulerWakeTest {
     assertThat(next.await(5, TimeUnit.SECONDS)).as("队首取消后，下一条到点执行").isTrue();
   }
 
+  @Test
+  @Timeout(60)
+  @DisplayName("单槽句柄原位提前重排且执行时回调 onRollback 钩子")
+  void retargetableHandleMovesInPlaceAndInvokesRollbackHook() throws Exception {
+    final var writer = org.mockito.Mockito.mock(com.anyilanxin.orcheng.eventlog.EventLogWriter.class);
+    org.mockito.Mockito.when(
+            writer.canAppend(
+                org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.anyInt(),
+                org.mockito.ArgumentMatchers.anyInt()))
+        .thenReturn(true);
+    org.mockito.Mockito.when(
+            writer.tryAppend(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyList()))
+        .thenReturn(
+            new com.anyilanxin.orcheng.eventlog.AppendResult.Rejected(
+                com.anyilanxin.orcheng.eventlog.AppendResult.RejectionReason.INVALID_ARGUMENT));
+    start(() -> writer);
+    final var ranAt = new AtomicReference<Long>();
+    final var ran = new CountDownLatch(1);
+    final var rollbackCalled = new CountDownLatch(1);
+    final var handle =
+        ordered.createRetargetable(
+            collector -> {
+              ranAt.set(clock.getTimeMillis());
+              collector.appendCommand(
+                  1L,
+                  TestDomain.LifeCycle.TRIGGER,
+                  new com.anyilanxin.orcheng.structpack.buffer.BufferWriter() {
+                    @Override
+                    public int getLength() {
+                      return 0;
+                    }
+
+                    @Override
+                    public void write(
+                        final org.agrona.MutableDirectBuffer buffer, final int offset) {}
+                  });
+              collector.onRollback(rollbackCalled::countDown);
+              ran.countDown();
+              return collector.build();
+            },
+            1L);
+
+    final long base = clock.getTimeMillis();
+    handle.retargetEarlier(base + 10_000);
+    settled();
+    // 提前到 +50ms：原位替换，不产生死条目
+    handle.retargetEarlier(base + 50);
+    settled();
+    // 更晚的 +200ms 不得覆盖已有的 +50ms
+    handle.retargetEarlier(base + 200);
+    settled();
+
+    clock.step(4);
+    settled();
+    assertThat(ran.getCount()).as("截止前 10ms 不应执行").isEqualTo(1);
+
+    clock.step(1);
+    assertThat(ran.await(5, TimeUnit.SECONDS)).as("原位提前后应在 +50ms 到点执行").isTrue();
+    assertThat(ranAt.get()).isEqualTo(base + 50);
+    // tryAppend 返回 INVALID_ARGUMENT：提交后必走 rollback 并触发 onRollback 回调
+    assertThat(rollbackCalled.await(5, TimeUnit.SECONDS)).as("append 失败必须触发 onRollback").isTrue();
+  }
+
   private void start() throws Exception {
+    start(() -> null);
+  }
+
+  private void start(
+      final java.util.function.Supplier<com.anyilanxin.orcheng.eventlog.EventLogWriter>
+          writerSupplier)
+      throws Exception {
     clock = new SteppingClock(System.currentTimeMillis());
     scheduler =
         ActorScheduler.newActorScheduler()
@@ -142,7 +213,7 @@ class OrderedTimerSchedulerWakeTest {
         new TimerSchedulerFactory<>(
                 () -> ExecutionPhase.RUNNING,
                 () -> false,
-                () -> null,
+                writerSupplier,
                 registry,
                 TestDomain.ENVELOPE_FACTORY,
                 clock,

@@ -27,6 +27,7 @@ import java.time.Duration;
 import java.time.InstantSource;
 import java.util.PriorityQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
@@ -61,6 +62,7 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
   private int cancelledCount;
   private static final int COMPACT_THRESHOLD = 1024;
   private static final long MAX_HEAD_WAKE_DELAY_MILLIS = TimeUnit.HOURS.toMillis(1);
+  private static final long PHANTOM_STALENESS_MILLIS = TimeUnit.MILLISECONDS.toMillis(500);
   private static final long PERMANENT_ERROR_LOG_INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(30);
   private long lastPermanentErrorLogNanos;
   private boolean hasLoggedPermanentError;
@@ -239,6 +241,12 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
     return new PeriodicSchedule(period, job).arm();
   }
 
+  @Override
+  public RetargetableTimerHandle createRetargetable(
+      final TimerJob<L> job, final long minGranularityMillis) {
+    return new SingleSlotEntry(job, minGranularityMillis);
+  }
+
   private void execute(final TimerJob<L> job) {
     final PendingCommandRegistry.Staging<L> staged = registry.stage();
     final BufferedCommandCollector<L> collector =
@@ -262,10 +270,14 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
       return;
     }
 
+    final Runnable rollbackCallback = collector.rollbackCallback();
     final EventLogWriter currentWriter = writer;
     final AbortableRetryStrategy currentRetry = retry;
     if (currentWriter == null || currentRetry == null) {
       staged.rollback();
+      if (rollbackCallback != null) {
+        rollbackCallback.run();
+      }
       return;
     }
 
@@ -279,6 +291,9 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
             (result, error) -> {
               if (error != null || !Boolean.TRUE.equals(result)) {
                 staged.rollback();
+                if (rollbackCallback != null) {
+                  rollbackCallback.run();
+                }
                 logAppendFailure(batch.entries().size(), error);
               }
             },
@@ -323,6 +338,8 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
       return;
     }
     final long now = clock.millis();
+    Entry singleDue = null;
+    boolean multiDue = false;
     Entry entry;
     while ((entry = queue.peek()) != null && entry.deadline <= now) {
       queue.poll();
@@ -331,10 +348,25 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
         continue;
       }
       entry.live = false;
+      entry.enqueued = false;
+      entry.onDequeued();
       metrics.onDequeue();
-      current.runVoid(entry);
+      if (singleDue == null && !multiDue) {
+        singleDue = entry;
+      } else {
+        if (!multiDue) {
+          multiDue = true;
+          current.runVoid(singleDue);
+          singleDue = null;
+        }
+        current.runVoid(entry);
+      }
     }
     ensureHeadWake();
+    // 常态单到期条目直接在本回调内执行，减少一次邮箱往返；多到期条目仍经 runVoid 交错公平调度
+    if (singleDue != null) {
+      singleDue.run();
+    }
   }
 
   /**
@@ -441,18 +473,176 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
     }
   }
 
-  private final class Entry implements TimerHandle, Comparable<Entry>, Runnable {
+  /** 单槽可重定向条目：高频跨线程提前唤醒通过 AtomicLong + AtomicBoolean 合并为单次原位重排，零 Entry/cancel 垃圾。 */
+  private final class SingleSlotEntry extends Entry implements RetargetableTimerHandle {
+    private final long minGranularityMillis;
+    private final AtomicLong desiredDeadline = new AtomicLong(Long.MAX_VALUE);
+    private final AtomicBoolean syncQueued = new AtomicBoolean(false);
+    private final Runnable syncAction = this::syncOnOwner;
+    private volatile long armedDeadline = Long.MAX_VALUE;
+    private volatile boolean slotClosed;
 
-    private long deadline;
+    private SingleSlotEntry(final TimerJob<L> job, final long minGranularityMillis) {
+      super(Long.MAX_VALUE, nextSequence.getAndIncrement(), null, job, null);
+      this.minGranularityMillis = minGranularityMillis;
+    }
+
+    @Override
+    public void retargetEarlier(final long epochMilli) {
+      if (slotClosed) {
+        return;
+      }
+      final long current = desiredDeadline.get();
+      final long armed = armedDeadline;
+      final long now = clock.millis();
+      // 幻影检测：已排程执行逾期超阈值仍未运行，强制按最小间隔立即补扫，绝不被未来到期时间推迟
+      final boolean phantom = armed != Long.MAX_VALUE && armed <= now - PHANTOM_STALENESS_MILLIS;
+      final long requested =
+          phantom ? Math.min(epochMilli, now + minGranularityMillis) : epochMilli;
+      if (!phantom && current != Long.MAX_VALUE && current - requested <= minGranularityMillis) {
+        return;
+      }
+      final long updated = desiredDeadline.accumulateAndGet(requested, Math::min);
+      if (phantom || current == Long.MAX_VALUE || current - updated > minGranularityMillis) {
+        requestSync();
+      }
+    }
+
+    @Override
+    public void retarget(final long epochMilli) {
+      if (slotClosed) {
+        return;
+      }
+      if (epochMilli == Long.MAX_VALUE && desiredDeadline.get() == Long.MAX_VALUE) {
+        return;
+      }
+      desiredDeadline.accumulateAndGet(epochMilli, Math::min);
+      final ActorControl current = carrier;
+      if (current != null && current.isCalledFromWithinActor()) {
+        syncOnOwner();
+      } else {
+        requestSync();
+      }
+    }
+
+    @Override
+    public void wakeNow() {
+      if (slotClosed) {
+        return;
+      }
+      desiredDeadline.accumulateAndGet(clock.millis(), Math::min);
+      requestSync();
+    }
+
+    @Override
+    public void cancel() {
+      slotClosed = true;
+      desiredDeadline.set(Long.MAX_VALUE);
+      armedDeadline = Long.MAX_VALUE;
+      super.cancel();
+    }
+
+    private void requestSync() {
+      final ActorControl current = carrier;
+      if (current == null || slotClosed) {
+        return;
+      }
+      if (syncQueued.compareAndSet(false, true)) {
+        current.runVoid(syncAction);
+      }
+    }
+
+    private void syncOnOwner() {
+      syncQueued.set(false);
+      if (slotClosed) {
+        return;
+      }
+      final ActorControl current = carrier;
+      if (current == null) {
+        return;
+      }
+      final long target = desiredDeadline.get();
+      if (target == Long.MAX_VALUE) {
+        if (enqueued) {
+          queue.remove(this);
+          enqueued = false;
+          live = false;
+          armedDeadline = Long.MAX_VALUE;
+          metrics.onDequeue();
+          if (wakeArmedFor == this) {
+            wakeArmedFor = null;
+          }
+          ensureHeadWake();
+        }
+        return;
+      }
+      if (enqueued && deadline == target) {
+        // 幻影补扫：目标时刻已逾期且仍在队列中，强制清旧唤醒标记并重新 arm headWake
+        armedDeadline = target;
+        if (wakeArmedFor == this) {
+          if (headWake != null) {
+            headWake.cancel();
+            headWake = null;
+          }
+          wakeArmedFor = null;
+        }
+        ensureHeadWake();
+        return;
+      }
+      if (enqueued) {
+        queue.remove(this);
+      } else {
+        enqueued = true;
+        metrics.onEnqueue();
+      }
+      deadline = target;
+      live = true;
+      cancelled = false;
+      armedDeadline = target;
+      queue.add(this);
+      // 单槽对象复用：引用恒等于 wakeArmedFor，必须清掉旧标记才能让 ensureHeadWake 按新 deadline 重设
+      if (wakeArmedFor == this) {
+        if (headWake != null) {
+          headWake.cancel();
+          headWake = null;
+        }
+        wakeArmedFor = null;
+      }
+      ensureHeadWake();
+    }
+
+    @Override
+    void onDequeued() {
+      // 执行前原子消费本次 desiredDeadline，并将 armedDeadline 复位；
+      // 执行期间并发抵达的更早 retargetEarlier 会写入 desiredDeadline，在 run 结束 retarget 时通过 Math.min 保留
+      desiredDeadline.set(Long.MAX_VALUE);
+      armedDeadline = Long.MAX_VALUE;
+    }
+
+    @Override
+    public void run() {
+      if (slotClosed) {
+        return;
+      }
+      cancelled = false;
+      super.run();
+    }
+  }
+
+  private class Entry implements TimerHandle, Comparable<Entry>, Runnable {
+
+    long deadline;
     private final long sequence;
     private final Runnable plainAction;
     private final TimerJob<L> job;
     private final Runnable onAbort;
-    private volatile boolean cancelled;
-    private boolean live = true;
-    private boolean enqueued;
+    volatile boolean cancelled;
+    boolean live = true;
+    boolean enqueued;
 
-    private Entry(
+    void onDequeued() {}
+
+    Entry(
         final long deadline,
         final long sequence,
         final Runnable plainAction,

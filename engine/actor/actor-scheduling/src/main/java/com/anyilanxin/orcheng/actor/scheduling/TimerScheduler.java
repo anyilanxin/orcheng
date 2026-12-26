@@ -80,9 +80,33 @@ public interface TimerScheduler<L> {
    */
   TimerHandle scheduleEvery(Duration period, TimerJob<L> job);
 
+  /**
+   * 创建一个单槽可重定向定时句柄：同一检查器仅持一个常驻槽位，支持高频跨线程 {@link
+   * RetargetableTimerHandle#retargetEarlier(long)}（零对象分配、原位提前唤醒，无 cancel 墓碑开销）。
+   *
+   * @param job 到期执行的任务
+   * @param minGranularityMillis 目标时刻变化小于等于该精度时忽略重复提前请求
+   */
+  RetargetableTimerHandle createRetargetable(TimerJob<L> job, long minGranularityMillis);
+
   /** 已调度工作单元的句柄，可在其执行前取消。 */
   @FunctionalInterface
   interface TimerHandle {
     void cancel();
+  }
+
+  /** 单槽可重定向定时句柄：支持无锁合并提前唤醒与 owner 线程原位重排。 */
+  interface RetargetableTimerHandle extends TimerHandle {
+    /** 仅当 {@code epochMilli} 比当前目标更早（超出精度）时提前唤醒；幻影逾期时强制立即补扫。 */
+    void retargetEarlier(long epochMilli);
+
+    /**
+     * 设置下一次唤醒目标（与并发更早的 {@link #retargetEarlier(long)} 取 {@code min}）；传 {@link Long#MAX_VALUE}
+     * 表示暂不排程。
+     */
+    void retarget(long epochMilli);
+
+    /** 强制立即唤醒一次（绕过幻影等待，供 {@code rearm()} 等恢复路径调用）。 */
+    void wakeNow();
   }
 }

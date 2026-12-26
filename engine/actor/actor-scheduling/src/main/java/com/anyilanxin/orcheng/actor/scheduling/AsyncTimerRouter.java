@@ -100,7 +100,76 @@ public final class AsyncTimerRouter<L> implements AsyncTimerScheduler<L> {
     return computeLane().scheduleAt(epochMilli, job);
   }
 
+  @Override
+  public RetargetableTimerHandle createRetargetable(
+      final TimerJob<L> job, final long minGranularityMillis) {
+    return new DynamicRetargetableHandle(job, minGranularityMillis);
+  }
+
   private TimerScheduler<L> computeLane() {
     return lanes.actorFor(ExecutionLane.COMPUTE).scheduler();
+  }
+
+  /** 动态绑定当前 compute 车道单槽句柄：LanePool 重建车道后自动切换至新调度器，不滞留死句柄。 */
+  private final class DynamicRetargetableHandle implements RetargetableTimerHandle {
+    private final TimerJob<L> job;
+    private final long minGranularityMillis;
+    private volatile TimerScheduler<L> boundScheduler;
+    private volatile RetargetableTimerHandle delegate;
+    private volatile boolean cancelled;
+
+    private DynamicRetargetableHandle(final TimerJob<L> job, final long minGranularityMillis) {
+      this.job = job;
+      this.minGranularityMillis = minGranularityMillis;
+      currentDelegate();
+    }
+
+    private RetargetableTimerHandle currentDelegate() {
+      final TimerScheduler<L> live = computeLane();
+      final TimerScheduler<L> cached = boundScheduler;
+      if (live != cached || delegate == null) {
+        synchronized (this) {
+          if (live != boundScheduler || delegate == null) {
+            final RetargetableTimerHandle old = delegate;
+            boundScheduler = live;
+            delegate = live.createRetargetable(job, minGranularityMillis);
+            if (old != null) {
+              old.cancel();
+            }
+          }
+        }
+      }
+      return delegate;
+    }
+
+    @Override
+    public void retargetEarlier(final long epochMilli) {
+      if (!cancelled) {
+        currentDelegate().retargetEarlier(epochMilli);
+      }
+    }
+
+    @Override
+    public void retarget(final long epochMilli) {
+      if (!cancelled) {
+        currentDelegate().retarget(epochMilli);
+      }
+    }
+
+    @Override
+    public void wakeNow() {
+      if (!cancelled) {
+        currentDelegate().wakeNow();
+      }
+    }
+
+    @Override
+    public void cancel() {
+      cancelled = true;
+      final RetargetableTimerHandle old = delegate;
+      if (old != null) {
+        old.cancel();
+      }
+    }
   }
 }

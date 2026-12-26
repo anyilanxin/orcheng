@@ -35,6 +35,7 @@ public final class BufferedCommandCollector<L> implements CommandCollector<L> {
   private final CommandEnvelopeFactory<L> envelopeFactory;
   private final HeapCommandBatch batch;
   private final PendingCommandRegistry.Staging<L> staged;
+  private Runnable rollbackCallback;
 
   /**
    * 创建向新批次缓冲、并经 {@code staged} 去重的收集器。
@@ -71,6 +72,20 @@ public final class BufferedCommandCollector<L> implements CommandCollector<L> {
   @Override
   public boolean isPending(final L lifeCycle, final long key) {
     return staged.contains(lifeCycle, key);
+  }
+
+  @Override
+  public int pendingCount(final L lifeCycle) {
+    return staged.size(lifeCycle);
+  }
+
+  @Override
+  public void onRollback(final Runnable callback) {
+    rollbackCallback = callback;
+  }
+
+  Runnable rollbackCallback() {
+    return rollbackCallback;
   }
 
   @Override

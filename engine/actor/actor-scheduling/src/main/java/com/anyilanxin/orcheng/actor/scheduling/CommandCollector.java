@@ -67,6 +67,14 @@ public interface CommandCollector<L> {
    */
   boolean isPending(L lifeCycle, long key);
 
+  /** 返回给定生命周期当前已知的在途命令数量（含本轮已暂存）。 */
+  default int pendingCount(final L lifeCycle) {
+    return 0;
+  }
+
+  /** 注册当本批次提交后因 append 失败/异常被回滚时触发的回调（线程安全由调用方保证）。 */
+  default void onRollback(final Runnable callback) {}
+
   /** 将已收集的命令定稿为单个批次。 */
   CommandBatch build();
 }
