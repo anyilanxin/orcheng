@@ -246,7 +246,6 @@
             "sinkLag": "滞后",
             "memtableSize": "Memtable 已用",
             "cpu": "CPU",
-            "followLatest": "回到最新",
             "c1": "事件日志水位（position）",
             "journalKiB": "KiB/秒",
             "c2": "事件追加速率",

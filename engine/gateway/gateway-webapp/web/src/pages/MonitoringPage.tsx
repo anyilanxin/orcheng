@@ -16,7 +16,6 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CloudUploadOutlined, DashboardOutlined, FieldTimeOutlined, PartitionOutlined } from '@ant-design/icons';
-import type * as echarts from 'echarts/core';
 import { Select } from 'antd';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api';
@@ -225,29 +224,8 @@ const fmtDuration = (seconds: number) => {
   return `${m}m`;
 };
 
-/** 跟随态可视窗口时长：刻度粒度恒定（新数据进来窗口滚动，不随历史增长压缩） */
-const FOLLOW_WINDOW_MS = 10 * 60 * 1000;
-
-/** 滚轮放大的最细粒度（防止过度放大成空图） */
-const ZOOM_MIN_SPAN_MS = 60 * 1000;
-
-/** 判定「贴住右缘=跟随」的容差：一个采样间隔（5s）加余量 */
-const FOLLOW_EDGE_TOLERANCE_MS = 10 * 1000;
-
-/**
- * 前端长时缓存容量：2 天 × 86400s ÷ 5s 采样 = 34,560 点/线。后端观察窗只有 30 分钟（360 点），
- * 长时历史由前端在轮询流上自行累积：每轮只收时间戳晚于本缓存尾部的新点（去重），超容即环形逐出最老点——
- * 采样粒度不变（5s/点），缓存上限即 2 天，永不无限堆积。渲染侧配 series.sampling 按像素降采样保平移流畅。
- * 内存账：~2.4MB/线（pairs 数组），20 线满载 ~50MB。
- */
-const HISTORY_CAPACITY = 34_560;
-
-/** 单图视图：following=随最新数据滚动（股票默认态）；false=回看（记住绝对窗口，新数据不推移） */
-interface ChartView {
-  following: boolean;
-  start: number;
-  end: number;
-}
+/** 时间轴固定最大窗口：只显示最近 30 分钟数据，更早的数据直接移除 */
+const MAX_WINDOW_MS = 30 * 60 * 1000;
 
 export default function MonitoringPage() {
   const { t } = useTranslation();
@@ -286,33 +264,9 @@ export default function MonitoringPage() {
     return () => window.removeEventListener('resize', measure);
   }, []);
 
-  /** 前端长时缓存：per 时间线环形（容量=2 天@5s），每轮轮询增量并入（按时间戳去重） */
-  const historyRef = useRef<Record<string, [number, number][]>>({});
-
-  /**
-   * 渲染期吸收轮询快照进长时缓存（幂等：按各线尾点时间戳去重，重复渲染/StrictMode 双跑零副作用）。
-   * 须在渲染期而非 effect 完成——EChart 子组件的 setOption effect 先于本组件 effect 执行，effect 里追加会让图表恒滞后一轮。
-   */
-  if (data && node && data.nodeId === node) {
-    const history = historyRef.current;
-    for (const series of data.series) {
-      const points = history[series.key] ?? (history[series.key] = []);
-      const tailT = points.length ? points[points.length - 1][0] : Number.NEGATIVE_INFINITY;
-      for (const point of series.points) {
-        if (point.t > tailT) {
-          points.push([point.t, point.v]);
-        }
-      }
-      while (points.length > HISTORY_CAPACITY) {
-        points.shift();
-      }
-    }
-  }
-
-  /** 切换节点立即拉取，不等下个轮询周期；长时缓存随节点切换清空（不同节点的历史不可混线） */
+  /** 切换节点立即拉取，不等下个轮询周期 */
   useEffect(() => {
     refresh();
-    historyRef.current = {};
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [node]);
 
@@ -334,39 +288,13 @@ export default function MonitoringPage() {
     );
   };
 
-  /** 各图视图态：state 只承载 following 翻转（驱动「回到最新」按钮显隐与 option 重建），窗口绝对值走 ref 免交互期重渲染 */
-  const [views, setViews] = useState<Record<string, boolean>>({});
-  const viewRef = useRef<Record<string, ChartView>>({});
-  /** 各图最新数据点时刻（跟随判定用；事件回调闭包读，不走渲染链） */
-  const dataMaxRef = useRef<Record<string, number>>({});
-
-  /** dataZoom 用户交互：平移/缩放即脱离跟随（回看态）；拖回贴住右缘自动恢复跟随 */
-  const attachZoom = (chart: echarts.ECharts, chartId: string) => {
-    chart.on('dataZoom', () => {
-      const dz = (chart.getOption() as { dataZoom?: { startValue?: number; endValue?: number }[] }).dataZoom?.[0];
-      if (!dz || dz.startValue == null || dz.endValue == null) {
-        return;
-      }
-      const dataMax = dataMaxRef.current[chartId] ?? Number.POSITIVE_INFINITY;
-      const following = dz.endValue >= dataMax - FOLLOW_EDGE_TOLERANCE_MS;
-      viewRef.current[chartId] = { following, start: dz.startValue, end: dz.endValue };
-      setViews((prev) => (prev[chartId] === following ? prev : { ...prev, [chartId]: following }));
-    });
-  };
-
-  /** 回到最新：恢复跟随态（下轮渲染按最新数据重建跟随窗口） */
-  const followLatest = (chartId: string) => {
-    viewRef.current[chartId] = { following: true, start: 0, end: 0 };
-    setViews((prev) => (prev[chartId] === true ? prev : { ...prev, [chartId]: true }));
-  };
-
   const optionFor = useMemo(
     () =>
       (chart: ChartDef) => {
         const rootStyle = getComputedStyle(document.documentElement);
         const cssVar = (name: string) => rootStyle.getPropertyValue(name).trim();
         const all = data?.series ?? [];
-        const lines = chart.lines.flatMap((line) => {
+        const rawLines = chart.lines.flatMap((line) => {
           const found = all.filter((s) => s.key === line.match || s.key.startsWith(`${line.match}{`));
           const suffix = found.length > 1;
           const shorten = (raw: string) => raw.replace(/^eventLog-/, '').replace(/-partition-partition-/, '-');
@@ -376,19 +304,29 @@ export default function MonitoringPage() {
               (suffix
                 ? ` · ${shorten(s.tags.partition ?? s.tags.sink ?? s.tags.log ?? s.tags.context ?? s.tags.partitionGroupName ?? Object.values(s.tags)[0] ?? '')}`
                 : ''),
-            points: historyRef.current[s.key] ?? [],
+            points: s.points,
           }));
         });
-        // 跟随态：窗口=最新点-10min（每轮轮询随新点推进，刻度粒度恒定）；回看态：固定记住的绝对窗口
-        const lastT = lines.reduce((max, line) => Math.max(max, ...line.points.map((p) => p[0])), Number.NEGATIVE_INFINITY);
-        const view = viewRef.current[chart.titleKey] ?? { following: true, start: 0, end: 0 };
-        const zoom =
-          view.following || lastT === Number.NEGATIVE_INFINITY
-            ? { startValue: lastT - FOLLOW_WINDOW_MS, endValue: lastT }
-            : { startValue: view.start, endValue: view.end };
-        if (Number.isFinite(lastT)) {
-          dataMaxRef.current[chart.titleKey] = lastT;
+        // 固定最多保留最近 30 分钟：超出窗口的旧点直接移除，窗口随最新点实时向右滚动
+        let lastT = Number.NEGATIVE_INFINITY;
+        for (const line of rawLines) {
+          for (const point of line.points) {
+            if (point.t > lastT) lastT = point.t;
+          }
         }
+        const hasTime = Number.isFinite(lastT);
+        const cutoff = hasTime ? lastT - MAX_WINDOW_MS : Number.NEGATIVE_INFINITY;
+        let firstT = Number.POSITIVE_INFINITY;
+        const lines = rawLines.map((line) => {
+          const filtered: [number, number][] = [];
+          for (const point of line.points) {
+            if (point.t >= cutoff) {
+              filtered.push([point.t, point.v]);
+              if (point.t < firstT) firstT = point.t;
+            }
+          }
+          return { name: line.name, points: filtered };
+        });
         const formatY = (v: number) => {
           switch (chart.unit) {
             case 'bytes':
@@ -404,11 +342,13 @@ export default function MonitoringPage() {
           }
         };
         return {
+          animation: false,
           tooltip: { trigger: 'axis', confine: true, valueFormatter: (v: number) => formatY(v) },
           legend: { show: lines.length > 1, type: 'scroll', bottom: 0, icon: 'roundRect', itemWidth: 12, itemHeight: 8, textStyle: { color: cssVar('--muted'), fontSize: 10 } },
           grid: { left: 10, right: 18, top: 14, bottom: lines.length > 1 ? 26 : 8, containLabel: true },
           xAxis: {
             type: 'time',
+            ...(hasTime && Number.isFinite(firstT) ? { min: firstT, max: lastT } : {}),
             axisLine: { lineStyle: { color: cssVar('--accent-line') } },
             axisTick: { show: false },
             axisLabel: { color: cssVar('--muted'), hideOverlap: true },
@@ -419,21 +359,10 @@ export default function MonitoringPage() {
             axisLabel: { color: cssVar('--muted'), formatter: formatY },
             splitLine: { lineStyle: { color: cssVar('--line-soft') } },
           },
-          // 交互窗口以绝对值显式写入（startValue/endValue）：notMerge 全量替换不丢用户视图
-          dataZoom: [
-            {
-              type: 'inside',
-              xAxisIndex: 0,
-              ...zoom,
-              minValueSpan: ZOOM_MIN_SPAN_MS,
-            },
-          ],
           series: lines.map((line, index) => ({
             name: line.name,
             type: 'line',
             showSymbol: false,
-            // 长时缓存可到 3.4 万点/线：渲染按像素 LTTB 降采样，保全程数据下平移/缩放流畅
-            sampling: 'lttb',
             data: line.points,
             lineStyle: { width: 1.6 },
             color: PALETTE[index % PALETTE.length],
@@ -441,7 +370,7 @@ export default function MonitoringPage() {
           })),
         };
       },
-    [data, t, mode, views],
+    [data, t, mode],
   );
 
   const cpuStat = summary['process.cpu.usage'];
@@ -528,18 +457,9 @@ export default function MonitoringPage() {
                 <div className={`panel monitoring-chart${chart.wide ? ' monitoring-chart--wide' : ''}`} key={chart.titleKey}>
                   <div className="monitoring-chart-head">
                     <SectionHeader title={t(chart.titleKey)} />
-                    {chartHasSeries(chart) && views[chart.titleKey] === false && (
-                      <button type="button" className="monitoring-follow-btn" onClick={() => followLatest(chart.titleKey)}>
-                        {t('app.monitoring.followLatest')}
-                      </button>
-                    )}
                   </div>
                   {chartHasSeries(chart) ? (
-                    <EChart
-                      option={optionFor(chart)}
-                      height={chart.wide ? 300 : 244}
-                      onReady={(instance) => attachZoom(instance, chart.titleKey)}
-                    />
+                    <EChart option={optionFor(chart)} height={chart.wide ? 300 : 244} />
                   ) : (
                     <div className="monitoring-chart-empty" style={{ height: chart.wide ? 300 : 244 }}>
                       {t(chart.hintKey ?? 'app.monitoring.noData')}

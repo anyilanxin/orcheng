@@ -246,7 +246,6 @@
             "sinkLag": "Lag",
             "memtableSize": "Memtable used",
             "cpu": "CPU",
-            "followLatest": "Follow latest",
             "c1": "Event log positions",
             "journalKiB": "KiB/s",
             "c2": "Append rate",
