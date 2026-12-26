@@ -29,8 +29,11 @@ import com.anyilanxin.orcheng.protocol.business.record.RecordValueMapper;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.CommandApiValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
 import com.anyilanxin.orcheng.store.business.BusinessRepositoryAppliers;
+import com.anyilanxin.orcheng.structpack.buffer.BufferWriter;
+import com.anyilanxin.orcheng.structpack.buffer.DirectBufferWriter;
 import com.anyilanxin.orcheng.utils.CloseableSilently;
 import java.util.*;
+import org.agrona.concurrent.UnsafeBuffer;
 
 /**
  * 批处理收集器：聚合一批处理结果并在关闭时统一提交。
@@ -101,7 +104,7 @@ public class BatchProcessingCollect implements CloseableSilently {
 
   public BatchProcessingCollect addEvent(
       final long key, final UnifiedRecordValue recordValue, final RecordMetadata metadata) {
-    final AppendEntry logAppendEntry = RecordAppendEntryFactory.of(key, metadata, recordValue);
+    final AppendEntry logAppendEntry = AppendEntry.of(key, metadata, snapshot(recordValue));
     toWrite.add(logAppendEntry);
     processSize++;
     return this;
@@ -149,14 +152,22 @@ public class BatchProcessingCollect implements CloseableSilently {
     final RecordMetadata copyMetadata = logRecord.getMetadata().copy();
     final UnifiedRecordValue value = logRecord.getValue();
 
-    // 处理器会原地修改 record.getValue()，这里必须拷贝快照再挂到待写队列
-    final UnifiedRecordValue copyRecordValue =
-        valueMapper.copyValue(copyMetadata.getLifeCycle(), value);
-
+    // 处理器会原地修改 record.getValue()，这里直接序列化字节快照挂到待写队列，
+    // 避免 valueMapper.copyValue() 造成的「new Record + 序列化 + 反序列化 + 再序列化」往返
     final AppendEntry logAppendEntry =
-        RecordAppendEntryFactory.of(logRecord.getKey(), copyMetadata, copyRecordValue);
-    toWrite.add(AppendEntry.skipped(logAppendEntry));
+        AppendEntry.skipped(AppendEntry.of(logRecord.getKey(), copyMetadata, snapshot(value)));
+    toWrite.add(logAppendEntry);
     return logRecord;
+  }
+
+  /** 将记录值直接序列化为独立字节快照，脱离源对象后续原地修改影响。 */
+  private static BufferWriter snapshot(final BufferWriter source) {
+    final int length = source.getLength();
+    final UnsafeBuffer copied = new UnsafeBuffer(new byte[length]);
+    if (length > 0) {
+      source.write(copied, 0);
+    }
+    return new DirectBufferWriter().wrap(copied, 0, length);
   }
 
   public List<AppendEntry> waitWrite() {

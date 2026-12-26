@@ -345,9 +345,9 @@ public class LogEventWriter {
         .requestId(requestId);
     applyAuthorizationMetadata(metadata);
     applyLanguage(metadata);
-    final UnifiedRecordValue value = valueMapper.copyValue(lifeCycle, recordValue);
-    collectSupplier.get().addEvent(key, value, metadata);
-    collectSupplier.get().addState(key, value, metadata);
+    // addEvent 在入队时立即序列化字节快照，applier 同步读取字段入事务，免去 copyValue 的整对象拷贝与反序列化
+    collectSupplier.get().addEvent(key, recordValue, metadata);
+    collectSupplier.get().addState(key, recordValue, metadata);
     // 变量记录落库后失效批次快照缓存：任何写入方（含 VariableBehavior 之外的处理器）都经此钩子
     if (lifeCycle.getValueType() == ValueType.VARIABLE) {
       behavior.variableBehavior().invalidateScope(key);

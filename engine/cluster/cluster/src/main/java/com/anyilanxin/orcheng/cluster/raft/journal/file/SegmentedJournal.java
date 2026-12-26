@@ -51,6 +51,12 @@ public final class SegmentedJournal implements Journal {
   private final StampedLock rwlock = new StampedLock();
   // 串行化并发 flush()（如 DelayedFlusher 与 forceFlush），锁顺序恒为 rwlock -> flushLock -> indexLock
   private final Object flushLock = new Object();
+
+  /** 活跃段稀疏索引落盘节流间隔（1s）：首次 flush 与截断/重置后的首次 flush 立即落盘，切段/关闭仍同步落盘 */
+  private static final long INDEX_PERSIST_INTERVAL_NANOS =
+      java.util.concurrent.TimeUnit.SECONDS.toNanos(1);
+
+  private volatile long lastIndexPersistNanos;
   private final SegmentsManager segments;
   private final JournalMetaStore metaStore;
   private final boolean verifyReadChecksum;
@@ -115,6 +121,7 @@ public final class SegmentedJournal implements Journal {
           final var stamp = rwlock.writeLock();
           try {
             writer.deleteAfter(indexExclusive);
+            lastIndexPersistNanos = 0L;
             // Reset segment readers.
             resetAdvancedReaders(indexExclusive + 1);
           } finally {
@@ -139,6 +146,7 @@ public final class SegmentedJournal implements Journal {
     try {
       journalIndex.clear();
       writer.reset(nextIndex);
+      lastIndexPersistNanos = 0L;
       // no need to update the meta store's last flushed index as usage is that we always reset
       // with a greater index than what we previously had. it's fine if the stored last flushed
       // index is lower than the real flushed index. every thing will be treated as a partial write
@@ -180,9 +188,14 @@ public final class SegmentedJournal implements Journal {
       try {
         synchronized (flushLock) {
           writer.flush();
-          // log 数据已 fsync，此时落索引才能保证其中 position 均指向已持久化的记录；
-          // 索引写失败只降级为重启后扫描重建，不影响 flush 结果
-          segments.persistActiveSegmentIndex();
+          // log 数据已 fsync；索引仅是读路径加速缓存，运行期按 1s 节流落盘（首次与截断/重置后立即落盘，
+          // 切段与关闭由 SegmentsManager 同步落盘），消除每次 flush 的额外 .idx 写盘开销
+          final long now = System.nanoTime();
+          if (lastIndexPersistNanos == 0L
+              || now - lastIndexPersistNanos >= INDEX_PERSIST_INTERVAL_NANOS) {
+            segments.persistActiveSegmentIndex();
+            lastIndexPersistNanos = now == 0L ? 1L : now;
+          }
         }
       } finally {
         rwlock.unlockRead(stamp);

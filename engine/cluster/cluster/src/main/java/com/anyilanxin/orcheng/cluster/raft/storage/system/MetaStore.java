@@ -93,11 +93,7 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
     }
 
     final FileChannel openedMetaChannel =
-        FileChannel.open(
-            metaFile.toPath(),
-            StandardOpenOption.READ,
-            StandardOpenOption.WRITE,
-            StandardOpenOption.DSYNC);
+        FileChannel.open(metaFile.toPath(), StandardOpenOption.READ, StandardOpenOption.WRITE);
     try {
       // Read existing meta info if the file was present
       if (initFromFile) {
@@ -135,7 +131,7 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
     log.trace("Store term {} and vote {}", term, vote);
     serializer.writeTerm(term);
     serializer.writeVotedFor(vote == null ? null : vote.id());
-    writeToFile(serializer.metaByteBuffer(), metaFileChannel, false);
+    writeToFile(serializer.metaByteBuffer(), metaFileChannel, true);
   }
 
   /**
@@ -146,7 +142,7 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
   public synchronized void storeTerm(final long term) {
     log.trace("Store term {}", term);
     serializer.writeTerm(term);
-    writeToFile(serializer.metaByteBuffer(), metaFileChannel, false);
+    writeToFile(serializer.metaByteBuffer(), metaFileChannel, true);
   }
 
   /**
@@ -169,7 +165,7 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
     log.trace("Store vote {}", vote);
     final String id = vote == null ? null : vote.id();
     serializer.writeVotedFor(id);
-    writeToFile(serializer.metaByteBuffer(), metaFileChannel, false);
+    writeToFile(serializer.metaByteBuffer(), metaFileChannel, true);
   }
 
   /**
