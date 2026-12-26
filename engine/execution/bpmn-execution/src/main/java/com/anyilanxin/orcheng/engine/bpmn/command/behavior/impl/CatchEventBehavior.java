@@ -288,9 +288,15 @@ public class CatchEventBehavior {
     timer.visitorActivityTimerByActivityInstanceId(
         activityContext.getActivityInstanceId(),
         record -> {
+          final long timerId = record.getTimerId();
           record.setState(TimerState.CANCELED);
           record.setEndTime(writer.millis());
-          writer.addEvent(record.getTimerId(), TimerLifeCycle.CANCELED, -1, record);
+          writer.addSideEffect(
+              () -> {
+                dueDateChecker.onTimerCanceled(timerId);
+                return true;
+              });
+          writer.addEvent(timerId, TimerLifeCycle.CANCELED, -1, record);
           return true;
         });
     // 取消消息事件
@@ -457,6 +463,8 @@ public class CatchEventBehavior {
       final TimerElementType timerElementType) {
     final long dueDate = timer.getDueDate(writer.millis());
     timerRecord.reset();
+    final long timerId =
+        processInstanceId > 0 ? writer.nextShardKey(processInstanceId) : writer.nextShardKey();
     timerRecord
         .setRepetitions(timer.getRepetitions())
         .setDueDate(dueDate)
@@ -471,16 +479,14 @@ public class CatchEventBehavior {
         .setProcessDefinitionKey(processDefinitionKey)
         .setTimerType(timerProperties.getTimerType().name())
         .setActivityDefinitionKey(activityDefinitionKey)
-        .setTimerId(
-            processInstanceId > 0 ? writer.nextShardKey(processInstanceId) : writer.nextShardKey())
+        .setTimerId(timerId)
         .setTenantId(tenantId);
     writer.addSideEffect(
         () -> {
-          // timerChecker 通过 onRecovered 实现重启恢复，因此 TimerCreatedApplier
-          // 中无需再排程
-          dueDateChecker.scheduleTimer(dueDate);
+          // timerChecker 通过 onRecovered 实现重启恢复，因此 TimerCreatedApplier 中无需再入堆
+          dueDateChecker.onTimerCreated(timerId, dueDate);
           return true;
         });
-    writer.addEvent(timerRecord.getTimerId(), TimerLifeCycle.CREATED, -1, timerRecord);
+    writer.addEvent(timerId, TimerLifeCycle.CREATED, -1, timerRecord);
   }
 }

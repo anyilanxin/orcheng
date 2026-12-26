@@ -51,6 +51,19 @@ public interface ImmutableTimerEventRepository extends ShardDataSplit {
     return processTimersWithDueDateBefore(timestamp, shouldStopBeforeRead, timerVisitor);
   }
 
+  /**
+   * 纯索引扫描 {@code TIMER_DUE_DATE}：仅读取 {@code (dueDate, timerId)}，不做主表点查与反序列化。 返回首个未消费条目的 {@code
+   * dueDate}（含超出 {@code upperBoundDueDate} 的首条）；全部扫描完毕返回 {@code -1L}。
+   */
+  default long scanDueDateIndex(
+      final long upperBoundDueDate, final long startDueDate, final TimerIndexVisitor visitor) {
+    return processTimersWithDueDateBefore(
+        upperBoundDueDate,
+        startDueDate,
+        _ -> false,
+        record -> visitor.visit(record.getDueDate(), record.getTimerId()));
+  }
+
   void visitorStartTimerByTenantAndProcessDefinitionKey(
       String tenantId, String processDefinitionKey, TimerVisitor visitor);
 
@@ -59,5 +72,11 @@ public interface ImmutableTimerEventRepository extends ShardDataSplit {
   @FunctionalInterface
   interface TimerVisitor {
     boolean visit(TimerEventRecord record);
+  }
+
+  @FunctionalInterface
+  interface TimerIndexVisitor {
+    /** 返回 true 继续扫描；返回 false 停在当前条目上（其 dueDate 作为 nextDueDate 返回）。 */
+    boolean visit(long dueDate, long timerId);
   }
 }

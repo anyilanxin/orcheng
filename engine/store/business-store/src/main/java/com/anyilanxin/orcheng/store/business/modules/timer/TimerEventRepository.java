@@ -263,6 +263,34 @@ public class TimerEventRepository implements MutableTimerEventRepository, RockSh
   }
 
   @Override
+  public long scanDueDateIndex(
+      final long upperBoundDueDate, final long startDueDate, final TimerIndexVisitor visitor) {
+    nextDueDate = -1L;
+    final KeyValuePairVisitor<CompositeKeyType<LongType, LongType>, NilType> pairVisitor =
+        (key, _) -> {
+          final long dueDate = key.getFirst().getValue();
+          if (dueDate > upperBoundDueDate) {
+            nextDueDate = dueDate;
+            return false;
+          }
+          final long timerId = key.getSecond().getValue();
+          if (!visitor.visit(dueDate, timerId)) {
+            nextDueDate = dueDate;
+            return false;
+          }
+          return true;
+        };
+    if (startDueDate >= 0) {
+      dueDateDbKey.wrapLong(startDueDate);
+      timerIdDbKey.wrapLong(0L);
+      dueDateTimerIdColumnFamily.whileTrue(dueDateTimerIdDbCompositeKey, pairVisitor);
+    } else {
+      dueDateTimerIdColumnFamily.whileTrue(pairVisitor);
+    }
+    return nextDueDate;
+  }
+
+  @Override
   public void visitorStartTimerByTenantAndProcessDefinitionKey(
       final String tenantId, final String processDefinitionKey, final TimerVisitor visitor) {
     tenantIdDbKey.wrapString(tenantId);

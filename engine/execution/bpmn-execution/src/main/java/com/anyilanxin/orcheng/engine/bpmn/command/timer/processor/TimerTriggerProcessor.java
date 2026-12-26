@@ -58,23 +58,25 @@ public final class TimerTriggerProcessor extends TimerAbstractProcessor {
   @Override
   public void processRecord(final BusinessLogRecord<TimerEventRecord> record) {
     final TimerEventRecord value = record.getValue();
-    LOG.debug("Triggering timer {}", value.getTimerId());
-    final TimerEventRecord query = timer.query(value.getTimerId());
+    final long timerId = value.getTimerId();
+    LOG.debug("Triggering timer {}", timerId);
+    // 极简 TRIGGER 命令仅携 timerId/dueDate，全部业务属性以主表权威记录 query 为准（零重复点查）。
+    final TimerEventRecord query = timer.query(timerId);
     if (query == null) {
-      LOG.debug("Timer {} may have been cancelled", value.getTimerId());
+      LOG.debug("Timer {} may have been cancelled", timerId);
       return;
     }
-    writer.observeTimerDueLag(value.getDueDate());
-    final TimerElementType timerElementType = value.getTimerElementType();
+    writer.observeTimerDueLag(query.getDueDate());
+    final TimerElementType timerElementType = query.getTimerElementType();
     final ProcessDefinitionRuntime processDefinition =
-        bpmnResource.getRuntime(value.getProcessDefinitionId());
+        bpmnResource.getRuntime(query.getProcessDefinitionId());
     final BpmnCatchEventElement catchEvent =
         processDefinition
             .executableProcess()
-            .getElementById(value.getActivityDefinitionKey(), BpmnCatchEventElement.class);
-    value.setEndTime(writer.millis());
-    value.setState(TimerState.TRIGGERED);
-    writer.addEvent(value.getTimerId(), TimerLifeCycle.TRIGGERED, record.getRequestId(), value);
+            .getElementById(query.getActivityDefinitionKey(), BpmnCatchEventElement.class);
+    query.setEndTime(writer.millis());
+    query.setState(TimerState.TRIGGERED);
+    writer.addEvent(timerId, TimerLifeCycle.TRIGGERED, record.getRequestId(), query);
     if (timerElementType == TimerElementType.PROCESS_START_EVENT) {
       final long processInstanceId = writer.nextShardKey();
       final ProcessInstanceRecord instanceRecord =
@@ -85,9 +87,9 @@ public final class TimerTriggerProcessor extends TimerAbstractProcessor {
               .setBusinessKey("")
               .setStartUserId("SYSTEM")
               .setStartActivityDefinitionKey(catchEvent.getId())
-              .setProcessDefinitionId(value.getProcessDefinitionId())
-              .setProcessDefinitionKey(value.getProcessDefinitionKey())
-              .setTenantId(value.getTenantIdBuffer());
+              .setProcessDefinitionId(query.getProcessDefinitionId())
+              .setProcessDefinitionKey(query.getProcessDefinitionKey())
+              .setTenantId(query.getTenantIdBuffer());
       // 创建流程实例命令
       writer.addCommand(
           instanceRecord.getProcessInstanceId(),
@@ -97,12 +99,12 @@ public final class TimerTriggerProcessor extends TimerAbstractProcessor {
     } else if (timerElementType == TimerElementType.ACTIVITY) {
       // 对于中间事件，定时任务不应该循环执行，应该是一次性的
       final ActivityInstanceRecord instanceRecord =
-          activityInstance.getRecord(value.getActivityInstanceId());
+          activityInstance.getRecord(query.getActivityInstanceId());
       if (instanceRecord == null) {
         LOG.debug(
             "Timer {} triggered but activity instance {} no longer exists",
-            value.getTimerId(),
-            value.getActivityInstanceId());
+            timerId,
+            query.getActivityInstanceId());
         return;
       }
       writer.addCommand(
@@ -113,12 +115,12 @@ public final class TimerTriggerProcessor extends TimerAbstractProcessor {
       return;
     } else if (timerElementType == TimerElementType.BOUNDARY_EVENT) {
       final ActivityInstanceRecord instanceRecord =
-          activityInstance.getRecord(value.getActivityInstanceId());
+          activityInstance.getRecord(query.getActivityInstanceId());
       if (instanceRecord == null) {
         LOG.debug(
             "Boundary timer {} triggered but activity instance {} no longer exists",
-            value.getTimerId(),
-            value.getActivityInstanceId());
+            timerId,
+            query.getActivityInstanceId());
         return;
       }
       // 如果是中断，则需要先结束引用流程实例。否则直接发起时间触发(由边界事件创建批处理中断)
@@ -142,12 +144,12 @@ public final class TimerTriggerProcessor extends TimerAbstractProcessor {
           record.getRequestId(),
           newActivityInstanceRecord);
       // 如果是中断，则不在触发创建定时任务
-      if (value.isInterrupting()) {
+      if (query.isInterrupting()) {
         return;
       }
     }
-    if (shouldReschedule(value)) {
-      rescheduleTimer(value, catchEvent, timerElementType, record.getRequestId());
+    if (shouldReschedule(query)) {
+      rescheduleTimer(query, catchEvent, timerElementType, record.getRequestId());
     }
   }
 

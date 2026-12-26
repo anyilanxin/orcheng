@@ -152,6 +152,55 @@ class TimerEventRepositoryTest {
     assertEquals(List.of(1L, 2L, 3L), visited);
   }
 
+  @Test
+  void shouldScanDueDateIndexWithoutDeserializingAndPreserveTenantId() {
+    final var repo = repository().timerEventRepository();
+    repo.save(
+        10L,
+        new TimerEventRecord()
+            .setTimerId(10L)
+            .setDueDate(500L)
+            .setProcessDefinitionKey("proc-tenant")
+            .setTimerElementType(TimerElementType.ACTIVITY)
+            .setActivityInstanceId(100L)
+            .setTenantId("tenant-a"));
+    save(repo, 11L, 600L);
+    save(repo, 12L, 1_500L);
+
+    // 验证 TimerEntity.wrap/unwrap 完整保留 tenantId
+    assertEquals("tenant-a", repo.query(10L).getTenantId());
+
+    final List<String> seen = new ArrayList<>();
+    final long nextAfterUpperBound =
+        repo.scanDueDateIndex(
+            1_000L,
+            500L,
+            (dueDate, timerId) -> {
+              seen.add(timerId + "@" + dueDate);
+              return true;
+            });
+    assertEquals(List.of("10@500", "11@600"), seen);
+    assertEquals(1_500L, nextAfterUpperBound);
+
+    seen.clear();
+    final long stoppedAt =
+        repo.scanDueDateIndex(
+            2_000L,
+            -1L,
+            (dueDate, timerId) -> {
+              if (timerId == 11L) {
+                return false;
+              }
+              seen.add(timerId + "@" + dueDate);
+              return true;
+            });
+    assertEquals(List.of("10@500"), seen);
+    assertEquals(600L, stoppedAt);
+
+    final long exhausted = repo.scanDueDateIndex(2_000L, 1_500L, (_, _) -> true);
+    assertEquals(-1L, exhausted);
+  }
+
   private void save(
       final com.anyilanxin.orcheng.store.business.modules.timer.MutableTimerEventRepository repo,
       final long timerId,

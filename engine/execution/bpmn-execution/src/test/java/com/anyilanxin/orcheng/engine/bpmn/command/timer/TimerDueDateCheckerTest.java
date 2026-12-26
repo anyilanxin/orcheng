@@ -17,6 +17,7 @@
 package com.anyilanxin.orcheng.engine.bpmn.command.timer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -29,7 +30,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.anyilanxin.orcheng.engine.bpmn.command.timer.TimerDueDateChecker.TriggerTimersSideEffect;
+import com.anyilanxin.orcheng.actor.runtime.Actor;
+import com.anyilanxin.orcheng.actor.runtime.ActorControl;
+import com.anyilanxin.orcheng.actor.runtime.ActorScheduler;
+import com.anyilanxin.orcheng.actor.runtime.core.Phases;
 import com.anyilanxin.orcheng.actor.scheduling.BufferedCommandCollector;
 import com.anyilanxin.orcheng.actor.scheduling.CommandBatch;
 import com.anyilanxin.orcheng.actor.scheduling.CommandRecord;
@@ -37,17 +41,15 @@ import com.anyilanxin.orcheng.actor.scheduling.SchedulerContext;
 import com.anyilanxin.orcheng.actor.scheduling.TimerClock;
 import com.anyilanxin.orcheng.actor.scheduling.TimerJob;
 import com.anyilanxin.orcheng.actor.scheduling.TimerScheduler;
+import com.anyilanxin.orcheng.actor.scheduling.TimerScheduler.RetargetableTimerHandle;
 import com.anyilanxin.orcheng.actor.scheduling.cache.BoundedPendingCommandRegistry;
 import com.anyilanxin.orcheng.engine.bpmn.scheduling.BusinessCommandEnvelopeFactory;
 import com.anyilanxin.orcheng.engine.bpmn.scheduling.EngineRegistryMetrics;
-
+import com.anyilanxin.orcheng.protocol.business.ValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.timer.TimerEventRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.timer.TimerLifeCycle;
 import com.anyilanxin.orcheng.store.business.modules.timer.ImmutableTimerEventRepository;
-import com.anyilanxin.orcheng.actor.runtime.Actor;
-import com.anyilanxin.orcheng.actor.runtime.ActorControl;
-import com.anyilanxin.orcheng.actor.runtime.ActorScheduler;
-import com.anyilanxin.orcheng.actor.runtime.core.Phases;
+import com.anyilanxin.orcheng.store.business.modules.timer.ImmutableTimerEventRepository.TimerIndexVisitor;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Instant;
 import java.time.InstantSource;
@@ -55,399 +57,275 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.LongPredicate;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 
-/** 到期扫描的重复触发、在途头部背压与让出语义回归测试。 */
+/** {@link TimerDueDateChecker} 热窗索引、极简触发命令、有界流水线、事件唤醒与回滚闭环回归测试。 */
 class TimerDueDateCheckerTest {
 
   @Test
-  void shouldNotAppendSameTimerAgainWhileTriggerIsInFlight() {
+  void shouldLoadFromPureIndexAndEmitMinimalTriggerCommand() {
     final var clock = new MutableClock(1_000);
-    final var timer =
-        new TimerEventRecord().setTimerId(42).setDueDate(900).setProcessDefinitionKey("test");
-    final var repository = repositoryWithHeadTimer(timer, clock, false);
-    final var registry = timerRegistry();
-
-    final Scan first = scan(repository, clock, registry);
-    assertEquals(1, first.batch().entries().size());
-    assertEquals(-1, first.nextDueDate());
-
-    // 第一批尚未处理，timer 与到期索引仍存在：不得重复写日志，且必须保留下一轮扫描。
-    final Scan second = scan(repository, clock, registry);
-    assertEquals(0, second.batch().entries().size());
-    assertEquals(900, second.nextDueDate());
-
-    // 主引擎处理后释放在途 key；若记录仍存在（例如处理回滚），下一轮允许重新触发。
-    registry.remove(TimerLifeCycle.TRIGGER, timer.getTimerId());
-    final Scan afterRelease = scan(repository, clock, registry);
-    assertEquals(1, afterRelease.batch().entries().size());
-  }
-
-  @Test
-  void shouldNotAmplifyLargeDueBatchAcrossRepeatedScans() {
-    final int timerCount = 1_000;
-    final var clock = new MutableClock(1_000);
-    final List<TimerEventRecord> timers = new ArrayList<>(timerCount);
-    for (int i = 0; i < timerCount; i++) {
-      timers.add(
-          new TimerEventRecord().setTimerId(i + 1).setDueDate(900).setProcessDefinitionKey("test"));
-    }
     final var repository = mock(ImmutableTimerEventRepository.class);
-    when(repository.processTimersWithDueDateBefore(anyLong(), anyLong(), any(), any()))
+    when(repository.scanDueDateIndex(anyLong(), anyLong(), any()))
         .thenAnswer(
             invocation -> {
-              final long timestamp = invocation.getArgument(0);
-              final LongPredicate shouldStopBeforeRead = invocation.getArgument(2);
-              final ImmutableTimerEventRepository.TimerVisitor visitor = invocation.getArgument(3);
-              for (final var timer : timers) {
-                if (timer.getDueDate() <= timestamp) {
-                  if (shouldStopBeforeRead.test(timer.getTimerId()) || !visitor.visit(timer)) {
-                    return timer.getDueDate();
-                  }
-                }
-              }
+              final TimerIndexVisitor visitor = invocation.getArgument(2);
+              visitor.visit(900L, 42L);
               return -1L;
             });
+    final var handle = mock(RetargetableTimerHandle.class);
+    final var scheduler = mockScheduler(handle);
+    final var checker = new TimerDueDateChecker(repository, clock);
     final var registry = timerRegistry();
+    checker.onRecovered(new SchedulerContext<>(scheduler, 1, TimerClock.passthrough(clock)));
+    verify(handle).wakeNow();
+    clearInvocations(handle);
 
-    final Scan first = scan(repository, clock, registry);
-    assertEquals(timerCount, first.batch().entries().size());
+    final var batch = execute(checker, registry);
 
-    // 主处理尚未消费首批时，多次扫描不得新增任何日志命令。
-    for (int i = 0; i < 5; i++) {
-      final Scan repeated = scan(repository, clock, registry);
-      assertEquals(0, repeated.batch().entries().size());
-      assertEquals(900, repeated.nextDueDate());
-    }
-  }
-
-  @Test
-  void shouldKeepIndependentSnapshotAfterSourceRecordIsReused() {
-    final var clock = new MutableClock(1_000);
-    final var timer =
-        new TimerEventRecord().setTimerId(44).setDueDate(900).setProcessDefinitionKey("test");
-    final Scan scan = scan(repositoryWithHeadTimer(timer, clock, false), clock, timerRegistry());
-
-    timer.setTimerId(999).setDueDate(1_900);
-
-    final var command = (CommandRecord) scan.batch().entries().getFirst();
-    // 快照是入批时的编码字节：按批帧的写法（元数据在前、值在后）写出后还原，再读字段
+    assertEquals(1, batch.entries().size());
+    verify(repository, never()).processTimersWithDueDateBefore(anyLong(), any());
+    verify(repository, never()).processTimersWithDueDateBefore(anyLong(), any(), any());
+    verify(repository, never()).processTimersWithDueDateBefore(anyLong(), anyLong(), any(), any());
+    // 校验极简 TRIGGER 快照：只含 timerId/dueDate/空 processDefinitionKey，体积远小于整包 Record
+    final var command = (CommandRecord) batch.entries().getFirst();
     final var metadataLength = command.metadata().getLength();
     final var frame = new UnsafeBuffer(new byte[command.getLength()]);
     command.metadata().write(frame, 0);
     command.valueSnapshot().write(frame, metadataLength);
-    final var snapshot = new TimerEventRecord();
-    snapshot.wrap(frame, metadataLength, command.valueSnapshot().getLength());
-
-    assertEquals(44, snapshot.getTimerId());
-    assertEquals(900, snapshot.getDueDate());
+    final var decoded = new TimerEventRecord();
+    decoded.wrap(frame, metadataLength, command.valueSnapshot().getLength());
+    assertEquals(42L, decoded.getTimerId());
+    assertEquals(900L, decoded.getDueDate());
+    final var fullRecord =
+        new TimerEventRecord()
+            .setTimerId(42L)
+            .setDueDate(900L)
+            .setProcessDefinitionKey("Process_my0bewsj95y87p2")
+            .setActivityDefinitionKey("BoundaryEvent_48a33gf")
+            .setTimerType("DURATION")
+            .setTimerContent("PT15S")
+            .setTenantId("<default>");
+    assertTrue(
+        command.valueSnapshot().getLength() < fullRecord.getLength(),
+        "极简 TRIGGER 负载应明显小于完整 Record: minimal="
+            + command.valueSnapshot().getLength()
+            + ", full="
+            + fullRecord.getLength());
+    // 热窗为空且冷层已穷尽：本次有发送则保留一次 40ms 确认扫描
+    verify(handle).retarget(1_040L);
   }
 
   @Test
-  void shouldProcessFirstDueTimerBeforeYielding() {
+  void shouldServeCreatesAndCancelsFromHotIndexWithoutTouchingRocksDb() {
     final var clock = new MutableClock(1_000);
-    final var timer =
-        new TimerEventRecord().setTimerId(43).setDueDate(900).setProcessDefinitionKey("test");
-    // 模拟索引读取与主表点查已耗时 20ms：进入 visitor 时刚好达到让出预算。
-    final var repository = repositoryWithHeadTimer(timer, clock, true);
-
-    final Scan scan = scan(repository, clock, timerRegistry());
-
-    assertEquals(1, scan.batch().entries().size(), "首轮预算耗尽也必须让当前记录取得进展");
-    assertEquals(-1, scan.nextDueDate());
-  }
-
-  @Test
-  void shouldBackOffByInFlightPollIntervalAndSkipReadWhenHeadTimerIsPending() {
-    final var clock = new MutableClock(1_000);
-    final var timer =
-        new TimerEventRecord().setTimerId(42).setDueDate(900).setProcessDefinitionKey("test");
-    final var readAttempted = new AtomicBoolean();
     final var repository = mock(ImmutableTimerEventRepository.class);
-    when(repository.processTimersWithDueDateBefore(anyLong(), anyLong(), any(), any()))
+    when(repository.scanDueDateIndex(anyLong(), anyLong(), any())).thenReturn(-1L);
+    final var handle = mock(RetargetableTimerHandle.class);
+    final var checker = new TimerDueDateChecker(repository, clock);
+    final var registry = timerRegistry();
+    checker.onRecovered(
+        new SchedulerContext<>(mockScheduler(handle), 1, TimerClock.passthrough(clock)));
+    // 恢复首扫一次后冷层已置 Long.MAX_VALUE
+    assertTrue(execute(checker, registry).isEmpty());
+    clearInvocations(repository, handle);
+
+    checker.onTimerCreated(1L, 1_500L);
+    checker.onTimerCreated(2L, 1_800L);
+    checker.onTimerCanceled(1L);
+    verify(handle).retargetEarlier(1_500L);
+
+    clock.advance(600); // 1600: id=1 已取消，id=2 未到期
+    assertTrue(execute(checker, registry).isEmpty());
+    verify(repository, never()).scanDueDateIndex(anyLong(), anyLong(), any());
+    verify(handle).retarget(1_800L);
+
+    clock.advance(200); // 1800: id=2 到期触发
+    final var batch = execute(checker, registry);
+    assertEquals(1, batch.entries().size());
+    assertEquals(2L, ((CommandRecord) batch.entries().getFirst()).key());
+    verify(repository, never()).scanDueDateIndex(anyLong(), anyLong(), any());
+  }
+
+  @Test
+  void shouldThrottleAtInFlightLimitAndWakeImmediatelyAtLowWatermark() {
+    final var clock = new MutableClock(1_000);
+    final var repository = mock(ImmutableTimerEventRepository.class);
+    when(repository.scanDueDateIndex(anyLong(), anyLong(), any())).thenReturn(-1L);
+    final var handle = mock(RetargetableTimerHandle.class);
+    final var checker =
+        new TimerDueDateChecker(
+            repository, clock, 64, 48, 16, 64, 60_000L, 5_000L, 3, 1);
+    final var registry = timerRegistry();
+    checker.onRecovered(
+        new SchedulerContext<>(mockScheduler(handle), 1, TimerClock.passthrough(clock)));
+    execute(checker, registry); // coldFloor -> Long.MAX_VALUE
+    for (int i = 1; i <= 5; i++) {
+      checker.onTimerCreated(i, 900L);
+    }
+    clearInvocations(handle);
+
+    // 达到在途上限 3：本轮只发 3 条，置 throttledByInFlight=true 并以 200ms 保底
+    final var firstBatch = execute(checker, registry);
+    assertEquals(3, firstBatch.entries().size());
+    assertEquals(2, checker.hotSize());
+    assertTrue(checker.isThrottledByInFlight());
+    verify(handle).retarget(1_200L);
+    clearInvocations(handle);
+
+    // 剩余在途 2 (> lowWatermark 1)：不唤醒
+    checker.onTimerProcessed(1L, 900L, true, 2);
+    assertTrue(checker.isThrottledByInFlight());
+    verify(handle, never()).retargetEarlier(anyLong());
+
+    // 剩余在途降至低水位 1：亚毫秒级即时唤醒续推剩余 2 条
+    checker.onTimerProcessed(2L, 900L, true, 1);
+    assertFalse(checker.isThrottledByInFlight());
+    verify(handle).retargetEarlier(1_000L);
+  }
+
+  @Test
+  void shouldRequeueTimerOnTransactionRollbackAndColdFloorOnAppendRollback() {
+    final var clock = new MutableClock(1_000);
+    final var repository = mock(ImmutableTimerEventRepository.class);
+    when(repository.scanDueDateIndex(anyLong(), anyLong(), any())).thenReturn(-1L);
+    final var handle = mock(RetargetableTimerHandle.class);
+    final var checker = new TimerDueDateChecker(repository, clock);
+    final var registry = timerRegistry();
+    checker.onRecovered(
+        new SchedulerContext<>(mockScheduler(handle), 1, TimerClock.passthrough(clock)));
+    execute(checker, registry);
+    checker.onTimerCreated(77L, 900L);
+    clearInvocations(handle);
+
+    final var staged = registry.stage();
+    final var collector =
+        new BufferedCommandCollector<>(
+            new BusinessCommandEnvelopeFactory(), (_, _) -> true, staged);
+    final var batch = checker.execute(collector);
+    staged.commit();
+    assertEquals(1, batch.entries().size());
+    assertEquals(0, checker.hotSize());
+
+    // 主引擎事务回滚：重新投入 77L 并在 +40ms 确认间隔后唤醒
+    registry.remove(TimerLifeCycle.TRIGGER, 77L);
+    checker.onTimerProcessed(77L, 900L, false, 0);
+    verify(handle).retargetEarlier(1_040L);
+
+    final var retried = execute(checker, registry);
+    assertEquals(1, retried.entries().size());
+    assertEquals(77L, ((CommandRecord) retried.entries().getFirst()).key());
+
+    // EventLog append 失败回滚：通过 onRollback 压低冷层水位并 +40ms 重扫
+    clearInvocations(handle);
+    final var staged2 = registry.stage();
+    final var collector2 =
+        new BufferedCommandCollector<>(
+            new BusinessCommandEnvelopeFactory(), (_, _) -> true, staged2);
+    checker.onTimerCreated(88L, 800L);
+    checker.execute(collector2);
+    // 模拟 OrderedTimerScheduler 在 append 失败时回调 rollbackCallback
+    // 直接通过反射调用 BufferedCommandCollector#rollbackCallback()
+    try {
+      final var method = BufferedCommandCollector.class.getDeclaredMethod("rollbackCallback");
+      method.setAccessible(true);
+      final var cb = (Runnable) method.invoke(collector2);
+      cb.run();
+    } catch (final ReflectiveOperationException e) {
+      throw new AssertionError(e);
+    }
+    verify(handle).retargetEarlier(1_040L);
+    assertEquals(Long.MAX_VALUE, checker.coldFloorDueDate());
+    // 排空后 coldFloor 回退至 800L
+    when(repository.scanDueDateIndex(anyLong(), eq(800L), any())).thenReturn(-1L);
+    execute(checker, registry);
+    verify(repository).scanDueDateIndex(anyLong(), eq(800L), any());
+  }
+
+  @Test
+  void shouldDrainEarlierOverdueColdTimersEvenWhenHotIndexIsFullOfFutureTimers() {
+    final var clock = new MutableClock(1_000);
+    final var repository = mock(ImmutableTimerEventRepository.class);
+    when(repository.scanDueDateIndex(anyLong(), anyLong(), any()))
         .thenAnswer(
             invocation -> {
-              final long timestamp = invocation.getArgument(0);
-              final LongPredicate shouldStopBeforeRead = invocation.getArgument(2);
-              final ImmutableTimerEventRepository.TimerVisitor visitor = invocation.getArgument(3);
-              if (timer.getDueDate() <= timestamp) {
-                if (shouldStopBeforeRead.test(timer.getTimerId())) {
-                  return timer.getDueDate();
-                }
-                readAttempted.set(true);
-                if (!visitor.visit(timer)) {
-                  return timer.getDueDate();
-                }
+              final long upperBound = invocation.getArgument(0);
+              final long start = invocation.getArgument(1);
+              final TimerIndexVisitor visitor = invocation.getArgument(2);
+              if (start == 900L && upperBound >= 900L) {
+                visitor.visit(900L, 99L);
               }
               return -1L;
             });
+    final var handle = mock(RetargetableTimerHandle.class);
+    // 热窗容量=2，填满未来定时器后再进来一个已逾期 900L 的定时器
+    final var checker =
+        new TimerDueDateChecker(
+            repository, clock, 2, 2, 1, 16, 60_000L, 5_000L, 10, 5);
     final var registry = timerRegistry();
-    // 预登记为在途
-    final var staged = registry.stage();
-    staged.add(TimerLifeCycle.TRIGGER, timer.getTimerId());
-    staged.commit();
-
-    final var scheduler = mock(TimerScheduler.class);
-    when(scheduler.scheduleAt(anyLong(), any(TimerJob.class)))
-        .thenReturn(mock(TimerScheduler.TimerHandle.class));
-    final var checker = new TimerDueDateChecker(repository, clock);
-    checker.onRecovered(new SchedulerContext(scheduler, 1, TimerClock.passthrough(clock)));
-    clearInvocations(scheduler);
-
-    final var batch =
-        checker.execute(
-            new BufferedCommandCollector<>(
-                new BusinessCommandEnvelopeFactory(), (_, _) -> true, registry.stage()));
-
-    assertTrue(batch.isEmpty());
-    assertEquals(false, readAttempted.get(), "队首已在途时必须在主表点查前直接停头");
-    // 队首已在途：按 IN_FLIGHT_POLL_INTERVAL(20ms) 退避，而不是 1ms 空转
-    verify(scheduler).scheduleAt(eq(1_020L), any(TimerJob.class));
-  }
-
-  @Test
-  void shouldAdvanceSeekCursorOnlyOnEmptyScanAndRewindOnEarlierSchedule() {
-    final var clock = new MutableClock(1_000);
-    final var recordedStarts = new ArrayList<Long>();
-    final var timer =
-        new TimerEventRecord().setTimerId(50).setDueDate(900).setProcessDefinitionKey("test");
-    final var repository = mock(ImmutableTimerEventRepository.class);
-    final var emitTimer = new AtomicBoolean(false);
-    when(repository.processTimersWithDueDateBefore(anyLong(), anyLong(), any(), any()))
-        .thenAnswer(
-            invocation -> {
-              recordedStarts.add(invocation.getArgument(1));
-              if (emitTimer.get()) {
-                final ImmutableTimerEventRepository.TimerVisitor visitor =
-                    invocation.getArgument(3);
-                visitor.visit(timer);
-              }
-              return 2_000L;
-            });
-    final var scheduler = mock(TimerScheduler.class);
-    when(scheduler.scheduleAt(anyLong(), any(TimerJob.class)))
-        .thenReturn(mock(TimerScheduler.TimerHandle.class));
-    final var checker = new TimerDueDateChecker(repository, clock);
-    checker.onRecovered(new SchedulerContext(scheduler, 1, TimerClock.passthrough(clock)));
-
-    // 1. 恢复后首扫从头开始（-1），空批次且返回 2000 → 下界推进到 2000
-    checker.execute(
-        new BufferedCommandCollector<>(
-            new BusinessCommandEnvelopeFactory(), (_, _) -> true, timerRegistry().stage()));
-    // 2. 非空批次消费到 900、返回 2000：不得越过未提交批次推进游标
-    emitTimer.set(true);
-    checker.schedule(1_500L);
-    checker.execute(
-        new BufferedCommandCollector<>(
-            new BusinessCommandEnvelopeFactory(), (_, _) -> true, timerRegistry().stage()));
-    // 3. 此时下一轮必须仍从 1500 起扫（保证 1500 附近若回滚不会漏扫）
-    emitTimer.set(false);
-    checker.execute(
-        new BufferedCommandCollector<>(
-            new BusinessCommandEnvelopeFactory(), (_, _) -> true, timerRegistry().stage()));
-    // 4. 空批次返回 2000 后推进到 2000；再收到 schedule(-1) 时回退全量从头扫描
-    checker.execute(
-        new BufferedCommandCollector<>(
-            new BusinessCommandEnvelopeFactory(), (_, _) -> true, timerRegistry().stage()));
-    checker.schedule(-1L);
-    checker.execute(
-        new BufferedCommandCollector<>(
-            new BusinessCommandEnvelopeFactory(), (_, _) -> true, timerRegistry().stage()));
-
-    assertEquals(List.of(-1L, 1_500L, 1_500L, 2_000L, -1L), recordedStarts);
-  }
-
-  @ParameterizedTest
-  @ValueSource(longs = {-1, 2_000})
-  void shouldScheduleFollowUpScanForEveryNonEmptyBatch(final long repositoryNextDueDate) {
-    final var clock = new MutableClock(1_000);
-    final var timer =
-        new TimerEventRecord().setTimerId(45).setDueDate(900).setProcessDefinitionKey("test");
-    final var repository = mock(ImmutableTimerEventRepository.class);
-    when(repository.processTimersWithDueDateBefore(anyLong(), anyLong(), any(), any()))
-        .thenAnswer(
-            invocation -> {
-              final ImmutableTimerEventRepository.TimerVisitor visitor = invocation.getArgument(3);
-              visitor.visit(timer);
-              return repositoryNextDueDate;
-            });
-    final var scheduler = mock(TimerScheduler.class);
-    when(scheduler.scheduleAt(anyLong(), any(TimerJob.class)))
-        .thenReturn(mock(TimerScheduler.TimerHandle.class));
-    final var checker = new TimerDueDateChecker(repository, clock);
     checker.onRecovered(
-        new SchedulerContext(scheduler, 1, TimerClock.passthrough(clock)));
-    clearInvocations(scheduler);
+        new SchedulerContext<>(mockScheduler(handle), 1, TimerClock.passthrough(clock)));
+    execute(checker, registry);
+    checker.onTimerCreated(1L, 50_000L);
+    checker.onTimerCreated(2L, 51_000L);
+    checker.onTimerCreated(99L, 900L); // 堆满溢出进入 coldFloor=900L
 
-    final var collector = new BufferedCommandCollector<>(new BusinessCommandEnvelopeFactory(), (_, _) -> true, timerRegistry().stage());
-    final var batch = checker.execute(collector);
-
+    final var batch = execute(checker, registry);
     assertEquals(1, batch.entries().size());
-    // 仓库没给出下一个到期时间：保留一次确认扫描；给出了（未来到期）：到点唤醒，不等确认扫描
-    final long expected = repositoryNextDueDate > 0 ? repositoryNextDueDate : 1_040L;
-    verify(scheduler).scheduleAt(eq(expected), any(TimerJob.class));
+    assertEquals(99L, ((CommandRecord) batch.entries().getFirst()).key());
+    assertEquals(2, checker.hotSize());
   }
 
   @Test
-  void shouldContinueScanAfterMinimalIntervalWhenStoppedAtADueTimer() {
-    final var clock = new MutableClock(1_000);
-    final var timer =
-        new TimerEventRecord().setTimerId(46).setDueDate(900).setProcessDefinitionKey("test");
-    // 时间预算用尽：访问一条后就停在仍在到期的下一条上
-    final var repository = mock(ImmutableTimerEventRepository.class);
-    when(repository.processTimersWithDueDateBefore(anyLong(), anyLong(), any(), any()))
-        .thenAnswer(
-            invocation -> {
-              final ImmutableTimerEventRepository.TimerVisitor visitor = invocation.getArgument(3);
-              visitor.visit(timer);
-              clock.advance(20);
-              return timer.getDueDate();
-            });
-    final var scheduler = mock(TimerScheduler.class);
-    when(scheduler.scheduleAt(anyLong(), any(TimerJob.class)))
-        .thenReturn(mock(TimerScheduler.TimerHandle.class));
-    final var checker = new TimerDueDateChecker(repository, clock);
-    checker.onRecovered(new SchedulerContext(scheduler, 1, TimerClock.passthrough(clock)));
-    clearInvocations(scheduler);
-
-    checker.execute(new BufferedCommandCollector<>(new BusinessCommandEnvelopeFactory(), (_, _) -> true, timerRegistry().stage()));
-
-    assertEquals(1_020, clock.millis());
-    // 停在到期记录上：按最小重排间隔（1ms）续扫，而不是等确认扫描
-    verify(scheduler).scheduleAt(eq(1_021L), any(TimerJob.class));
-  }
-
-  @Test
-  void shouldReplaceScheduledScanThatIsMoreThanOneMillisecondLate() {
-    final var clock = new MutableClock(1_000);
-    final var scheduler = mock(TimerScheduler.class);
-    when(scheduler.scheduleAt(anyLong(), any(TimerJob.class)))
-        .thenReturn(mock(TimerScheduler.TimerHandle.class));
-    final var repository = mock(ImmutableTimerEventRepository.class);
-    when(repository.processTimersWithDueDateBefore(anyLong(), anyLong(), any(), any()))
-        .thenReturn(-1L);
-    final var checker = new TimerDueDateChecker(repository, clock);
-    checker.onRecovered(new SchedulerContext(scheduler, 1, TimerClock.passthrough(clock)));
-    // 恢复时的首次扫描已执行完（没有定时器，之后没有排程）
-    checker.execute(new BufferedCommandCollector<>(new BusinessCommandEnvelopeFactory(), (_, _) -> true, timerRegistry().stage()));
-    clearInvocations(scheduler);
-
-    checker.schedule(5_000);
-    verify(scheduler).scheduleAt(eq(5_000L), any(TimerJob.class));
-    clearInvocations(scheduler);
-    // 已排程 5000；新到期时间只早 4ms：也要替换（判定精度从 40ms 降到 1ms）
-    clock.advance(1);
-    checker.schedule(4_996);
-    verify(scheduler).scheduleAt(eq(4_996L), any(TimerJob.class));
-
-    // 已排程 4996；新到期时间更晚：保持原排程
-    clearInvocations(scheduler);
-    checker.schedule(6_000);
-    verify(scheduler, never()).scheduleAt(anyLong(), any(TimerJob.class));
-
-    // 已到期：最迟 1ms 后执行
-    clearInvocations(scheduler);
-    clock.advance(1);
-    checker.schedule(900);
-    verify(scheduler).scheduleAt(eq(1_003L), any(TimerJob.class));
-  }
-
-  @Test
-  void shouldRescheduleImmediatelyWhenExistingExecutionIsPhantom() {
-    final var clock = new MutableClock(1_000);
-    final var overdueHandle = mock(TimerScheduler.TimerHandle.class);
-    final var catchUpHandle = mock(TimerScheduler.TimerHandle.class);
-    final var scheduler = mock(TimerScheduler.class);
-    when(scheduler.scheduleAt(anyLong(), any(TimerJob.class)))
-        .thenReturn(overdueHandle, catchUpHandle);
-    final var repository = mock(ImmutableTimerEventRepository.class);
-    when(repository.processTimersWithDueDateBefore(anyLong(), anyLong(), any(), any()))
-        .thenReturn(-1L);
-    final var checker = new TimerDueDateChecker(repository, clock);
-    checker.onRecovered(new SchedulerContext(scheduler, 1, TimerClock.passthrough(clock)));
-    // 恢复时排程在 1001ms
-    verify(scheduler).scheduleAt(eq(1_001L), any(TimerJob.class));
-    clearInvocations(scheduler);
-
-    // 模拟排程被延迟 500ms（1501 >= 1001 + 500），此时新来一个 +15s 的未来定时器
-    clock.advance(501);
-    checker.schedule(clock.millis() + 15_000);
-
-    // 必须取消旧排程并立即按最小重排间隔（1502ms）补扫，绝不得推迟到 16501ms
-    verify(overdueHandle).cancel();
-    verify(scheduler).scheduleAt(eq(1_502L), any(TimerJob.class));
-
-    // 补扫排程在途期间，后续涌入的 +15s 定时器不得再次替换
-    clearInvocations(scheduler);
-    clock.advance(4);
-    checker.schedule(clock.millis() + 15_000);
-    verify(scheduler, never()).scheduleAt(anyLong(), any(TimerJob.class));
-    verify(catchUpHandle, never()).cancel();
-  }
-
-  @Test
-  void shouldNotCreateConfirmationLoopForEmptyBatch() {
+  void shouldFoldFarFutureTimerIntoColdTierAndWakeAtLookahead() {
     final var clock = new MutableClock(1_000);
     final var repository = mock(ImmutableTimerEventRepository.class);
-    when(repository.processTimersWithDueDateBefore(anyLong(), anyLong(), any(), any()))
-        .thenReturn(2_000L);
-    final var scheduler = mock(TimerScheduler.class);
-    when(scheduler.scheduleAt(anyLong(), any(TimerJob.class)))
-        .thenReturn(mock(TimerScheduler.TimerHandle.class));
+    when(repository.scanDueDateIndex(anyLong(), anyLong(), any())).thenReturn(-1L);
+    final var handle = mock(RetargetableTimerHandle.class);
     final var checker = new TimerDueDateChecker(repository, clock);
+    final var registry = timerRegistry();
     checker.onRecovered(
-        new SchedulerContext(scheduler, 1, TimerClock.passthrough(clock)));
-    clearInvocations(scheduler);
+        new SchedulerContext<>(mockScheduler(handle), 1, TimerClock.passthrough(clock)));
+    execute(checker, registry);
+    clearInvocations(handle);
 
-    final var batch = checker.execute(new BufferedCommandCollector<>(new BusinessCommandEnvelopeFactory(), (_, _) -> true, timerRegistry().stage()));
+    final long farDue = 1_000L + 120_000L; // 超过 60s 地平线
+    checker.onTimerCreated(10L, farDue);
+    verify(handle).retargetEarlier(farDue - TimerDueDateChecker.DEFAULT_REFILL_LOOKAHEAD_MS);
 
-    assertTrue(batch.isEmpty());
-    verify(scheduler).scheduleAt(eq(2_000L), any(TimerJob.class));
-  }
-
-  private static Scan scan(
-      final ImmutableTimerEventRepository repository,
-      final InstantSource clock,
-      final BoundedPendingCommandRegistry registry) {
-    final var staged = registry.stage();
-    final var collector = new BufferedCommandCollector<>(new BusinessCommandEnvelopeFactory(), (_, _) -> true, staged);
-    final long nextDueDate =
-        new TriggerTimersSideEffect(repository, clock, true).apply(collector).nextDueDate();
-    final CommandBatch batch = collector.build();
-    staged.commit();
-    return new Scan(nextDueDate, batch);
+    assertTrue(execute(checker, registry).isEmpty());
+    assertEquals(0, checker.hotSize());
+    assertEquals(farDue, checker.coldFloorDueDate());
+    verify(handle).retarget(farDue - TimerDueDateChecker.DEFAULT_REFILL_LOOKAHEAD_MS);
   }
 
   @Test
-  void shouldPropagateScanFailureWithoutReschedulingInPlace() throws Exception {
+  void shouldPropagateScanFailureWithoutReschedulingInPlace() {
     final var clock = new MutableClock(1_000);
     final var failure = new IllegalStateException("storage read failed");
-    final var failing = failingChecker(clock, failure);
-    clearInvocations(failing.scheduler());
+    final var handle = mock(RetargetableTimerHandle.class);
+    final var checker = failingChecker(clock, failure, handle);
+    clearInvocations(handle);
 
-    // 不在车道线程上（没有可失败的 actor）：异常原样上抛，不再原地重排
-    final var collector = new BufferedCommandCollector<>(new BusinessCommandEnvelopeFactory(), (_, _) -> true, timerRegistry().stage());
-    assertSame(
-        failure,
-        assertThrows(IllegalStateException.class, () -> failing.checker().execute(collector)));
-    verify(failing.scheduler(), never()).scheduleAt(anyLong(), any(TimerJob.class));
+    final var collector =
+        new BufferedCommandCollector<>(
+            new BusinessCommandEnvelopeFactory(), (_, _) -> true, timerRegistry().stage());
+    assertSame(failure, assertThrows(IllegalStateException.class, () -> checker.execute(collector)));
+    verify(handle, never()).retarget(anyLong());
   }
 
   @Test
   void shouldFailTheSchedulingLaneActorWhenScanFailsOnIt() throws Exception {
     final var clock = new MutableClock(1_000);
     final var failure = new IllegalStateException("storage read failed");
-    final var failing = failingChecker(clock, failure);
-    final var scheduler = ActorScheduler.newActorScheduler()
-        .setCpuBoundActorThreadCount(1)
-        .setSchedulerName("lane-fail")
-        .build();
+    final var checker = failingChecker(clock, failure, mock(RetargetableTimerHandle.class));
+    final var scheduler =
+        ActorScheduler.newActorScheduler()
+            .setCpuBoundActorThreadCount(1)
+            .setSchedulerName("lane-fail")
+            .build();
     scheduler.start();
     try {
       final AtomicReference<ActorControl> lane = new AtomicReference<>();
@@ -470,9 +348,11 @@ class TimerDueDateCheckerTest {
           .run(
               () -> {
                 try {
-                  failing.checker()
-                      .execute(
-                          new BufferedCommandCollector<>(new BusinessCommandEnvelopeFactory(), (_, _) -> true, timerRegistry().stage()));
+                  checker.execute(
+                      new BufferedCommandCollector<>(
+                          new BusinessCommandEnvelopeFactory(),
+                          (_, _) -> true,
+                          timerRegistry().stage()));
                   outcome.complete(null);
                 } catch (final Throwable t) {
                   outcome.complete(t);
@@ -480,61 +360,150 @@ class TimerDueDateCheckerTest {
               });
 
       assertSame(failure, outcome.get(10, TimeUnit.SECONDS));
-      // 扫描失败让所在车道进入 FAILED：交由 LanePool 重建并经 rearm 重新排程
       assertEquals(Phases.FAILED, lane.get().getLifecyclePhase());
     } finally {
       scheduler.close();
     }
   }
 
-  /** 仓库扫描恒抛异常的检查器，已 onRecovered 绑定到 mock 调度器 */
-  private record Failing(TimerDueDateChecker checker, TimerScheduler scheduler) {}
-
-  private static Failing failingChecker(
-      final MutableClock clock, final RuntimeException failure) {
+  @Test
+  void shouldNotLivelockWhenAllOverdueColdTimersAreInFlightAfterRearm() {
+    final var clock = new MutableClock(1_000);
+    final long[][] index = {{900L, 1L}, {900L, 2L}, {900L, 3L}};
+    final int[] scans = {0};
     final var repository = mock(ImmutableTimerEventRepository.class);
-    when(repository.processTimersWithDueDateBefore(anyLong(), anyLong(), any(), any()))
-        .thenThrow(failure);
-    final var scheduler = mock(TimerScheduler.class);
-    when(scheduler.scheduleAt(anyLong(), any(TimerJob.class)))
-        .thenReturn(mock(TimerScheduler.TimerHandle.class));
-    final var checker = new TimerDueDateChecker(repository, clock);
-    checker.onRecovered(new SchedulerContext(scheduler, 1, TimerClock.passthrough(clock)));
-    return new Failing(checker, scheduler);
-  }
-
-  private static BoundedPendingCommandRegistry timerRegistry() {
-    return BoundedPendingCommandRegistry.forIntents(
-        new EngineRegistryMetrics(new SimpleMeterRegistry(), 1),
-        TimerLifeCycle.TRIGGER);
-  }
-
-  private static ImmutableTimerEventRepository repositoryWithHeadTimer(
-      final TimerEventRecord timer, final MutableClock clock, final boolean advanceBeforeVisit) {
-    final var repository = mock(ImmutableTimerEventRepository.class);
-    when(repository.processTimersWithDueDateBefore(anyLong(), anyLong(), any(), any()))
+    when(repository.scanDueDateIndex(anyLong(), anyLong(), any()))
         .thenAnswer(
             invocation -> {
-              final long timestamp = invocation.getArgument(0);
-              final LongPredicate shouldStopBeforeRead = invocation.getArgument(2);
-              final ImmutableTimerEventRepository.TimerVisitor visitor = invocation.getArgument(3);
-              if (timer.getDueDate() <= timestamp) {
-                if (shouldStopBeforeRead.test(timer.getTimerId())) {
-                  return timer.getDueDate();
+              scans[0]++;
+              assertTrue(scans[0] <= 10, "冷层全在途不应重复空转扫描: scans=" + scans[0]);
+              final long upperBound = invocation.getArgument(0);
+              final long start = invocation.getArgument(1);
+              final TimerIndexVisitor visitor = invocation.getArgument(2);
+              for (final long[] entry : index) {
+                if (start >= 0 && entry[0] < start) {
+                  continue;
                 }
-                if (advanceBeforeVisit) {
-                  clock.advance(20);
+                if (entry[0] > upperBound) {
+                  return entry[0];
                 }
-                if (!visitor.visit(timer)) {
-                  return timer.getDueDate();
+                if (!visitor.visit(entry[0], entry[1])) {
+                  return entry[0];
                 }
               }
               return -1L;
             });
-    return repository;
+    final var handle = mock(RetargetableTimerHandle.class);
+    final var checker =
+        new TimerDueDateChecker(repository, clock, 64, 48, 16, 64, 60_000L, 5_000L, 10, 5);
+    final var registry = timerRegistry();
+    checker.onRecovered(
+        new SchedulerContext<>(mockScheduler(handle), 1, TimerClock.passthrough(clock)));
+
+    // 首轮：3 条全部发出且处于在途
+    assertEquals(3, execute(checker, registry).entries().size());
+    // 模拟车道重建：重置冷层水位为 MIN_VALUE，但 3 条仍在 pendingCommandRegistry 中
+    checker.rearm();
+    scans[0] = 0;
+
+    final var batch = execute(checker, registry);
+    assertTrue(batch.isEmpty());
+    assertEquals(1, scans[0]);
+    assertEquals(Long.MAX_VALUE, checker.coldFloorDueDate());
+
+    // 若其中一条最终事务回滚，onTimerProcessed 会重新投入并在下轮补发
+    registry.remove(TimerLifeCycle.TRIGGER, 2L);
+    checker.onTimerProcessed(2L, 900L, false, 2);
+    final var retried = execute(checker, registry);
+    assertEquals(1, retried.entries().size());
+    assertEquals(2L, ((CommandRecord) retried.entries().getFirst()).key());
   }
 
-  private record Scan(long nextDueDate, CommandBatch batch) {}
+  @Test
+  void shouldSkipRefillWhenHotIndexAtOrAboveHighWater() {
+    final var clock = new MutableClock(1_000);
+    final var repository = mock(ImmutableTimerEventRepository.class);
+    when(repository.scanDueDateIndex(anyLong(), anyLong(), any())).thenReturn(-1L);
+    final var handle = mock(RetargetableTimerHandle.class);
+    // hotCapacity=4, refillHighWater=2, refillLowWater=1
+    final var checker =
+        new TimerDueDateChecker(repository, clock, 4, 2, 1, 16, 60_000L, 5_000L, 10, 5);
+    final var registry = timerRegistry();
+    checker.onRecovered(
+        new SchedulerContext<>(mockScheduler(handle), 1, TimerClock.passthrough(clock)));
+    execute(checker, registry);
+    checker.onTimerCreated(1L, 3_000L);
+    checker.onTimerCreated(2L, 3_100L);
+    checker.onTimerCreated(3L, 3_200L);
+    // 外部排程将 coldFloor 压至临近未来 4_000L（未到期）
+    checker.schedule(4_000L);
+    clearInvocations(repository);
+
+    assertTrue(execute(checker, registry).isEmpty());
+    assertEquals(3, checker.hotSize());
+    // hotSize(3) >= refillHighWater(2) 且 coldFloor 未到期：不触发无效 RocksDB 补窗 seek
+    verify(repository, never()).scanDueDateIndex(anyLong(), anyLong(), any());
+  }
+
+  @Test
+  void shouldCoalesceTimersWithinWindowIntoSingleBatch() {
+    final var clock = new MutableClock(1_000);
+    final var repository = mock(ImmutableTimerEventRepository.class);
+    when(repository.scanDueDateIndex(anyLong(), anyLong(), any())).thenReturn(-1L);
+    final var handle = mock(RetargetableTimerHandle.class);
+    final var checker = new TimerDueDateChecker(repository, clock, 5L);
+    final var registry = timerRegistry();
+    checker.onRecovered(
+        new SchedulerContext<>(mockScheduler(handle), 1, TimerClock.passthrough(clock)));
+    execute(checker, registry);
+    clearInvocations(handle);
+
+    checker.onTimerCreated(1L, 1_500L);
+    checker.onTimerCreated(2L, 1_503L);
+    checker.onTimerCreated(3L, 1_505L);
+    // 合并窗口 5ms：队首 1500 的唤醒目标延后至 1505
+    verify(handle).retargetEarlier(1_505L);
+
+    clock.advance(505); // 1505: 3 条全部到期，一次合并入同一批
+    final var batch = execute(checker, registry);
+    assertEquals(3, batch.entries().size());
+  }
+
+  private static CommandBatch execute(
+      final TimerDueDateChecker checker, final BoundedPendingCommandRegistry<ValueLifeCycle> registry) {
+    final var staged = registry.stage();
+    final var collector =
+        new BufferedCommandCollector<>(
+            new BusinessCommandEnvelopeFactory(), (_, _) -> true, staged);
+    final var batch = checker.execute(collector);
+    staged.commit();
+    return batch;
+  }
+
+  private static TimerDueDateChecker failingChecker(
+      final MutableClock clock,
+      final RuntimeException failure,
+      final RetargetableTimerHandle handle) {
+    final var repository = mock(ImmutableTimerEventRepository.class);
+    when(repository.scanDueDateIndex(anyLong(), anyLong(), any())).thenThrow(failure);
+    final var checker = new TimerDueDateChecker(repository, clock);
+    checker.onRecovered(
+        new SchedulerContext<>(mockScheduler(handle), 1, TimerClock.passthrough(clock)));
+    return checker;
+  }
+
+  @SuppressWarnings("unchecked")
+  private static TimerScheduler<ValueLifeCycle> mockScheduler(
+      final RetargetableTimerHandle handle) {
+    final TimerScheduler<ValueLifeCycle> scheduler = mock(TimerScheduler.class);
+    when(scheduler.createRetargetable(any(TimerJob.class), anyLong())).thenReturn(handle);
+    return scheduler;
+  }
+
+  private static BoundedPendingCommandRegistry<ValueLifeCycle> timerRegistry() {
+    return BoundedPendingCommandRegistry.forIntents(
+        new EngineRegistryMetrics(new SimpleMeterRegistry(), 1), TimerLifeCycle.TRIGGER);
+  }
 
   private static final class MutableClock implements InstantSource {
     private long currentMillis;

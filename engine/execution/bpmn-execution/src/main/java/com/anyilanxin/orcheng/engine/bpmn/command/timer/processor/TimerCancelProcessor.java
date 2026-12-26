@@ -38,12 +38,19 @@ public final class TimerCancelProcessor extends TimerAbstractProcessor {
   @Override
   public void processRecord(final BusinessLogRecord<TimerEventRecord> record) {
     final TimerEventRecord value = record.getValue();
-    if (timer.query(value.getTimerId()) == null) {
+    final long timerId = value.getTimerId();
+    final TimerEventRecord existing = timer.query(timerId);
+    if (existing == null) {
       return;
     }
-    value.setEndTime(writer.millis());
-    value.setState(TimerState.CANCELED);
-    writer.addEvent(value.getTimerId(), TimerLifeCycle.CANCELED, record.getRequestId(), value);
+    existing.setEndTime(writer.millis());
+    existing.setState(TimerState.CANCELED);
+    writer.addSideEffect(
+        () -> {
+          writer.timerChecker().onTimerCanceled(timerId);
+          return true;
+        });
+    writer.addEvent(timerId, TimerLifeCycle.CANCELED, record.getRequestId(), existing);
   }
 
   @Override

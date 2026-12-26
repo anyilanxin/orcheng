@@ -138,7 +138,13 @@ public class ProcessDefinitionBehavior {
         processDefinition.getTenantId(),
         processDefinition.getProcessDefinitionKey(),
         record -> {
-          writer.addEvent(record.getTimerId(), TimerLifeCycle.CANCELED, -1, record);
+          final long timerId = record.getTimerId();
+          writer.addSideEffect(
+              () -> {
+                writer.timerChecker().onTimerCanceled(timerId);
+                return true;
+              });
+          writer.addEvent(timerId, TimerLifeCycle.CANCELED, -1, record);
           return true;
         });
   }

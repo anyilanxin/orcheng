@@ -30,7 +30,14 @@ public class EngineCfg implements ConfigurationEntry {
    */
   public static final int DEFAULT_MAX_BATCH = 200;
 
+  /**
+   * 定时器到期批合并窗口（毫秒）：在到期时刻基础上最多延后该时长唤醒，使相近到期的多条定时器合并为单个 Raft {@code SCHEDULED} 批次。 设为 {@code 0}
+   * 表示零合并延迟（最低 p50 延迟）；设为 {@code 5} 可显著降低高并发下的 {@code SCHEDULED} append 批数（平均仅增加约 2.5ms）。
+   */
+  public static final long DEFAULT_TIMER_COALESCE_WINDOW_MS = 5L;
+
   private int maxBatch = DEFAULT_MAX_BATCH;
+  private long timerCoalesceWindowMs = DEFAULT_TIMER_COALESCE_WINDOW_MS;
 
   public int getMaxBatch() {
     return maxBatch;
@@ -40,8 +47,24 @@ public class EngineCfg implements ConfigurationEntry {
     this.maxBatch = maxBatch;
   }
 
+  public long getTimerCoalesceWindowMs() {
+    return timerCoalesceWindowMs;
+  }
+
+  public void setTimerCoalesceWindowMs(final long timerCoalesceWindowMs) {
+    if (timerCoalesceWindowMs < 0L) {
+      throw new IllegalArgumentException(
+          "timerCoalesceWindowMs must be >= 0, got " + timerCoalesceWindowMs);
+    }
+    this.timerCoalesceWindowMs = timerCoalesceWindowMs;
+  }
+
   @Override
   public String toString() {
-    return "EngineCfg{maxBatch=" + maxBatch + '}';
+    return "EngineCfg{maxBatch="
+        + maxBatch
+        + ", timerCoalesceWindowMs="
+        + timerCoalesceWindowMs
+        + '}';
   }
 }

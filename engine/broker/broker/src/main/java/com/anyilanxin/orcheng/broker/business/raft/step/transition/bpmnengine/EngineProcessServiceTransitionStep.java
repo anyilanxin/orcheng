@@ -81,7 +81,8 @@ public final class EngineProcessServiceTransitionStep
                   commandSender,
                   context.getMeterRegistry(),
                   TimerClock.passthrough(context.getTimerClock()),
-                  context.getSchedulingService());
+                  context.getSchedulingService(),
+                  context.getBrokerCfg().getEngine().getTimerCoalesceWindowMs());
           context
               .getSchedulingService()
               .submitActor(engineService)

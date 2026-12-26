@@ -118,6 +118,32 @@ public class LogEventWriter {
       final InterPartitionCommandSender commandSender,
       final JobDeliveryPort deliveryPort,
       final MeterRegistry meterRegistry) {
+    this(
+        repositoryFactory,
+        clock,
+        repository,
+        collectSupplier,
+        partitionShards,
+        partitionId,
+        beanFactory,
+        commandSender,
+        deliveryPort,
+        meterRegistry,
+        0L);
+  }
+
+  public LogEventWriter(
+      final BusinessRepositoryFactory repositoryFactory,
+      final TimerClock clock,
+      final BusinessRepository repository,
+      final ProcessingCollectSupplier collectSupplier,
+      final RaftPartitionShards partitionShards,
+      final int partitionId,
+      final BeanFactory beanFactory,
+      final InterPartitionCommandSender commandSender,
+      final JobDeliveryPort deliveryPort,
+      final MeterRegistry meterRegistry,
+      final long timerCoalesceWindowMs) {
     this.partitionShards = partitionShards;
     this.repository = repository;
     this.deliveryPort = deliveryPort;
@@ -141,14 +167,15 @@ public class LogEventWriter {
             .build();
 
     this.commandSender = commandSender;
-    initCheckerAware(repositoryFactory);
+    initCheckerAware(repositoryFactory, timerCoalesceWindowMs);
     keyGenerator = repository.keyGeneratorRepository();
 
     behavior = new BehaviorImpl(this, timerChecker, commandSender);
     isLeaderPartition = partitionId == DEPLOYMENT_PARTITION;
   }
 
-  private void initCheckerAware(final BusinessRepositoryFactory repositoryFactory) {
+  private void initCheckerAware(
+      final BusinessRepositoryFactory repositoryFactory, final long timerCoalesceWindowMs) {
     // 5 个检查器都只在同一 compute 车道线程上顺序执行，共用一份仓库实例（主处理 actor 的 repository 与车道线程并发，保持独立）
     final BusinessRepository checkerRepository = repositoryFactory.create();
 
@@ -159,7 +186,9 @@ public class LogEventWriter {
             JOB_TIMEOUT_SCAN_BATCH_SIZE,
             clock);
 
-    timerChecker = new TimerDueDateChecker(checkerRepository.timerEventRepository(), clock);
+    timerChecker =
+        new TimerDueDateChecker(
+            checkerRepository.timerEventRepository(), clock, timerCoalesceWindowMs);
 
     final HistoryCleanupDueDateChecker historyCleanupDueDateChecker =
         new HistoryCleanupDueDateChecker(checkerRepository.historyCleanupRepository(), clock);
@@ -452,6 +481,10 @@ public class LogEventWriter {
   /** 记录 BPMN timer 从 dueDate 到一次有效处理尝试的延迟；失败重试会形成多次样本。 */
   public void observeTimerDueLag(final long dueDate) {
     timerTriggerMetrics.observeDueLag(dueDate, millis());
+  }
+
+  public TimerDueDateChecker timerChecker() {
+    return timerChecker;
   }
 
   List<SchedulerCheckerAware<ValueLifeCycle>> schedulerCheckerAwares() {

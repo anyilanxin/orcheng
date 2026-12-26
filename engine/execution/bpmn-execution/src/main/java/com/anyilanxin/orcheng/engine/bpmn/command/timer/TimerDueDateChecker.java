@@ -17,78 +17,239 @@
 package com.anyilanxin.orcheng.engine.bpmn.command.timer;
 
 import com.anyilanxin.orcheng.actor.runtime.ActorControl;
-import com.anyilanxin.orcheng.actor.scheduling.*;
+import com.anyilanxin.orcheng.actor.scheduling.CommandBatch;
+import com.anyilanxin.orcheng.actor.scheduling.CommandCollector;
 import com.anyilanxin.orcheng.actor.scheduling.SchedulerCheckerAware;
-import com.anyilanxin.orcheng.actor.scheduling.TimerScheduler.TimerHandle;
+import com.anyilanxin.orcheng.actor.scheduling.SchedulerContext;
+import com.anyilanxin.orcheng.actor.scheduling.TimerJob;
+import com.anyilanxin.orcheng.actor.scheduling.TimerScheduler.RetargetableTimerHandle;
 import com.anyilanxin.orcheng.protocol.business.ValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.timer.TimerEventRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.timer.TimerLifeCycle;
 import com.anyilanxin.orcheng.store.business.modules.timer.ImmutableTimerEventRepository;
-import com.anyilanxin.orcheng.utils.AtomicUtil;
 import java.time.Duration;
 import java.time.InstantSource;
-import java.util.Optional;
-import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Function;
-import java.util.function.LongPredicate;
-import java.util.function.LongUnaryOperator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * 定时器到期检查器。
+ * 高吞吐低延迟定时器到期检查器：
+ *
+ * <ul>
+ *   <li>单槽可重定向唤醒（{@link RetargetableTimerHandle}）：高频提前唤醒零对象分配、原位重排、无 cancel 墓碑；
+ *   <li>热窗口内存最小堆（{@link HotTimerIndex}）+ 无锁 SPSC 变更环（{@link TimerMutationInbox}）+ RocksDB
+ *       冷层纯索引按需补窗：常态零 RocksDB 扫描，单分区可承载十万至百万级定时器且内存严格有界；
+ *   <li>纯索引极简 {@code TRIGGER} 命令（仅携 {@code timerId}/{@code dueDate}），消除扫描期主表点查与 10x 日志放大；
+ *   <li>有界在途流水线（默认 1024 / 唤醒水位 512）+ {@link #onTimerProcessed} 事件驱动即时续推，消除队首半双工串行与 20ms 盲轮询。
+ * </ul>
  *
  * @author zxuanhong
  * @since 2026.9.0
  */
 public class TimerDueDateChecker implements SchedulerCheckerAware<ValueLifeCycle> {
   private static final Logger LOG = LoggerFactory.getLogger(TimerDueDateChecker.class);
-  private volatile boolean shouldRescheduleChecker;
 
-  /**
-   * 最小重排间隔：到期时间已过或临近时，下一次执行至少推后这么久（避免立即重排独占车道），也是“已有排程是否晚于需要”的判定精度。 到点唤醒的延迟上界由它决定，取 1ms；扫描让出的时间预算另由
-   * {@link #SCAN_BUDGET} 约束，两者互不推导。
-   */
-  private static final long MIN_RESCHEDULE_INTERVAL = Duration.ofMillis(1).toMillis();
+  static final long MIN_RESCHEDULE_INTERVAL = Duration.ofMillis(1).toMillis();
+  static final long CONFIRMATION_INTERVAL = Duration.ofMillis(40).toMillis();
+  static final long IN_FLIGHT_FALLBACK_INTERVAL = Duration.ofMillis(200).toMillis();
+  static final long SCAN_BUDGET = Duration.ofMillis(20).toMillis();
 
-  /** 一轮扫描触发过命令、且已扫完全部到期定时器时的确认扫描延迟：成功处理后存储已删，扫描自然转入休眠； 追加/处理失败并释放登记后，到期记录仍存在，由该扫描按此节奏重新触发。 */
-  private static final long CONFIRMATION_INTERVAL = Duration.ofMillis(40).toMillis();
+  /** 热窗内存容量上限（原始数组 + Agrona map 合计约 10MB/分区）；超出部分自动折叠回冷层按纯索引流式排空。 */
+  static final int DEFAULT_HOT_CAPACITY = 262_144;
 
-  /** 队首已在途（{@code isPending}）时的轮询间隔：避免按 1ms 反复空扫 RocksDB 与主引擎争抢 CPU/缓存。 */
-  private static final long IN_FLIGHT_POLL_INTERVAL = Duration.ofMillis(20).toMillis();
+  static final int DEFAULT_REFILL_HIGH_WATER = 196_608;
+  static final int DEFAULT_REFILL_LOW_WATER = 65_536;
+  static final int DEFAULT_INBOX_CAPACITY = 65_536;
+  static final long DEFAULT_HORIZON_MS = Duration.ofSeconds(60).toMillis();
+  static final long DEFAULT_REFILL_LOOKAHEAD_MS = Duration.ofSeconds(5).toMillis();
 
-  /** 单轮扫描的时间预算：超过即让出车道，没扫完的到期定时器按最小重排间隔续扫。 */
-  private static final long SCAN_BUDGET = Duration.ofMillis(20).toMillis();
+  /** 有界在途流水线水位：低于 BoundedKeySet(100_000) 容量且足以覆盖 Raft flush 延迟。 */
+  static final int DEFAULT_MAX_IN_FLIGHT_TIMERS = 1_024;
 
-  private static final long PHANTOM_STALENESS = Duration.ofMillis(500).toMillis();
-  private ScheduleDelayed scheduleService;
-  private final long minRescheduleInterval;
-  private final TriggerTimersSideEffect visitor;
-  private final boolean yieldingDueDateChecker = true;
+  static final int DEFAULT_RESUME_IN_FLIGHT_THRESHOLD = 512;
 
-  /** 跟踪 checker 的下一次执行；没有已排程的执行时值为 None 哨兵。 */
-  private final AtomicReference<NextExecution> nextExecution =
-      new AtomicReference<>(new NextExecution.None());
-
+  private final ImmutableTimerEventRepository repositoryTimer;
   private final InstantSource clock;
+  private final int refillHighWater;
+  private final int refillLowWater;
+  private final long horizonMs;
+  private final long refillLookaheadMs;
+  private final long coalesceWindowMs;
+  private final int maxInFlightTimers;
+  private final int resumeInFlightThreshold;
+
+  private final HotTimerIndex hotIndex;
+  private final TimerMutationInbox inbox;
+  private final TimerEventRecord triggerCommand = new TimerEventRecord();
+  private final TimerJob<ValueLifeCycle> executeJob = this::execute;
+
+  private volatile boolean shouldRescheduleChecker;
+  private volatile boolean needsReset;
+  private volatile boolean throttledByInFlight;
+  private volatile long coldFloorDueDate = Long.MIN_VALUE;
+  private volatile RetargetableTimerHandle slotHandle;
 
   public TimerDueDateChecker(
       final ImmutableTimerEventRepository repositoryTimer, final InstantSource clock) {
-    minRescheduleInterval = MIN_RESCHEDULE_INTERVAL;
-    visitor = new TriggerTimersSideEffect(repositoryTimer, clock, yieldingDueDateChecker);
-    this.clock = clock;
+    this(repositoryTimer, clock, 0L);
   }
 
+  public TimerDueDateChecker(
+      final ImmutableTimerEventRepository repositoryTimer,
+      final InstantSource clock,
+      final long coalesceWindowMs) {
+    this(
+        repositoryTimer,
+        clock,
+        DEFAULT_HOT_CAPACITY,
+        DEFAULT_REFILL_HIGH_WATER,
+        DEFAULT_REFILL_LOW_WATER,
+        DEFAULT_INBOX_CAPACITY,
+        DEFAULT_HORIZON_MS,
+        DEFAULT_REFILL_LOOKAHEAD_MS,
+        coalesceWindowMs,
+        DEFAULT_MAX_IN_FLIGHT_TIMERS,
+        DEFAULT_RESUME_IN_FLIGHT_THRESHOLD);
+  }
+
+  TimerDueDateChecker(
+      final ImmutableTimerEventRepository repositoryTimer,
+      final InstantSource clock,
+      final int hotCapacity,
+      final int refillHighWater,
+      final int refillLowWater,
+      final int inboxCapacity,
+      final long horizonMs,
+      final long refillLookaheadMs,
+      final int maxInFlightTimers,
+      final int resumeInFlightThreshold) {
+    this(
+        repositoryTimer,
+        clock,
+        hotCapacity,
+        refillHighWater,
+        refillLowWater,
+        inboxCapacity,
+        horizonMs,
+        refillLookaheadMs,
+        0L,
+        maxInFlightTimers,
+        resumeInFlightThreshold);
+  }
+
+  TimerDueDateChecker(
+      final ImmutableTimerEventRepository repositoryTimer,
+      final InstantSource clock,
+      final int hotCapacity,
+      final int refillHighWater,
+      final int refillLowWater,
+      final int inboxCapacity,
+      final long horizonMs,
+      final long refillLookaheadMs,
+      final long coalesceWindowMs,
+      final int maxInFlightTimers,
+      final int resumeInFlightThreshold) {
+    if (coalesceWindowMs < 0L) {
+      throw new IllegalArgumentException("coalesceWindowMs must be >= 0, got " + coalesceWindowMs);
+    }
+    this.repositoryTimer = repositoryTimer;
+    this.clock = clock;
+    this.refillHighWater = refillHighWater;
+    this.refillLowWater = refillLowWater;
+    this.horizonMs = horizonMs;
+    this.refillLookaheadMs = refillLookaheadMs;
+    this.coalesceWindowMs = coalesceWindowMs;
+    this.maxInFlightTimers = maxInFlightTimers;
+    this.resumeInFlightThreshold = resumeInFlightThreshold;
+    hotIndex = new HotTimerIndex(hotCapacity);
+    inbox = new TimerMutationInbox(inboxCapacity);
+  }
+
+  /** 主引擎提交新定时器后回调（Post-Commit Side Effect）。 */
+  public void onTimerCreated(final long timerId, final long dueDate) {
+    inbox.offerCreate(timerId, dueDate);
+    if (shouldRescheduleChecker) {
+      final RetargetableTimerHandle handle = slotHandle;
+      if (handle != null) {
+        final long now = clock.millis();
+        // 远期超窗定时器只需在进入预加载窗口时唤醒；临近/逾期定时器按合并窗口唤醒
+        final long wakeTarget =
+            dueDate > now + horizonMs ? dueDate - refillLookaheadMs : coalescedWake(dueDate, now);
+        handle.retargetEarlier(wakeTarget);
+      }
+    }
+  }
+
+  /** 主引擎取消定时器后回调（Post-Commit Side Effect）。 */
+  public void onTimerCanceled(final long timerId) {
+    inbox.offerCancel(timerId);
+  }
+
+  /**
+   * 主引擎处理完一条 {@link TimerLifeCycle#TRIGGER} 命令并释放去重登记后回调（主引擎单线程）：
+   *
+   * <ul>
+   *   <li>若批次事务回滚（{@code committed == false}），重新投入定时器并在确认间隔后重触发；
+   *   <li>若处于在途流水线限流态且剩余在途数降至低水位，亚毫秒级唤醒调度车道续推。
+   * </ul>
+   */
+  public void onTimerProcessed(
+      final long timerId, final long dueDate, final boolean committed, final int remainingPending) {
+    if (!committed) {
+      onTriggerAborted(timerId, dueDate);
+      return;
+    }
+    if (throttledByInFlight && remainingPending <= resumeInFlightThreshold) {
+      throttledByInFlight = false;
+      final RetargetableTimerHandle handle = slotHandle;
+      if (shouldRescheduleChecker && handle != null) {
+        handle.retargetEarlier(clock.millis());
+      }
+    }
+  }
+
+  /** 兼容旧调用点：仅知到期时间、无 {@code timerId} 时保守压低冷层水位并唤醒。 */
   public void scheduleTimer(final long dueDate) {
     schedule(dueDate);
   }
 
+  /** 保守排程入口：压低冷层水位并提前唤醒（用于未知 {@code timerId} 的外部排程或 {@code -1} 强制重扫）。 */
+  public void schedule(final long dueDate) {
+    inbox.recordColdFloor(dueDate);
+    if (!shouldRescheduleChecker) {
+      return;
+    }
+    final RetargetableTimerHandle handle = slotHandle;
+    if (handle != null) {
+      if (dueDate < 0L) {
+        handle.wakeNow();
+      } else {
+        handle.retargetEarlier(Math.max(dueDate, clock.millis() + MIN_RESCHEDULE_INTERVAL));
+      }
+    }
+  }
+
+  private void onTriggerAborted(final long timerId, final long dueDate) {
+    inbox.offerCreate(timerId, dueDate);
+    if (shouldRescheduleChecker) {
+      final RetargetableTimerHandle handle = slotHandle;
+      if (handle != null) {
+        handle.retargetEarlier(clock.millis() + CONFIRMATION_INTERVAL);
+      }
+    }
+  }
+
   @Override
   public void onRecovered(final SchedulerContext<ValueLifeCycle> context) {
-    scheduleService = context.scheduler()::scheduleAt;
+    final RetargetableTimerHandle old = slotHandle;
+    if (old != null) {
+      old.cancel();
+    }
+    slotHandle = context.scheduler().createRetargetable(executeJob, MIN_RESCHEDULE_INTERVAL);
     shouldRescheduleChecker = true;
-    schedule(-1);
+    needsReset = true;
+    throttledByInFlight = false;
+    slotHandle.wakeNow();
     LOG.debug("TimerDueDateChecker recovered");
   }
 
@@ -110,113 +271,146 @@ public class TimerDueDateChecker implements SchedulerCheckerAware<ValueLifeCycle
   @Override
   public void onResumed() {
     shouldRescheduleChecker = true;
-    schedule(-1);
-  }
-
-  /** 停排：阻止重排并取消当前已排队的执行，兜住取消与到期执行间的窗口竞态。 */
-  private void stopScheduling() {
-    shouldRescheduleChecker = false;
-    nextExecution.getAndSet(new NextExecution.None()).cancel();
-  }
-
-  /**
-   * 排程 checker 的下一次执行并记录到 {@link #nextExecution}。
-   *
-   * <p>调用后保证在 {@link #minRescheduleInterval} 精度内最迟于给定到期时间存在一次已排程执行。
-   *
-   * <p>当前没有排程时总是新建执行；若已有排程的时间比新时间晚（超出该精度），则取消旧执行并替换；其余情况不新建排程。
-   *
-   * <p>保证下一次执行至少排在 {@link #minRescheduleInterval} 毫秒之后（例如到期时间已过期、就是当前或非常临近时）， 避免 checker
-   * 立即重排而让其他任务没有机会运行。
-   *
-   * <p>本方法线程安全，可并发调用；并发排程时会取消旧执行并重排。
-   *
-   * @param dueDate 下一次执行的到期时间
-   */
-  public void schedule(final long dueDate) {
-    // 任何新排程/重扫(-1)先回退 seek 下界游标，保证下一轮能看到比游标更早的到期记录。
-    visitor.rewindCursor(dueDate);
-    reschedule(now -> Math.max(dueDate - now, minRescheduleInterval));
-  }
-
-  /** 安排一次执行：{@code delayFromNow} 以排程时刻的时钟读数为准给出延迟；已有更早（或相差不超过最小间隔）的排程时保持不变。 */
-  private void reschedule(final LongUnaryOperator delayFromNow) {
-    if (!shouldRescheduleChecker) {
-      return;
-    }
-    final var replacedExecution =
-        AtomicUtil.replace(
-            nextExecution,
-            currentlyPlanned -> {
-              final var now = clock.millis();
-              final long requestedScheduleFor = now + delayFromNow.applyAsLong(now);
-              if (!(currentlyPlanned instanceof final NextExecution.Scheduled currentlyScheduled)) {
-                final var task = scheduleService.scheduleAt(requestedScheduleFor, this::execute);
-                return Optional.of(new NextExecution.Scheduled(requestedScheduleFor, task));
-              }
-              if (isPhantom(currentlyScheduled, now)) {
-                // 已有排程已逾期超阈值（底层延迟或提交丢失）：立即按最小重排间隔补扫，
-                // 不得被新任务的未来到期时间推迟，否则会制造长达新任务周期的扫描黑洞。
-                final long immediateScheduleFor =
-                    Math.min(requestedScheduleFor, now + minRescheduleInterval);
-                final var task = scheduleService.scheduleAt(immediateScheduleFor, this::execute);
-                return Optional.of(new NextExecution.Scheduled(immediateScheduleFor, task));
-              }
-              if (currentlyScheduled.scheduledFor() - requestedScheduleFor
-                  > minRescheduleInterval) {
-                final var task = scheduleService.scheduleAt(requestedScheduleFor, this::execute);
-                return Optional.of(new NextExecution.Scheduled(requestedScheduleFor, task));
-              }
-              return Optional.empty();
-            },
-            NextExecution::cancel);
-    if (replacedExecution instanceof final NextExecution.Scheduled replacedScheduled) {
-      // None→Scheduled 的冷调度也会从 AtomicUtil.replace 拿到非 null 旧值, 只有
-      // 真正顶掉已排程执行时才需要取消
-      LOG.debug("Cancelling in-flight execution to reschedule");
-      replacedScheduled.cancel();
+    needsReset = true;
+    throttledByInFlight = false;
+    final RetargetableTimerHandle handle = slotHandle;
+    if (handle != null) {
+      handle.wakeNow();
     }
   }
 
-  /**
-   * 幻影排程检测：已排程执行若已过期超过 {@link #PHANTOM_STALENESS} 仍未运行，说明底层调度器把它 丢掉了（如车道 actor FAILED
-   * 时提交被静默拒收）。正常执行一开始就会把 nextExecution 置回 None， 因此"仍在 Scheduled
-   * 且早已过期"只可能是提交丢失。顶掉重排最坏情况是重复扫描一次（取消为尽力而为， 设计本就容忍重复执行）。
-   */
-  private boolean isPhantom(final NextExecution.Scheduled currentlyScheduled, final long now) {
-    return currentlyScheduled.scheduledFor() <= now - PHANTOM_STALENESS;
-  }
-
-  /**
-   * 清除可能存在的幻影排程并强制重排一次。
-   *
-   * <p>供车道重建等恢复路径调用：直接复位 {@link #nextExecution} 再 {@code schedule(-1)}，
-   * 不依赖幻影过期时间，恢复延迟最短。与执行中的扫描并发时最坏情况是重复扫描一次。
-   */
   @Override
   public void rearm() {
-    nextExecution.set(new NextExecution.None());
-    schedule(-1);
+    needsReset = true;
+    throttledByInFlight = false;
+    final RetargetableTimerHandle handle = slotHandle;
+    if (shouldRescheduleChecker && handle != null) {
+      handle.wakeNow();
+    }
+  }
+
+  private void stopScheduling() {
+    shouldRescheduleChecker = false;
+    throttledByInFlight = false;
+    final RetargetableTimerHandle handle = slotHandle;
+    if (handle != null) {
+      handle.cancel();
+    }
   }
 
   CommandBatch execute(final CommandCollector<ValueLifeCycle> output) {
     if (!shouldRescheduleChecker) {
-      // 停排后仍在飞行的当次执行：跳过仓库扫描
       return output.build();
     }
-    // 存在一个良性边界情况：这里本不应把 nextExecution 置回 None——若本次执行因更早的执行
-    // 被排程而本应取消，nextExecution 里已经是那个更早的执行；我们仍然覆写为 None，等于
-    // 忘记了已有排程。下次排程时会观察到 None，从而直接新建排程而不取消现存排程。虽然尽量
-    // 避免，但取消本就是尽力而为、无法可靠阻止执行，因此无法完全杜绝这种情况。
-    nextExecution.set(new NextExecution.None());
 
-    final ScanResult scanResult;
+    final long now = clock.millis();
+    final long yieldAfter = now + SCAN_BUDGET;
+    boolean stoppedByAppend = false;
+    boolean throttled = false;
+    boolean yielded = false;
+    int emitted = 0;
+    long minBatchDueDate = Long.MAX_VALUE;
+
     try {
-      scanResult = visitor.apply(output);
+      // 1. 恢复/重建/恢复服务时清空内存热窗，严格以持久化 RocksDB 为真相源重建
+      if (needsReset) {
+        needsReset = false;
+        hotIndex.clear();
+        inbox.clear();
+        coldFloorDueDate = Long.MIN_VALUE;
+      }
+
+      // 2. 批量排空主引擎无锁 SPSC 变更环
+      final long overflowFloor =
+          inbox.drain(
+              new TimerMutationInbox.MutationConsumer() {
+                @Override
+                public void onCreate(final long timerId, final long dueDate) {
+                  if (dueDate <= now + horizonMs
+                      && dueDate < coldFloorDueDate
+                      && !hotIndex.isFull()) {
+                    hotIndex.add(dueDate, timerId);
+                  } else if (dueDate < coldFloorDueDate) {
+                    coldFloorDueDate = dueDate;
+                  }
+                }
+
+                @Override
+                public void onCancel(final long timerId) {
+                  hotIndex.remove(timerId);
+                }
+              });
+      if (overflowFloor < coldFloorDueDate) {
+        coldFloorDueDate = overflowFloor;
+      }
+
+      // 3. 仅当冷层水位落入热窗地平线内、热窗低于高水位、且接近到期或低于低水位时才做纯索引补窗（常态零 RocksDB 读）
+      if (coldFloorDueDate != Long.MAX_VALUE
+          && coldFloorDueDate <= now + horizonMs
+          && hotIndex.size() < refillHighWater
+          && (coldFloorDueDate <= now + refillLookaheadMs || hotIndex.size() < refillLowWater)) {
+        refillFromColdTier(now, output);
+      }
+
+      // 4. 有界在途流水线：交替消费 min(hotIndex.peek, coldFloorDueDate <= now)
+      int knownInFlight = output.pendingCount(TimerLifeCycle.TRIGGER);
+      while (true) {
+        if (knownInFlight >= maxInFlightTimers) {
+          throttled = true;
+          break;
+        }
+        if (emitted > 0 && clock.millis() >= yieldAfter) {
+          yielded = true;
+          break;
+        }
+        final boolean coldDue = coldFloorDueDate <= now;
+        final boolean hotDue = !hotIndex.isEmpty() && hotIndex.peekDueDate() <= now;
+        if (!coldDue && !hotDue) {
+          break;
+        }
+        // 当冷层也已到期且更早（例如堆满溢出的百万突发），优先纯索引直排冷层防止饥饿
+        if (coldDue && (!hotDue || coldFloorDueDate <= hotIndex.peekDueDate())) {
+          final ColdDrainResult coldResult =
+              drainOverdueCold(now, yieldAfter, knownInFlight, emitted, output);
+          emitted += coldResult.emitted();
+          knownInFlight += coldResult.emitted();
+          if (coldResult.minBatchDueDate() < minBatchDueDate) {
+            minBatchDueDate = coldResult.minBatchDueDate();
+          }
+          if (coldResult.stoppedByAppend()) {
+            stoppedByAppend = true;
+            break;
+          }
+          if (coldResult.throttled()) {
+            throttled = true;
+            break;
+          }
+          if (coldResult.yielded()) {
+            yielded = true;
+            break;
+          }
+          continue;
+        }
+
+        final long dueDate = hotIndex.peekDueDate();
+        final long timerId = hotIndex.peekTimerId();
+        if (output.isPending(TimerLifeCycle.TRIGGER, timerId)) {
+          // 已在途：出堆避免重复提交；若最终回滚由 onTriggerAborted 重新投入
+          hotIndex.popMin();
+          continue;
+        }
+        if (!appendMinimalTrigger(output, timerId, dueDate)) {
+          stoppedByAppend = true;
+          break;
+        }
+        hotIndex.popMin();
+        emitted++;
+        knownInFlight++;
+        if (dueDate < minBatchDueDate) {
+          minBatchDueDate = dueDate;
+        }
+      }
     } catch (final RuntimeException e) {
-      // 不做原地重试：持续性故障下重试只是固定节奏的日志风暴，问题照旧被掩盖。这里让所在车道 actor 失败，
-      // 由 LanePool 重建车道并上报定时任务不健康，重建完成后经 rearm 重新排程本检查器。
-      // 异常继续上抛，由 OrderedTimerScheduler 回滚本次已 staged 的命令（否则它们会永远挂在在途登记里不再触发）
       LOG.error("Timer due-date check failed; failing the scheduling lane so it is rebuilt", e);
       final ActorControl lane = ActorControl.current();
       if (lane != null) {
@@ -224,177 +418,173 @@ public class TimerDueDateChecker implements SchedulerCheckerAware<ValueLifeCycle
       }
       throw e;
     }
+
     final CommandBatch batch = output.build();
-    final long nextDueDate = scanResult.nextDueDate();
-    if (batch.isEmpty() && nextDueDate > 0) {
-      // 仅在当轮未消费任何记录时推进下界游标：确保批次 append/处理回滚时不会被游标跳过。
-      visitor.advanceCursor(nextDueDate);
+    if (!batch.isEmpty() && minBatchDueDate != Long.MAX_VALUE) {
+      final long rollbackFloor = minBatchDueDate;
+      output.onRollback(
+          () -> {
+            inbox.recordColdFloor(rollbackFloor);
+            final RetargetableTimerHandle handle = slotHandle;
+            if (shouldRescheduleChecker && handle != null) {
+              handle.retargetEarlier(clock.millis() + CONFIRMATION_INTERVAL);
+            }
+          });
     }
-    if (nextDueDate > 0) {
-      if (scanResult.blockedByPending()) {
-        // 队首已在途待引擎消化：按在途轮询间隔退避，避免 1ms 高频空扫 RocksDB。
-        reschedule(now -> Math.max(nextDueDate - now, IN_FLIGHT_POLL_INTERVAL));
+
+    // 5. Dekker 双向复检：设置限流标志后再查一次在途水位，消除与主引擎释放通知之间的丢失唤醒窗口
+    long nextWake = Long.MAX_VALUE;
+    if (throttled) {
+      throttledByInFlight = true;
+      if (output.pendingCount(TimerLifeCycle.TRIGGER) <= resumeInFlightThreshold) {
+        throttledByInFlight = false;
+        nextWake = now + MIN_RESCHEDULE_INTERVAL;
       } else {
-        // 扫描停在还没到期的下一个定时器（到点唤醒），或因时间预算/批次容量没扫到的到期记录（按最小间隔续扫）。
-        schedule(nextDueDate);
+        nextWake = now + IN_FLIGHT_FALLBACK_INTERVAL;
       }
-    } else if (!batch.isEmpty()) {
-      // 已扫完全部到期定时器：每个非空批次保留一次确认扫描——成功处理后存储已删，扫描自然转入休眠；
-      // append/处理失败并释放登记后，到期记录仍存在，可由该扫描重新触发，避免此后没有排程造成停排。
-      reschedule(now -> CONFIRMATION_INTERVAL);
+    } else {
+      throttledByInFlight = false;
+      if (stoppedByAppend) {
+        nextWake = now + CONFIRMATION_INTERVAL;
+      } else if (yielded) {
+        nextWake = now + MIN_RESCHEDULE_INTERVAL;
+      } else {
+        if (!hotIndex.isEmpty()) {
+          final long hotWake = coalescedWake(hotIndex.peekDueDate(), now);
+          nextWake = Math.min(nextWake, hotWake);
+        }
+        if (coldFloorDueDate != Long.MAX_VALUE) {
+          final long coldWake =
+              coldFloorDueDate <= now
+                  ? now + MIN_RESCHEDULE_INTERVAL
+                  : (coldFloorDueDate - now <= refillLookaheadMs
+                      ? coalescedWake(coldFloorDueDate, now)
+                      : coldFloorDueDate - refillLookaheadMs);
+          nextWake = Math.min(nextWake, coldWake);
+        }
+        if (!batch.isEmpty() && nextWake == Long.MAX_VALUE) {
+          nextWake = now + CONFIRMATION_INTERVAL;
+        }
+      }
+    }
+
+    final RetargetableTimerHandle handle = slotHandle;
+    if (shouldRescheduleChecker && handle != null) {
+      handle.retarget(nextWake);
     }
     return batch;
   }
 
-  protected record ScanResult(long nextDueDate, boolean blockedByPending) {}
+  /**
+   * 从冷层纯索引按序预加载近窗定时器到 {@link #hotIndex}（零主表点查、零反序列化）。
+   *
+   * <p>遇到已在途（{@code isPending}）的条目直接跳过且不回拉 {@code coldFloorDueDate}：避免全在途时在冷层原地空转活锁；
+   * 若在途批次最终追加失败或事务回滚，分别由 {@code onRollback} 与 {@code onTriggerAborted} 负责重新压回冷层/热窗。
+   */
+  private void refillFromColdTier(final long now, final CommandCollector<ValueLifeCycle> output) {
+    final long start = coldFloorDueDate < 0L ? -1L : coldFloorDueDate;
+    final long upperBound = now + horizonMs;
+    final long nextCold =
+        repositoryTimer.scanDueDateIndex(
+            upperBound,
+            start,
+            (dueDate, timerId) -> {
+              if (hotIndex.size() >= refillHighWater) {
+                return false;
+              }
+              if (output.isPending(TimerLifeCycle.TRIGGER, timerId)) {
+                return true;
+              }
+              return hotIndex.add(dueDate, timerId) || hotIndex.contains(timerId);
+            });
+    coldFloorDueDate = nextCold < 0L ? Long.MAX_VALUE : nextCold;
+  }
 
-  protected static final class TriggerTimersSideEffect
-      implements Function<CommandCollector<ValueLifeCycle>, ScanResult> {
+  /**
+   * 热窗满容或冷层更早逾期时的纯索引直排通道：按顺序消费到期条目，绝不因未来热窗定时器饥饿。
+   *
+   * <p>跳过已在途条目时同样不回拉 {@code coldFloorDueDate}（见 {@link #refillFromColdTier}），保证单轮扫描结束后冷层水位严格越过
+   * {@code now} 或因在途上限/append 停止/时间预算退出。
+   */
+  private ColdDrainResult drainOverdueCold(
+      final long now,
+      final long yieldAfter,
+      final int initialInFlight,
+      final int initialEmitted,
+      final CommandCollector<ValueLifeCycle> output) {
+    final long start = coldFloorDueDate < 0L ? -1L : coldFloorDueDate;
+    final int[] emitted = {0};
+    final boolean[] stoppedByAppend = {false};
+    final boolean[] throttled = {false};
+    final boolean[] yielded = {false};
+    final long[] minBatchDue = {Long.MAX_VALUE};
 
-    private final InstantSource clock;
-
-    private final ImmutableTimerEventRepository repositoryTimer;
-    private final boolean yieldControl;
-    private final AtomicLong pendingEarlierDueDate = new AtomicLong(Long.MAX_VALUE);
-    private volatile long seekFloorDueDate = -1L;
-
-    public TriggerTimersSideEffect(
-        final ImmutableTimerEventRepository repositoryTimer,
-        final InstantSource clock,
-        final boolean yieldControl) {
-      this.repositoryTimer = repositoryTimer;
-      this.clock = clock;
-      this.yieldControl = yieldControl;
-    }
-
-    void rewindCursor(final long dueDate) {
-      pendingEarlierDueDate.accumulateAndGet(dueDate, Math::min);
-    }
-
-    void advanceCursor(final long nextDueDate) {
-      seekFloorDueDate = nextDueDate;
-    }
-
-    @Override
-    public ScanResult apply(final CommandCollector<ValueLifeCycle> output) {
-      final var now = clock.millis();
-      final long earlier = pendingEarlierDueDate.getAndSet(Long.MAX_VALUE);
-      final long startDueDate =
-          (earlier < 0 || seekFloorDueDate < 0) ? -1L : Math.min(seekFloorDueDate, earlier);
-      // 先落盘回退后的起点：若本轮消费了更早记录且随后回滚，下一轮仍能从 startDueDate 重扫。
-      seekFloorDueDate = startDueDate;
-
-      final var yieldAfter = now + SCAN_BUDGET;
-      final var blockedByPending = new boolean[1];
-      final var delegate = new WriteTriggerTimerCommandVisitor(output, blockedByPending);
-      final YieldingDecorator yieldDecorator =
-          yieldControl ? new YieldingDecorator(clock, yieldAfter, delegate) : null;
-      final ImmutableTimerEventRepository.TimerVisitor timerVisitor =
-          yieldDecorator != null ? yieldDecorator : delegate;
-      final LongPredicate shouldStopBeforeRead =
-          timerId -> {
-            if (yieldDecorator != null && yieldDecorator.shouldYield()) {
+    final long nextCold =
+        repositoryTimer.scanDueDateIndex(
+            now,
+            start,
+            (dueDate, timerId) -> {
+              if (initialInFlight + emitted[0] >= maxInFlightTimers) {
+                throttled[0] = true;
+                return false;
+              }
+              if (initialEmitted + emitted[0] > 0 && clock.millis() >= yieldAfter) {
+                yielded[0] = true;
+                return false;
+              }
+              if (output.isPending(TimerLifeCycle.TRIGGER, timerId)) {
+                return true;
+              }
+              if (!appendMinimalTrigger(output, timerId, dueDate)) {
+                stoppedByAppend[0] = true;
+                return false;
+              }
+              hotIndex.remove(timerId);
+              emitted[0]++;
+              if (dueDate < minBatchDue[0]) {
+                minBatchDue[0] = dueDate;
+              }
               return true;
-            }
-            if (output.isPending(TimerLifeCycle.TRIGGER, timerId)) {
-              blockedByPending[0] = true;
-              return true;
-            }
-            return false;
-          };
-      final long nextDueDate =
-          repositoryTimer.processTimersWithDueDateBefore(
-              now, startDueDate, shouldStopBeforeRead, timerVisitor);
-      return new ScanResult(nextDueDate, blockedByPending[0]);
-    }
+            });
+
+    coldFloorDueDate = nextCold < 0L ? Long.MAX_VALUE : nextCold;
+    return new ColdDrainResult(
+        emitted[0], minBatchDue[0], stoppedByAppend[0], throttled[0], yielded[0]);
   }
 
-  protected static final class WriteTriggerTimerCommandVisitor
-      implements ImmutableTimerEventRepository.TimerVisitor {
-    private final CommandCollector<ValueLifeCycle> output;
-    private final boolean[] blockedByPending;
-
-    public WriteTriggerTimerCommandVisitor(
-        final CommandCollector<ValueLifeCycle> output, final boolean[] blockedByPending) {
-      this.output = output;
-      this.blockedByPending = blockedByPending;
-    }
-
-    @Override
-    public boolean visit(final TimerEventRecord timer) {
-      // 在途不等于已消费：停在头部并保留其 dueDate，让 execute() 继续重排；既避免重复写日志，
-      // 也避免全部跳过后 nextDueDate=-1 导致处理回滚时再也没有重试扫描。
-      if (output.isPending(TimerLifeCycle.TRIGGER, timer.getTimerId())) {
-        blockedByPending[0] = true;
-        return false;
-      }
-      // 追加失败（批次/日志写入器满容）时必须返回 false：让迭代停在该定时器上，
-      // 由 execute() 以其 dueDate 重排下一轮，避免任务被静默丢弃
-      return output.appendCommand(timer.getTimerId(), TimerLifeCycle.TRIGGER, timer);
-    }
+  private long coalescedWake(final long dueDate, final long now) {
+    final long target =
+        dueDate > Long.MAX_VALUE - coalesceWindowMs ? Long.MAX_VALUE : dueDate + coalesceWindowMs;
+    return Math.max(target, now + MIN_RESCHEDULE_INTERVAL);
   }
 
-  protected static final class YieldingDecorator
-      implements ImmutableTimerEventRepository.TimerVisitor {
-
-    private final ImmutableTimerEventRepository.TimerVisitor delegate;
-    private final InstantSource clock;
-    private final long giveYieldAfter;
-    private boolean visited;
-
-    public YieldingDecorator(
-        final InstantSource clock,
-        final long giveYieldAfter,
-        final ImmutableTimerEventRepository.TimerVisitor delegate) {
-      this.delegate = delegate;
-      this.clock = clock;
-      this.giveYieldAfter = giveYieldAfter;
-    }
-
-    boolean shouldYield() {
-      // 时间预算在进入 visitor 前的索引/点查已消耗；首条必须完成尝试，否则慢读下每轮都零进展。
-      return visited && clock.millis() >= giveYieldAfter;
-    }
-
-    @Override
-    public boolean visit(final TimerEventRecord timer) {
-      if (shouldYield()) {
-        return false;
-      }
-      visited = true;
-      return delegate.visit(timer);
-    }
+  /**
+   * 仅序列化极简触发命令（{@code timerId} + {@code dueDate} + 空 {@code processDefinitionKey}），体积较整条 Record 缩减
+   * ~8-10x。
+   */
+  private boolean appendMinimalTrigger(
+      final CommandCollector<ValueLifeCycle> output, final long timerId, final long dueDate) {
+    triggerCommand.reset();
+    triggerCommand.setTimerId(timerId).setDueDate(dueDate).setProcessDefinitionKey("");
+    return output.appendCommand(timerId, TimerLifeCycle.TRIGGER, triggerCommand);
   }
 
-  /** 对 {@link TimerScheduler} 排程入口的抽象。 */
-  @FunctionalInterface
-  interface ScheduleDelayed {
-    /** 由 {@link TimerScheduler#scheduleAt(long, TimerJob)} 实现。 */
-    TimerHandle scheduleAt(long timestamp, final TimerJob<ValueLifeCycle> task);
+  int hotSize() {
+    return hotIndex.size();
   }
 
-  interface NextExecution {
-    void cancel();
-
-    /** 哨兵值，表示当前没有任何排程。 */
-    record None() implements NextExecution {
-
-      @Override
-      public void cancel() {}
-    }
-
-    /**
-     * 跟踪 checker 的下一次执行。
-     *
-     * @param scheduledFor 本次执行的到期时间（ms）
-     * @param task 已排程的下一次执行任务，可用于取消该任务
-     */
-    record Scheduled(long scheduledFor, TimerHandle task) implements NextExecution {
-
-      @Override
-      public void cancel() {
-        task.cancel();
-      }
-    }
+  long coldFloorDueDate() {
+    return coldFloorDueDate;
   }
+
+  boolean isThrottledByInFlight() {
+    return throttledByInFlight;
+  }
+
+  private record ColdDrainResult(
+      int emitted,
+      long minBatchDueDate,
+      boolean stoppedByAppend,
+      boolean throttled,
+      boolean yielded) {}
 }

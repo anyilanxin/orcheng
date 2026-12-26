@@ -102,7 +102,8 @@ public class TimerEntity extends UnpackedObject implements StoreValue {
         .setState(record.getState())
         .setStartTime(record.getStartTime())
         .setEndTime(record.getEndTime())
-        .setDuration(record.getDuration());
+        .setDuration(record.getDuration())
+        .setTenantId(record.getTenantIdBuffer());
   }
 
   public TimerEventRecord unwrap(final TimerEventRecord record) {
@@ -123,7 +124,8 @@ public class TimerEntity extends UnpackedObject implements StoreValue {
         .setState(getState())
         .setStartTime(getStartTime())
         .setEndTime(getEndTime())
-        .setDuration(getDuration());
+        .setDuration(getDuration())
+        .setTenantId(getTenantIdBuffer());
   }
 
   public long getTimerId() {

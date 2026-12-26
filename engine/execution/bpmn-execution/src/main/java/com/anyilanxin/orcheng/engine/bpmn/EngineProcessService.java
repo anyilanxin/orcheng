@@ -78,6 +78,7 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
   private EventLogWriter logStreamWriter;
   private boolean processing = false;
   private long processPosition = -1;
+  private long lastTriggerDueDate = -1L;
 
   /** 冻结在途 future（数据手术窗口或 leader 转移窗口；null=未冻结） */
   private volatile CompletableActorFuture<Void> freezeFuture;
@@ -119,6 +120,7 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
   private final TypedRecordReader initialCommand;
   private final InterPartitionCommandSender commandSender;
   private final int maxBatch;
+  private final long timerCoalesceWindowMs;
   private LanePool<ValueLifeCycle> lanePool;
   private final BusinessRepositoryAppliers appliers;
   private final TransactionContext context;
@@ -153,6 +155,32 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
       final MeterRegistry meterRegistry,
       final TimerClock clock,
       final ActorSchedulingService actorSchedulingService) {
+    this(
+        jobDeliveryPort,
+        beanFactory,
+        logStream,
+        repositoryFactory,
+        commandApiHandle,
+        partitionShards,
+        commandSender,
+        meterRegistry,
+        clock,
+        actorSchedulingService,
+        0L);
+  }
+
+  public EngineProcessService(
+      final JobDeliveryPort jobDeliveryPort,
+      final BeanFactory beanFactory,
+      final EventLog logStream,
+      final BusinessRepositoryFactory repositoryFactory,
+      final CommandApiHandle commandApiHandle,
+      final RaftPartitionShards partitionShards,
+      final InterPartitionCommandSender commandSender,
+      final MeterRegistry meterRegistry,
+      final TimerClock clock,
+      final ActorSchedulingService actorSchedulingService,
+      final long timerCoalesceWindowMs) {
     this.partitionShards = partitionShards;
     partitionId = partitionShards.getPartitionId();
     initialCommand = new TypedRecordReader(partitionId.id());
@@ -171,6 +199,7 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
     this.commandApiHandle = commandApiHandle;
     logEventProcessors = new LogEventProcessors();
     maxBatch = DEFAULT_MAX_BATCH;
+    this.timerCoalesceWindowMs = timerCoalesceWindowMs;
   }
 
   @Override
@@ -260,7 +289,8 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
             beanFactory,
             commandSender,
             jobDeliveryPort,
-            meterRegistry);
+            meterRegistry,
+            timerCoalesceWindowMs);
 
     bpmnEngine =
         new BpmnEngine(
@@ -773,12 +803,25 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
           processPosition = position;
           if ((recordType == RecordType.COMMAND || recordType == RecordType.COMMAND_API)
               && !loggedEvent.isSkipProcessing()) {
+            boolean committed = false;
+            final ValueLifeCycle lifeCycle = metadata.getLifeCycle();
+            final long key = loggedEvent.getKey();
+            lastTriggerDueDate = -1L;
             try {
-              processEvent(loggedEvent);
+              committed = processEvent(loggedEvent);
             } finally {
               // processEvent 返回时批次已提交或回滚；此刻才允许后续扫描重新触发同一 key。
               // append 成功只代表定序，不能提前释放，否则下一轮会重复灌入相同调度命令。
-              pendingCommandRegistry.remove(metadata.getLifeCycle(), loggedEvent.getKey());
+              pendingCommandRegistry.remove(lifeCycle, key);
+              if (lifeCycle == TimerLifeCycle.TRIGGER) {
+                logEventWriter
+                    .timerChecker()
+                    .onTimerProcessed(
+                        key,
+                        lastTriggerDueDate,
+                        committed,
+                        pendingCommandRegistry.size(TimerLifeCycle.TRIGGER));
+              }
             }
           }
           // 处理/跳过即释放: 推进流控在途水位（释放窗口占位与在途环槽位）
@@ -801,7 +844,7 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
     }
   }
 
-  private void processEvent(final LoggedEntry loggedEvent) {
+  private boolean processEvent(final LoggedEntry loggedEvent) {
     // 初始命令的请求 id 在批处理前留存：批次失败时用于失败应答闭环
     final long requestId = metadata.getRequestId();
     // 批次开始清空变量快照缓存：跨批次的仓储变更不进新批次
@@ -814,6 +857,14 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
               final ValueLifeCycle lifeCycle = metadata.getLifeCycle();
               final UnifiedRecordValue recordValue = recordValueMapper.getCacheValue(lifeCycle);
               loggedEvent.readValue(recordValue);
+              if (lifeCycle == TimerLifeCycle.TRIGGER
+                  && recordValue
+                      instanceof
+                      final com.anyilanxin.orcheng.protocol.business.impl.record.command.timer
+                              .TimerEventRecord
+                          timerRecord) {
+                lastTriggerDueDate = timerRecord.getDueDate();
+              }
               initialCommand.wrap(loggedEvent, metadata, recordValue);
               processingCollect.addInitCommand(initialCommand);
               while (processingCollect.hasNext()) {
@@ -849,6 +900,7 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
         if (!sideEffectProducers.isEmpty()) {
           sideEffectProducers.forEach(SideEffectProducer::flush);
         }
+        return true;
       } catch (final EngineRollbackException rollbackException) {
         if (currentTransaction != null) {
           try {
@@ -866,6 +918,7 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
         LOGGER.error("引擎处理未知异常，回滚当前批次并回失败应答", e);
         rollbackFailedBatch(requestId, e);
       }
+      return false;
     }
   }
 
