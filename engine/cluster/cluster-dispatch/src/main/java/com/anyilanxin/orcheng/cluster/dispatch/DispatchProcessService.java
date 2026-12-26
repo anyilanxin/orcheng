@@ -466,12 +466,17 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
           processPosition = position;
           if ((recordType == RecordType.COMMAND || recordType == RecordType.COMMAND_API)
               && !loggedEvent.isSkipProcessing()) {
+            final AdminValueLifeCycle lifeCycle = metadata.getLifeCycle();
+            final long key = loggedEvent.getKey();
             try {
               processEvent(loggedEvent);
             } finally {
               // processEvent 返回时批次已提交或回滚；此刻才允许后续扫描重新触发同一 key。
               // append 成功只代表定序，不能提前释放，否则下一轮会重复灌入相同调度命令。
-              pendingCommandRegistry.remove(metadata.getLifeCycle(), loggedEvent.getKey());
+              pendingCommandRegistry.remove(lifeCycle, key);
+              if (lifeCycle == DelayedLifeCycle.TRIGGER) {
+                logEventWriter.getDelayChecker().onDelayedProcessed(key);
+              }
             }
           }
           // 处理/跳过即释放: 推进流控在途水位（释放窗口占位与在途环槽位）

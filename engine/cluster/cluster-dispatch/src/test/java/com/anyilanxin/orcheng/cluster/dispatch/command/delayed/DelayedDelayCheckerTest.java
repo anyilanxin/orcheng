@@ -31,6 +31,7 @@ import com.anyilanxin.orcheng.actor.scheduling.SchedulerContext;
 import com.anyilanxin.orcheng.actor.scheduling.TimerClock;
 import com.anyilanxin.orcheng.actor.scheduling.TimerJob;
 import com.anyilanxin.orcheng.actor.scheduling.TimerScheduler;
+import com.anyilanxin.orcheng.actor.scheduling.TimerScheduler.RetargetableTimerHandle;
 import com.anyilanxin.orcheng.protocol.admin.AdminValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.delayed.DelayedRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.command.delayed.DelayedLifeCycle;
@@ -39,45 +40,37 @@ import java.time.Instant;
 import java.time.InstantSource;
 import org.junit.jupiter.api.Test;
 
-/** 延迟检查器幻影排程补扫回归测试。 */
+/** 延迟检查器单槽 {@link RetargetableTimerHandle} 与事件驱动唤醒回归测试。 */
 class DelayedDelayCheckerTest {
 
   @Test
   @SuppressWarnings("unchecked")
-  void shouldRescheduleImmediatelyWhenExistingExecutionIsPhantom() {
+  void shouldDelegateSchedulingToSingleRetargetableHandle() {
     final var clock = new MutableClock(1_000);
-    final var overdueHandle = mock(TimerScheduler.TimerHandle.class);
-    final var catchUpHandle = mock(TimerScheduler.TimerHandle.class);
+    final var handle = mock(RetargetableTimerHandle.class);
     final TimerScheduler<AdminValueLifeCycle> scheduler = mock(TimerScheduler.class);
-    when(scheduler.scheduleAt(anyLong(), any(TimerJob.class)))
-        .thenReturn(overdueHandle, catchUpHandle);
+    when(scheduler.createRetargetable(any(TimerJob.class), eq(1L))).thenReturn(handle);
     final var store = mock(DelayedStore.class);
     final var checker = new DelayedDelayChecker(store, clock);
     checker.onRecovered(new SchedulerContext<>(scheduler, 1, TimerClock.passthrough(clock)));
-    verify(scheduler).scheduleAt(eq(1_001L), any(TimerJob.class));
-    clearInvocations(scheduler);
+    verify(handle).wakeNow();
+    clearInvocations(handle);
 
-    clock.advance(501);
     checker.schedule(clock.millis() + 15_000);
+    verify(handle).retargetEarlier(16_000L);
 
-    verify(overdueHandle).cancel();
-    verify(scheduler).scheduleAt(eq(1_502L), any(TimerJob.class));
-
-    clearInvocations(scheduler);
-    clock.advance(4);
-    checker.schedule(clock.millis() + 15_000);
-    verify(scheduler, never()).scheduleAt(anyLong(), any(TimerJob.class));
-    verify(catchUpHandle, never()).cancel();
+    checker.schedule(-1L);
+    verify(handle).wakeNow();
   }
 
   @Test
   @SuppressWarnings("unchecked")
-  void shouldBackOffByInFlightPollIntervalWhenHeadDelayIsPending() {
+  void shouldBackOffToFallbackIntervalAndWakeImmediatelyOnHeadCompletion() {
     final var clock = new MutableClock(1_000);
     final var record = new DelayedRecord().setDelayedId(42L).setDueDate(900L);
+    final var handle = mock(RetargetableTimerHandle.class);
     final TimerScheduler<AdminValueLifeCycle> scheduler = mock(TimerScheduler.class);
-    when(scheduler.scheduleAt(anyLong(), any(TimerJob.class)))
-        .thenReturn(mock(TimerScheduler.TimerHandle.class));
+    when(scheduler.createRetargetable(any(TimerJob.class), anyLong())).thenReturn(handle);
     final var store = mock(DelayedStore.class);
     when(store.processDelayBefore(anyLong(), any()))
         .thenAnswer(
@@ -87,7 +80,7 @@ class DelayedDelayCheckerTest {
             });
     final var checker = new DelayedDelayChecker(store, clock);
     checker.onRecovered(new SchedulerContext<>(scheduler, 1, TimerClock.passthrough(clock)));
-    clearInvocations(scheduler);
+    clearInvocations(handle);
 
     final CommandCollector<AdminValueLifeCycle> collector = mock(CommandCollector.class);
     final var emptyBatch = mock(CommandBatch.class);
@@ -96,9 +89,16 @@ class DelayedDelayCheckerTest {
     when(collector.build()).thenReturn(emptyBatch);
 
     checker.execute(collector);
-
     verify(collector, never()).appendCommand(anyLong(), any(), any());
-    verify(scheduler).scheduleAt(eq(1_020L), any(TimerJob.class));
+    verify(handle).retarget(1_200L);
+    clearInvocations(handle);
+
+    // 其他 key 释放不触发唤醒；命中阻塞队首 42L 时立即唤醒
+    checker.onDelayedProcessed(99L);
+    verify(handle, never()).retargetEarlier(anyLong());
+
+    checker.onDelayedProcessed(42L);
+    verify(handle).retargetEarlier(1_000L);
   }
 
   private static final class MutableClock implements InstantSource {
@@ -106,10 +106,6 @@ class DelayedDelayCheckerTest {
 
     private MutableClock(final long currentMillis) {
       this.currentMillis = currentMillis;
-    }
-
-    void advance(final long millis) {
-      currentMillis += millis;
     }
 
     @Override
