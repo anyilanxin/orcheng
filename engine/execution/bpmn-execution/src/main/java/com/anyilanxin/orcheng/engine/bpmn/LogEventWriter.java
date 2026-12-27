@@ -31,7 +31,9 @@ import com.anyilanxin.orcheng.bpm.parse.dmn.transformation.DmnTransformer;
 import com.anyilanxin.orcheng.cluster.raft.partition.RaftPartitionShards;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.Behavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.BehaviorImpl;
+import com.anyilanxin.orcheng.engine.bpmn.command.distribute.parallel.DispatchPartitionRegistryClient;
 import com.anyilanxin.orcheng.engine.bpmn.command.distribute.parallel.DistributeParallelChecker;
+import com.anyilanxin.orcheng.engine.bpmn.command.distribute.parallel.PartitionRegistryReconciler;
 import com.anyilanxin.orcheng.engine.bpmn.command.distribute.parallel.PartitionSyncChecker;
 import com.anyilanxin.orcheng.engine.bpmn.command.distribute.serial.DistributeSerialChecker;
 import com.anyilanxin.orcheng.engine.bpmn.command.historycleanup.HistoryCleanupDueDateChecker;
@@ -106,10 +108,23 @@ public class LogEventWriter {
   private final List<SchedulerCheckerAware<ValueLifeCycle>> checkerAwareList = new ArrayList<>();
   private TimerDueDateChecker timerChecker;
   private PartitionSyncChecker partitionSyncChecker;
+  private PartitionRegistryReconciler partitionRegistryReconciler;
   private LogEventProcessors processors;
   private Runnable distributeLogGcAction = () -> {};
   private java.util.function.LongConsumer scaleUpSyncCompleteCallback;
   private java.util.function.IntConsumer partitionRemovedCallback;
+  private java.util.function.LongConsumer partitionsRegisteredCallback;
+  private volatile DispatchPartitionRegistryClient dispatchPartitionRegistryClient;
+  private java.util.function.Consumer<Runnable> reconcileActorExecutor = Runnable::run;
+  private java.util.function.Supplier<List<Integer>> reconcileManagedIdsSupplier = List::of;
+  private java.util.function.Function<
+          List<Integer>, com.anyilanxin.orcheng.actor.runtime.future.ActorFuture<Void>>
+      reconcileRegisterAction =
+          _ -> com.anyilanxin.orcheng.actor.runtime.future.CompletableActorFuture.completed();
+  private java.util.function.IntFunction<
+          com.anyilanxin.orcheng.actor.runtime.future.ActorFuture<Void>>
+      reconcileRemoveAction =
+          _ -> com.anyilanxin.orcheng.actor.runtime.future.CompletableActorFuture.completed();
   private final BusinessRepositoryFactory repositoryFactory;
   private final JobDeliveryPort deliveryPort;
 
@@ -220,7 +235,41 @@ public class LogEventWriter {
               commandSender,
               timerChecker);
       checkerAwareList.add(partitionSyncChecker);
+    } else {
+      partitionRegistryReconciler =
+          new PartitionRegistryReconciler(
+              () -> reconcileManagedIdsSupplier.get(),
+              () -> dispatchPartitionRegistryClient,
+              task -> reconcileActorExecutor.accept(task),
+              ids -> reconcileRegisterAction.apply(ids),
+              id -> reconcileRemoveAction.apply(id));
+      checkerAwareList.add(partitionRegistryReconciler);
     }
+  }
+
+  public void setDispatchPartitionRegistryClient(final DispatchPartitionRegistryClient client) {
+    this.dispatchPartitionRegistryClient = client;
+  }
+
+  public void setReconcileSupport(
+      final java.util.function.Consumer<Runnable> actorExecutor,
+      final java.util.function.Supplier<List<Integer>> managedIdsSupplier,
+      final java.util.function.Function<
+              List<Integer>, com.anyilanxin.orcheng.actor.runtime.future.ActorFuture<Void>>
+          registerAction,
+      final java.util.function.IntFunction<
+              com.anyilanxin.orcheng.actor.runtime.future.ActorFuture<Void>>
+          removeAction) {
+    this.reconcileActorExecutor = actorExecutor == null ? Runnable::run : actorExecutor;
+    this.reconcileManagedIdsSupplier = managedIdsSupplier == null ? List::of : managedIdsSupplier;
+    this.reconcileRegisterAction =
+        registerAction == null
+            ? _ -> com.anyilanxin.orcheng.actor.runtime.future.CompletableActorFuture.completed()
+            : registerAction;
+    this.reconcileRemoveAction =
+        removeAction == null
+            ? _ -> com.anyilanxin.orcheng.actor.runtime.future.CompletableActorFuture.completed()
+            : removeAction;
   }
 
   public void setProcessors(final LogEventProcessors processors) {
@@ -266,6 +315,18 @@ public class LogEventWriter {
     final var callback = partitionRemovedCallback;
     if (callback != null) {
       callback.accept(removedPartitionId);
+    }
+  }
+
+  public void setPartitionsRegisteredCallback(
+      final java.util.function.LongConsumer partitionsRegisteredCallback) {
+    this.partitionsRegisteredCallback = partitionsRegisteredCallback;
+  }
+
+  public void notifyPartitionsRegistered(final long requestKey) {
+    final var callback = partitionsRegisteredCallback;
+    if (callback != null) {
+      callback.accept(requestKey);
     }
   }
 

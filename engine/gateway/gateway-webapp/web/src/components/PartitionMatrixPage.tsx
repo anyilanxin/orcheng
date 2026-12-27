@@ -30,10 +30,29 @@ import PageHeader from './PageHeader';
 import SectionHeader from './SectionHeader';
 import { HealthBadge, RoleBadge } from './StatusBadges';
 import { useBrokers } from '../data/ClusterDataContext';
+import { fetchDistributionWatermarks } from '../business/queryApi';
+import type { DistributionWatermarkVo, PartitionWatermarkRow } from '../business/queryApi';
 import { useFillHeight } from '../hooks/useFillHeight';
 import { useMockRefresh } from '../hooks/useMockRefresh';
+import { usePolling } from '../usePolling';
 import type { PartitionCell, PartitionRole } from '../types/cluster';
 import { getPartitionCells } from '../utils/cluster';
+
+type WatermarkStatus = 'source' | 'aligned' | 'syncing' | 'lagging' | 'unregistered' | 'unavailable';
+
+function resolveWatermarkStatus(
+  partitionId: number,
+  latestDistSeq: number,
+  row: PartitionWatermarkRow | undefined,
+  available: boolean,
+): WatermarkStatus {
+  if (!available) return 'unavailable';
+  if (partitionId === 1) return 'source';
+  if (!row) return 'unregistered';
+  if (row.syncing) return 'syncing';
+  if (row.ackedDistSeq < latestDistSeq || row.pendingCount > 0) return 'lagging';
+  return 'aligned';
+}
 
 const roleOptions = (t: (key: string) => string): { value: 'ALL' | PartitionRole; label: string }[] => [
   { value: 'ALL', label: t('app.partitions.allRoles') },
@@ -175,11 +194,112 @@ export default function PartitionMatrixPage({ group, eyebrow, titleKey, descript
   const { pageRef, fillHeight } = useFillHeight();
   const { refreshing } = useMockRefresh();
   const brokers = useBrokers();
+  const isBusinessGroup = group === 'raft-partition';
+  /** 业务分区页独立 6s 轮询部署 1 分区全局分发水位；管理分区页不发请求、不改原展示 */
+  const watermarkQuery = usePolling<DistributionWatermarkVo>(
+    fetchDistributionWatermarks,
+    6000,
+    isBusinessGroup,
+  );
+  const watermarkData = isBusinessGroup ? watermarkQuery.data : undefined;
+  const watermarkError = isBusinessGroup ? watermarkQuery.error : undefined;
+  const watermarkAvailable = Boolean(watermarkData) && !watermarkError;
+  const watermarkByPartition = useMemo(() => {
+    const map = new Map<number, PartitionWatermarkRow>();
+    if (watermarkData) {
+      for (const row of watermarkData.partitions) {
+        map.set(row.partitionId, row);
+      }
+    }
+    return map;
+  }, [watermarkData]);
   const cells = useMemo(() => getPartitionCells(brokers, group), [brokers, group]);
 
   const partitionIds = useMemo(() => Array.from(new Set(
     cells.map((cell) => cell.id),
   )).sort((a, b) => a - b), [cells]);
+
+  const watermarkSummary = useMemo(() => {
+    let aligned = 0;
+    let lagging = 0;
+    let syncing = 0;
+    let unregistered = 0;
+    if (watermarkAvailable && watermarkData) {
+      for (const pid of partitionIds) {
+        const status = resolveWatermarkStatus(
+          pid,
+          watermarkData.latestDistSeq,
+          watermarkByPartition.get(pid),
+          true,
+        );
+        if (status === 'source' || status === 'aligned') aligned++;
+        else if (status === 'syncing') syncing++;
+        else if (status === 'lagging') lagging++;
+        else if (status === 'unregistered') unregistered++;
+      }
+    }
+    return { aligned, lagging, syncing, unregistered, total: partitionIds.length };
+  }, [watermarkAvailable, watermarkData, partitionIds, watermarkByPartition]);
+
+  const watermarkStatusLabel = (status: WatermarkStatus, row: PartitionWatermarkRow | undefined) => {
+    if (status === 'unavailable') return t('app.partitions.watermarkUnavailable');
+    if (status === 'source') return t('app.partitions.wmSource');
+    if (status === 'unregistered') return t('app.partitions.wmUnregistered');
+    if (status === 'syncing') return t('app.partitions.wmSyncing');
+    if (status === 'lagging' && watermarkData && row) {
+      return t('app.partitions.wmLaggingCount', {
+        count: Math.max(watermarkData.latestDistSeq - row.ackedDistSeq, row.pendingCount),
+      });
+    }
+    return t('app.partitions.wmAligned');
+  };
+
+  const renderWatermarkMetricCard = () => {
+    if (!isBusinessGroup) {
+      return (
+        <MetricCard
+          title={t('app.common.currentChange')}
+          value={t('app.common.none')}
+          icon={<SwapOutlined />}
+          tone="violet"
+          footer={t('app.partitions.footerNote')}
+        />
+      );
+    }
+    if (!watermarkAvailable || !watermarkData) {
+      const footerText =
+        watermarkQuery.loading && !watermarkError
+          ? t('app.partitions.watermarkLoading')
+          : t('app.partitions.watermarkUnavailable');
+      return (
+        <MetricCard
+          title={t('app.partitions.watermarkMetricTitle')}
+          value="—"
+          icon={<SwapOutlined />}
+          tone="violet"
+          footer={<span title={watermarkError}>{footerText}</span>}
+        />
+      );
+    }
+    const { aligned, lagging, syncing, unregistered, total } = watermarkSummary;
+    const hasIssues = lagging > 0 || syncing > 0 || unregistered > 0;
+    const parts: string[] = [];
+    if (lagging > 0) parts.push(t('app.partitions.watermarkLaggingSummary', { count: lagging }));
+    if (syncing > 0) parts.push(t('app.partitions.watermarkSyncingSummary', { count: syncing }));
+    if (unregistered > 0) parts.push(t('app.partitions.watermarkUnregisteredSummary', { count: unregistered }));
+    const footer = hasIssues
+      ? parts.join(' · ')
+      : t('app.partitions.watermarkAllAligned', { aligned, total });
+    return (
+      <MetricCard
+        title={t('app.partitions.watermarkMetricTitle')}
+        value={`#${watermarkData.latestDistSeq}`}
+        icon={<SwapOutlined />}
+        tone={hasIssues ? 'orange' : 'green'}
+        footer={footer}
+      />
+    );
+  };
 
   /** 节点卡片：每节点全部副本按角色 chips 铺排；网格固定 3 列 × 2 排可视（约 6 节点），超出滚动 */
   const brokerRows = useMemo(() => brokers.map((broker) => ({
@@ -221,7 +341,7 @@ export default function PartitionMatrixPage({ group, eyebrow, titleKey, descript
         <MetricCard title={t('app.common.metricOnlineBrokers')} value={brokers.filter((broker) => broker.state !== 'OFFLINE').length} icon={<CloudServerOutlined />} tone="blue" footer={t('app.common.metricOnlineFooter', { online: brokers.filter((broker) => broker.state === 'ONLINE').length, total: brokers.length })} />
         <MetricCard title={t('app.common.metricLogical')} value={partitionIds.length} icon={<PartitionOutlined />} tone="blue" footer={t('app.common.partitionGroupCount')} />
         <MetricCard title={t('app.partitions.replicationFactor')} value={replicationFactor} icon={<DeploymentUnitOutlined />} tone="cyan" footer={t('app.partitions.replicationFooter', { count: cells.length })} />
-        <MetricCard title={t('app.common.currentChange')} value={t('app.common.none')} icon={<SwapOutlined />} tone="violet" footer={t('app.partitions.footerNote')} />
+        {renderWatermarkMetricCard()}
       </section>
 
       <section className={`panel partition-panel ${refreshing ? 'is-refreshing' : ''}`}>
@@ -261,17 +381,46 @@ export default function PartitionMatrixPage({ group, eyebrow, titleKey, descript
                 </div>
                 <div className="partition-node-card__meta">{broker.address ?? '—'}</div>
                 <div className="node-partition-chips">
-                  {partitions.map((partition) => (
-                    <button
-                      key={partition.id}
-                      className={`node-partition-chip node-partition-chip--${partition.role.toLowerCase()} ${partition.health !== 'HEALTHY' ? 'node-partition-chip--unhealthy' : ''}`}
-                      onClick={() => setSelected({ ...partition, broker })}
-                      title={`${partition.group}-${partition.id} · ${partition.role} · ${partition.health} · ${t('app.partitions.labelShardId')} #${partition.shardId}`}
-                    >
-                      <b>{partition.id}</b>
-                      <span>{partition.role.charAt(0) + partition.role.slice(1).toLowerCase()}</span>
-                    </button>
-                  ))}
+                  {partitions.map((partition) => {
+                    const row = watermarkByPartition.get(partition.id);
+                    const wmStatus = isBusinessGroup
+                      ? resolveWatermarkStatus(
+                          partition.id,
+                          watermarkData?.latestDistSeq ?? 0,
+                          row,
+                          watermarkAvailable,
+                        )
+                      : 'unavailable';
+                    const showChipWm = isBusinessGroup && watermarkAvailable && watermarkData;
+                    const wmTooltip = showChipWm
+                      ? wmStatus === 'unregistered'
+                        ? ` · ${t('app.partitions.wmUnregistered')}`
+                        : ` · ${t('app.partitions.chipTooltipWatermark', {
+                            acked: row?.ackedDistSeq ?? watermarkData.latestDistSeq,
+                            latest: watermarkData.latestDistSeq,
+                            status: watermarkStatusLabel(wmStatus, row),
+                          })}`
+                      : '';
+                    const chipWmText = showChipWm
+                      ? wmStatus === 'unregistered'
+                        ? t('app.partitions.wmUnregisteredShort')
+                        : wmStatus === 'syncing' || wmStatus === 'lagging'
+                          ? `${row?.ackedDistSeq ?? 0}/${watermarkData.latestDistSeq}`
+                          : `#${row?.ackedDistSeq ?? watermarkData.latestDistSeq}`
+                      : '';
+                    return (
+                      <button
+                        key={partition.id}
+                        className={`node-partition-chip node-partition-chip--${partition.role.toLowerCase()} ${partition.health !== 'HEALTHY' ? 'node-partition-chip--unhealthy' : ''} ${showChipWm ? 'node-partition-chip--biz' : ''}`}
+                        onClick={() => setSelected({ ...partition, broker })}
+                        title={`${partition.group}-${partition.id} · ${partition.role} · ${partition.health} · ${t('app.partitions.labelShardId')} #${partition.shardId}${wmTooltip}`}
+                      >
+                        <b>{partition.id}</b>
+                        <span>{partition.role.charAt(0) + partition.role.slice(1).toLowerCase()}</span>
+                        {showChipWm && <em className={`chip-wm chip-wm--${wmStatus}`}>{chipWmText}</em>}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             ))}
@@ -303,6 +452,46 @@ export default function PartitionMatrixPage({ group, eyebrow, titleKey, descript
               { key: 'resource', label: t('app.partitions.labelShardId'), children: selected.shardId },
               { key: 'nodeOrdinal', label: t('app.partitions.labelNodeOrdinal'), children: selected.broker.nodeSourceId },
               { key: 'agents', label: t('app.partitions.labelAgents'), children: selected.proxiedShardIds.length ? selected.proxiedShardIds.map((id) => <Tag key={id}>#{id}</Tag>) : '—', span: 2 },
+              ...(isBusinessGroup
+                ? (() => {
+                    const row = watermarkByPartition.get(selected.id);
+                    const wmStatus = resolveWatermarkStatus(
+                      selected.id,
+                      watermarkData?.latestDistSeq ?? 0,
+                      row,
+                      watermarkAvailable,
+                    );
+                    const wmTagColor =
+                      wmStatus === 'source' || wmStatus === 'syncing'
+                        ? 'blue'
+                        : wmStatus === 'aligned'
+                          ? 'green'
+                          : wmStatus === 'lagging'
+                            ? 'orange'
+                            : wmStatus === 'unregistered'
+                              ? 'red'
+                              : undefined;
+                    const wmContent = !watermarkAvailable || !watermarkData
+                      ? <Tag title={watermarkError}>{t('app.partitions.watermarkUnavailable')}</Tag>
+                      : wmStatus === 'unregistered'
+                        ? <Tag color="red">{t('app.partitions.wmUnregistered')}</Tag>
+                        : (
+                          <span className="drawer-wm-cell">
+                            <span>#{row?.ackedDistSeq ?? watermarkData.latestDistSeq} / #{watermarkData.latestDistSeq}</span>
+                            <Tag color={wmTagColor}>{watermarkStatusLabel(wmStatus, row)}</Tag>
+                          </span>
+                        );
+                    const queueContent = !watermarkAvailable || !row
+                      ? '—'
+                      : row.pendingCount === 0
+                        ? t('app.partitions.queueEmpty')
+                        : t('app.partitions.queuePending', { count: row.pendingCount, head: row.headDistSeq });
+                    return [
+                      { key: 'watermark', label: t('app.partitions.labelWatermark'), children: wmContent, span: 2 },
+                      { key: 'queue', label: t('app.partitions.labelQueue'), children: queueContent, span: 2 },
+                    ];
+                  })()
+                : []),
             ]} />
             <div className="drawer-section-title"><strong>{t('app.partitions.copySection')}</strong><span>Term {selected.term}</span></div>
             <div className="replication-flow">

@@ -286,8 +286,11 @@ public interface RecordProcessIndex {
   short PROCESS_INDEX_261 = 261;
   short PROCESS_INDEX_262 = 262;
   short PROCESS_INDEX_263 = 263;
+  // 调度中心权威受管分区预登记（feat/dispatch-authoritative-partition-registry 申号）
+  short PROCESS_INDEX_264 = 264;
+  short PROCESS_INDEX_265 = 265;
 
   static short size() {
-    return PROCESS_INDEX_263 + 1;
+    return PROCESS_INDEX_265 + 1;
   }
 }

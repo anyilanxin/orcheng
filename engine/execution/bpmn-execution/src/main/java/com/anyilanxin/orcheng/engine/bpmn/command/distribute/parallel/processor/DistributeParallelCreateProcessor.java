@@ -28,7 +28,8 @@ import java.util.Set;
 import java.util.TreeSet;
 
 /**
- * 并行分发创建命令处理器：分配全局递增 {@code distSeq}，取持久化受管分区与当前活跃分区的并集作为目标集（排除自身）， 防止短暂离线分区漏发并保障按目标分区队列严格有序推送。
+ * 并行分发创建命令处理器：分配全局递增 {@code distSeq}，严格仅取调度中心维护的受管分区权威台账作为目标集（排除自身）， 不再混入 SWIM 在线视图；在线/离线判定仅发生在
+ * {@code DISTRIBUTE_START} 推送阶段。
  *
  * @author zxuanhong
  * @since 2026.9.0
@@ -49,9 +50,9 @@ public class DistributeParallelCreateProcessor extends AbstractDistributeParalle
     value.setStartTime(writer.millis());
     value.setDistSeq(distribute.getLatestDistSeq() + 1L);
     final int partitionId = writer.getPartitionId();
-    // 关键不变量：managedPartitions ∪ activityPartitionIds，避免短暂离线分区被漏计
+    // 权威目标集完全取自调度中心维护的受管分区台账（排除 1 分区自身），
+    // 不再混入 SWIM 在线视图；在线/离线判定仅发生在 DISTRIBUTE_START 推送阶段。
     final Set<Integer> targets = new TreeSet<>(distribute.getManagedPartitionIds());
-    targets.addAll(writer.getActivityPartitionIds());
     targets.remove(partitionId);
     final List<Integer> distributeIndexSet = new ArrayList<>(targets);
     value.setDistributeIndex(distributeIndexSet);

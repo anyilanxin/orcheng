@@ -38,6 +38,7 @@ public class RepositoryDistributeParallelApplierRegister {
         .register(new RocksdbDistributeParallelCreateApplierImpl(repository))
         .register(new RocksdbDistributeParallelWatermarkAdvancedApplierImpl(repository))
         .register(new RocksdbDistributeParallelPartitionScaledUpApplierImpl(repository))
-        .register(new RocksdbDistributeParallelPartitionRemovedApplierImpl(repository));
+        .register(new RocksdbDistributeParallelPartitionRemovedApplierImpl(repository))
+        .register(new RocksdbDistributeParallelPartitionRegisteredApplierImpl(repository));
   }
 }

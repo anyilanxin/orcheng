@@ -69,5 +69,8 @@ public final class QueryTypes {
   /** 定时器分页（显式业务分区；startEvent=true 读 START_EVENT_TIMER、false 读 TIMER；id 降序 cursor 续扫） */
   public static final String TIMER_PAGE = "timer-page";
 
+  /** 全局分发水位（固定路由部署分区 1；返回 latestDistSeq 与各受管业务分区确认水位及记账队列积压统计） */
+  public static final String DISTRIBUTION_WATERMARK = "distribution-watermark";
+
   private QueryTypes() {}
 }

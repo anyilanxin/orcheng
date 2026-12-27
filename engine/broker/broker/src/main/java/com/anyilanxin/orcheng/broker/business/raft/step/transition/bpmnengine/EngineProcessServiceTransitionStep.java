@@ -90,6 +90,62 @@ public final class EngineProcessServiceTransitionStep
             engineService.setPersistedSnapshotDistSeqSupplier(
                 context.getSnapshotProvider()::getLastPersistedDistSeq);
           }
+          if (partitionId == com.anyilanxin.orcheng.protocol.common.Protocol.DEPLOYMENT_PARTITION) {
+            final var dispatchClient =
+                context
+                    .getBeanFactory()
+                    .getBeanProvider(
+                        com.anyilanxin.orcheng.broker.client.admin.ClusterDispatchClient.class)
+                    .getIfAvailable();
+            if (dispatchClient != null) {
+              engineService.setDispatchPartitionRegistryClient(
+                  () ->
+                      dispatchClient
+                          .businessDispatchQuery()
+                          .thenApply(
+                              brokerResp -> {
+                                if (brokerResp == null
+                                    || !brokerResp.isSuccess()
+                                    || brokerResp.getValue() == null) {
+                                  throw new IllegalStateException(
+                                      "Invalid businessDispatchQuery response: " + brokerResp);
+                                }
+                                final var resp = brokerResp.getValue();
+                                final var clusterMeta = resp.getClusterMeta();
+                                final var dispatchPlan = resp.getDispatchPlan();
+                                final var state =
+                                    dispatchPlan == null ? null : dispatchPlan.getDispatchState();
+                                final boolean planStable =
+                                    dispatchPlan == null
+                                        || dispatchPlan.getDispatchPlanId() <= 0L
+                                        || state
+                                            == com.anyilanxin.orcheng.protocol.admin.record.command
+                                                .DispatchPlanState.UNKNOW
+                                        || state
+                                            == com.anyilanxin.orcheng.protocol.admin.record.command
+                                                .DispatchPlanState.SUCCEED
+                                        || state
+                                            == com.anyilanxin.orcheng.protocol.admin.record.command
+                                                .DispatchPlanState.FAILED
+                                        || state
+                                            == com.anyilanxin.orcheng.protocol.admin.record.command
+                                                .DispatchPlanState.CANCELED;
+                                final var metaList =
+                                    clusterMeta == null ? null : clusterMeta.getMeta();
+                                final boolean metaReady = metaList != null && !metaList.isEmpty();
+                                final boolean stable = metaReady && planStable;
+                                final java.util.Set<Integer> ids = new java.util.TreeSet<>();
+                                if (metaList != null) {
+                                  for (final var partitionInfo : metaList) {
+                                    ids.add(partitionInfo.getPartitionId());
+                                  }
+                                }
+                                return new com.anyilanxin.orcheng.engine.bpmn.command.distribute
+                                    .parallel.DispatchPartitionRegistryClient
+                                    .DispatchPartitionSnapshot(stable, ids);
+                              }));
+            }
+          }
           context
               .getSchedulingService()
               .submitActor(engineService)

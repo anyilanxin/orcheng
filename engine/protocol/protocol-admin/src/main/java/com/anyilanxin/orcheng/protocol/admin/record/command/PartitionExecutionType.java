@@ -49,6 +49,8 @@ public enum PartitionExecutionType {
   DIST_PARTITION_SCALE_UP(13),
   /** 缩容移除分区分发清理（STOP 之后下发给 1 分区：摘除受管分区、清队、解除在途屏障） */
   DIST_PARTITION_REMOVE(14),
+  /** 初始化业务分区受管台账登记（BOOTSTRAP(P1) 之后下发给 1 分区：批量预登记非 1 分区） */
+  DIST_PARTITION_REGISTER(15),
   ;
 
   /** 全部成员中最大的 value，类加载时计算并缓存 */

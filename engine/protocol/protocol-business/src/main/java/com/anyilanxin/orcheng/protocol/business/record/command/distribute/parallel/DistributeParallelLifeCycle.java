@@ -62,7 +62,11 @@ public enum DistributeParallelLifeCycle implements CommandValueLifeCycle {
 
   PARTITION_REMOVE((short) 17, PROCESS_INDEX_262),
 
-  PARTITION_REMOVED((short) 18, PROCESS_INDEX_263);
+  PARTITION_REMOVED((short) 18, PROCESS_INDEX_263),
+
+  PARTITION_REGISTER((short) 19, PROCESS_INDEX_264),
+
+  PARTITION_REGISTERED((short) 20, PROCESS_INDEX_265);
 
   private final short value;
   private final short processIndex;
@@ -118,6 +122,8 @@ public enum DistributeParallelLifeCycle implements CommandValueLifeCycle {
       case 16 -> PARTITION_SYNC_READY;
       case 17 -> PARTITION_REMOVE;
       case 18 -> PARTITION_REMOVED;
+      case 19 -> PARTITION_REGISTER;
+      case 20 -> PARTITION_REGISTERED;
       default -> UNKNOWN;
     };
   }
@@ -143,6 +149,8 @@ public enum DistributeParallelLifeCycle implements CommandValueLifeCycle {
       case 16 -> PARTITION_SYNC_READY;
       case 17 -> PARTITION_REMOVE;
       case 18 -> PARTITION_REMOVED;
+      case 19 -> PARTITION_REGISTER;
+      case 20 -> PARTITION_REGISTERED;
       default -> NULL_VAL;
     };
   }

@@ -173,6 +173,31 @@ public class BusinessDispatchClusterExecutingProcessor extends AbstractBusinessD
           final BusinessDispatchPlanExecutionRecord planExecutionRecord =
               fillBootstrapShard(executionRecord, bootstrapRecord, partitionShard);
           rebuilt.add(planExecutionRecord);
+          // 全新初始化集群：在 BOOTSTRAP(P1) 之后立即向 1 分区预登记全部非 1 业务分区（单分区不追加）
+          if (targetMeta.getPartitionId()
+              == com.anyilanxin.orcheng.protocol.common.Protocol.DEPLOYMENT_PARTITION) {
+            final List<Integer> nonOnePartitionIds =
+                dispatchPlan.getMeta().stream()
+                    .map(PartitionInfoMetaRecordValue::getPartitionId)
+                    .filter(
+                        id ->
+                            id
+                                != com.anyilanxin.orcheng.protocol.common.Protocol
+                                    .DEPLOYMENT_PARTITION)
+                    .distinct()
+                    .sorted()
+                    .toList();
+            if (!nonOnePartitionIds.isEmpty()) {
+              appendExecution(
+                  rebuilt,
+                  ExecutionRecordFactory.distRegister(
+                      executionRecord.getDispatchPlanId(),
+                      repositoryKey.getAsLong(),
+                      bootstrapRecord.executionMemberId(),
+                      PartitionId.from(targetMeta.getPartitionGroup(), targetMeta.getPartitionId()),
+                      nonOnePartitionIds));
+            }
+          }
         } else {
           final PartitionShardRecord transferPartitionShard = nextTransfer(targetMeta, requestId);
           if (transferPartitionShard != null) {

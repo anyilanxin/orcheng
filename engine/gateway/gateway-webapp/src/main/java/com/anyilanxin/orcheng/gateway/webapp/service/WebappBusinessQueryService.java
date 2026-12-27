@@ -34,6 +34,8 @@ import com.anyilanxin.orcheng.engine.query.business.definition.ProcessDefinition
 import com.anyilanxin.orcheng.engine.query.business.definition.ProcessDefinitionDetailVo;
 import com.anyilanxin.orcheng.engine.query.business.definition.ProcessDefinitionPageVo;
 import com.anyilanxin.orcheng.engine.query.business.definition.ProcessDefinitionQueryVo;
+import com.anyilanxin.orcheng.engine.query.business.distribution.DistributionWatermarkQueryVo;
+import com.anyilanxin.orcheng.engine.query.business.distribution.DistributionWatermarkVo;
 import com.anyilanxin.orcheng.engine.query.business.instance.ProcessInstanceDetailQueryVo;
 import com.anyilanxin.orcheng.engine.query.business.instance.ProcessInstanceDetailVo;
 import com.anyilanxin.orcheng.engine.query.business.instance.ProcessInstancePageVo;
@@ -275,6 +277,21 @@ public class WebappBusinessQueryService {
    */
   public TimerPageVo timers(final TimerQueryVo query, final LanguageType language) {
     return query(QueryTypes.TIMER_PAGE, query.partitionId(), query, TimerPageVo.class, language);
+  }
+
+  /**
+   * 全局分发水位查询（固定路由部署分区 1）。
+   *
+   * @param language 请求语言
+   * @return 1 分区最新分发序号及各受管业务分区确认水位与记账队列积压统计
+   */
+  public DistributionWatermarkVo distributionWatermarks(final LanguageType language) {
+    return query(
+        QueryTypes.DISTRIBUTION_WATERMARK,
+        Protocol.DEPLOYMENT_PARTITION,
+        new DistributionWatermarkQueryVo(Protocol.DEPLOYMENT_PARTITION),
+        DistributionWatermarkVo.class,
+        language);
   }
 
   /** 统一信封查询：按类型与分区发到分区 leader 所在 broker，失败信封转异常（原因必达） */

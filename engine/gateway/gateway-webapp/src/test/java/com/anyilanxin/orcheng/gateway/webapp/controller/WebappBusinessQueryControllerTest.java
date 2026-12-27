@@ -21,6 +21,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.anyilanxin.orcheng.engine.query.business.distribution.DistributionWatermarkVo;
+import com.anyilanxin.orcheng.engine.query.business.distribution.DistributionWatermarkVo.PartitionWatermarkRow;
 import com.anyilanxin.orcheng.engine.query.business.message.MessageSubscriptionPageVo;
 import com.anyilanxin.orcheng.engine.query.business.message.MessageSubscriptionQueryVo;
 import com.anyilanxin.orcheng.engine.query.business.signal.SignalSubscriptionPageVo;
@@ -161,6 +163,23 @@ class WebappBusinessQueryControllerTest {
     assertEquals(LanguageType.ZH_CN, service.lastLanguage);
   }
 
+  @Test
+  void distributionWatermarksShouldForwardLanguageAndReturnVo() {
+    final RecordingQueryService service = new RecordingQueryService();
+    final WebappBusinessQueryController controller = new WebappBusinessQueryController(service);
+
+    final var res = controller.distributionWatermarks("zh-CN").block();
+    assertNotNull(res);
+    assertTrue(res.success());
+    assertEquals(LanguageType.ZH_CN, service.lastLanguage);
+    assertEquals(8L, res.data().latestDistSeq());
+    assertEquals(2, res.data().partitions().size());
+
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> controller.distributionWatermarks("invalid-lang").block());
+  }
+
   private static final class RecordingQueryService extends WebappBusinessQueryService {
     private MessageSubscriptionQueryVo lastMessageQuery;
     private SignalSubscriptionQueryVo lastSignalQuery;
@@ -192,6 +211,16 @@ class WebappBusinessQueryControllerTest {
       this.lastTimerQuery = query;
       this.lastLanguage = language;
       return new TimerPageVo(List.of(), null);
+    }
+
+    @Override
+    public DistributionWatermarkVo distributionWatermarks(final LanguageType language) {
+      this.lastLanguage = language;
+      return new DistributionWatermarkVo(
+          8L,
+          List.of(
+              new PartitionWatermarkRow(1, 8L, false, 0, -1L),
+              new PartitionWatermarkRow(2, 6L, false, 2, 7L)));
     }
   }
 }

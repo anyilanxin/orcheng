@@ -30,6 +30,7 @@ import com.anyilanxin.orcheng.protocol.business.record.command.deployment.Deploy
 import com.anyilanxin.orcheng.protocol.business.record.command.distribute.parallel.DistributeParallelLifeCycle;
 import com.anyilanxin.orcheng.store.business.core.KvStore;
 import com.anyilanxin.orcheng.store.business.core.rocksdb.DefaultRocksdbFactory;
+import com.anyilanxin.orcheng.store.business.modules.distribute.parallel.ImmutableDistributeParallelRepository.PartitionQueueStats;
 import com.anyilanxin.orcheng.store.business.modules.distribute.parallel.ImmutableDistributeParallelRepository.QueueHead;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
@@ -38,7 +39,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** 有序全局分发仓储单元测试：序号流水、队首保序、扩容补队（缺号显式报错）、安全 GC 水位与缩容清理。 */
+/** 有序全局分发仓储单元测试：调度中心权威预登记、严禁懒登记、防僵尸复活、队首保序、安全 GC 水位与缩容清理。 */
 class DistributeParallelRepositoryTest {
   @TempDir Path tempDir;
 
@@ -55,6 +56,7 @@ class DistributeParallelRepositoryTest {
   @Test
   void shouldPersistSequenceQueueAndAdvanceInStrictOrder() {
     final var repo = repository().distributeParallelRepository();
+    repo.registerManagedPartitions(List.of(1, 2, 3));
 
     repo.saveWithSequence(101L, newDistRecord(101L, 1L, List.of(2, 3)));
     repo.saveWithSequence(102L, newDistRecord(102L, 2L, List.of(2, 3)));
@@ -82,11 +84,17 @@ class DistributeParallelRepositoryTest {
     assertNull(repo.getPartitionQueueHead(3));
     assertFalse(repo.haveDistributeAck(101L));
     assertEquals(List.of(2), repo.getDistributeRemainIndex(102L));
+
+    // 防僵尸复活：缩容删除分区 3 后迟到 ACK 绝不重新写回受管台账
+    repo.ackDistributeWithQueue(102L, 3, 2L, false);
+    assertNull(repo.getManagedPartition(3));
+    assertEquals(List.of(2), repo.getManagedPartitionIds());
   }
 
   @Test
   void shouldScaleUpWithCatchUpOnlyAndFailFastOnMissingLogSeq() {
     final var repo = repository().distributeParallelRepository();
+    repo.registerManagedPartitions(List.of(2));
     repo.saveWithSequence(101L, newDistRecord(101L, 1L, List.of(2)));
     repo.saveWithSequence(102L, newDistRecord(102L, 2L, List.of(2)));
     repo.ackDistributeWithQueue(101L, 2, 1L, false);
@@ -119,13 +127,68 @@ class DistributeParallelRepositoryTest {
   }
 
   @Test
-  void shouldNotFabricateAckedSeqWhenDiscoveringUnknownPartitionAtHigherSeq() {
+  void shouldRejectUnregisteredTargetInSaveWithSequence() {
     final var repo = repository().distributeParallelRepository();
-    repo.saveWithSequence(201L, newDistRecord(201L, 1L, List.of(2)));
-    // 分区 3 在 distSeq=2 时才首次出现，ackedDistSeq 必须为 0L 而非虚报 1L
-    repo.saveWithSequence(202L, newDistRecord(202L, 2L, List.of(2, 3)));
-    assertEquals(0L, repo.getManagedPartition(3).ackedDistSeq());
-    assertTrue(repo.getManagedPartition(3).syncing());
+    repo.registerManagedPartitions(List.of(2));
+    // 分区 3 未经调度中心登记：严禁懒登记，必须显式抛错暴露不变量破坏
+    assertThrows(
+        IllegalStateException.class,
+        () -> repo.saveWithSequence(201L, newDistRecord(201L, 1L, List.of(2, 3))));
+  }
+
+  @Test
+  void shouldRegisterIdempotentlyCatchUpCompleteHistoryAndPreserveZeroWhenGcTruncated() {
+    final var repo = repository().distributeParallelRepository();
+    // 模拟冷启动 5 分区（P5 从未上线）
+    repo.registerManagedPartitions(List.of(2, 3, 4, 5));
+    repo.saveWithSequence(301L, newDistRecord(301L, 1L, List.of(2, 3, 4, 5)));
+    repo.saveWithSequence(302L, newDistRecord(302L, 2L, List.of(2, 3, 4, 5)));
+    repo.ackDistributeWithQueue(301L, 2, 1L, false);
+    repo.ackDistributeWithQueue(302L, 2, 2L, false);
+
+    // P5 始终离线钉住 minAcked=0，安全 GC 绝不会裁剪历史流水
+    assertEquals(0L, repo.computeSafeGcWatermark(2L));
+    assertEquals(0, repo.gcDistributeLog(repo.computeSafeGcWatermark(2L)));
+
+    // 幂等重登记不得回退 P2 已推进水位
+    repo.registerManagedPartitions(List.of(1, 2, 6));
+    assertEquals(2L, repo.getManagedPartition(2).ackedDistSeq());
+    assertFalse(repo.getManagedPartition(2).syncing());
+    // 新补登 P6 在历史完整时按 catchUpOnly=true 补齐 1..2
+    assertEquals(0L, repo.getManagedPartition(6).ackedDistSeq());
+    assertTrue(repo.getManagedPartition(6).syncing());
+    assertEquals(new QueueHead(6, 1L, 301L, true), repo.getPartitionQueueHead(6));
+
+    // 若历史首段被 GC 截断，新补登 P7 严禁伪造 acked=latest，须保持 acked=0/syncing=true
+    repo.gcDistributeLog(1L);
+    repo.registerManagedPartitions(List.of(7));
+    assertEquals(0L, repo.getManagedPartition(7).ackedDistSeq());
+    assertTrue(repo.getManagedPartition(7).syncing());
+    assertNull(repo.getPartitionQueueHead(7));
+  }
+
+  @Test
+  void shouldReportPartitionQueueStatsAccurately() {
+    final var repo = repository().distributeParallelRepository();
+    repo.registerManagedPartitions(List.of(2, 3));
+
+    // 空队列返回 (0, -1)
+    assertEquals(new PartitionQueueStats(0, -1L), repo.getPartitionQueueStats(2));
+    assertEquals(new PartitionQueueStats(0, -1L), repo.getPartitionQueueStats(99));
+
+    repo.saveWithSequence(401L, newDistRecord(401L, 1L, List.of(2, 3)));
+    repo.saveWithSequence(402L, newDistRecord(402L, 2L, List.of(2)));
+    repo.saveWithSequence(403L, newDistRecord(403L, 3L, List.of(2, 3)));
+
+    assertEquals(new PartitionQueueStats(3, 1L), repo.getPartitionQueueStats(2));
+    assertEquals(new PartitionQueueStats(2, 1L), repo.getPartitionQueueStats(3));
+
+    repo.ackDistributeWithQueue(401L, 2, 1L, false);
+    assertEquals(new PartitionQueueStats(2, 2L), repo.getPartitionQueueStats(2));
+
+    repo.ackDistributeWithQueue(402L, 2, 2L, false);
+    repo.ackDistributeWithQueue(403L, 2, 3L, false);
+    assertEquals(new PartitionQueueStats(0, -1L), repo.getPartitionQueueStats(2));
   }
 
   private DistributeParallelRecord newDistRecord(

@@ -66,6 +66,8 @@ public class ExecutionRecordSerialize {
         PartitionDistScaleUpRecord::new;
     recordValues[PartitionExecutionType.DIST_PARTITION_REMOVE.getValue()] =
         PartitionDistRemoveRecord::new;
+    recordValues[PartitionExecutionType.DIST_PARTITION_REGISTER.getValue()] =
+        PartitionDistRegisterRecord::new;
   }
 
   /** 解码 */
