@@ -98,6 +98,14 @@ message SetProcessInstanceDelegateResponse {
 
 }
 
+message DeleteProcessInstanceHistoryRequest {
+  int64 processInstanceId = 1;
+}
+
+message DeleteProcessInstanceHistoryResponse {
+
+}
+
 service ProcessInstanceService {
   /*
    Iterates through all known partitions round-robin and activates up to the requested
@@ -149,5 +157,12 @@ service ProcessInstanceService {
     otherwise the call fails with 403.
    */
   rpc SetProcessInstanceDelegate (SetProcessInstanceDelegateRequest) returns (SetProcessInstanceDelegateResponse) {
+  }
+
+  /*
+    Deletes the archived history data of a specific completed process instance on user request.
+    Fails if the instance is still running or does not exist in history archive.
+   */
+  rpc DeleteProcessInstanceHistory (DeleteProcessInstanceHistoryRequest) returns (DeleteProcessInstanceHistoryResponse) {
   }
 }

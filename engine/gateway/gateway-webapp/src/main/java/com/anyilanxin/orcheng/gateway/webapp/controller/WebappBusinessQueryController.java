@@ -38,6 +38,7 @@ import com.anyilanxin.orcheng.protocol.common.LanguageConstant;
 import com.anyilanxin.orcheng.protocol.common.LanguageType;
 import com.anyilanxin.orcheng.protocol.common.Protocol;
 import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -175,10 +176,22 @@ public class WebappBusinessQueryController {
         .map(WebappResult::ok);
   }
 
-  /** 用户任务分页（任务 id 降序，只查活跃任务） */
+  /** 手动清空指定已完结历史流程实例的归档数据（用户触发） */
+  @DeleteMapping("/instances/{instanceId}/history")
+  public Mono<WebappResult<Void>> deleteInstanceHistory(
+      @PathVariable final long instanceId,
+      @RequestHeader(name = LanguageConstant.X_ORCHENG_LANGUAGE, required = false)
+          final String languageHeader) {
+    return Mono.fromRunnable(
+            () -> queryService.deleteInstanceHistory(instanceId, resolveLanguage(languageHeader)))
+        .thenReturn(WebappResult.ok(null));
+  }
+
+  /** 用户任务分页（任务 id 降序；completed=true 查历史归档、false 查活跃任务） */
   @GetMapping("/user-tasks")
   public Mono<WebappResult<UserTaskPageVo>> userTasks(
       @RequestParam(name = "partitionId") final int partitionId,
+      @RequestParam(name = "completed", defaultValue = "false") final boolean completed,
       @RequestParam(name = "after", defaultValue = "0") final long afterTaskId,
       @RequestParam(name = "limit", defaultValue = "0") final int limit,
       @RequestParam(name = "state", required = false) final String state,
@@ -191,7 +204,14 @@ public class WebappBusinessQueryController {
             () ->
                 queryService.userTasks(
                     new UserTaskQueryVo(
-                        partitionId, afterTaskId, limit, state, assignee, definitionKey, tenantId),
+                        partitionId,
+                        completed,
+                        afterTaskId,
+                        limit,
+                        state,
+                        assignee,
+                        definitionKey,
+                        tenantId),
                     resolveLanguage(languageHeader)))
         .map(WebappResult::ok);
   }

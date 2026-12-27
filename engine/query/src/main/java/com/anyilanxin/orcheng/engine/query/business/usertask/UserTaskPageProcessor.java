@@ -27,7 +27,7 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * 用户任务分页查询处理器（显式分区）：只查活跃用户任务列族（任务终态即删活跃行，历史任务经实例详情归档可查）， 任务 id 降序 cursor
+ * 用户任务分页查询处理器（显式分区）：completed=true 读历史归档用户任务列族（任务 id 降序）、false 读活跃用户任务列族（任务 id 降序）， cursor
  * 续扫满页即停；值级过滤（状态/办理人/定义键/租户）在遍历内做。
  *
  * @author zxuanhong
@@ -52,21 +52,39 @@ public final class UserTaskPageProcessor implements QueryProcessor<UserTaskQuery
     final List<UserTaskPageVo.Row> rows = new ArrayList<>(limit);
     final long[] lastId = {0};
     final boolean[] more = {false};
-    repository
-        .userTaskRepository()
-        .whileRecordReverse(
-            query.afterTaskId(),
-            (id, record) -> {
-              if (matches(query, state, record)) {
-                if (rows.size() == limit) {
-                  more[0] = true;
-                  return false;
+    if (query.completed()) {
+      repository
+          .historyArchiveRepository()
+          .whileUserTaskReverse(
+              query.afterTaskId(),
+              (id, record) -> {
+                if (matches(query, state, record)) {
+                  if (rows.size() == limit) {
+                    more[0] = true;
+                    return false;
+                  }
+                  rows.add(toRow(id, record));
+                  lastId[0] = id;
                 }
-                rows.add(toRow(id, record));
-                lastId[0] = id;
-              }
-              return true;
-            });
+                return true;
+              });
+    } else {
+      repository
+          .userTaskRepository()
+          .whileRecordReverse(
+              query.afterTaskId(),
+              (id, record) -> {
+                if (matches(query, state, record)) {
+                  if (rows.size() == limit) {
+                    more[0] = true;
+                    return false;
+                  }
+                  rows.add(toRow(id, record));
+                  lastId[0] = id;
+                }
+                return true;
+              });
+    }
     return new UserTaskPageVo(rows, more[0] ? lastId[0] : null);
   }
 

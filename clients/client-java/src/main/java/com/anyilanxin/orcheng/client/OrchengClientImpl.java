@@ -40,6 +40,8 @@ import com.anyilanxin.orcheng.client.command.processinstance.CancelProcessInstan
 import com.anyilanxin.orcheng.client.command.processinstance.CancelProcessInstanceCommandImpl;
 import com.anyilanxin.orcheng.client.command.processinstance.CreateProcessInstanceCommand;
 import com.anyilanxin.orcheng.client.command.processinstance.CreateProcessInstanceCommandImpl;
+import com.anyilanxin.orcheng.client.command.processinstance.DeleteProcessInstanceHistoryCommand;
+import com.anyilanxin.orcheng.client.command.processinstance.DeleteProcessInstanceHistoryCommandImpl;
 import com.anyilanxin.orcheng.client.command.processinstance.SetProcessInstanceDelegateCommand;
 import com.anyilanxin.orcheng.client.command.processinstance.SetProcessInstanceDelegateCommandImpl;
 import com.anyilanxin.orcheng.client.command.processinstance.SetProcessInstanceStartUserCommand;
@@ -592,6 +594,12 @@ public class OrchengClientImpl implements OrchengClient {
   @Override
   public SetProcessInstanceDelegateCommand newSetProcessInstanceDelegateCommand() {
     return new SetProcessInstanceDelegateCommandImpl(
+        processInstanceService, configuration, retryPredicate);
+  }
+
+  @Override
+  public DeleteProcessInstanceHistoryCommand newDeleteProcessInstanceHistoryCommand() {
+    return new DeleteProcessInstanceHistoryCommandImpl(
         processInstanceService, configuration, retryPredicate);
   }
 

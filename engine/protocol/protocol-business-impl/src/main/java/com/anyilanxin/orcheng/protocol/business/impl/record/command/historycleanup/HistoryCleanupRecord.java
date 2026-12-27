@@ -21,9 +21,11 @@ import static com.anyilanxin.orcheng.structpack.util.BufferUtil.bufferAsString;
 import static com.anyilanxin.orcheng.structpack.util.BufferUtil.wrapString;
 
 import com.anyilanxin.orcheng.protocol.business.record.command.historycleanup.HistoryCleanupRecordValue;
+import com.anyilanxin.orcheng.protocol.business.record.command.historycleanup.HistoryCleanupTriggerSource;
 import com.anyilanxin.orcheng.protocol.common.TenantOwned;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
 import com.anyilanxin.orcheng.structpack.AutoDeclareProperties;
+import com.anyilanxin.orcheng.structpack.property.EnumProperty;
 import com.anyilanxin.orcheng.structpack.property.LongProperty;
 import com.anyilanxin.orcheng.structpack.property.StringProperty;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -51,9 +53,15 @@ public class HistoryCleanupRecord extends UnifiedRecordValue<HistoryCleanupRecor
   private final LongProperty durationProp = new LongProperty(9, DURATION, -1);
   private final StringProperty tenantIdProp =
       new StringProperty(10, TENANT_ID, TenantOwned.DEFAULT_TENANT_IDENTIFIER);
+  private final EnumProperty<HistoryCleanupTriggerSource> triggerSourceProp =
+      new EnumProperty<>(
+          11,
+          "TRIGGER_SOURCE",
+          HistoryCleanupTriggerSource.class,
+          HistoryCleanupTriggerSource.SYSTEM);
 
   public HistoryCleanupRecord() {
-    super(10);
+    super(11);
     declareProperty(historyCleanupIdProp)
         .declareProperty(processInstanceIdProp)
         .declareProperty(processDefinitionNameProp)
@@ -63,7 +71,8 @@ public class HistoryCleanupRecord extends UnifiedRecordValue<HistoryCleanupRecor
         .declareProperty(startTimeProp)
         .declareProperty(endTimeProp)
         .declareProperty(durationProp)
-        .declareProperty(tenantIdProp);
+        .declareProperty(tenantIdProp)
+        .declareProperty(triggerSourceProp);
   }
 
   @Override
@@ -199,6 +208,18 @@ public class HistoryCleanupRecord extends UnifiedRecordValue<HistoryCleanupRecor
 
   public HistoryCleanupRecord setTenantId(final DirectBuffer tenantId) {
     tenantIdProp.setValue(tenantId);
+    return this;
+  }
+
+  @Override
+  public HistoryCleanupTriggerSource getTriggerSource() {
+    return triggerSourceProp.getValue();
+  }
+
+  public HistoryCleanupRecord setTriggerSource(final HistoryCleanupTriggerSource triggerSource) {
+    if (triggerSource != null) {
+      triggerSourceProp.setValue(triggerSource);
+    }
     return this;
   }
 }

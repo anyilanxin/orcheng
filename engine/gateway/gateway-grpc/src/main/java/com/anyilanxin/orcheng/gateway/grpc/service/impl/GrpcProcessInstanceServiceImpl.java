@@ -21,6 +21,7 @@ import static com.anyilanxin.orcheng.gateway.grpc.utils.RequestUtil.ensureJsonSe
 import com.anyilanxin.orcheng.broker.client.business.client.ProcessInstanceClient;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.processinstance.request.ProcessInstanceCancelRequest;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.processinstance.request.ProcessInstanceCreateRequest;
+import com.anyilanxin.orcheng.broker.client.business.commandapi.processinstance.request.ProcessInstanceDeleteHistoryRequest;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.processinstance.request.ProcessInstanceSetDelegateUserRequest;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.processinstance.request.ProcessInstanceSetStartUserRequest;
 import com.anyilanxin.orcheng.gateway.grpc.AuthorizationMetadataContext;
@@ -194,6 +195,42 @@ public class GrpcProcessInstanceServiceImpl
                 if (brokerResponse.isSuccess()) {
                   responseObserver.onNext(
                       ProcessInstanceServiceOuterClass.SetProcessInstanceDelegateResponse
+                          .newBuilder()
+                          .build());
+                  responseObserver.onCompleted();
+                } else {
+                  responseObserver.onError(handle.error(responseObserver, brokerResponse));
+                }
+              }
+            });
+  }
+
+  @Override
+  public void deleteProcessInstanceHistory(
+      final ProcessInstanceServiceOuterClass.DeleteProcessInstanceHistoryRequest request,
+      final StreamObserver<ProcessInstanceServiceOuterClass.DeleteProcessInstanceHistoryResponse>
+          responseObserver) {
+    final long processInstanceId = request.getProcessInstanceId();
+    if (processInstanceId <= 0) {
+      responseObserver.onError(
+          handle.error(
+              responseObserver,
+              new IllegalArgumentException("processInstanceId 必须大于 0: " + processInstanceId)));
+      return;
+    }
+    final ProcessInstanceDeleteHistoryRequest brokerRequest =
+        new ProcessInstanceDeleteHistoryRequest(processInstanceId);
+    AuthorizationMetadataContext.attachTo(brokerRequest);
+    commands
+        .deleteProcessInstanceHistory(brokerRequest)
+        .whenComplete(
+            (brokerResponse, throwable) -> {
+              if (throwable != null) {
+                responseObserver.onError(handle.error(responseObserver, throwable));
+              } else {
+                if (brokerResponse.isSuccess()) {
+                  responseObserver.onNext(
+                      ProcessInstanceServiceOuterClass.DeleteProcessInstanceHistoryResponse
                           .newBuilder()
                           .build());
                   responseObserver.onCompleted();

@@ -22,47 +22,27 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.command.usertask.Use
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.variable.VariableRecord;
 
 /**
- * 历史归档域可写仓储接口：各实体终态事件应用时的归档写入口与到期清理入口。
+ * 历史归档域可写仓储接口：各实体终态事件应用时的归档写入口与清理入口。
  *
  * @author zxuanhong
  * @since 2026.9.0
  */
 public interface MutableHistoryArchiveRepository extends ImmutableHistoryArchiveRepository {
 
-  /**
-   * 归档流程实例终态记录：写摘要行（列表分页与详情头数据源；实例头不另写明细行——明细列族只存子实体）。
-   *
-   * @param processInstanceId 流程实例 id
-   * @param record 终态事件携带的实例记录
-   */
+  /** 归档流程实例终态记录。 */
   void saveProcessInstance(final long processInstanceId, final ProcessInstanceRecord record);
 
-  /**
-   * 归档活动实例终态记录（明细行）。
-   *
-   * @param processInstanceId 归档所属流程实例 id
-   * @param record 终态事件携带的活动实例记录
-   */
+  /** 归档活动实例终态记录。 */
   void saveActivityInstance(final long processInstanceId, final ActivityInstanceRecord record);
 
-  /**
-   * 归档用户任务终态记录（明细行）。
-   *
-   * @param processInstanceId 归档所属流程实例 id
-   * @param record 终态事件携带的用户任务记录
-   */
+  /** 归档用户任务终态记录（同步维护实例-任务清理关联索引）。 */
   void saveUserTask(final long processInstanceId, final UserTaskRecord record);
 
-  /**
-   * 归档变量快照（明细行，来自完结链变量历史事件的全量值）。
-   *
-   * @param processInstanceId 归档所属流程实例 id
-   * @param record 变量历史事件携带的变量记录
-   */
-  void saveVariable(final long processInstanceId, final VariableRecord record);
+  /** 归档变量快照（按作用域 id 独立存储，与活跃 VARIABLE 列族同构）。 */
+  void saveVariable(final VariableRecord record);
 
   /**
-   * 删除某实例的全部归档行（摘要行 + 全部明细行）。到期清理触发时与既有清理记录删除同事件执行， 幂等：归档行不存在时空转无害。
+   * 原子删除某实例的全部归档行（流程实例 + 活动实例 + 用户任务及关联 + 实例/活动/任务作用域变量）。 到期清理或用户手动清空触发时在单事件事务内执行，幂等：归档行不存在时空转无害。
    *
    * @param processInstanceId 流程实例 id
    */

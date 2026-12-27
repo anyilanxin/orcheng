@@ -25,6 +25,7 @@ import com.anyilanxin.orcheng.client.command.job.worker.JobWorkerBuilderStep1;
 import com.anyilanxin.orcheng.client.command.message.correlation.MessageCorrelationCommand;
 import com.anyilanxin.orcheng.client.command.processinstance.CancelProcessInstanceCommand;
 import com.anyilanxin.orcheng.client.command.processinstance.CreateProcessInstanceCommand;
+import com.anyilanxin.orcheng.client.command.processinstance.DeleteProcessInstanceHistoryCommand;
 import com.anyilanxin.orcheng.client.command.processinstance.SetProcessInstanceDelegateCommand;
 import com.anyilanxin.orcheng.client.command.processinstance.SetProcessInstanceStartUserCommand;
 import com.anyilanxin.orcheng.client.command.secret.DeleteSecretCommand;
@@ -352,6 +353,9 @@ public interface OrchengClient extends AutoCloseable, JobClient, GatewayServiceD
 
   /** 设置流程实例代办人（代为办理，不是委托）：代办人随命令传递、空串清空，引擎只改实例上的代办人、不改发起人 */
   SetProcessInstanceDelegateCommand newSetProcessInstanceDelegateCommand();
+
+  /** 手动清空指定已完结历史流程实例的归档数据（用户触发） */
+  DeleteProcessInstanceHistoryCommand newDeleteProcessInstanceHistoryCommand();
 
   /**
    * 完成用户任务

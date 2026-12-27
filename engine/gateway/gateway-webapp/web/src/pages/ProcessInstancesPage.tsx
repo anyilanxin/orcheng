@@ -14,11 +14,10 @@
  *   You should have received a copy of the GNU Affero General Public License
  *   along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { useMemo, useState } from 'react';
-import { Input, Select, Tabs, Tag } from 'antd';
+import { useCallback, useMemo, useState } from 'react';
+import { App, Button, Input, Popconfirm, Select, Tabs, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { ReloadOutlined, SearchOutlined } from '@ant-design/icons';
-import { Button } from 'antd';
+import { DeleteOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { time } from '../api';
@@ -26,6 +25,7 @@ import { useBrokers } from '../data/ClusterDataContext';
 import { InstanceTraceVisual } from '../business/BusinessHeroVisuals';
 import {
   businessPartitionIds,
+  deleteInstanceHistory,
   queryInstances,
   stateColor,
   type InstanceRow,
@@ -39,6 +39,7 @@ import PageHeader from '../components/PageHeader';
 /** 流程实例监控：分区选择 + 运行中/已完结双入口（tab）+ 值级过滤 + cursor 分页 + 点击进入独立实例详情页 */
 export default function ProcessInstancesPage() {
   const { t } = useTranslation();
+  const { message } = App.useApp();
   const navigate = useNavigate();
   const brokers = useBrokers();
   const partitionIds = useMemo(() => businessPartitionIds(brokers), [brokers]);
@@ -49,6 +50,7 @@ export default function ProcessInstancesPage() {
   const [definitionKey, setDefinitionKey] = useState('');
   const [tenantId, setTenantId] = useState('');
   const [applied, setApplied] = useState({ state: '', definitionKey: '', tenantId: '' });
+  const [deletingId, setDeletingId] = useState<number | null>(null);
 
   const filterKey = `${effectivePartition ?? ''}|${completed}|${applied.state}|${applied.definitionKey}|${applied.tenantId}`;
   const pager = useCursorPage({
@@ -72,8 +74,24 @@ export default function ProcessInstancesPage() {
     return (completed ? finished : running).map((value) => ({ value, label: value }));
   }, [completed]);
 
-  const columns = useMemo<ColumnsType<InstanceRow>>(
-    () => [
+  const handleDeleteHistory = useCallback(
+    async (instanceId: number) => {
+      setDeletingId(instanceId);
+      try {
+        await deleteInstanceHistory(instanceId);
+        message.success(t('biz.instance.deleteHistorySuccess', { id: instanceId }));
+        pager.refresh();
+      } catch (err) {
+        message.error(err instanceof Error ? err.message : String(err));
+      } finally {
+        setDeletingId(null);
+      }
+    },
+    [message, pager, t],
+  );
+
+  const columns = useMemo<ColumnsType<InstanceRow>>(() => {
+    const base: ColumnsType<InstanceRow> = [
       { title: t('biz.instance.id'), dataIndex: 'id', key: 'id', width: 110 },
       {
         title: t('biz.instance.definition'),
@@ -112,9 +130,37 @@ export default function ProcessInstancesPage() {
         width: 110,
         render: (value: string | null) => value ?? '-',
       },
-    ],
-    [t],
-  );
+    ];
+    if (completed) {
+      base.push({
+        title: t('biz.instance.action'),
+        key: 'action',
+        width: 96,
+        fixed: 'right',
+        render: (_, row) => (
+          <span onClick={(e) => e.stopPropagation()}>
+            <Popconfirm
+              title={t('biz.instance.deleteHistoryConfirmTitle')}
+              description={t('biz.instance.deleteHistoryConfirmDesc', { id: row.id })}
+              okButtonProps={{ danger: true }}
+              onConfirm={() => handleDeleteHistory(row.id)}
+            >
+              <Button
+                type="link"
+                danger
+                size="small"
+                icon={<DeleteOutlined />}
+                loading={deletingId === row.id}
+              >
+                {t('biz.instance.deleteHistoryShort')}
+              </Button>
+            </Popconfirm>
+          </span>
+        ),
+      });
+    }
+    return base;
+  }, [completed, deletingId, handleDeleteHistory, t]);
 
   const applyFilters = () => setApplied({ state, definitionKey, tenantId });
 

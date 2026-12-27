@@ -59,6 +59,9 @@ public interface BpmnModelConstants {
   /** Orcheng version */
   String ORCHENG_VERSION = VersionUtil.getVersion();
 
+  /** 默认历史数据保留天数（未配置或为空白时生效） */
+  int DEFAULT_HISTORY_TIME_TO_LIVE = 7;
+
   /** BPMN Exporter */
   String BPMN_EXPORTER = "Orcheng BPMN Model";
 

@@ -12,6 +12,8 @@
  */
 package com.anyilanxin.orcheng.protocol.business.record.commandapi.record.processinstance;
 
+import static com.anyilanxin.orcheng.protocol.business.RecordMappingIndex.RECORD_INDEX_105;
+import static com.anyilanxin.orcheng.protocol.business.RecordMappingIndex.RECORD_INDEX_106;
 import static com.anyilanxin.orcheng.protocol.business.RecordMappingIndex.RECORD_INDEX_15;
 import static com.anyilanxin.orcheng.protocol.business.RecordMappingIndex.RECORD_INDEX_16;
 import static com.anyilanxin.orcheng.protocol.business.RecordMappingIndex.RECORD_INDEX_17;
@@ -41,7 +43,9 @@ public enum CommandApiProcessInstanceValueLifeCycle implements CommandApiValueLi
   SET_START_USER_REQUEST((short) 6, PROCESS_INDEX_241, RECORD_INDEX_95),
   SET_START_USER_RESPONSE((short) 7, NOT_PROCESS_INDEX, RECORD_INDEX_96),
   SET_DELEGATE_USER_REQUEST((short) 8, PROCESS_INDEX_243, RECORD_INDEX_97),
-  SET_DELEGATE_USER_RESPONSE((short) 9, NOT_PROCESS_INDEX, RECORD_INDEX_98);
+  SET_DELEGATE_USER_RESPONSE((short) 9, NOT_PROCESS_INDEX, RECORD_INDEX_98),
+  DELETE_HISTORY_REQUEST((short) 10, PROCESS_INDEX_255, RECORD_INDEX_105),
+  DELETE_HISTORY_RESPONSE((short) 11, NOT_PROCESS_INDEX, RECORD_INDEX_106);
 
   private final short value;
   private final short processIndex;
@@ -70,6 +74,8 @@ public enum CommandApiProcessInstanceValueLifeCycle implements CommandApiValueLi
       case 7 -> SET_START_USER_RESPONSE;
       case 8 -> SET_DELEGATE_USER_REQUEST;
       case 9 -> SET_DELEGATE_USER_RESPONSE;
+      case 10 -> DELETE_HISTORY_REQUEST;
+      case 11 -> DELETE_HISTORY_RESPONSE;
       default -> throw new IllegalStateException("Unexpected value: " + value);
     };
   }

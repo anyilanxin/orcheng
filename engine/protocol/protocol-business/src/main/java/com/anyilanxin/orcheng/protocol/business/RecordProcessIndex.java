@@ -275,8 +275,10 @@ public interface RecordProcessIndex {
   // 模板定义域（2026-12-20 feat/template-definition-deployment 申号：CREATED / CREATED_DISTRIBUTE）
   short PROCESS_INDEX_253 = 253;
   short PROCESS_INDEX_254 = 254;
+  // 历史实例手动清空 API（2026-12-27 feat/history-archive-split 申号）
+  short PROCESS_INDEX_255 = 255;
 
   static short size() {
-    return PROCESS_INDEX_254 + 1;
+    return PROCESS_INDEX_255 + 1;
   }
 }

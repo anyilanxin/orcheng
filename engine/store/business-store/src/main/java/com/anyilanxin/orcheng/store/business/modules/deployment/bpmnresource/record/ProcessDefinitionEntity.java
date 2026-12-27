@@ -56,7 +56,7 @@ public class ProcessDefinitionEntity extends UnpackedObject implements StoreValu
   private final BooleanProperty suspensionProp = new BooleanProperty(5, "SUSPENSION", true);
   private final BooleanProperty startableProp = new BooleanProperty(6, "STARTABLE", true);
   private final IntegerProperty historyTimeToLiveProp =
-      new IntegerProperty(7, "HISTORY_TIME_TO_LIVE", -1);
+      new IntegerProperty(7, "HISTORY_TIME_TO_LIVE", 7);
   private final ArrayProperty<StringValue> candidateGroupsProp =
       new ArrayProperty<>(8, "CANDIDATE_STARTER_GROUPS", StringValue::new);
   private final ArrayProperty<StringValue> candidateUsersProp =

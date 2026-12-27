@@ -14,19 +14,23 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
-package com.anyilanxin.orcheng.store.business.modules.historyarchive;
+package com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.processinstance.deletehistory;
+
+import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.processinstance.deletehistory.ProcessInstanceDeleteHistoryResponseRecordValue;
+import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
+import com.anyilanxin.orcheng.structpack.AutoDeclareProperties;
 
 /**
- * 历史归档明细行实体类型：归档明细列族 key 的第二段，区分同一实例名下不同实体的归档行。
+ * 历史流程实例手动清空响应 Record。
  *
  * @author zxuanhong
  * @since 2026.9.0
  */
-public enum HistoryArchiveEntityType {
-  /** 活动实例（终态记录） */
-  ACTIVITY_INSTANCE,
-  /** 用户任务（终态记录） */
-  USER_TASK,
-  /** 变量快照（完结链变量历史事件全量值） */
-  VARIABLE,
+@AutoDeclareProperties
+public class ProcessInstanceDeleteHistoryResponseRecord
+    extends UnifiedRecordValue<ProcessInstanceDeleteHistoryResponseRecord>
+    implements ProcessInstanceDeleteHistoryResponseRecordValue {
+  public ProcessInstanceDeleteHistoryResponseRecord() {
+    super(1);
+  }
 }

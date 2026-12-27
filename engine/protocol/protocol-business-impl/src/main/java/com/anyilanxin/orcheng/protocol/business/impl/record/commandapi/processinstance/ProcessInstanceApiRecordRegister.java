@@ -23,6 +23,8 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.processin
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.processinstance.create.ProcessInstanceCreateResponseRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.processinstance.delegateuser.ProcessInstanceDelegateUserRequestRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.processinstance.delegateuser.ProcessInstanceDelegateUserResponseRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.processinstance.deletehistory.ProcessInstanceDeleteHistoryRequestRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.processinstance.deletehistory.ProcessInstanceDeleteHistoryResponseRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.processinstance.startuser.ProcessInstanceStartUserRequestRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.processinstance.startuser.ProcessInstanceStartUserResponseRecord;
 import com.anyilanxin.orcheng.protocol.business.record.RecordValueMapperRegister;
@@ -69,6 +71,12 @@ public class ProcessInstanceApiRecordRegister {
             ProcessInstanceDelegateUserRequestRecord::new)
         .register(
             CommandApiProcessInstanceValueLifeCycle.SET_DELEGATE_USER_RESPONSE,
-            ProcessInstanceDelegateUserResponseRecord::new);
+            ProcessInstanceDelegateUserResponseRecord::new)
+        .register(
+            CommandApiProcessInstanceValueLifeCycle.DELETE_HISTORY_REQUEST,
+            ProcessInstanceDeleteHistoryRequestRecord::new)
+        .register(
+            CommandApiProcessInstanceValueLifeCycle.DELETE_HISTORY_RESPONSE,
+            ProcessInstanceDeleteHistoryResponseRecord::new);
   }
 }

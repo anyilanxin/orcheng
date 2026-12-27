@@ -15,7 +15,7 @@
  *   along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { useMemo, useState } from 'react';
-import { Button, Descriptions, Drawer, Input, Select, Tag } from 'antd';
+import { Button, Descriptions, Drawer, Input, Select, Tabs, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { ArrowRightOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
@@ -35,7 +35,7 @@ import { useFillHeight } from '../hooks/useFillHeight';
 import { ErrorAlert } from '../components/ErrorAlert';
 import PageHeader from '../components/PageHeader';
 
-/** 用户任务监控：分区选择 + 值级过滤（状态/办理人/定义键）+ cursor 分页 + 任务详情抽屉（含直达实例详情页入口） */
+/** 用户任务监控：分区选择 + 活跃/已完结双入口（tab）+ 值级过滤（状态/办理人/定义键）+ cursor 分页 + 任务详情抽屉（含直达实例详情页入口） */
 export default function UserTasksPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -43,6 +43,7 @@ export default function UserTasksPage() {
   const partitionIds = useMemo(() => businessPartitionIds(brokers), [brokers]);
   const [partitionId, setPartitionId] = useState<number>();
   const effectivePartition = partitionId ?? partitionIds[0];
+  const [completed, setCompleted] = useState(false);
   const [state, setState] = useState('');
   const [assignee, setAssignee] = useState('');
   const [definitionKey, setDefinitionKey] = useState('');
@@ -50,10 +51,11 @@ export default function UserTasksPage() {
   const [applied, setApplied] = useState({ state: '', assignee: '', definitionKey: '', tenantId: '' });
   const [detail, setDetail] = useState<UserTaskRow | null>(null);
 
-  const filterKey = `${effectivePartition ?? ''}|${applied.state}|${applied.assignee}|${applied.definitionKey}|${applied.tenantId}`;
+  const filterKey = `${effectivePartition ?? ''}|${completed}|${applied.state}|${applied.assignee}|${applied.definitionKey}|${applied.tenantId}`;
   const pager = useCursorPage({
     build: (after) => ({
       partitionId: effectivePartition ?? 0,
+      completed,
       afterTaskId: after,
       limit: 50,
       state: applied.state || undefined,
@@ -65,6 +67,12 @@ export default function UserTasksPage() {
     filterKey,
     enabled: effectivePartition != null,
   });
+
+  const stateOptions = useMemo(() => {
+    const running = ['PENDING', 'ACTIVE', 'SUSPENDED', 'TIMEOUT'];
+    const finished = ['COMPLETED', 'TERMINATED', 'CANCELED'];
+    return (completed ? finished : running).map((value) => ({ value, label: value }));
+  }, [completed]);
 
   const columns = useMemo<ColumnsType<UserTaskRow>>(
     () => [
@@ -86,6 +94,7 @@ export default function UserTasksPage() {
       },
       { title: t('biz.instance.id'), dataIndex: 'processInstanceId', key: 'processInstanceId', width: 110 },
       { title: t('biz.common.startTime'), key: 'startTime', width: 170, render: (_, row) => time(row.startTime) },
+      { title: t('biz.common.endTime'), key: 'endTime', width: 170, render: (_, row) => time(row.endTime) },
       { title: t('biz.task.dueDate'), key: 'dueDate', width: 170, render: (_, row) => time(row.dueDate) },
       {
         title: t('biz.common.tenant'),
@@ -120,57 +129,72 @@ export default function UserTasksPage() {
         pager={pager}
         emptyText={t('biz.common.empty')}
         summary={t('biz.task.summary')}
-        summaryNote={effectivePartition != null ? t('biz.common.partition', { id: effectivePartition }) : undefined}
+        summaryNote={completed ? t('biz.task.tabCompleted') : t('biz.task.tabRunning')}
         onRowClick={setDetail}
         top={
-          <div className="biz-filters">
-            <Select
-              className="biz-toolbar__partition"
-              value={effectivePartition}
-              onChange={setPartitionId}
-              options={partitionIds.map((id) => ({ value: id, label: t('biz.common.partition', { id }) }))}
-              placeholder={t('biz.common.partitionPlaceholder')}
+          <>
+            <Tabs
+              className="biz-scope-tabs"
+              activeKey={completed ? 'completed' : 'running'}
+              onChange={(key) => {
+                setCompleted(key === 'completed');
+                setState('');
+                setApplied((prev) => ({ ...prev, state: '' }));
+              }}
+              items={[
+                { key: 'running', label: t('biz.task.tabRunning') },
+                { key: 'completed', label: t('biz.task.tabCompleted') },
+              ]}
             />
-            <Select
-              allowClear
-              placeholder={t('biz.common.filterState')}
-              value={state || undefined}
-              onChange={(value) => setState(value ?? '')}
-              options={['PENDING', 'ACTIVE', 'SUSPENDED', 'TIMEOUT'].map((value) => ({ value, label: value }))}
-              className="biz-toolbar__select"
-            />
-            <Input
-              allowClear
-              prefix={<SearchOutlined />}
-              placeholder={t('biz.task.filterAssignee')}
-              value={assignee}
-              onChange={(e) => setAssignee(e.target.value)}
-              onPressEnter={applyFilters}
-              className="biz-toolbar__input"
-            />
-            <Input
-              allowClear
-              placeholder={t('biz.common.filterDefinitionKey')}
-              value={definitionKey}
-              onChange={(e) => setDefinitionKey(e.target.value)}
-              onPressEnter={applyFilters}
-              className="biz-toolbar__input"
-            />
-            <Input
-              allowClear
-              placeholder={t('biz.common.filterTenant')}
-              value={tenantId}
-              onChange={(e) => setTenantId(e.target.value)}
-              onPressEnter={applyFilters}
-              className="biz-toolbar__input"
-            />
-            <Button type="primary" icon={<SearchOutlined />} onClick={applyFilters}>
-              {t('biz.common.search')}
-            </Button>
-            <Button icon={<ReloadOutlined />} onClick={pager.refresh}>
-              {t('biz.common.refresh')}
-            </Button>
-          </div>
+            <div className="biz-filters">
+              <Select
+                className="biz-toolbar__partition"
+                value={effectivePartition}
+                onChange={setPartitionId}
+                options={partitionIds.map((id) => ({ value: id, label: t('biz.common.partition', { id }) }))}
+                placeholder={t('biz.common.partitionPlaceholder')}
+              />
+              <Select
+                allowClear
+                placeholder={t('biz.common.filterState')}
+                value={state || undefined}
+                onChange={(value) => setState(value ?? '')}
+                options={stateOptions}
+                className="biz-toolbar__select"
+              />
+              <Input
+                allowClear
+                prefix={<SearchOutlined />}
+                placeholder={t('biz.task.filterAssignee')}
+                value={assignee}
+                onChange={(e) => setAssignee(e.target.value)}
+                onPressEnter={applyFilters}
+                className="biz-toolbar__input"
+              />
+              <Input
+                allowClear
+                placeholder={t('biz.common.filterDefinitionKey')}
+                value={definitionKey}
+                onChange={(e) => setDefinitionKey(e.target.value)}
+                onPressEnter={applyFilters}
+                className="biz-toolbar__input"
+              />
+              <Input
+                allowClear
+                placeholder={t('biz.common.filterTenant')}
+                value={tenantId}
+                onChange={(e) => setTenantId(e.target.value)}
+                onPressEnter={applyFilters}
+                className="biz-toolbar__input"
+              />
+              <Button type="primary" icon={<SearchOutlined />} onClick={applyFilters}>
+                {t('biz.common.search')}
+              </Button>
+              <Button icon={<ReloadOutlined />} onClick={pager.refresh}>
+                {t('biz.common.refresh')}
+              </Button>
+            </div>
+          </>
         }
       />
       <Drawer
@@ -193,6 +217,7 @@ export default function UserTasksPage() {
                 { key: 'instance', label: t('biz.instance.id'), children: detail.processInstanceId },
                 { key: 'definition', label: t('biz.definition.key'), children: detail.definitionKey ?? '-' },
                 { key: 'start', label: t('biz.common.startTime'), children: time(detail.startTime) },
+                { key: 'end', label: t('biz.common.endTime'), children: time(detail.endTime) },
                 { key: 'due', label: t('biz.task.dueDate'), children: time(detail.dueDate) },
               ]}
             />

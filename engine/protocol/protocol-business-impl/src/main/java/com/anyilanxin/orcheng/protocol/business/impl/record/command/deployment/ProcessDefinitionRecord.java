@@ -58,7 +58,7 @@ public class ProcessDefinitionRecord extends UnifiedRecordValue<ProcessDefinitio
   private final BooleanProperty suspensionProp = new BooleanProperty(1, "SUSPENSION", true);
   private final BooleanProperty startableProp = new BooleanProperty(2, "STARTABLE", true);
   private final IntegerProperty historyTimeToLiveProp =
-      new IntegerProperty(3, "HISTORY_TIME_TO_LIVE", -1);
+      new IntegerProperty(3, "HISTORY_TIME_TO_LIVE", 7);
   private final ArrayProperty<StringValue> candidateGroupsProp =
       new ArrayProperty<>(4, "CANDIDATE_STARTER_GROUPS", StringValue::new);
   private final ArrayProperty<StringValue> candidateUsersProp =

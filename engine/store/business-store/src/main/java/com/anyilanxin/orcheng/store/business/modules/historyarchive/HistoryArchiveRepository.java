@@ -30,47 +30,68 @@ import com.anyilanxin.orcheng.store.business.core.KvStore;
 import com.anyilanxin.orcheng.store.business.core.TransactionContext;
 import com.anyilanxin.orcheng.store.business.core.types.BufferViewType;
 import com.anyilanxin.orcheng.store.business.core.types.CompositeKeyType;
-import com.anyilanxin.orcheng.store.business.core.types.EnumType;
 import com.anyilanxin.orcheng.store.business.core.types.LongType;
+import com.anyilanxin.orcheng.store.business.core.types.NilType;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import org.agrona.DirectBuffer;
 import org.agrona.ExpandableArrayBuffer;
 
 /**
- * 历史归档域仓储实现。
+ * 历史归档域仓储实现（5 个独立虚拟列族，均位于 {@code HISTORY_COLUMN_FAMILY} 物理列族下）。
  *
- * <p>归档行 value 为终态事件 Record 的透传编码帧（structpack 自描述帧原样落库），读侧按实体类型解码—— 零新协议实体、零申号，Record
- * 字段演进即归档格式演进。摘要列族存储键为实例 id 按位取反，使升序遍历即实例 id 降序（最新完结在前）； 明细列族键为 实例 id + 实体类型 + 实体 id，实例 id
- * 前缀扫描即该实例全部明细。
+ * <ul>
+ *   <li>{@code HISTORY_ARCHIVE_PROCESS_INSTANCE}：{@code ~processInstanceId} → 实例终态帧（全局倒序分页与单查）
+ *   <li>{@code HISTORY_ARCHIVE_USER_TASK}：{@code ~taskId} → 任务终态帧（全局倒序分页与单查）
+ *   <li>{@code HISTORY_ARCHIVE_PROCESS_USER_TASK}：{@code (processInstanceId, taskId)} → 空（唯一关联列族）
+ *   <li>{@code HISTORY_ARCHIVE_ACTIVITY_INSTANCE}：{@code (processInstanceId, activityInstanceId)} →
+ *       活动终态帧（前缀扫与清理驱动）
+ *   <li>{@code HISTORY_ARCHIVE_VARIABLE}：{@code ~scopeId} → 变量快照帧（无关联列族，随实例/活动/任务清理顺手删除）
+ * </ul>
  *
  * @author zxuanhong
  * @since 2026.9.0
  */
 public class HistoryArchiveRepository
     implements MutableHistoryArchiveRepository, RockShardDataSplit {
-  /** 摘要行存储键：实例 id 按位取反 */
-  private final LongType indexDbKey;
+  /** 1. 流程实例主列族：key = ~processInstanceId */
+  private final LongType processInstanceIdKey;
 
-  private final BufferViewType indexFrameValue;
-  private final ColumnFamily<LongType, BufferViewType> indexColumnFamily;
+  private final BufferViewType processInstanceFrameValue;
+  private final ColumnFamily<LongType, BufferViewType> processInstanceColumnFamily;
 
-  /** 明细行存储键三段：实例 id + 实体类型 + 实体 id */
-  private final LongType detailInstanceIdDbKey;
+  /** 2. 用户任务主列族：key = ~taskId */
+  private final LongType userTaskIdKey;
 
-  private final EnumType<HistoryArchiveEntityType> detailEntityTypeDbKey;
-  private final LongType detailEntityIdDbKey;
-  private final CompositeKeyType<
-          CompositeKeyType<LongType, EnumType<HistoryArchiveEntityType>>, LongType>
-      detailDbKey;
-  private final BufferViewType detailFrameValue;
-  private final ColumnFamily<
-          CompositeKeyType<
-              CompositeKeyType<LongType, EnumType<HistoryArchiveEntityType>>, LongType>,
-          BufferViewType>
-      detailColumnFamily;
+  private final BufferViewType userTaskFrameValue;
+  private final ColumnFamily<LongType, BufferViewType> userTaskColumnFamily;
+
+  /** 3. 实例-用户任务关联列族：key = (processInstanceId, taskId)，value = 空 */
+  private final LongType processUserTaskInstanceIdKey;
+
+  private final LongType processUserTaskTaskIdKey;
+  private final CompositeKeyType<LongType, LongType> processUserTaskKey;
+  private final ColumnFamily<CompositeKeyType<LongType, LongType>, NilType>
+      processUserTaskColumnFamily;
+
+  /** 4. 活动实例列族：key = (processInstanceId, activityInstanceId) */
+  private final LongType activityInstanceProcessIdKey;
+
+  private final LongType activityInstanceIdKey;
+  private final CompositeKeyType<LongType, LongType> activityInstanceKey;
+  private final BufferViewType activityFrameValue;
+  private final ColumnFamily<CompositeKeyType<LongType, LongType>, BufferViewType>
+      activityColumnFamily;
+
+  /** 5. 变量列族：key = ~scopeId（与活跃 VARIABLE 同构） */
+  private final LongType variableScopeIdKey;
+
+  private final BufferViewType variableFrameValue;
+  private final ColumnFamily<LongType, BufferViewType> variableColumnFamily;
 
   /** 归档帧编码中间缓冲（Record 透传编码写入列族前先落此缓冲） */
   private final ExpandableArrayBuffer frameBuffer = new ExpandableArrayBuffer(2048);
@@ -86,83 +107,137 @@ public class HistoryArchiveRepository
       final TransactionContext transaction,
       final DataSplitRegister splitRegister) {
     splitRegister.register(this);
-    indexDbKey = new LongType();
-    indexFrameValue = new BufferViewType();
-    indexColumnFamily =
-        db.createColumnFamily(
-            BusinessRepositoryColumnFamilies.HISTORY_ARCHIVE_INDEX,
-            transaction,
-            indexDbKey,
-            indexFrameValue);
 
-    detailInstanceIdDbKey = new LongType();
-    detailEntityTypeDbKey = new EnumType<>(HistoryArchiveEntityType.class);
-    detailEntityIdDbKey = new LongType();
-    detailDbKey =
-        new CompositeKeyType<>(
-            new CompositeKeyType<>(detailInstanceIdDbKey, detailEntityTypeDbKey),
-            detailEntityIdDbKey);
-    detailFrameValue = new BufferViewType();
-    detailColumnFamily =
+    processInstanceIdKey = new LongType();
+    processInstanceFrameValue = new BufferViewType();
+    processInstanceColumnFamily =
         db.createColumnFamily(
-            BusinessRepositoryColumnFamilies.HISTORY_ARCHIVE_DETAIL,
+            BusinessRepositoryColumnFamilies.HISTORY_ARCHIVE_PROCESS_INSTANCE,
             transaction,
-            detailDbKey,
-            detailFrameValue);
+            processInstanceIdKey,
+            processInstanceFrameValue);
+
+    userTaskIdKey = new LongType();
+    userTaskFrameValue = new BufferViewType();
+    userTaskColumnFamily =
+        db.createColumnFamily(
+            BusinessRepositoryColumnFamilies.HISTORY_ARCHIVE_USER_TASK,
+            transaction,
+            userTaskIdKey,
+            userTaskFrameValue);
+
+    processUserTaskInstanceIdKey = new LongType();
+    processUserTaskTaskIdKey = new LongType();
+    processUserTaskKey =
+        new CompositeKeyType<>(processUserTaskInstanceIdKey, processUserTaskTaskIdKey);
+    processUserTaskColumnFamily =
+        db.createColumnFamily(
+            BusinessRepositoryColumnFamilies.HISTORY_ARCHIVE_PROCESS_USER_TASK,
+            transaction,
+            processUserTaskKey,
+            NilType.INSTANCE);
+
+    activityInstanceProcessIdKey = new LongType();
+    activityInstanceIdKey = new LongType();
+    activityInstanceKey =
+        new CompositeKeyType<>(activityInstanceProcessIdKey, activityInstanceIdKey);
+    activityFrameValue = new BufferViewType();
+    activityColumnFamily =
+        db.createColumnFamily(
+            BusinessRepositoryColumnFamilies.HISTORY_ARCHIVE_ACTIVITY_INSTANCE,
+            transaction,
+            activityInstanceKey,
+            activityFrameValue);
+
+    variableScopeIdKey = new LongType();
+    variableFrameValue = new BufferViewType();
+    variableColumnFamily =
+        db.createColumnFamily(
+            BusinessRepositoryColumnFamilies.HISTORY_ARCHIVE_VARIABLE,
+            transaction,
+            variableScopeIdKey,
+            variableFrameValue);
   }
 
   @Override
   public void saveProcessInstance(
       final long processInstanceId, final ProcessInstanceRecord record) {
-    indexDbKey.wrapLong(~processInstanceId);
-    writeFrame(record, indexFrameValue);
-    indexColumnFamily.put(indexDbKey, indexFrameValue);
+    processInstanceIdKey.wrapLong(~processInstanceId);
+    writeFrame(record, processInstanceFrameValue);
+    processInstanceColumnFamily.put(processInstanceIdKey, processInstanceFrameValue);
   }
 
   @Override
   public void saveActivityInstance(
       final long processInstanceId, final ActivityInstanceRecord record) {
-    wrapDetailKey(
-        processInstanceId,
-        HistoryArchiveEntityType.ACTIVITY_INSTANCE,
-        record.getActivityInstanceId());
-    writeFrame(record, detailFrameValue);
-    detailColumnFamily.put(detailDbKey, detailFrameValue);
+    activityInstanceProcessIdKey.wrapLong(processInstanceId);
+    activityInstanceIdKey.wrapLong(record.getActivityInstanceId());
+    writeFrame(record, activityFrameValue);
+    activityColumnFamily.put(activityInstanceKey, activityFrameValue);
   }
 
   @Override
   public void saveUserTask(final long processInstanceId, final UserTaskRecord record) {
-    wrapDetailKey(processInstanceId, HistoryArchiveEntityType.USER_TASK, record.getTaskId());
-    writeFrame(record, detailFrameValue);
-    detailColumnFamily.put(detailDbKey, detailFrameValue);
+    final long taskId = record.getTaskId();
+    userTaskIdKey.wrapLong(~taskId);
+    writeFrame(record, userTaskFrameValue);
+    userTaskColumnFamily.put(userTaskIdKey, userTaskFrameValue);
+    if (processInstanceId > 0) {
+      processUserTaskInstanceIdKey.wrapLong(processInstanceId);
+      processUserTaskTaskIdKey.wrapLong(taskId);
+      processUserTaskColumnFamily.put(processUserTaskKey, NilType.INSTANCE);
+    }
   }
 
   @Override
-  public void saveVariable(final long processInstanceId, final VariableRecord record) {
-    wrapDetailKey(processInstanceId, HistoryArchiveEntityType.VARIABLE, record.getScopId());
-    writeFrame(record, detailFrameValue);
-    detailColumnFamily.put(detailDbKey, detailFrameValue);
+  public void saveVariable(final VariableRecord record) {
+    variableScopeIdKey.wrapLong(~record.getScopId());
+    writeFrame(record, variableFrameValue);
+    variableColumnFamily.put(variableScopeIdKey, variableFrameValue);
   }
 
   @Override
   public void deleteByInstance(final long processInstanceId) {
-    // 先收集该实例全部明细行的（实体类型, 实体 id）再删除——迭代与删除分离，避免边迭代边删的不确定行为
-    detailInstanceIdDbKey.wrapLong(processInstanceId);
-    final List<HistoryArchiveEntityType> entityTypes = new ArrayList<>();
-    final List<Long> entityIds = new ArrayList<>();
-    detailColumnFamily.whileEqualPrefix(
-        detailInstanceIdDbKey,
+    // 1. 删流程实例级变量（判存在再删，避免写无意义 RocksDB 墓碑）
+    deleteVariableIfExists(processInstanceId);
+
+    // 2. 删活动实例并顺手清理对应活动作用域变量（先收集再删，避免边迭代边删）
+    activityInstanceProcessIdKey.wrapLong(processInstanceId);
+    final List<Long> activityIds = new ArrayList<>();
+    activityColumnFamily.whileEqualPrefix(
+        activityInstanceProcessIdKey,
         (key, _) -> {
-          entityTypes.add(key.getFirst().getSecond().getValue());
-          entityIds.add(key.getSecond().getValue());
+          activityIds.add(key.getSecond().getValue());
           return true;
         });
-    for (int i = 0; i < entityTypes.size(); i++) {
-      wrapDetailKey(processInstanceId, entityTypes.get(i), entityIds.get(i));
-      detailColumnFamily.delete(detailDbKey);
+    for (final long activityId : activityIds) {
+      activityInstanceProcessIdKey.wrapLong(processInstanceId);
+      activityInstanceIdKey.wrapLong(activityId);
+      activityColumnFamily.delete(activityInstanceKey);
+      deleteVariableIfExists(activityId);
     }
-    indexDbKey.wrapLong(~processInstanceId);
-    indexColumnFamily.delete(indexDbKey);
+
+    // 3. 删用户任务关联与任务主行，顺手清理可能存在的任务级独立作用域变量
+    processUserTaskInstanceIdKey.wrapLong(processInstanceId);
+    final List<Long> taskIds = new ArrayList<>();
+    processUserTaskColumnFamily.whileEqualPrefix(
+        processUserTaskInstanceIdKey,
+        (key, _) -> {
+          taskIds.add(key.getSecond().getValue());
+          return true;
+        });
+    for (final long taskId : taskIds) {
+      processUserTaskInstanceIdKey.wrapLong(processInstanceId);
+      processUserTaskTaskIdKey.wrapLong(taskId);
+      processUserTaskColumnFamily.delete(processUserTaskKey);
+      userTaskIdKey.wrapLong(~taskId);
+      userTaskColumnFamily.delete(userTaskIdKey);
+      deleteVariableIfExists(taskId);
+    }
+
+    // 4. 最后删流程实例头（保证单事务原子语义）
+    processInstanceIdKey.wrapLong(~processInstanceId);
+    processInstanceColumnFamily.delete(processInstanceIdKey);
   }
 
   @Override
@@ -170,14 +245,14 @@ public class HistoryArchiveRepository
       final long startAfterInstanceId,
       final BiFunction<Long, ProcessInstanceRecord, Boolean> callback) {
     if (startAfterInstanceId > 0) {
-      // 游标续扫：存储键 ~id 升序遍历即实例 id 降序；从游标存储键的严格后继（~id + 1 = -id）起
-      indexDbKey.wrapLong(~startAfterInstanceId + 1);
-      indexColumnFamily.whileTrue(
-          indexDbKey,
+      // 存储键 ~id 升序遍历即实例 id 降序；从严格后继（~id + 1）起步
+      processInstanceIdKey.wrapLong(~startAfterInstanceId + 1);
+      processInstanceColumnFamily.whileTrue(
+          processInstanceIdKey,
           (key, value) ->
               callback.apply(~key.getValue(), decodeFrame(value, processInstanceRecordBuffer)));
     } else {
-      indexColumnFamily.whileTrue(
+      processInstanceColumnFamily.whileTrue(
           (key, value) ->
               callback.apply(~key.getValue(), decodeFrame(value, processInstanceRecordBuffer)));
     }
@@ -185,8 +260,8 @@ public class HistoryArchiveRepository
 
   @Override
   public ProcessInstanceRecord getProcessInstance(final long processInstanceId) {
-    indexDbKey.wrapLong(~processInstanceId);
-    final BufferViewType frame = indexColumnFamily.get(indexDbKey);
+    processInstanceIdKey.wrapLong(~processInstanceId);
+    final BufferViewType frame = processInstanceColumnFamily.get(processInstanceIdKey);
     if (frame != null) {
       return decodeFrame(frame, processInstanceRecordBuffer);
     }
@@ -194,11 +269,47 @@ public class HistoryArchiveRepository
   }
 
   @Override
+  public void whileUserTaskReverse(
+      final long startAfterTaskId, final BiFunction<Long, UserTaskRecord, Boolean> callback) {
+    if (startAfterTaskId > 0) {
+      userTaskIdKey.wrapLong(~startAfterTaskId + 1);
+      userTaskColumnFamily.whileTrue(
+          userTaskIdKey,
+          (key, value) ->
+              callback.apply(~key.getValue(), decodeFrame(value, userTaskRecordBuffer)));
+    } else {
+      userTaskColumnFamily.whileTrue(
+          (key, value) ->
+              callback.apply(~key.getValue(), decodeFrame(value, userTaskRecordBuffer)));
+    }
+  }
+
+  @Override
+  public UserTaskRecord getUserTask(final long taskId) {
+    userTaskIdKey.wrapLong(~taskId);
+    final BufferViewType frame = userTaskColumnFamily.get(userTaskIdKey);
+    if (frame != null) {
+      return decodeFrame(frame, userTaskRecordBuffer);
+    }
+    return null;
+  }
+
+  @Override
+  public VariableRecord getVariable(final long scopeId) {
+    variableScopeIdKey.wrapLong(~scopeId);
+    final BufferViewType frame = variableColumnFamily.get(variableScopeIdKey);
+    if (frame != null) {
+      return decodeFrame(frame, variableRecordBuffer);
+    }
+    return null;
+  }
+
+  @Override
   public void forEachActivityInstance(
       final long processInstanceId, final BiConsumer<Long, ActivityInstanceRecord> consumer) {
-    wrapDetailPrefix(processInstanceId, HistoryArchiveEntityType.ACTIVITY_INSTANCE);
-    detailColumnFamily.whileEqualPrefix(
-        detailDbKey.getFirst(),
+    activityInstanceProcessIdKey.wrapLong(processInstanceId);
+    activityColumnFamily.whileEqualPrefix(
+        activityInstanceProcessIdKey,
         (key, value) -> {
           consumer.accept(
               key.getSecond().getValue(), decodeFrame(value, activityInstanceRecordBuffer));
@@ -209,61 +320,99 @@ public class HistoryArchiveRepository
   @Override
   public void forEachUserTask(
       final long processInstanceId, final BiConsumer<Long, UserTaskRecord> consumer) {
-    wrapDetailPrefix(processInstanceId, HistoryArchiveEntityType.USER_TASK);
-    detailColumnFamily.whileEqualPrefix(
-        detailDbKey.getFirst(),
-        (key, value) -> {
-          consumer.accept(key.getSecond().getValue(), decodeFrame(value, userTaskRecordBuffer));
+    processUserTaskInstanceIdKey.wrapLong(processInstanceId);
+    final List<Long> taskIds = new ArrayList<>();
+    processUserTaskColumnFamily.whileEqualPrefix(
+        processUserTaskInstanceIdKey,
+        (key, _) -> {
+          taskIds.add(key.getSecond().getValue());
           return true;
         });
+    for (final long taskId : taskIds) {
+      final UserTaskRecord record = getUserTask(taskId);
+      if (record != null) {
+        consumer.accept(taskId, record);
+      }
+    }
   }
 
   @Override
   public void forEachVariable(
       final long processInstanceId, final BiConsumer<Long, VariableRecord> consumer) {
-    wrapDetailPrefix(processInstanceId, HistoryArchiveEntityType.VARIABLE);
-    detailColumnFamily.whileEqualPrefix(
-        detailDbKey.getFirst(),
-        (key, value) -> {
-          consumer.accept(key.getSecond().getValue(), decodeFrame(value, variableRecordBuffer));
+    // 收集该实例全部作用域 id（实例级 + 已归档活动级 + 已归档任务级），再去变量列族点查回调
+    final Set<Long> scopeIds = new LinkedHashSet<>();
+    scopeIds.add(processInstanceId);
+    activityInstanceProcessIdKey.wrapLong(processInstanceId);
+    activityColumnFamily.whileEqualPrefix(
+        activityInstanceProcessIdKey,
+        (key, _) -> {
+          scopeIds.add(key.getSecond().getValue());
           return true;
         });
+    processUserTaskInstanceIdKey.wrapLong(processInstanceId);
+    processUserTaskColumnFamily.whileEqualPrefix(
+        processUserTaskInstanceIdKey,
+        (key, _) -> {
+          scopeIds.add(key.getSecond().getValue());
+          return true;
+        });
+    for (final long scopeId : scopeIds) {
+      final VariableRecord record = getVariable(scopeId);
+      if (record != null) {
+        consumer.accept(scopeId, record);
+      }
+    }
   }
 
   @Override
   public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
-    // 摘要行存储键为实例 id 取反，还原后按高位分片 id 过滤；明细行实例 id 段为原值直接过滤
-    indexColumnFamily.forEach(
+    processInstanceColumnFamily.forEach(
         (key, value) -> {
           if (check(~key.getValue(), shardId)) {
             visitor.visit(
-                writeKey(key, BusinessRepositoryColumnFamilies.HISTORY_ARCHIVE_INDEX),
+                writeKey(key, BusinessRepositoryColumnFamilies.HISTORY_ARCHIVE_PROCESS_INSTANCE),
                 writeValue(value));
           }
         });
-    detailColumnFamily.forEach(
+    userTaskColumnFamily.forEach(
         (key, value) -> {
-          if (check(key.getFirst().getFirst().getValue(), shardId)) {
+          if (check(~key.getValue(), shardId)) {
             visitor.visit(
-                writeKey(key, BusinessRepositoryColumnFamilies.HISTORY_ARCHIVE_DETAIL),
+                writeKey(key, BusinessRepositoryColumnFamilies.HISTORY_ARCHIVE_USER_TASK),
+                writeValue(value));
+          }
+        });
+    processUserTaskColumnFamily.forEach(
+        (key, value) -> {
+          if (check(key.getFirst().getValue(), shardId)) {
+            visitor.visit(
+                writeKey(key, BusinessRepositoryColumnFamilies.HISTORY_ARCHIVE_PROCESS_USER_TASK),
+                writeValue(value));
+          }
+        });
+    activityColumnFamily.forEach(
+        (key, value) -> {
+          if (check(key.getFirst().getValue(), shardId)) {
+            visitor.visit(
+                writeKey(key, BusinessRepositoryColumnFamilies.HISTORY_ARCHIVE_ACTIVITY_INSTANCE),
+                writeValue(value));
+          }
+        });
+    variableColumnFamily.forEach(
+        (key, value) -> {
+          if (check(~key.getValue(), shardId)) {
+            visitor.visit(
+                writeKey(key, BusinessRepositoryColumnFamilies.HISTORY_ARCHIVE_VARIABLE),
                 writeValue(value));
           }
         });
   }
 
-  private void wrapDetailKey(
-      final long processInstanceId,
-      final HistoryArchiveEntityType entityType,
-      final long entityId) {
-    detailInstanceIdDbKey.wrapLong(processInstanceId);
-    detailEntityTypeDbKey.setValue(entityType);
-    detailEntityIdDbKey.wrapLong(entityId);
-  }
-
-  private void wrapDetailPrefix(
-      final long processInstanceId, final HistoryArchiveEntityType entityType) {
-    detailInstanceIdDbKey.wrapLong(processInstanceId);
-    detailEntityTypeDbKey.setValue(entityType);
+  private void deleteVariableIfExists(final long scopeId) {
+    variableScopeIdKey.wrapLong(~scopeId);
+    if (variableColumnFamily.exists(variableScopeIdKey)) {
+      variableColumnFamily.delete(variableScopeIdKey);
+    }
   }
 
   /** Record 透传编码为归档帧：写入中间缓冲后以零拷贝视图交给列族 */

@@ -18,6 +18,9 @@ package com.anyilanxin.orcheng.gateway.webapp.service;
 
 import static com.anyilanxin.orcheng.protocol.common.ClusterCommonConstant.BUSINESS_RAFT_GROUP;
 
+import com.anyilanxin.orcheng.broker.client.business.client.BusinessCommandClient;
+import com.anyilanxin.orcheng.broker.client.business.commandapi.processinstance.request.ProcessInstanceDeleteHistoryRequest;
+import com.anyilanxin.orcheng.broker.client.core.BrokerResponse;
 import com.anyilanxin.orcheng.cluster.cluster.AtomixCluster;
 import com.anyilanxin.orcheng.cluster.cluster.Member;
 import com.anyilanxin.orcheng.cluster.cluster.MemberId;
@@ -71,11 +74,15 @@ public class WebappBusinessQueryService {
 
   private final AtomixCluster atomixCluster;
   private final ClusterTopologyService topologyService;
+  private final BusinessCommandClient businessCommandClient;
 
   public WebappBusinessQueryService(
-      final AtomixCluster atomixCluster, final ClusterTopologyService topologyService) {
+      final AtomixCluster atomixCluster,
+      final ClusterTopologyService topologyService,
+      final BusinessCommandClient businessCommandClient) {
     this.atomixCluster = atomixCluster;
     this.topologyService = topologyService;
+    this.businessCommandClient = businessCommandClient;
   }
 
   /**
@@ -174,7 +181,31 @@ public class WebappBusinessQueryService {
   }
 
   /**
-   * 用户任务分页查询（显式分区，只查活跃任务）。
+   * 手动清空指定已完结历史流程实例（走引擎命令链路，触发源标记为 USER）。
+   *
+   * @param processInstanceId 已完结流程实例 id
+   * @param language 请求语言
+   */
+  public void deleteInstanceHistory(final long processInstanceId, final LanguageType language) {
+    if (processInstanceId <= 0) {
+      throw new IllegalArgumentException("流程实例 id 必须大于 0: " + processInstanceId);
+    }
+    final ProcessInstanceDeleteHistoryRequest request =
+        new ProcessInstanceDeleteHistoryRequest(processInstanceId);
+    if (language != null && language != LanguageType.UNSET) {
+      request.setLanguage(language);
+    }
+    final BrokerResponse<?> response =
+        businessCommandClient.processInstance().deleteProcessInstanceHistory(request).join();
+    if (!response.isSuccess()) {
+      final String msg = response.message();
+      throw new IllegalStateException(
+          msg != null && !msg.isBlank() ? msg : "清空历史流程实例失败(" + response.code() + ")");
+    }
+  }
+
+  /**
+   * 用户任务分页查询（显式分区；completed=false 查活跃、true 查已完结历史归档）。
    *
    * @param query 查询请求
    * @return 当页行与下一页 cursor

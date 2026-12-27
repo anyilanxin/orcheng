@@ -18,6 +18,7 @@ package com.anyilanxin.orcheng.engine.bpmn.command.deployment.processor;
 
 import com.anyilanxin.orcheng.bpm.model.bpmn.Bpmn;
 import com.anyilanxin.orcheng.bpm.model.bpmn.BpmnModelInstance;
+import com.anyilanxin.orcheng.bpm.model.bpmn.impl.BpmnModelConstants;
 import com.anyilanxin.orcheng.bpm.model.dmn.Dmn;
 import com.anyilanxin.orcheng.bpm.model.dmn.DmnModelInstance;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.BpmnValidator;
@@ -405,7 +406,10 @@ public class DeploymentCreateProcessor extends LogEventDistributeProcessor<Deplo
           .setChecksum(checksum, 0, checksum.capacity())
           .setSuspension(!activation)
           .setStartable(executableProcess.getNoneStartEvent() != null)
-          .setHistoryTimeToLive(historyTimeToLive == null ? -1 : historyTimeToLive)
+          .setHistoryTimeToLive(
+              historyTimeToLive == null
+                  ? BpmnModelConstants.DEFAULT_HISTORY_TIME_TO_LIVE
+                  : historyTimeToLive)
           .setVersionTag("")
           .setResourceDefinitionId(resourceDefinition.getResourceDefinitionId())
           .setResourceDefinitionName(resourceDefinition.getResourceDefinitionNameBuffer())

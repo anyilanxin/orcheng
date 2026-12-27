@@ -21,6 +21,7 @@ import com.anyilanxin.orcheng.engine.bpmn.command.historycleanup.HistoryCleanupA
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.historycleanup.HistoryCleanupRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.historycleanup.HistoryCleanupLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.historycleanup.HistoryCleanupTriggerSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -45,6 +46,7 @@ public final class HistoryCleanupTriggerProcessor extends HistoryCleanupAbstract
       return;
     }
     final HistoryCleanupRecord value = record.getValue();
+    value.setTriggerSource(HistoryCleanupTriggerSource.SYSTEM).setEndTime(writer.millis());
     writer.addEvent(
         record.getKey(), HistoryCleanupLifeCycle.TRIGGERED, record.getRequestId(), value);
   }
