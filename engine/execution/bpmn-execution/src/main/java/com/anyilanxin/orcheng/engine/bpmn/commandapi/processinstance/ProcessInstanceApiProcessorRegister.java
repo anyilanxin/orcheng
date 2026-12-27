@@ -21,6 +21,7 @@ import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.commandapi.processinstance.processor.ProcessInstanceActivateAndResultProcessor;
 import com.anyilanxin.orcheng.engine.bpmn.commandapi.processinstance.processor.ProcessInstanceCancelProcessor;
 import com.anyilanxin.orcheng.engine.bpmn.commandapi.processinstance.processor.ProcessInstanceCreateProcessor;
+import com.anyilanxin.orcheng.engine.bpmn.commandapi.processinstance.processor.ProcessInstanceDeleteHistoryProcessor;
 import com.anyilanxin.orcheng.engine.bpmn.commandapi.processinstance.processor.ProcessInstanceSetDelegateProcessor;
 import com.anyilanxin.orcheng.engine.bpmn.commandapi.processinstance.processor.ProcessInstanceSetStartUserProcessor;
 
@@ -39,6 +40,7 @@ public final class ProcessInstanceApiProcessorRegister {
         .onCommand(new ProcessInstanceActivateAndResultProcessor(writer))
         .onCommand(new ProcessInstanceCancelProcessor(writer))
         .onCommand(new ProcessInstanceSetStartUserProcessor(writer))
-        .onCommand(new ProcessInstanceSetDelegateProcessor(writer));
+        .onCommand(new ProcessInstanceSetDelegateProcessor(writer))
+        .onCommand(new ProcessInstanceDeleteHistoryProcessor(writer));
   }
 }

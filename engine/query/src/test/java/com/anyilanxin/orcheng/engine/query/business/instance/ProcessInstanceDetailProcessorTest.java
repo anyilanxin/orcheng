@@ -28,13 +28,17 @@ import static org.mockito.Mockito.when;
 import com.anyilanxin.orcheng.bpm.common.BpmnElementType;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinstance.ActivityInstanceRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.processinstance.ProcessInstanceRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.usertask.UserTaskRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.variable.VariableRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceState;
 import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.ProcessInstanceState;
+import com.anyilanxin.orcheng.protocol.business.record.command.usertask.AddSignRole;
+import com.anyilanxin.orcheng.protocol.business.record.command.usertask.UserTaskState;
 import com.anyilanxin.orcheng.store.business.BusinessRepository;
 import com.anyilanxin.orcheng.store.business.modules.activityinstance.MutableActivityInstanceRepository;
 import com.anyilanxin.orcheng.store.business.modules.historyarchive.MutableHistoryArchiveRepository;
 import com.anyilanxin.orcheng.store.business.modules.processinstance.MutableProcessInstanceRepository;
+import com.anyilanxin.orcheng.store.business.modules.usertask.MutableUserTaskRepository;
 import com.anyilanxin.orcheng.store.business.modules.variable.MutableVariableRepository;
 import java.util.List;
 import java.util.Map;
@@ -65,10 +69,12 @@ class ProcessInstanceDetailProcessorTest {
     final MutableProcessInstanceRepository piRepo = mock(MutableProcessInstanceRepository.class);
     final MutableActivityInstanceRepository actRepo = mock(MutableActivityInstanceRepository.class);
     final MutableVariableRepository varRepo = mock(MutableVariableRepository.class);
+    final MutableUserTaskRepository userTaskRepo = mock(MutableUserTaskRepository.class);
     when(repo.historyArchiveRepository()).thenReturn(archive);
     when(repo.processInstanceRepository()).thenReturn(piRepo);
     when(repo.instanceRepository()).thenReturn(actRepo);
     when(repo.variableRepository()).thenReturn(varRepo);
+    when(repo.userTaskRepository()).thenReturn(userTaskRepo);
 
     final ProcessInstanceRecord running =
         instance(
@@ -129,9 +135,55 @@ class ProcessInstanceDetailProcessorTest {
 
     when(actRepo.getActivityByProcessInstanceId(instanceId)).thenReturn(List.of(activeTaskActId));
     when(actRepo.getRecord(activeTaskActId)).thenReturn(activeTask);
+    when(activeTask.getTaskId()).thenReturn(3002L);
     // 活跃列族中的流程变量应覆盖归档快照
     when(varRepo.getRecord(instanceId)).thenReturn(Optional.of(activeRootVar));
     when(varRepo.getRecord(activeTaskActId)).thenReturn(Optional.of(activeTaskVar));
+
+    doAnswer(
+            inv -> {
+              final BiConsumer<Long, UserTaskRecord> consumer = inv.getArgument(1);
+              consumer.accept(
+                  3001L,
+                  userTask(
+                      3001L,
+                      doneTaskActId,
+                      "Task_Dept",
+                      "部门审批",
+                      "alice",
+                      UserTaskState.COMPLETED,
+                      106L,
+                      150L,
+                      AddSignRole.NONE));
+              return null;
+            })
+        .when(archive)
+        .forEachUserTask(eq(instanceId), any());
+    when(userTaskRepo.getRecord(3002L))
+        .thenReturn(
+            userTask(
+                3002L,
+                activeTaskActId,
+                "Task_Finance",
+                "财务复核",
+                "bob",
+                UserTaskState.ACTIVE,
+                151L,
+                -1L,
+                AddSignRole.NONE));
+    when(userTaskRepo.getAddSignTasks(activeTaskActId))
+        .thenReturn(
+            List.of(
+                userTask(
+                    3003L,
+                    activeTaskActId,
+                    "Task_Finance",
+                    "财务复核",
+                    "carol",
+                    UserTaskState.PENDING,
+                    152L,
+                    -1L,
+                    AddSignRole.ADD_SIGN)));
 
     final ProcessInstanceDetailVo result =
         (ProcessInstanceDetailVo)
@@ -156,6 +208,12 @@ class ProcessInstanceDetailProcessorTest {
     assertEquals(200L, varMap.get(instanceId).get("amount"), "活跃流程变量应覆盖归档值");
     assertEquals(true, varMap.get(doneTaskActId).get("approved"), "已完结节点变量应保留");
     assertEquals("bob", varMap.get(activeTaskActId).get("reviewer"), "进行中节点变量应保留");
+
+    assertEquals(
+        List.of(3001L, 3002L, 3003L),
+        result.userTasks().stream().map(ProcessInstanceDetailVo.UserTask::id).toList(),
+        "应合并已归档任务、进行中主任务与加签任务并按开始时间升序");
+    assertEquals("ADD_SIGN", result.userTasks().get(2).addSignRole());
   }
 
   @Test
@@ -250,6 +308,30 @@ class ProcessInstanceDetailProcessorTest {
   private static VariableRecord variable(final Map<String, Object> values) {
     final VariableRecord record = mock(VariableRecord.class);
     when(record.getVariables()).thenReturn(values);
+    return record;
+  }
+
+  private static UserTaskRecord userTask(
+      final long taskId,
+      final long activityId,
+      final String key,
+      final String name,
+      final String assignee,
+      final UserTaskState state,
+      final long startTime,
+      final long endTime,
+      final AddSignRole role) {
+    final UserTaskRecord record = new UserTaskRecord();
+    record
+        .setTaskId(taskId)
+        .setActivityInstanceId(activityId)
+        .setTaskDefinitionKey(key)
+        .setTaskDefinitionName(name)
+        .setAssignee(assignee)
+        .setState(state)
+        .setStartTime(startTime)
+        .setEndTime(endTime)
+        .setAddSignRole(role);
     return record;
   }
 }

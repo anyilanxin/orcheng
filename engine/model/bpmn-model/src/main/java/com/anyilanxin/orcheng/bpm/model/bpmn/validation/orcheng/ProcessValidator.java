@@ -48,6 +48,30 @@ public class ProcessValidator implements ModelElementValidator<Process> {
 
     ModelUtil.verifyLinkIntermediateEvents(
         element, error -> validationResultCollector.addError(0, error));
+
+    validateHistoryTimeToLive(element, validationResultCollector);
+  }
+
+  private void validateHistoryTimeToLive(
+      final Process element, final ValidationResultCollector validationResultCollector) {
+    final String raw = element.getHistoryTimeToLiveString();
+    if (raw == null || raw.isBlank()) {
+      return;
+    }
+    final String trimmed = raw.trim();
+    if (trimmed.startsWith("=")) {
+      return;
+    }
+    try {
+      final int days = Integer.parseInt(trimmed);
+      if (days < 1) {
+        validationResultCollector.addError(
+            0, "History time to live must be a positive integer (>= 1): " + raw);
+      }
+    } catch (final NumberFormatException e) {
+      validationResultCollector.addError(
+          0, "History time to live must be a positive integer (>= 1): " + raw);
+    }
   }
 
   private void validateName(

@@ -20,6 +20,7 @@ import com.anyilanxin.orcheng.broker.client.business.client.ProcessInstanceClien
 import com.anyilanxin.orcheng.broker.client.business.commandapi.processinstance.request.ProcessInstanceCancelRequest;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.processinstance.request.ProcessInstanceCreateAndResultRequest;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.processinstance.request.ProcessInstanceCreateRequest;
+import com.anyilanxin.orcheng.broker.client.business.commandapi.processinstance.request.ProcessInstanceDeleteHistoryRequest;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.processinstance.request.ProcessInstanceSetDelegateUserRequest;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.processinstance.request.ProcessInstanceSetStartUserRequest;
 import com.anyilanxin.orcheng.broker.client.core.BrokerClient;
@@ -28,6 +29,7 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.processin
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.processinstance.create.ProcessInstanceCreateAndResultResponseRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.processinstance.create.ProcessInstanceCreateResponseRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.processinstance.delegateuser.ProcessInstanceDelegateUserResponseRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.processinstance.deletehistory.ProcessInstanceDeleteHistoryResponseRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.processinstance.startuser.ProcessInstanceStartUserResponseRecord;
 import java.util.concurrent.CompletableFuture;
 
@@ -71,6 +73,12 @@ public class DefaultProcessInstanceClient implements ProcessInstanceClient {
   @Override
   public CompletableFuture<BrokerResponse<ProcessInstanceDelegateUserResponseRecord>>
       setProcessInstanceDelegateUser(final ProcessInstanceSetDelegateUserRequest request) {
+    return brokerClient.sendRequestWithRetry(request);
+  }
+
+  @Override
+  public CompletableFuture<BrokerResponse<ProcessInstanceDeleteHistoryResponseRecord>>
+      deleteProcessInstanceHistory(final ProcessInstanceDeleteHistoryRequest request) {
     return brokerClient.sendRequestWithRetry(request);
   }
 }

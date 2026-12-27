@@ -15,12 +15,13 @@
  *   along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { App, Button, Empty, Spin, Table, Tabs, Tooltip, Typography } from 'antd';
+import { App, Button, Empty, Popconfirm, Spin, Table, Tabs, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import {
   ApartmentOutlined,
   ArrowLeftOutlined,
   CopyOutlined,
+  DeleteOutlined,
   ReloadOutlined,
 } from '@ant-design/icons';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -30,11 +31,14 @@ import { ErrorAlert } from '../components/ErrorAlert';
 import SectionHeader from '../components/SectionHeader';
 import { useThemeMode } from '../theme/ThemeModeContext';
 import {
+  deleteInstanceHistory,
   queryDefinitionDetail,
   queryInstanceDetail,
+  stateColor,
   type ActivityRow,
   type DefinitionDetail,
   type InstanceDetail,
+  type InstanceUserTaskRow,
 } from '../business/queryApi';
 import { parseDefinition } from '../business/bpm/definitionModel';
 import {
@@ -76,7 +80,11 @@ interface ActivityTableRow extends ActivityRow {
   nodeState: NodeState;
 }
 
-/** 流程实例独立详情页：顶栏实例元信息 + 通栏 BPMN 动效流程图（点击节点弹框）+ 底部全宽三页签（流转明细 / 流程变量 / 节点变量） */
+interface UserTaskTableRow extends InstanceUserTaskRow {
+  seq: number;
+}
+
+/** 流程实例独立详情页：顶栏实例元信息 + 通栏 BPMN 动效流程图（点击节点弹框）+ 底部全宽四页签（流转明细 / 用户任务 / 流程变量 / 节点变量） */
 export default function ProcessInstanceDetailPage() {
   const { t } = useTranslation();
   const { mode } = useThemeMode();
@@ -97,10 +105,11 @@ export default function ProcessInstanceDetailPage() {
   const [detail, setDetail] = useState<InstanceDetail>();
   const [definition, setDefinition] = useState<DefinitionDetail>();
   const [loading, setLoading] = useState(true);
+  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string>();
   const [focusId, setFocusId] = useState<string | null>(null);
   const [hoverId, setHoverId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'activities' | 'processVars' | 'nodeVars'>('activities');
+  const [activeTab, setActiveTab] = useState<'activities' | 'userTasks' | 'processVars' | 'nodeVars'>('activities');
   const diagramRef = useRef<InstanceDiagramHandle>(null);
 
   const notifyCopied = useCallback(() => {
@@ -177,6 +186,36 @@ export default function ProcessInstanceDetailPage() {
       nodeState: mapActivityState(item.state),
     }));
   }, [detail]);
+
+  /** 关联用户任务（按开始时间升序编号） */
+  const userTaskRows = useMemo<UserTaskTableRow[]>(() => {
+    if (!detail?.userTasks) {
+      return [];
+    }
+    const sorted = [...detail.userTasks].sort(
+      (a, b) => (a.startTime - b.startTime) || (a.id - b.id),
+    );
+    return sorted.map((item, idx) => ({
+      ...item,
+      seq: idx + 1,
+    }));
+  }, [detail]);
+
+  const handleDeleteHistory = useCallback(async () => {
+    if (!detail) {
+      return;
+    }
+    setDeleting(true);
+    try {
+      await deleteInstanceHistory(detail.id);
+      message.success(t('biz.instance.deleteHistorySuccess', { id: detail.id }));
+      navigate(backTarget);
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDeleting(false);
+    }
+  }, [backTarget, detail, message, navigate, t]);
 
   /** 流程变量（scopeId === instance.id）与节点变量（scopeId !== instance.id）拆分 */
   const { processVarRows, nodeVarRows } = useMemo(() => {
@@ -344,6 +383,102 @@ export default function ProcessInstanceDetailPage() {
         key: 'parentActivityInstanceId',
         width: 170,
         render: (value: number) => (value > 0 ? <span className="bpm-mono">{value}</span> : '-'),
+      },
+    ],
+    [t, copyFeedback, model.nodes],
+  );
+
+  const userTaskColumns = useMemo<ColumnsType<UserTaskTableRow>>(
+    () => [
+      {
+        title: '#',
+        dataIndex: 'seq',
+        key: 'seq',
+        width: 54,
+        align: 'center',
+      },
+      {
+        title: t('biz.task.id'),
+        dataIndex: 'id',
+        key: 'id',
+        width: 220,
+        render: (value: number) => (
+          <span onClick={(e) => e.stopPropagation()}>
+            <Typography.Text className="bpm-mono" copyable={{ text: String(value), ...copyFeedback }}>
+              {value}
+            </Typography.Text>
+          </span>
+        ),
+      },
+      {
+        title: t('biz.task.name'),
+        key: 'name',
+        width: 210,
+        render: (_, row) => {
+          const key = row.taskDefinitionKey ?? '';
+          const label = row.taskDefinitionName || (key ? model.nodes[key]?.name : '') || key || '-';
+          return (
+            <div className="bpm-node-cell">
+              <strong>{label}</strong>
+              {key && label !== key && <code>{key}</code>}
+            </div>
+          );
+        },
+      },
+      {
+        title: t('biz.common.state'),
+        dataIndex: 'state',
+        key: 'state',
+        width: 115,
+        render: (value: string) => <Tag color={stateColor(value)}>{value}</Tag>,
+      },
+      {
+        title: t('biz.task.assignee'),
+        dataIndex: 'assignee',
+        key: 'assignee',
+        width: 120,
+        render: (value: string | null) => value || '-',
+      },
+      {
+        title: t('biz.task.owner'),
+        dataIndex: 'owner',
+        key: 'owner',
+        width: 120,
+        render: (value: string | null) => value || '-',
+      },
+      {
+        title: t('biz.task.addSignRole'),
+        dataIndex: 'addSignRole',
+        key: 'addSignRole',
+        width: 100,
+        render: (value: string) => {
+          if (value === 'ADD_SIGN') {
+            return <Tag color="purple">{t('biz.task.addSignRoleAddSign')}</Tag>;
+          }
+          return '-';
+        },
+      },
+      {
+        title: t('biz.bpm.enterTime'),
+        key: 'startTime',
+        width: 175,
+        render: (_, row) => <span className="bpm-num">{time(row.startTime)}</span>,
+      },
+      {
+        title: t('biz.bpm.leaveTime'),
+        key: 'endTime',
+        width: 175,
+        render: (_, row) => (
+          <span className="bpm-num">
+            {row.endTime > 0 ? time(row.endTime) : t('biz.bpm.runningNow')}
+          </span>
+        ),
+      },
+      {
+        title: t('biz.bpm.duration'),
+        key: 'duration',
+        width: 100,
+        render: (_, row) => <span className="bpm-num">{formatDuration(row.startTime, row.endTime)}</span>,
       },
     ],
     [t, copyFeedback, model.nodes],
@@ -526,6 +661,18 @@ export default function ProcessInstanceDetailPage() {
         </div>
 
         <div className="bpm-detail-bar__actions">
+          {detail.completed && (
+            <Popconfirm
+              title={t('biz.instance.deleteHistoryConfirmTitle')}
+              description={t('biz.instance.deleteHistoryConfirmDesc', { id: detail.id })}
+              okButtonProps={{ danger: true }}
+              onConfirm={handleDeleteHistory}
+            >
+              <Button danger icon={<DeleteOutlined />} loading={deleting}>
+                {t('biz.instance.deleteHistory')}
+              </Button>
+            </Popconfirm>
+          )}
           <Button icon={<ReloadOutlined />} loading={loading} onClick={() => load()}>
             {t('biz.common.refresh')}
           </Button>
@@ -567,7 +714,7 @@ export default function ProcessInstanceDetailPage() {
       <section className="panel bpm-bottom-panel">
         <Tabs
           activeKey={activeTab}
-          onChange={(key) => setActiveTab(key as 'activities' | 'processVars' | 'nodeVars')}
+          onChange={(key) => setActiveTab(key as 'activities' | 'userTasks' | 'processVars' | 'nodeVars')}
           className="bpm-detail-tabs"
           items={[
             {
@@ -599,6 +746,40 @@ export default function ProcessInstanceDetailPage() {
                   onRow={(row) => ({
                     onClick: () => focusFromTable(row.activityDefinitionKey),
                     onMouseEnter: () => setHoverId(row.activityDefinitionKey || null),
+                    onMouseLeave: () => setHoverId(null),
+                  })}
+                />
+              ),
+            },
+            {
+              key: 'userTasks',
+              label: (
+                <span className="bpm-tab-label">
+                  {t('biz.bpm.tabUserTasks')}
+                  <b>{userTaskRows.length}</b>
+                </span>
+              ),
+              children: (
+                <Table<UserTaskTableRow>
+                  size="small"
+                  rowKey="id"
+                  columns={userTaskColumns}
+                  dataSource={userTaskRows}
+                  pagination={userTaskRows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false}
+                  scroll={{ x: 1200 }}
+                  locale={{ emptyText: t('biz.bpm.noUserTasksInInstance') }}
+                  rowClassName={(row) =>
+                    [
+                      row.taskDefinitionKey ? 'bpm-table-row' : '',
+                      row.taskDefinitionKey && row.taskDefinitionKey === focusId ? 'is-focused' : '',
+                      row.taskDefinitionKey && row.taskDefinitionKey === hoverId ? 'is-hovered' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')
+                  }
+                  onRow={(row) => ({
+                    onClick: () => row.taskDefinitionKey && focusFromTable(row.taskDefinitionKey),
+                    onMouseEnter: () => setHoverId(row.taskDefinitionKey || null),
                     onMouseLeave: () => setHoverId(null),
                   })}
                 />

@@ -41,8 +41,8 @@ public class RocksdbRepositoryVariableHistoryApplierImpl
 
   @Override
   public void applyState(final long key, final VariableRecord recordValue) {
-    // 变量快照归档先于活跃行删除：完结链的变量历史事件携带作用域全量变量，透传归档
-    historyArchive.saveVariable(recordValue.getProcessInstanceId(), recordValue);
+    // 变量快照归档先于活跃行删除：完结链的变量历史事件携带作用域全量变量，按 scopeId 透传归档
+    historyArchive.saveVariable(recordValue);
     variable.delete(key);
   }
 

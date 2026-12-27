@@ -36,4 +36,9 @@ public interface HistoryCleanupRecordValue extends TenantOwned, DurationValue, R
   String getProcessDefinitionKey();
 
   long getDueDate();
+
+  /** 触发来源（系统 TTL 到期 / 用户手动清空） */
+  default HistoryCleanupTriggerSource getTriggerSource() {
+    return HistoryCleanupTriggerSource.SYSTEM;
+  }
 }

@@ -21,10 +21,12 @@ import static com.anyilanxin.orcheng.structpack.util.BufferUtil.bufferAsString;
 import static com.anyilanxin.orcheng.structpack.util.BufferUtil.wrapString;
 
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.historycleanup.HistoryCleanupRecord;
+import com.anyilanxin.orcheng.protocol.business.record.command.historycleanup.HistoryCleanupTriggerSource;
 import com.anyilanxin.orcheng.protocol.common.TenantOwned;
 import com.anyilanxin.orcheng.store.business.core.types.StoreValue;
 import com.anyilanxin.orcheng.structpack.AutoDeclareProperties;
 import com.anyilanxin.orcheng.structpack.UnpackedObject;
+import com.anyilanxin.orcheng.structpack.property.EnumProperty;
 import com.anyilanxin.orcheng.structpack.property.LongProperty;
 import com.anyilanxin.orcheng.structpack.property.StringProperty;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -51,9 +53,15 @@ public class HistoryCleanupEntity extends UnpackedObject implements StoreValue {
   private final LongProperty durationProp = new LongProperty(9, DURATION, -1);
   private final StringProperty tenantIdProp =
       new StringProperty(10, TENANT_ID, TenantOwned.DEFAULT_TENANT_IDENTIFIER);
+  private final EnumProperty<HistoryCleanupTriggerSource> triggerSourceProp =
+      new EnumProperty<>(
+          11,
+          "TRIGGER_SOURCE",
+          HistoryCleanupTriggerSource.class,
+          HistoryCleanupTriggerSource.SYSTEM);
 
   public HistoryCleanupEntity() {
-    super(10);
+    super(11);
     declareProperty(historyCleanupIdProp)
         .declareProperty(processInstanceIdProp)
         .declareProperty(processDefinitionNameProp)
@@ -63,19 +71,22 @@ public class HistoryCleanupEntity extends UnpackedObject implements StoreValue {
         .declareProperty(startTimeProp)
         .declareProperty(endTimeProp)
         .declareProperty(durationProp)
-        .declareProperty(tenantIdProp);
+        .declareProperty(tenantIdProp)
+        .declareProperty(triggerSourceProp);
   }
 
   public void wrap(final HistoryCleanupRecord record) {
+    reset();
     setHistoryCleanupId(record.getHistoryCleanupId())
         .setProcessInstanceId(record.getProcessInstanceId())
         .setProcessDefinitionName(record.getProcessDefinitionNameBuffer())
         .setProcessDefinitionId(record.getProcessDefinitionId())
+        .setProcessDefinitionKey(record.getProcessDefinitionKeyBuffer())
         .setDueDate(record.getDueDate())
         .setStartTime(record.getStartTime())
         .setEndTime(record.getEndTime())
-        .setDueDate(record.getDueDate())
-        .setTenantId(record.getTenantIdBuffer());
+        .setTenantId(record.getTenantIdBuffer())
+        .setTriggerSource(record.getTriggerSource());
   }
 
   public HistoryCleanupRecord unwrap(final HistoryCleanupRecord historyCleanupRecord) {
@@ -85,11 +96,12 @@ public class HistoryCleanupEntity extends UnpackedObject implements StoreValue {
         .setProcessInstanceId(getProcessInstanceId())
         .setProcessDefinitionName(getProcessDefinitionNameBuffer())
         .setProcessDefinitionId(getProcessDefinitionId())
+        .setProcessDefinitionKey(getProcessDefinitionKeyBuffer())
         .setDueDate(getDueDate())
         .setStartTime(getStartTime())
         .setEndTime(getEndTime())
-        .setDueDate(getDueDate())
-        .setTenantId(getTenantIdBuffer());
+        .setTenantId(getTenantIdBuffer())
+        .setTriggerSource(getTriggerSource());
   }
 
   public long getHistoryCleanupId() {
@@ -215,6 +227,17 @@ public class HistoryCleanupEntity extends UnpackedObject implements StoreValue {
 
   public HistoryCleanupEntity setTenantId(final DirectBuffer tenantId) {
     tenantIdProp.setValue(tenantId);
+    return this;
+  }
+
+  public HistoryCleanupTriggerSource getTriggerSource() {
+    return triggerSourceProp.getValue();
+  }
+
+  public HistoryCleanupEntity setTriggerSource(final HistoryCleanupTriggerSource triggerSource) {
+    if (triggerSource != null) {
+      triggerSourceProp.setValue(triggerSource);
+    }
     return this;
   }
 }

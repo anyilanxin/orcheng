@@ -34,6 +34,7 @@ import java.util.List;
  * @param tenantId 租户
  * @param variables 变量快照（按作用域，全集）
  * @param activities 流转明细（活动实例）
+ * @param userTasks 关联用户任务列表（运行中合并归档与活跃含加签，已完结读归档）
  * @author zxuanhong
  * @since 2026.9.0
  */
@@ -50,7 +51,8 @@ public record ProcessInstanceDetailVo(
     String startUser,
     String tenantId,
     List<VariableScope> variables,
-    List<Activity> activities) {
+    List<Activity> activities,
+    List<UserTask> userTasks) {
 
   /**
    * 作用域变量快照。
@@ -81,4 +83,34 @@ public record ProcessInstanceDetailVo(
       String state,
       long startTime,
       long endTime) {}
+
+  /**
+   * 关联用户任务行（活跃或历史终态，含加签任务）。
+   *
+   * @param id 任务 id
+   * @param activityInstanceId 所属活动实例 id
+   * @param taskDefinitionKey 任务节点定义 key（BPMN 元素 id）
+   * @param taskDefinitionName 任务名称
+   * @param assignee 办理人
+   * @param owner 所有者
+   * @param state 任务状态（枚举名）
+   * @param priority 优先级
+   * @param startTime 创建时间（epoch 毫秒）
+   * @param endTime 结束时间（epoch 毫秒，未结束为 0 或 -1）
+   * @param dueDate 到期时间（epoch 毫秒）
+   * @param addSignRole 加签角色（NONE / ORIGINAL / ADD_SIGN）
+   */
+  public record UserTask(
+      long id,
+      long activityInstanceId,
+      String taskDefinitionKey,
+      String taskDefinitionName,
+      String assignee,
+      String owner,
+      String state,
+      int priority,
+      long startTime,
+      long endTime,
+      long dueDate,
+      String addSignRole) {}
 }

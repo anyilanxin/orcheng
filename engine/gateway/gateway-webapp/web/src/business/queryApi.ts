@@ -120,6 +120,22 @@ export interface InstanceDetail {
   tenantId: string | null;
   variables: VariableScope[];
   activities: ActivityRow[];
+  userTasks?: InstanceUserTaskRow[];
+}
+
+export interface InstanceUserTaskRow {
+  id: number;
+  activityInstanceId: number;
+  taskDefinitionKey: string | null;
+  taskDefinitionName: string | null;
+  assignee: string | null;
+  owner: string | null;
+  state: string;
+  priority: number;
+  startTime: number;
+  endTime: number;
+  dueDate: number;
+  addSignRole: string;
 }
 
 export interface VariableScope {
@@ -141,6 +157,7 @@ export interface ActivityRow {
 /** 用户任务分页查询请求 */
 export interface UserTaskQuery {
   partitionId: number;
+  completed: boolean;
   afterTaskId: number;
   limit: number;
   state?: string;
@@ -255,10 +272,15 @@ export function queryInstanceDetail(partitionId: number, instanceId: number): Pr
   return api<InstanceDetail>(`/business/instances/${partitionId}/${instanceId}`);
 }
 
-/** 用户任务分页（显式分区，只查活跃任务） */
+/** 手动清空指定已完结历史流程实例的归档数据 */
+export function deleteInstanceHistory(instanceId: number): Promise<void> {
+  return api<void>(`/business/instances/${instanceId}/history`, { method: 'DELETE' });
+}
+
+/** 用户任务分页（显式分区；completed=false 查活跃、true 查历史归档） */
 export function queryUserTasks(query: Omit<UserTaskQuery, 'partitionId'> & { partitionId: number }): Promise<UserTaskPage> {
   return api<UserTaskPage>(
-    `/business/user-tasks?partitionId=${query.partitionId}&after=${query.afterTaskId}&limit=${query.limit}&${filterString({ state: query.state, assignee: query.assignee, definitionKey: query.definitionKey, tenantId: query.tenantId })}`,
+    `/business/user-tasks?partitionId=${query.partitionId}&completed=${query.completed}&after=${query.afterTaskId}&limit=${query.limit}&${filterString({ state: query.state, assignee: query.assignee, definitionKey: query.definitionKey, tenantId: query.tenantId })}`,
   );
 }
 

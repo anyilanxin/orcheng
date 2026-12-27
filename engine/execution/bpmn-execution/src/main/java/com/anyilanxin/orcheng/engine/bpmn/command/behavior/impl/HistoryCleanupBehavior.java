@@ -16,11 +16,13 @@
  */
 package com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl;
 
+import com.anyilanxin.orcheng.bpm.model.bpmn.impl.BpmnModelConstants;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.ProcessDefinitionRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.historycleanup.HistoryCleanupRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.processinstance.ProcessInstanceRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.historycleanup.HistoryCleanupLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.historycleanup.HistoryCleanupTriggerSource;
 import com.anyilanxin.orcheng.store.business.ImmutableBusinessRepository;
 import com.anyilanxin.orcheng.store.business.modules.activityinstance.ImmutableActivityInstanceRepository;
 import com.anyilanxin.orcheng.store.business.modules.batch.ImmutableBatchRepository;
@@ -58,20 +60,24 @@ public class HistoryCleanupBehavior {
   public void addHistoryCleanup(final ProcessInstanceRecord record) {
     final ProcessDefinitionRecord definitionRecord =
         bpmnResource.get(record.getProcessDefinitionId());
-    final int historyTtl = definitionRecord.getHistoryTimeToLive();
-    if (historyTtl != -1) {
-      cleanupRecord.reset();
-      cleanupRecord
-          .setHistoryCleanupId(writer.nextShardKey(record.getProcessInstanceId()))
-          .setProcessInstanceId(record.getProcessInstanceId())
-          .setProcessDefinitionName(record.getProcessDefinitionNameBuffer())
-          .setProcessDefinitionId(record.getProcessDefinitionId())
-          .setDueDate(writer.millis() + historyTtl * DAY_MILLIS)
-          .setStartTime(writer.millis())
-          .setTenantId(record.getTenantIdBuffer());
-      // 添加history ttl
-      writer.addEvent(
-          cleanupRecord.getHistoryCleanupId(), HistoryCleanupLifeCycle.CREATED, -1, cleanupRecord);
-    }
+    final int configuredTtl =
+        definitionRecord == null ? -1 : definitionRecord.getHistoryTimeToLive();
+    final int historyTtl =
+        configuredTtl > 0 ? configuredTtl : BpmnModelConstants.DEFAULT_HISTORY_TIME_TO_LIVE;
+    final long processInstanceId = record.getProcessInstanceId();
+    cleanupRecord.reset();
+    cleanupRecord
+        // 清理记录主键复用 processInstanceId（1:1 映射），便于用户手动清空时 O(1) 联删挂起的系统 TTL 记录
+        .setHistoryCleanupId(processInstanceId)
+        .setProcessInstanceId(processInstanceId)
+        .setProcessDefinitionKey(record.getProcessDefinitionKeyBuffer())
+        .setProcessDefinitionName(record.getProcessDefinitionNameBuffer())
+        .setProcessDefinitionId(record.getProcessDefinitionId())
+        .setDueDate(writer.millis() + historyTtl * DAY_MILLIS)
+        .setStartTime(writer.millis())
+        .setTenantId(record.getTenantIdBuffer())
+        .setTriggerSource(HistoryCleanupTriggerSource.SYSTEM);
+    // 添加 history ttl
+    writer.addEvent(processInstanceId, HistoryCleanupLifeCycle.CREATED, -1, cleanupRecord);
   }
 }

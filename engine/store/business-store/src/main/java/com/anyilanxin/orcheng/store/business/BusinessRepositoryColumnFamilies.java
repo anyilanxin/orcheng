@@ -114,11 +114,17 @@ public enum BusinessRepositoryColumnFamilies implements ColumnFamilies {
   /** 活动定义索引列族：key = 流程定义 id + 活动定义 key + 活动实例 id（value 空），按定义+元素全局检索活动实例 */
   ACTIVITY_DEFINITION_INDEX(LOCAL_COLUMN_FAMILY, 119),
 
-  // 历史归档数据（独立物理列族，与活跃数据隔离）：key 取反使升序遍历即实例 id 降序（最新完结在前）
-  /** 历史归档摘要列族：key = ~实例 id，value = 流程实例终态记录透传编码（列表分页行） */
-  HISTORY_ARCHIVE_INDEX(HISTORY_COLUMN_FAMILY, 133),
-  /** 历史归档明细列族：key = 实例 id + 实体类型 + 实体 id，value = 各实体终态记录透传编码 */
-  HISTORY_ARCHIVE_DETAIL(HISTORY_COLUMN_FAMILY, 134),
+  // 历史归档数据（独立物理列族，与活跃数据隔离）：4 类核心实体拆分为独立虚拟列族（为跟踪与历史实例激活铺路）
+  /** 历史归档流程实例列族：key = ~实例 id，value = ProcessInstanceRecord 透传帧（全局倒序分页与单查） */
+  HISTORY_ARCHIVE_PROCESS_INSTANCE(HISTORY_COLUMN_FAMILY, 133),
+  /** 历史归档用户任务列族：key = ~任务 id，value = UserTaskRecord 透传帧（全局倒序分页与单查） */
+  HISTORY_ARCHIVE_USER_TASK(HISTORY_COLUMN_FAMILY, 134),
+  /** 历史归档实例-用户任务关联列族：key = (实例 id, 任务 id)，value = 空（覆盖加签一活动多任务，支撑实例详情与清理反删） */
+  HISTORY_ARCHIVE_PROCESS_USER_TASK(HISTORY_COLUMN_FAMILY, 135),
+  /** 历史归档活动实例列族：key = (实例 id, 活动实例 id)，value = ActivityInstanceRecord 透传帧（实例前缀扫与清理驱动） */
+  HISTORY_ARCHIVE_ACTIVITY_INSTANCE(HISTORY_COLUMN_FAMILY, 136),
+  /** 历史归档变量列族：key = ~作用域 id，value = VariableRecord 透传帧（与活跃 VARIABLE 同构，支持按任意 scopeId 点查） */
+  HISTORY_ARCHIVE_VARIABLE(HISTORY_COLUMN_FAMILY, 137),
   ;
   private final PredefinedColumnFamily family;
   private final int virtualFamily;

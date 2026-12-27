@@ -47,9 +47,15 @@ class DataSurgeryMigrationFamiliesTest {
             .count();
     assertEquals(migratableCount - 1, migration.size());
     assertFalse(migration.contains(BusinessRepositoryColumnFamilies.PROCESS_POSITION));
-    // 历史归档双列族随分区迁移（归档数据跟分区走）
-    assertTrue(migration.contains(BusinessRepositoryColumnFamilies.HISTORY_ARCHIVE_INDEX));
-    assertTrue(migration.contains(BusinessRepositoryColumnFamilies.HISTORY_ARCHIVE_DETAIL));
+    // 历史归档 5 列族全部随分区迁移（归档数据跟分区走）
+    assertTrue(
+        migration.contains(BusinessRepositoryColumnFamilies.HISTORY_ARCHIVE_PROCESS_INSTANCE));
+    assertTrue(migration.contains(BusinessRepositoryColumnFamilies.HISTORY_ARCHIVE_USER_TASK));
+    assertTrue(
+        migration.contains(BusinessRepositoryColumnFamilies.HISTORY_ARCHIVE_PROCESS_USER_TASK));
+    assertTrue(
+        migration.contains(BusinessRepositoryColumnFamilies.HISTORY_ARCHIVE_ACTIVITY_INSTANCE));
+    assertTrue(migration.contains(BusinessRepositoryColumnFamilies.HISTORY_ARCHIVE_VARIABLE));
     migration.forEach(
         cf -> {
           final var name = new String(cf.entityFamilyName(), UTF_8);

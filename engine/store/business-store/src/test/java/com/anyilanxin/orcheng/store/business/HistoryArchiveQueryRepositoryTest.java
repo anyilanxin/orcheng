@@ -63,7 +63,9 @@ class HistoryArchiveQueryRepositoryTest {
     archive.saveActivityInstance(5, terminalActivity(501, 500));
     archive.saveActivityInstance(5, terminalActivity(502, 500));
     archive.saveUserTask(5, terminalTask(61, 501));
-    archive.saveVariable(5, variableSnapshot(501));
+    archive.saveUserTask(5, terminalTask(62, 501));
+    archive.saveVariable(variableSnapshot(5));
+    archive.saveVariable(variableSnapshot(501));
     closeDb();
 
     final MutableBusinessRepository read = repository();
@@ -97,7 +99,12 @@ class HistoryArchiveQueryRepositoryTest {
           assertEquals(UserTaskState.COMPLETED, record.getState(), "任务终态往返");
           assertEquals("assignee-1", record.getAssignee(), "办理人往返");
         });
-    assertEquals(List.of(61L), taskIds, "任务明细命中");
+    assertEquals(List.of(61L, 62L), taskIds, "任务明细命中（含同活动多任务/加签场景）");
+    assertEquals(UserTaskState.COMPLETED, readArchive.getUserTask(61).getState(), "任务按 id 点查");
+    assertEquals(
+        1,
+        ((Number) readArchive.getVariable(501).getVariables().get("amount")).longValue(),
+        "变量按 scopeId 点查");
 
     final List<Long> scopeIds = new ArrayList<>();
     readArchive.forEachVariable(
@@ -109,7 +116,7 @@ class HistoryArchiveQueryRepositoryTest {
           assertEquals(1, ((Number) variables.get("amount")).longValue(), "变量数值往返");
           assertEquals("x", variables.get("flag"), "变量字符串往返");
         });
-    assertEquals(List.of(501L), scopeIds, "变量作用域明细命中");
+    assertEquals(List.of(5L, 501L), scopeIds, "变量作用域明细命中（实例级 + 活动级）");
     closeDb();
   }
 
@@ -120,15 +127,21 @@ class HistoryArchiveQueryRepositoryTest {
     archive.saveProcessInstance(5, terminalInstance(5));
     archive.saveActivityInstance(5, terminalActivity(501, 500));
     archive.saveUserTask(5, terminalTask(61, 501));
-    archive.saveVariable(5, variableSnapshot(501));
+    archive.saveVariable(variableSnapshot(5));
+    archive.saveVariable(variableSnapshot(501));
     archive.saveProcessInstance(6, terminalInstance(6));
+    archive.saveUserTask(6, terminalTask(71, 601));
+    archive.saveVariable(variableSnapshot(6));
     closeDb();
 
     final MutableBusinessRepository read = repository();
     final var readArchive = read.historyArchiveRepository();
-    // TTL 双动作的引擎侧删除：摘要 + 全部明细定点删除
+    // TTL 与用户手动触发的引擎侧原子删除：流程实例 + 活动 + 用户任务与关联 + 实例/活动作用域变量
     readArchive.deleteByInstance(5);
-    assertNull(readArchive.getProcessInstance(5), "摘要行已删");
+    assertNull(readArchive.getProcessInstance(5), "实例行已删");
+    assertNull(readArchive.getUserTask(61), "任务主行已删");
+    assertNull(readArchive.getVariable(5), "实例级变量已删");
+    assertNull(readArchive.getVariable(501), "活动级变量已删");
     final List<Long> remains = new ArrayList<>();
     readArchive.forEachActivityInstance(5, (id, _) -> remains.add(id));
     readArchive.forEachUserTask(5, (id, _) -> remains.add(id));
@@ -138,8 +151,33 @@ class HistoryArchiveQueryRepositoryTest {
         ProcessInstanceState.COMPLETED,
         readArchive.getProcessInstance(6).getState(),
         "他实例归档不受影响");
+    assertEquals(UserTaskState.COMPLETED, readArchive.getUserTask(71).getState(), "他实例任务不受影响");
+    assertEquals(
+        1,
+        ((Number) readArchive.getVariable(6).getVariables().get("amount")).longValue(),
+        "他实例变量不受影响");
     // 幂等：归档行不存在时空转无害
     readArchive.deleteByInstance(5);
+    closeDb();
+  }
+
+  @Test
+  void archivedUserTaskCursorPaginationShouldHaveNoDupOrMiss() throws Exception {
+    final MutableBusinessRepository repository = repository();
+    final MutableHistoryArchiveRepository archive = repository.historyArchiveRepository();
+    for (long id = 10; id <= 50; id += 10) {
+      archive.saveUserTask(5, terminalTask(id, 501));
+    }
+    closeDb();
+
+    final MutableBusinessRepository read = repository();
+    final var readArchive = read.historyArchiveRepository();
+    assertEquals(
+        List.of(50L, 40L, 30L, 20L, 10L), collectUserTaskArchivePage(readArchive, 0, 5), "首页全量降序");
+    assertEquals(List.of(50L, 40L), collectUserTaskArchivePage(readArchive, 0, 2), "首页限两行");
+    assertEquals(List.of(30L, 20L), collectUserTaskArchivePage(readArchive, 40, 2), "游标续扫不重不漏");
+    assertEquals(List.of(10L), collectUserTaskArchivePage(readArchive, 20, 2), "尾页单行");
+    assertEquals(List.of(), collectUserTaskArchivePage(readArchive, 10, 2), "末游标空页");
     closeDb();
   }
 
@@ -204,6 +242,23 @@ class HistoryArchiveQueryRepositoryTest {
     final List<Long> rows = new ArrayList<>(limit);
     archive.whileInstanceReverse(
         afterInstanceId,
+        (id, _) -> {
+          if (rows.size() == limit) {
+            return false;
+          }
+          rows.add(id);
+          return true;
+        });
+    return rows;
+  }
+
+  private static List<Long> collectUserTaskArchivePage(
+      final ImmutableHistoryArchiveRepository archive,
+      final long afterTaskId,
+      final int limit) {
+    final List<Long> rows = new ArrayList<>(limit);
+    archive.whileUserTaskReverse(
+        afterTaskId,
         (id, _) -> {
           if (rows.size() == limit) {
             return false;

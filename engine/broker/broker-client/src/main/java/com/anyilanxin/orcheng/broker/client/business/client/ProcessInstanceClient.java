@@ -19,6 +19,7 @@ package com.anyilanxin.orcheng.broker.client.business.client;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.processinstance.request.ProcessInstanceCancelRequest;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.processinstance.request.ProcessInstanceCreateAndResultRequest;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.processinstance.request.ProcessInstanceCreateRequest;
+import com.anyilanxin.orcheng.broker.client.business.commandapi.processinstance.request.ProcessInstanceDeleteHistoryRequest;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.processinstance.request.ProcessInstanceSetDelegateUserRequest;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.processinstance.request.ProcessInstanceSetStartUserRequest;
 import com.anyilanxin.orcheng.broker.client.core.BrokerResponse;
@@ -26,6 +27,7 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.processin
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.processinstance.create.ProcessInstanceCreateAndResultResponseRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.processinstance.create.ProcessInstanceCreateResponseRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.processinstance.delegateuser.ProcessInstanceDelegateUserResponseRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.processinstance.deletehistory.ProcessInstanceDeleteHistoryResponseRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.processinstance.startuser.ProcessInstanceStartUserResponseRecord;
 import java.util.concurrent.CompletableFuture;
 
@@ -55,4 +57,8 @@ public interface ProcessInstanceClient {
   /** 设置 / 清空流程实例代办人（空串清空，不是委托） */
   CompletableFuture<BrokerResponse<ProcessInstanceDelegateUserResponseRecord>>
       setProcessInstanceDelegateUser(ProcessInstanceSetDelegateUserRequest request);
+
+  /** 手动清空指定已完结历史流程实例的归档数据 */
+  CompletableFuture<BrokerResponse<ProcessInstanceDeleteHistoryResponseRecord>>
+      deleteProcessInstanceHistory(ProcessInstanceDeleteHistoryRequest request);
 }

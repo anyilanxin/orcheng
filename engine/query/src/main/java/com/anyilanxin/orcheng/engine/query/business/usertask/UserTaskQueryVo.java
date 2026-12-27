@@ -17,12 +17,13 @@
 package com.anyilanxin.orcheng.engine.query.business.usertask;
 
 /**
- * 用户任务分页查询请求（跨进程 JSON 契约，字段名即契约）。只查活跃用户任务（任务终态即删活跃行，历史任务经实例详情归档可查）。
+ * 用户任务分页查询请求（跨进程 JSON 契约，字段名即契约）。completed=false 查活跃用户任务，true 查已完结历史归档任务。
  *
  * @param partitionId 目标分区，必须显式指定（&gt;0），缺省或非法值直接抛异常
+ * @param completed false=活跃任务（USER_TASK），true=已完结归档任务（HISTORY_ARCHIVE_USER_TASK）
  * @param afterTaskId cursor：上一页最后一条任务 id，0 表示首页
  * @param limit 页大小，0 取默认 50，上限 200，超上限直接抛异常
- * @param state 可选状态等值过滤（枚举名字符串，如 ACTIVE/CREATING；null 或空串为不过滤）
+ * @param state 可选状态等值过滤（枚举名字符串，如 ACTIVE/COMPLETED；null 或空串为不过滤）
  * @param assignee 可选等值过滤（办理人）
  * @param definitionKey 可选等值过滤（流程定义 key）
  * @param tenantId 可选等值过滤
@@ -31,6 +32,7 @@ package com.anyilanxin.orcheng.engine.query.business.usertask;
  */
 public record UserTaskQueryVo(
     int partitionId,
+    boolean completed,
     long afterTaskId,
     int limit,
     String state,

@@ -16,6 +16,7 @@
  */
 package com.anyilanxin.orcheng.bpm.parse.bpmn.transformer;
 
+import com.anyilanxin.orcheng.bpm.model.bpmn.impl.BpmnModelConstants;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.Process;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.orcheng.OrchengExecutionListeners;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnProcess;
@@ -60,23 +61,32 @@ public final class ProcessTransformer implements ElementTransformer<Process> {
     }
   }
 
-  /** 解析历史数据存活时长：求值静态表达式并校验值域（不小于 -1）。 */
+  /** 解析历史数据存活时长：未配置时默认 7 天，显式配置时求值并校验为正整数（>= 1 天）。 */
   private void transformHistoryTimeToLive(
       final Process element, final BpmnProcess process, final BpmnTransformContext context) {
     final String historyTimeToLiveString = element.getHistoryTimeToLiveString();
-    if (historyTimeToLiveString == null) {
+    if (historyTimeToLiveString == null || historyTimeToLiveString.isBlank()) {
+      process.setHistoryTimeToLive(BpmnModelConstants.DEFAULT_HISTORY_TIME_TO_LIVE);
       return;
     }
-    final ScriptExpression expression = context.parseExpression(historyTimeToLiveString);
+    final ScriptExpression expression = context.parseExpression(historyTimeToLiveString.trim());
     process.setHistoryTimeToLiveExpression(expression);
     final Either<String, Number> result = expression.evaluateNumber();
-    if (result.isRight()) {
-      final int historyTimeToLive = result.get().intValue();
-      if (historyTimeToLive < -1) {
-        throw new IllegalArgumentException(
-            "Invalid history time to live, must be >= -1: " + historyTimeToLiveString);
-      }
-      process.setHistoryTimeToLive(historyTimeToLive);
+    if (result.isLeft()) {
+      throw new IllegalArgumentException(
+          "Invalid history time to live: "
+              + historyTimeToLiveString
+              + " ("
+              + result.getLeft()
+              + ")");
     }
+    final double numeric = result.get().doubleValue();
+    final int historyTimeToLive = result.get().intValue();
+    if (numeric != historyTimeToLive || historyTimeToLive < 1) {
+      throw new IllegalArgumentException(
+          "Invalid history time to live, must be a positive integer (>= 1): "
+              + historyTimeToLiveString);
+    }
+    process.setHistoryTimeToLive(historyTimeToLive);
   }
 }

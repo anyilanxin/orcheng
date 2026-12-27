@@ -48,8 +48,11 @@ public class RocksdbRepositoryHistoryCleanupTriggeredApplierImpl
 
   @Override
   public void applyState(final long key, final HistoryCleanupRecord recordValue) {
-    // 归档行删除幂等（归档不存在时空转无害）；TTL=-1 无清理记录的实例归档不走此路径
+    // 归档行删除幂等（归档不存在时空转无害）；系统到期触发与用户手动触发共用本应用器
     historyArchive.deleteByInstance(recordValue.getProcessInstanceId());
-    historyCleanup.delete(key, recordValue);
+    // 仅存在挂起的 TTL 定时记录（dueDate > 0）时删除清理记录与到期索引，避免无记录手动清理写入多余墓碑
+    if (recordValue.getDueDate() > 0) {
+      historyCleanup.delete(key, recordValue);
+    }
   }
 }
