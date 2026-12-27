@@ -191,6 +191,14 @@ public class BusinessDispatchClusterExecutingProcessor extends AbstractBusinessD
                 fillBootstrapShard(executionRecord, bootstrapRecord, partitionShard);
             rebuilt.add(planExecutionRecord);
           }
+          // 扩容新分区在 BOOTSTRAP（及可选 donor 拆分手术）之后、JOIN 与 COMPLETING 之前追平全局分发
+          appendExecution(
+              rebuilt,
+              ExecutionRecordFactory.distScaleUp(
+                  executionRecord.getDispatchPlanId(),
+                  repositoryKey.getAsLong(),
+                  bootstrapRecord.executionMemberId(),
+                  PartitionId.from(targetMeta.getPartitionGroup(), targetMeta.getPartitionId())));
         }
       }
     }

@@ -227,4 +227,36 @@ public final class ExecutionRecordFactory {
         .setDispatchPlanExecutionId(dispatchPlanExecutionId)
         .setExecutionMemberId(executionMemberId);
   }
+
+  /** 扩容新分区全局分发追平记录（BOOTSTRAP 及可选 donor 手术后、JOIN 前下发给新分区 bootstrap 主成员）。 */
+  public static PartitionDistScaleUpRecord distScaleUp(
+      final long dispatchPlanId,
+      final long dispatchPlanExecutionId,
+      final String executionMemberId,
+      final PartitionId partitionId) {
+    return new PartitionDistScaleUpRecord()
+        .fromPartitionId(partitionId)
+        .setExecutionType(PartitionExecutionType.DIST_PARTITION_SCALE_UP)
+        .setPartitionType(PartitionType.BUSINESS)
+        .setDispatchPlanId(dispatchPlanId)
+        .setDispatchPlanExecutionId(dispatchPlanExecutionId)
+        .setExecutionMemberId(executionMemberId);
+  }
+
+  /** 缩容移除分区分发清理记录（STOP 后下发给 1 分区 Leader：摘除受管分区、清队并推进阻塞中的在途分发）。 */
+  public static PartitionDistRemoveRecord distRemove(
+      final long dispatchPlanId,
+      final long dispatchPlanExecutionId,
+      final String executionMemberId,
+      final PartitionId partition1Id,
+      final int removedPartitionId) {
+    return new PartitionDistRemoveRecord()
+        .fromPartitionId(partition1Id)
+        .setRemovedPartitionId(removedPartitionId)
+        .setExecutionType(PartitionExecutionType.DIST_PARTITION_REMOVE)
+        .setPartitionType(PartitionType.BUSINESS)
+        .setDispatchPlanId(dispatchPlanId)
+        .setDispatchPlanExecutionId(dispatchPlanExecutionId)
+        .setExecutionMemberId(executionMemberId);
+  }
 }

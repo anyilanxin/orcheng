@@ -32,6 +32,7 @@ import com.anyilanxin.orcheng.store.business.core.types.*;
 import com.anyilanxin.orcheng.store.business.modules.message.record.MessageDistributeCorrelateEntity;
 import com.anyilanxin.orcheng.store.business.modules.message.record.MessageSubscriptionEntity;
 import java.util.Optional;
+import java.util.function.BiFunction;
 import org.agrona.collections.MutableReference;
 
 /**
@@ -216,13 +217,19 @@ public class MessageEventRepository implements MutableMessageEventRepository, Ro
     entityDbValue.reset();
     if (Protocol.decodeShardId(key) == BUSINESS_RAFT_GLOBAL_SHARD) {
       if (startEventSessageSubscriptionColumnFamily.get(messageSubscriptionIdDbKey) != null) {
+        tenantIdDbKey.wrapString(entityDbValue.getTenantId());
+        messageNameDbKey.wrapString(entityDbValue.getMessageName());
         processDefinitionKeyDbKey.wrapString(entityDbValue.getProcessDefinitionKey());
         startEventSessageSubscriptionColumnFamily.delete(messageSubscriptionIdDbKey);
         startEventSessageSubscriptionCorrelationColumnFamily.delete(
             messageNameProcessDefinitionKeyCorrelationDbTenantAwareKey);
+        startMessageTenantProcessDefinitionKeyMessageSubscriptionIdCompositeColumnFamily.delete(
+            processDefinitionKeyMessageSubscriptionIdDbTenantAwareKey);
       }
     } else {
       if (messageSubscriptionColumnFamily.get(messageSubscriptionIdDbKey) != null) {
+        tenantIdDbKey.wrapString(entityDbValue.getTenantId());
+        messageNameDbKey.wrapString(entityDbValue.getMessageName());
         activityInstanceIdDbKey.wrapLong(entityDbValue.getActivityInstanceId());
         messageCorrelationKeyDbKey.wrapString(entityDbValue.getCorrelationKey());
         messageSubscriptionColumnFamily.delete(messageSubscriptionIdDbKey);
@@ -418,6 +425,36 @@ public class MessageEventRepository implements MutableMessageEventRepository, Ro
           }
           return true;
         });
+  }
+
+  @Override
+  public void whileStartRecordReverse(
+      final long startAfterId,
+      final BiFunction<Long, MessageSubscriptionRecord, Boolean> callback) {
+    if (startAfterId > 0) {
+      messageSubscriptionIdDbKey.wrapLong(startAfterId);
+      startEventSessageSubscriptionColumnFamily.whileTrueReverse(
+          messageSubscriptionIdDbKey,
+          (key, value) -> callback.apply(key.getValue(), value.unwrap(recordBuffer)));
+    } else {
+      startEventSessageSubscriptionColumnFamily.whileTrueReverse(
+          (key, value) -> callback.apply(key.getValue(), value.unwrap(recordBuffer)));
+    }
+  }
+
+  @Override
+  public void whileActivityRecordReverse(
+      final long startAfterId,
+      final BiFunction<Long, MessageSubscriptionRecord, Boolean> callback) {
+    if (startAfterId > 0) {
+      messageSubscriptionIdDbKey.wrapLong(startAfterId);
+      messageSubscriptionColumnFamily.whileTrueReverse(
+          messageSubscriptionIdDbKey,
+          (key, value) -> callback.apply(key.getValue(), value.unwrap(recordBuffer)));
+    } else {
+      messageSubscriptionColumnFamily.whileTrueReverse(
+          (key, value) -> callback.apply(key.getValue(), value.unwrap(recordBuffer)));
+    }
   }
 
   @Override

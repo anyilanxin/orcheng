@@ -36,6 +36,11 @@ public final class DistributeParallelProcessorRegister {
         .onCommand(new DistributeParallelCompleteProcessor(writer))
         .onCommand(new DistributeParallelCreateProcessor(writer))
         .onCommand(new DistributeParallelDistributeAfterStartProcessor(writer))
-        .onCommand(new DistributeParallelDistributeStartProcessor(writer));
+        .onCommand(new DistributeParallelDistributeStartProcessor(writer))
+        .onCommand(new DistributeParallelApplyProcessor(writer))
+        .onCommand(new DistributeParallelPartitionScaleUpProcessor(writer))
+        .onCommand(new DistributeParallelPartitionSyncCheckProcessor(writer))
+        .onCommand(new DistributeParallelSyncReadyProcessor(writer))
+        .onCommand(new DistributeParallelPartitionRemoveProcessor(writer));
   }
 }

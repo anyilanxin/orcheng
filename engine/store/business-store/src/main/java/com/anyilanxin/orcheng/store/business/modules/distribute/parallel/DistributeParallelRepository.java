@@ -24,20 +24,29 @@ import com.anyilanxin.orcheng.store.business.RockShardDataSplit;
 import com.anyilanxin.orcheng.store.business.core.ColumnFamily;
 import com.anyilanxin.orcheng.store.business.core.KvStore;
 import com.anyilanxin.orcheng.store.business.core.TransactionContext;
+import com.anyilanxin.orcheng.store.business.core.types.CompositeKeyType;
+import com.anyilanxin.orcheng.store.business.core.types.IntType;
 import com.anyilanxin.orcheng.store.business.core.types.LongType;
 import com.anyilanxin.orcheng.store.business.modules.distribute.parallel.record.DistributeParallelIndexRecordEntity;
 import com.anyilanxin.orcheng.store.business.modules.distribute.parallel.record.DistributeParallelRecordEntity;
+import com.anyilanxin.orcheng.store.business.modules.distribute.parallel.record.ManagedPartitionDistEntity;
+import com.anyilanxin.orcheng.store.business.modules.distribute.parallel.record.PartitionDistQueueEntity;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
- * 并行分发域仓储实现。
+ * 并行分发域仓储实现（含全局有序分发序号、流水、受管分区、目标队列与全球水印）。
  *
  * @author zxuanhong
  * @since 2026.9.0
  */
 public class DistributeParallelRepository
     implements MutableDistributeParallelRepository, RockShardDataSplit {
+  private static final long SINGLETON_KEY = 0L;
+
   private final LongType distributeIdDbKey;
   private final DistributeParallelRecordEntity distributeRecordEntityDbValue;
   private final ColumnFamily<LongType, DistributeParallelRecordEntity> distributeColumnFamily;
@@ -45,6 +54,25 @@ public class DistributeParallelRepository
   private final DistributeParallelIndexRecordEntity distributeIndexRecordEntityDbValue;
   private final ColumnFamily<LongType, DistributeParallelIndexRecordEntity>
       distributeIndexColumnFamily;
+
+  // 有序分发新列族
+  private final LongType singletonDbKey;
+  private final LongType seqDbValue;
+  private final ColumnFamily<LongType, LongType> distributeSequenceColumnFamily;
+  private final ColumnFamily<LongType, LongType> globalDistWatermarkColumnFamily;
+
+  private final LongType distSeqDbKey;
+  private final DistributeParallelRecordEntity logEntityDbValue;
+  private final ColumnFamily<LongType, DistributeParallelRecordEntity> distributeLogColumnFamily;
+
+  private final IntType partitionIdDbKey;
+  private final ManagedPartitionDistEntity managedPartitionDbValue;
+  private final ColumnFamily<IntType, ManagedPartitionDistEntity> managedPartitionColumnFamily;
+
+  private final CompositeKeyType<IntType, LongType> queueCompositeDbKey;
+  private final PartitionDistQueueEntity queueEntityDbValue;
+  private final ColumnFamily<CompositeKeyType<IntType, LongType>, PartitionDistQueueEntity>
+      partitionQueueColumnFamily;
 
   public DistributeParallelRepository(
       final KvStore db,
@@ -68,16 +96,100 @@ public class DistributeParallelRepository
             transaction,
             distributeIdDbKey,
             distributeIndexRecordEntityDbValue);
+
+    singletonDbKey = new LongType();
+    singletonDbKey.wrapLong(SINGLETON_KEY);
+    seqDbValue = new LongType();
+    distributeSequenceColumnFamily =
+        db.createColumnFamily(
+            BusinessRepositoryColumnFamilies.DISTRIBUTE_SEQUENCE,
+            transaction,
+            singletonDbKey,
+            seqDbValue);
+    globalDistWatermarkColumnFamily =
+        db.createColumnFamily(
+            BusinessRepositoryColumnFamilies.GLOBAL_DIST_WATERMARK,
+            transaction,
+            singletonDbKey,
+            seqDbValue);
+
+    distSeqDbKey = new LongType();
+    logEntityDbValue = new DistributeParallelRecordEntity();
+    distributeLogColumnFamily =
+        db.createColumnFamily(
+            BusinessRepositoryColumnFamilies.DISTRIBUTE_LOG,
+            transaction,
+            distSeqDbKey,
+            logEntityDbValue);
+
+    partitionIdDbKey = new IntType();
+    managedPartitionDbValue = new ManagedPartitionDistEntity();
+    managedPartitionColumnFamily =
+        db.createColumnFamily(
+            BusinessRepositoryColumnFamilies.DISTRIBUTE_MANAGED_PARTITION,
+            transaction,
+            partitionIdDbKey,
+            managedPartitionDbValue);
+
+    queueCompositeDbKey = new CompositeKeyType<>(partitionIdDbKey, distSeqDbKey);
+    queueEntityDbValue = new PartitionDistQueueEntity();
+    partitionQueueColumnFamily =
+        db.createColumnFamily(
+            BusinessRepositoryColumnFamilies.DISTRIBUTE_PARTITION_QUEUE,
+            transaction,
+            queueCompositeDbKey,
+            queueEntityDbValue);
   }
 
   @Override
   public void save(final long key, final DistributeParallelRecord record) {
     distributeIdDbKey.wrapLong(key);
+    distributeRecordEntityDbValue.reset();
     distributeRecordEntityDbValue.wrap(record);
     distributeColumnFamily.put(distributeIdDbKey, distributeRecordEntityDbValue);
     distributeIndexRecordEntityDbValue.setDistributeIndex(record.getDistributeIndex());
     distributeIndexRecordEntityDbValue.setDistributeId(key);
     distributeIndexColumnFamily.put(distributeIdDbKey, distributeIndexRecordEntityDbValue);
+  }
+
+  @Override
+  public void saveWithSequence(final long key, final DistributeParallelRecord record) {
+    save(key, record);
+    final long distSeq = record.getDistSeq();
+    if (distSeq <= 0L) {
+      return;
+    }
+    // 1. 推进 1 分区序列号与自身全球水位
+    final long latest = getLatestDistSeq();
+    if (distSeq > latest) {
+      singletonDbKey.wrapLong(SINGLETON_KEY);
+      seqDbValue.wrapLong(distSeq);
+      distributeSequenceColumnFamily.put(singletonDbKey, seqDbValue);
+    }
+    advanceWatermark(distSeq);
+
+    // 2. 写入完整分发流水
+    distSeqDbKey.wrapLong(distSeq);
+    logEntityDbValue.reset();
+    logEntityDbValue.wrap(record);
+    distributeLogColumnFamily.put(distSeqDbKey, logEntityDbValue);
+
+    // 3. 登记新发现目标分区并逐分区入队（未知分区严禁虚报前置已 ACK，统一从 0L 起算避免提前 GC 丢数）
+    for (final Integer targetPartitionId : record.getDistributeIndex()) {
+      partitionIdDbKey.wrapInt(targetPartitionId);
+      if (managedPartitionColumnFamily.get(partitionIdDbKey) == null) {
+        managedPartitionDbValue.reset();
+        managedPartitionDbValue
+            .setPartitionId(targetPartitionId)
+            .setAckedDistSeq(0L)
+            .setSyncing(distSeq > 1L);
+        managedPartitionColumnFamily.put(partitionIdDbKey, managedPartitionDbValue);
+      }
+      distSeqDbKey.wrapLong(distSeq);
+      queueEntityDbValue.reset();
+      queueEntityDbValue.setDistributeId(key).setCatchUpOnly(false);
+      partitionQueueColumnFamily.put(queueCompositeDbKey, queueEntityDbValue);
+    }
   }
 
   @Override
@@ -90,7 +202,8 @@ public class DistributeParallelRepository
 
   @Override
   public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
-    // DISTRIBUTE_PARALLEL(_INDEX) 声明为 DEFAULT_COLUMN_FAMILY(本地数据, 集群变更不迁移), 无可拆分行
+    // DISTRIBUTE_PARALLEL* 均声明为 DEFAULT_COLUMN_FAMILY(本地数据, 集群变更不迁移);
+    // GLOBAL_DIST_WATERMARK 声明为 GLOBAL_COLUMN_FAMILY(随引导快照整列族拷贝), 无可拆分行
   }
 
   @Override
@@ -112,6 +225,161 @@ public class DistributeParallelRepository
         distributeIndexColumnFamily.put(distributeIdDbKey, distributeIndexRecordEntityDbValue);
       }
     }
+  }
+
+  @Override
+  public void ackDistributeWithQueue(
+      final long key, final int partitionId, final long distSeq, final boolean catchUpOnly) {
+    if (distSeq > 0L) {
+      partitionIdDbKey.wrapInt(partitionId);
+      distSeqDbKey.wrapLong(distSeq);
+      partitionQueueColumnFamily.delete(queueCompositeDbKey);
+
+      final long latest = getLatestDistSeq();
+      final boolean queueEmpty = getPartitionQueueHead(partitionId) == null;
+      partitionIdDbKey.wrapInt(partitionId);
+      managedPartitionDbValue.reset();
+      if (managedPartitionColumnFamily.get(partitionIdDbKey) != null) {
+        final long newAcked = Math.max(managedPartitionDbValue.getAckedDistSeq(), distSeq);
+        final boolean stillSyncing =
+            managedPartitionDbValue.isSyncing() && !(queueEmpty && newAcked >= latest);
+        managedPartitionDbValue
+            .setPartitionId(partitionId)
+            .setAckedDistSeq(newAcked)
+            .setSyncing(stillSyncing);
+        managedPartitionColumnFamily.put(partitionIdDbKey, managedPartitionDbValue);
+      } else {
+        managedPartitionDbValue
+            .setPartitionId(partitionId)
+            .setAckedDistSeq(distSeq)
+            .setSyncing(false);
+        managedPartitionColumnFamily.put(partitionIdDbKey, managedPartitionDbValue);
+      }
+    }
+    if (!catchUpOnly) {
+      ackDistribute(key, partitionId);
+    }
+  }
+
+  @Override
+  public void advanceWatermark(final long distSeq) {
+    if (distSeq <= 0L) {
+      return;
+    }
+    final long current = getLastAppliedDistSeq();
+    if (distSeq > current) {
+      singletonDbKey.wrapLong(SINGLETON_KEY);
+      seqDbValue.wrapLong(distSeq);
+      globalDistWatermarkColumnFamily.put(singletonDbKey, seqDbValue);
+    }
+  }
+
+  @Override
+  public void scaleUpPartition(final int partitionId, final long snapDistSeq) {
+    final long latest = getLatestDistSeq();
+    final long normalizedSnap = Math.max(0L, snapDistSeq);
+    final long effectiveAcked;
+    final boolean needSync;
+
+    partitionIdDbKey.wrapInt(partitionId);
+    managedPartitionDbValue.reset();
+    if (managedPartitionColumnFamily.get(partitionIdDbKey) == null) {
+      effectiveAcked = normalizedSnap;
+      needSync = effectiveAcked < latest;
+      managedPartitionDbValue
+          .setPartitionId(partitionId)
+          .setAckedDistSeq(effectiveAcked)
+          .setSyncing(needSync);
+      managedPartitionColumnFamily.put(partitionIdDbKey, managedPartitionDbValue);
+    } else {
+      // 单调不回退：目标分区仅在 WATERMARK_ADVANCED 提交后发 ACK，故小于已记录 ackedDistSeq 的包必然迟到旧包
+      effectiveAcked = Math.max(managedPartitionDbValue.getAckedDistSeq(), normalizedSnap);
+      needSync = effectiveAcked < latest;
+      managedPartitionDbValue
+          .setPartitionId(partitionId)
+          .setAckedDistSeq(effectiveAcked)
+          .setSyncing(needSync || managedPartitionDbValue.isSyncing());
+      managedPartitionColumnFamily.put(partitionIdDbKey, managedPartitionDbValue);
+    }
+
+    // 严格核验并按 catchUpOnly=true 补齐 (effectiveAcked, latest]，缺失任一序号即显式报错（禁止静默兜底）
+    for (long seq = effectiveAcked + 1L; seq <= latest; seq++) {
+      distSeqDbKey.wrapLong(seq);
+      logEntityDbValue.reset();
+      if (distributeLogColumnFamily.get(distSeqDbKey) == null) {
+        throw new IllegalStateException(
+            "DISTRIBUTE_LOG missing required distSeq="
+                + seq
+                + " while syncing partition="
+                + partitionId
+                + " from effectiveAcked="
+                + effectiveAcked
+                + " to latestDistSeq="
+                + latest);
+      }
+      final long distributeId = logEntityDbValue.getDistributeId();
+      partitionIdDbKey.wrapInt(partitionId);
+      distSeqDbKey.wrapLong(seq);
+      if (!partitionQueueColumnFamily.exists(queueCompositeDbKey)) {
+        queueEntityDbValue.reset();
+        queueEntityDbValue.setDistributeId(distributeId).setCatchUpOnly(true);
+        partitionQueueColumnFamily.put(queueCompositeDbKey, queueEntityDbValue);
+      }
+    }
+  }
+
+  @Override
+  public void removeManagedPartition(final int partitionId) {
+    partitionIdDbKey.wrapInt(partitionId);
+    managedPartitionColumnFamily.delete(partitionIdDbKey);
+
+    // 收集后删除，避免边迭代边修改同一列族
+    final List<Long> seqsToDelete = new ArrayList<>();
+    partitionQueueColumnFamily.whileEqualPrefix(
+        partitionIdDbKey,
+        (key, _) -> {
+          seqsToDelete.add(key.getSecond().getValue());
+          return true;
+        });
+    for (final Long seq : seqsToDelete) {
+      partitionIdDbKey.wrapInt(partitionId);
+      distSeqDbKey.wrapLong(seq);
+      partitionQueueColumnFamily.delete(queueCompositeDbKey);
+    }
+
+    // 从全部在途 DISTRIBUTE_PARALLEL_INDEX 摘除已删除分区
+    final List<Long> affectedDistributeIds = new ArrayList<>();
+    distributeIndexColumnFamily.forEach(
+        entity -> {
+          if (entity.getDistributeIndex().contains(partitionId)) {
+            affectedDistributeIds.add(entity.getDistributeId());
+          }
+        });
+    for (final Long distId : affectedDistributeIds) {
+      ackDistribute(distId, partitionId);
+    }
+  }
+
+  @Override
+  public int gcDistributeLog(final long gcWatermark) {
+    if (gcWatermark <= 0L) {
+      return 0;
+    }
+    final List<Long> toDelete = new ArrayList<>();
+    distributeLogColumnFamily.whileTrue(
+        (key, _) -> {
+          final long seq = key.getValue();
+          if (seq > gcWatermark) {
+            return false;
+          }
+          toDelete.add(seq);
+          return true;
+        });
+    for (final Long seq : toDelete) {
+      distSeqDbKey.wrapLong(seq);
+      distributeLogColumnFamily.delete(distSeqDbKey);
+    }
+    return toDelete.size();
   }
 
   @Override
@@ -166,5 +434,120 @@ public class DistributeParallelRepository
                 distributeRecord.getDistributeId(), distributeRecord.unwrap(recordBuffer));
           }
         });
+  }
+
+  @Override
+  public long getLatestDistSeq() {
+    singletonDbKey.wrapLong(SINGLETON_KEY);
+    final LongType val = distributeSequenceColumnFamily.get(singletonDbKey);
+    return val == null ? 0L : val.getValue();
+  }
+
+  @Override
+  public long getLastAppliedDistSeq() {
+    singletonDbKey.wrapLong(SINGLETON_KEY);
+    final LongType val = globalDistWatermarkColumnFamily.get(singletonDbKey);
+    return val == null ? 0L : val.getValue();
+  }
+
+  @Override
+  public DistributeParallelRecord getLogEntry(final long distSeq) {
+    distSeqDbKey.wrapLong(distSeq);
+    logEntityDbValue.reset();
+    if (distributeLogColumnFamily.get(distSeqDbKey) == null) {
+      return null;
+    }
+    return logEntityDbValue.unwrap(recordBuffer);
+  }
+
+  @Override
+  public List<Integer> getManagedPartitionIds() {
+    final List<Integer> ids = new ArrayList<>();
+    managedPartitionColumnFamily.forEach((key, _) -> ids.add(key.getValue()));
+    ids.sort(Integer::compareTo);
+    return ids;
+  }
+
+  @Override
+  public ManagedPartitionState getManagedPartition(final int partitionId) {
+    partitionIdDbKey.wrapInt(partitionId);
+    managedPartitionDbValue.reset();
+    if (managedPartitionColumnFamily.get(partitionIdDbKey) == null) {
+      return null;
+    }
+    return new ManagedPartitionState(
+        managedPartitionDbValue.getPartitionId(),
+        managedPartitionDbValue.getAckedDistSeq(),
+        managedPartitionDbValue.isSyncing());
+  }
+
+  @Override
+  public QueueHead getPartitionQueueHead(final int partitionId) {
+    partitionIdDbKey.wrapInt(partitionId);
+    final List<QueueHead> holder = new ArrayList<>(1);
+    partitionQueueColumnFamily.whileEqualPrefix(
+        partitionIdDbKey,
+        (key, value) -> {
+          holder.add(
+              new QueueHead(
+                  key.getFirst().getValue(),
+                  key.getSecond().getValue(),
+                  value.getDistributeId(),
+                  value.isCatchUpOnly()));
+          return false;
+        });
+    return holder.isEmpty() ? null : holder.getFirst();
+  }
+
+  @Override
+  public boolean hasQueueEntry(final int partitionId, final long distSeq) {
+    partitionIdDbKey.wrapInt(partitionId);
+    distSeqDbKey.wrapLong(distSeq);
+    return partitionQueueColumnFamily.exists(queueCompositeDbKey);
+  }
+
+  @Override
+  public List<QueueHead> getAllPartitionQueueHeads() {
+    final Map<Integer, QueueHead> heads = new LinkedHashMap<>();
+    partitionQueueColumnFamily.forEach(
+        (key, value) -> {
+          final int partitionId = key.getFirst().getValue();
+          heads.computeIfAbsent(
+              partitionId,
+              pid ->
+                  new QueueHead(
+                      pid,
+                      key.getSecond().getValue(),
+                      value.getDistributeId(),
+                      value.isCatchUpOnly()));
+        });
+    return new ArrayList<>(heads.values());
+  }
+
+  @Override
+  public List<Long> findDistributionsBecomingEmptyOnRemove(final int partitionId) {
+    final List<Long> result = new ArrayList<>();
+    distributeIndexColumnFamily.forEach(
+        entity -> {
+          final List<Integer> remain = entity.getDistributeIndex();
+          if (remain.size() == 1 && remain.getFirst() == partitionId) {
+            result.add(entity.getDistributeId());
+          }
+        });
+    return result;
+  }
+
+  @Override
+  public long computeSafeGcWatermark(final long lastPersistedSnapshotDistSeq) {
+    final long latest = getLatestDistSeq();
+    final long[] minAcked = {Long.MAX_VALUE};
+    final boolean[] hasManaged = {false};
+    managedPartitionColumnFamily.forEach(
+        entity -> {
+          hasManaged[0] = true;
+          minAcked[0] = Math.min(minAcked[0], entity.getAckedDistSeq());
+        });
+    final long minManagedAcked = hasManaged[0] ? minAcked[0] : latest;
+    return Math.min(minManagedAcked, Math.max(0L, lastPersistedSnapshotDistSeq));
   }
 }

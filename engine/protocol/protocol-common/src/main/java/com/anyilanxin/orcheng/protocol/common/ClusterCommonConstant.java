@@ -52,4 +52,7 @@ public interface ClusterCommonConstant {
   String SNAPSHOT_TIME = "snapshotTimeMillis";
   String SINK_POSITION = "sinkPosition";
   String COMPACTION_POSITION = "compactionPosition";
+
+  /** Raft 快照元数据键：拍照时刻已提交的全局分发水位（用于 1 分区安全 GC DISTRIBUTE_LOG） */
+  String DIST_WATERMARK = "distWatermark";
 }

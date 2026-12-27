@@ -17,9 +17,12 @@
 import {
   ApiOutlined,
   CheckCircleOutlined,
+  ClockCircleOutlined,
   DatabaseOutlined,
   LayoutOutlined,
+  MailOutlined,
   SendOutlined,
+  SoundOutlined,
   UserOutlined,
 } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
@@ -357,6 +360,189 @@ export function JobQueueVisual() {
       <span className="biz-hv-badge biz-hv-badge--job">
         <i className="live-dot" />
         {t('biz.visuals.jobBadge')}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * 消息订阅监控 hero 动画（概念示意死数据）：
+ * 左侧消息信封脉冲节点经关联键双流线分发至右侧 Start / Catch 双接收槽，底部徽章独立不遮挡。
+ */
+export function MessageSubscriptionVisual() {
+  const { t } = useTranslation();
+  return (
+    <div className="biz-hero-visual biz-hero-visual--msg" aria-hidden="true">
+      <svg viewBox="0 0 360 108">
+        <defs>
+          <linearGradient id="biz-msg-grad" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stopColor="#35b6c6" />
+            <stop offset="1" stopColor="#3778f6" />
+          </linearGradient>
+          <path id="biz-msg-p1" d="M84 44 C132 44 168 22 222 22" />
+          <path id="biz-msg-p2" d="M84 44 C132 44 168 62 222 62" />
+        </defs>
+        <g className="biz-hv-links">
+          <use href="#biz-msg-p1" />
+          <use href="#biz-msg-p2" />
+        </g>
+        <g className="biz-hv-flows biz-hv-flows--msg">
+          <use href="#biz-msg-p1" />
+          <use href="#biz-msg-p2" />
+        </g>
+        <circle className="biz-hv-msg-pulse" cx="56" cy="44" r="24" />
+        <circle className="biz-hv-particle biz-hv-particle--cyan" r="2.8">
+          <animateMotion dur="2.0s" repeatCount="indefinite"><mpath href="#biz-msg-p1" /></animateMotion>
+        </circle>
+        <circle className="biz-hv-particle" r="2.8">
+          <animateMotion dur="2.3s" begin=".6s" repeatCount="indefinite"><mpath href="#biz-msg-p2" /></animateMotion>
+        </circle>
+        <circle className="biz-hv-anchor biz-hv-anchor--msg" cx="84" cy="44" r="2.6" />
+      </svg>
+      <div className="biz-hv-msg-source">
+        <span className="biz-hv-msg-source__icon"><MailOutlined /></span>
+        <small>Message</small>
+      </div>
+      <div className="biz-hv-route-chip" style={{ left: 132, top: 32 }}>key</div>
+      <div className="biz-hv-sub-slot biz-hv-sub-slot--msg" style={{ top: 8, animationDelay: '0s' }}>
+        <span className="biz-hv-dot biz-hv-dot--cyan" />
+        <strong>Start</strong>
+        <em>CF 47</em>
+      </div>
+      <div className="biz-hv-sub-slot biz-hv-sub-slot--msg" style={{ top: 48, animationDelay: '.9s' }}>
+        <span className="biz-hv-dot biz-hv-dot--blue" />
+        <strong>Catch</strong>
+        <em>CF 105</em>
+      </div>
+      <span className="biz-hv-badge biz-hv-badge--left">
+        <i className="live-dot" />
+        {t('biz.visuals.messageBadge')}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * 信号订阅监控 hero 动画（概念示意死数据）：
+ * 左侧信号发射塔双涟漪环扇出 3 条广播曲线至右侧三订阅节点错峰呼吸，底部徽章独立不遮挡。
+ */
+export function SignalBroadcastVisual() {
+  const { t } = useTranslation();
+  return (
+    <div className="biz-hero-visual biz-hero-visual--sig" aria-hidden="true">
+      <svg viewBox="0 0 360 108">
+        <defs>
+          <linearGradient id="biz-sig-grad" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stopColor="#8a76df" />
+            <stop offset="1" stopColor="#35c194" />
+          </linearGradient>
+          <path id="biz-sig-p1" d="M84 44 C132 44 166 16 222 16" />
+          <path id="biz-sig-p2" d="M84 44 L222 44" />
+          <path id="biz-sig-p3" d="M84 44 C132 44 166 72 222 72" />
+        </defs>
+        <circle className="biz-hv-sig-ripple biz-hv-sig-ripple--1" cx="56" cy="44" r="18" />
+        <circle className="biz-hv-sig-ripple biz-hv-sig-ripple--2" cx="56" cy="44" r="18" />
+        <g className="biz-hv-links">
+          <use href="#biz-sig-p1" />
+          <use href="#biz-sig-p2" />
+          <use href="#biz-sig-p3" />
+        </g>
+        <g className="biz-hv-flows biz-hv-flows--sig">
+          <use href="#biz-sig-p1" />
+          <use href="#biz-sig-p2" />
+          <use href="#biz-sig-p3" />
+        </g>
+        <circle className="biz-hv-particle biz-hv-particle--violet" r="2.6">
+          <animateMotion dur="2.0s" repeatCount="indefinite"><mpath href="#biz-sig-p1" /></animateMotion>
+        </circle>
+        <circle className="biz-hv-particle biz-hv-particle--green" r="2.6">
+          <animateMotion dur="1.8s" begin=".4s" repeatCount="indefinite"><mpath href="#biz-sig-p2" /></animateMotion>
+        </circle>
+        <circle className="biz-hv-particle biz-hv-particle--violet" r="2.6">
+          <animateMotion dur="2.2s" begin=".8s" repeatCount="indefinite"><mpath href="#biz-sig-p3" /></animateMotion>
+        </circle>
+      </svg>
+      <div className="biz-hv-sig-tower">
+        <span className="biz-hv-sig-tower__icon"><SoundOutlined /></span>
+        <small>Signal</small>
+      </div>
+      <div className="biz-hv-sub-slot biz-hv-sub-slot--sig" style={{ top: 4, animationDelay: '0s' }}>
+        <span className="biz-hv-dot biz-hv-dot--violet" />
+        <strong>Start</strong>
+        <em>CF 50</em>
+      </div>
+      <div className="biz-hv-sub-slot biz-hv-sub-slot--sig" style={{ top: 32, animationDelay: '.6s' }}>
+        <span className="biz-hv-dot biz-hv-dot--green" />
+        <strong>Activity</strong>
+        <em>CF 112</em>
+      </div>
+      <div className="biz-hv-sub-slot biz-hv-sub-slot--sig" style={{ top: 60, animationDelay: '1.2s' }}>
+        <span className="biz-hv-dot biz-hv-dot--violet" />
+        <strong>Boundary</strong>
+        <em>CF 112</em>
+      </div>
+      <span className="biz-hv-badge biz-hv-badge--left">
+        <i className="live-dot" />
+        {t('biz.visuals.signalBadge')}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * 定时任务监控 hero 动画（概念示意死数据）：
+ * 左侧时钟表盘与匀速扫针经时间轴曲线触发右侧 Start / Boundary 双槽，底部徽章独立不遮挡。
+ */
+export function TimerScheduleVisual() {
+  const { t } = useTranslation();
+  return (
+    <div className="biz-hero-visual biz-hero-visual--tmr" aria-hidden="true">
+      <svg viewBox="0 0 360 108">
+        <defs>
+          <linearGradient id="biz-tmr-grad" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stopColor="#f59e0b" />
+            <stop offset="1" stopColor="#3778f6" />
+          </linearGradient>
+          <path id="biz-tmr-p1" d="M84 44 C132 44 166 22 222 22" />
+          <path id="biz-tmr-p2" d="M84 44 C132 44 166 62 222 62" />
+        </defs>
+        <g className="biz-hv-links">
+          <use href="#biz-tmr-p1" />
+          <use href="#biz-tmr-p2" />
+        </g>
+        <g className="biz-hv-flows biz-hv-flows--tmr">
+          <use href="#biz-tmr-p1" />
+          <use href="#biz-tmr-p2" />
+        </g>
+        {/* 时钟表盘与匀速扫针 */}
+        <circle className="biz-hv-tmr-dial" cx="56" cy="44" r="24" />
+        <circle className="biz-hv-tmr-inner" cx="56" cy="44" r="19" />
+        <line className="biz-hv-tmr-hand" x1="56" y1="44" x2="56" y2="29" />
+        <line className="biz-hv-tmr-hour" x1="56" y1="44" x2="66" y2="44" />
+        <circle className="biz-hv-tmr-pivot" cx="56" cy="44" r="2.6" />
+        <circle className="biz-hv-particle biz-hv-particle--amber" r="2.8">
+          <animateMotion dur="2.1s" repeatCount="indefinite"><mpath href="#biz-tmr-p1" /></animateMotion>
+        </circle>
+        <circle className="biz-hv-particle" r="2.8">
+          <animateMotion dur="2.4s" begin=".7s" repeatCount="indefinite"><mpath href="#biz-tmr-p2" /></animateMotion>
+        </circle>
+      </svg>
+      <div className="biz-hv-route-chip biz-hv-route-chip--tmr" style={{ left: 118, top: 32 }}>
+        <ClockCircleOutlined /> cron
+      </div>
+      <div className="biz-hv-sub-slot biz-hv-sub-slot--tmr" style={{ top: 8, animationDelay: '0s' }}>
+        <span className="biz-hv-dot biz-hv-dot--gold" />
+        <strong>Start</strong>
+        <em>CF 120</em>
+      </div>
+      <div className="biz-hv-sub-slot biz-hv-sub-slot--tmr" style={{ top: 48, animationDelay: '.9s' }}>
+        <span className="biz-hv-dot biz-hv-dot--blue" />
+        <strong>Boundary</strong>
+        <em>CF 98</em>
+      </div>
+      <span className="biz-hv-badge biz-hv-badge--left">
+        <i className="live-dot" />
+        {t('biz.visuals.timerBadge')}
       </span>
     </div>
   );

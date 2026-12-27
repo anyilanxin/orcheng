@@ -18,6 +18,7 @@ package com.anyilanxin.orcheng.store.business.modules.timer;
 
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.timer.TimerEventRecord;
 import com.anyilanxin.orcheng.store.business.ShardDataSplit;
+import java.util.function.BiFunction;
 import java.util.function.LongPredicate;
 
 /**
@@ -28,6 +29,36 @@ import java.util.function.LongPredicate;
  */
 public interface ImmutableTimerEventRepository extends ShardDataSplit {
   TimerEventRecord query(long key);
+
+  /** 查询开始事件定时主表 {@code START_EVENT_TIMER}（仅 {@code PROCESS_START_EVENT}）。 */
+  TimerEventRecord queryStartTimer(long key);
+
+  /** 快速判定给定 {@code timerId} 是否属于开始事件定时（供启动闸门点查）。 */
+  boolean isStartTimer(long key);
+
+  /** 遍历 {@code START_EVENT_TIMER} 全部开始事件定时（返回 false 提前终止）。 */
+  void forEachStartTimer(TimerVisitor visitor);
+
+  /** 遍历 {@code TIMER} 全部活动/边界定时（返回 false 提前终止）。 */
+  void forEachActivityTimer(TimerVisitor visitor);
+
+  /**
+   * 按定时器 ID 降序游标遍历开始事件定时主表 {@code START_EVENT_TIMER}。
+   *
+   * <p>{@code startAfterId > 0} 时严格从小于该 ID 的记录开始（排他游标）；回调返回 {@code false} 提前终止。 回调内传入的 record
+   * 复用仓储内部缓冲，回调内须完成字段提取或自行 copy，且不得嵌套调用本仓储的其他方法。
+   */
+  void whileStartRecordReverse(
+      long startAfterId, BiFunction<Long, TimerEventRecord, Boolean> callback);
+
+  /**
+   * 按定时器 ID 降序游标遍历活动/边界定时主表 {@code TIMER}。
+   *
+   * <p>{@code startAfterId > 0} 时严格从小于该 ID 的记录开始（排他游标）；回调返回 {@code false} 提前终止。 回调内传入的 record
+   * 复用仓储内部缓冲，回调内须完成字段提取或自行 copy，且不得嵌套调用本仓储的其他方法。
+   */
+  void whileActivityRecordReverse(
+      long startAfterId, BiFunction<Long, TimerEventRecord, Boolean> callback);
 
   Long processTimersWithDueDateBefore(long timestamp, TimerVisitor timerVisitor);
 

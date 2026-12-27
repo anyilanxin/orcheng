@@ -36,10 +36,13 @@ import com.anyilanxin.orcheng.protocol.business.ValueType;
 import com.anyilanxin.orcheng.protocol.business.impl.RecordMetadata;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.TypedRecordReader;
 import com.anyilanxin.orcheng.protocol.business.impl.record.DefaultRecordValueMapper;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.distribute.parallel.DistributeParallelRecord;
 import com.anyilanxin.orcheng.protocol.business.record.RecordType;
 import com.anyilanxin.orcheng.protocol.business.record.RecordValueMapper;
+import com.anyilanxin.orcheng.protocol.business.record.command.distribute.parallel.DistributeParallelLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.job.JobLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.timer.TimerLifeCycle;
+import com.anyilanxin.orcheng.protocol.common.Protocol;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
 import com.anyilanxin.orcheng.store.business.BusinessRepository;
 import com.anyilanxin.orcheng.store.business.BusinessRepositoryAppliers;
@@ -52,7 +55,10 @@ import com.anyilanxin.orcheng.store.business.modules.position.MutableProcessedPo
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.LongSupplier;
 import org.slf4j.Logger;
 import org.springframework.beans.factory.BeanFactory;
 
@@ -138,6 +144,31 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
   private final BusinessRepositoryFactory repositoryFactory;
   private final JobDeliveryPort jobDeliveryPort;
   private volatile ScheduledTasksHealthListener scheduledTasksHealthListener;
+
+  /** 最近一次持久化快照对应的全局分发水位供应器（仅 1 分区安全 GC 使用，默认 0L 表示不裁剪）。 */
+  private volatile LongSupplier persistedSnapshotDistSeqSupplier = () -> 0L;
+
+  /** 本分区已提交的全局分发水位镜像（主引擎 actor 线程单写、Raft 快照线程只读，零跨线程仓储竞态）。 */
+  private volatile long committedDistWatermark = 0L;
+
+  /** 扩容同步在途 future 与重试定时句柄（收到 PARTITION_SYNC_READY 时完成并取消）。 */
+  private final Object scaleUpSyncLock = new Object();
+
+  private CompletableActorFuture<Void> scaleUpSyncFuture;
+
+  private volatile TimerScheduler.TimerHandle scaleUpSyncRetryHandle;
+
+  /** 缩容清理在途 future（PARTITION_REMOVED 提交后按被移除分区 id 完成）。 */
+  private final Map<Integer, CompletableActorFuture<Void>> pendingRemoveFutures =
+      new ConcurrentHashMap<>();
+
+  public void setPersistedSnapshotDistSeqSupplier(final LongSupplier supplier) {
+    persistedSnapshotDistSeqSupplier = supplier == null ? () -> 0L : supplier;
+  }
+
+  public long getCommittedDistWatermark() {
+    return committedDistWatermark;
+  }
 
   /** 注册定时任务健康上报（车道 actor 失败/恢复时回调）；由 broker 接线到分区健康面。 */
   public void setScheduledTasksHealthListener(final ScheduledTasksHealthListener listener) {
@@ -291,6 +322,9 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
             jobDeliveryPort,
             meterRegistry,
             timerCoalesceWindowMs);
+    logEventWriter.setDistributeLogGcAction(this::runDistributeLogGc);
+    logEventWriter.setScaleUpSyncCompleteCallback(this::onScaleUpSyncReady);
+    logEventWriter.setPartitionRemovedCallback(this::onPartitionRemoved);
 
     bpmnEngine =
         new BpmnEngine(
@@ -397,6 +431,7 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
         replayedBatches,
         clock.millis() - startTime,
         partitionId);
+    committedDistWatermark = repository.distributeParallelRepository().getLastAppliedDistSeq();
     future.complete(null);
   }
 
@@ -462,6 +497,29 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
           if (logEventWriter != null) {
             logEventWriter.schedulerCheckerAwares().forEach(SchedulerCheckerAware::onClose);
           }
+          cancelScaleUpSyncRetry();
+          final CompletableActorFuture<Void> pendingScaleUp;
+          synchronized (scaleUpSyncLock) {
+            pendingScaleUp = scaleUpSyncFuture;
+            scaleUpSyncFuture = null;
+          }
+          if (pendingScaleUp != null && !pendingScaleUp.isDone()) {
+            pendingScaleUp.completeExceptionally(
+                new IllegalStateException(
+                    "partition " + partitionId + " closed before scale-up sync ready"));
+          }
+          pendingRemoveFutures.forEach(
+              (removedId, removeFuture) -> {
+                if (!removeFuture.isDone()) {
+                  removeFuture.completeExceptionally(
+                      new IllegalStateException(
+                          "partition "
+                              + partitionId
+                              + " closed before removing partition "
+                              + removedId));
+                }
+              });
+          pendingRemoveFutures.clear();
           if (currentTransaction != null) {
             try {
               currentTransaction.rollback();
@@ -780,6 +838,189 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
     }
   }
 
+  /** 仅 1 分区主处理事务内执行：按安全水位 {@code min(minManagedAcked, lastPersistedSnapshotDistSeq)} 裁剪流水。 */
+  private void runDistributeLogGc() {
+    if (partitionId.id() != Protocol.DEPLOYMENT_PARTITION) {
+      return;
+    }
+    final long snapWm = persistedSnapshotDistSeqSupplier.getAsLong();
+    if (snapWm <= 0L) {
+      return;
+    }
+    final var distRepo = repository.distributeParallelRepository();
+    final long safeWm = distRepo.computeSafeGcWatermark(snapWm);
+    if (safeWm > 0L) {
+      distRepo.gcDistributeLog(safeWm);
+    }
+  }
+
+  /**
+   * 扩容新分区启动追平同步（由 {@code ClusterBusinessService.handleDistScaleUp} 在新分区 Leader 上调用）： 读取本分区 {@code
+   * GLOBAL_DIST_WATERMARK} 并周期向 1 分区发送 {@code PARTITION_SCALE_UP}，直至收到 {@code PARTITION_SYNC_READY}
+   * 后完成返回的 future。
+   */
+  public ActorFuture<Void> requestScaleUpSync() {
+    final CompletableActorFuture<Void> created;
+    synchronized (scaleUpSyncLock) {
+      if (scaleUpSyncFuture != null) {
+        return scaleUpSyncFuture;
+      }
+      if (logEventWriter != null && logEventWriter.timerChecker().isStartTimerGateOpen()) {
+        return CompletableActorFuture.completed();
+      }
+      created = new CompletableActorFuture<>();
+      scaleUpSyncFuture = created;
+    }
+    actor.submit(
+        () -> {
+          if (closing) {
+            synchronized (scaleUpSyncLock) {
+              if (scaleUpSyncFuture == created) {
+                scaleUpSyncFuture = null;
+              }
+            }
+            created.completeExceptionally(
+                new IllegalStateException(
+                    "partition " + partitionId + " is closing before scale-up sync"));
+            return;
+          }
+          if (logEventWriter.timerChecker().isStartTimerGateOpen()) {
+            synchronized (scaleUpSyncLock) {
+              if (scaleUpSyncFuture == created) {
+                scaleUpSyncFuture = null;
+              }
+            }
+            created.complete(null);
+            return;
+          }
+          sendScaleUpSyncCommand();
+          cancelScaleUpSyncRetry();
+          scaleUpSyncRetryHandle =
+              primaryScheduler.scheduleEvery(
+                  Duration.ofSeconds(2),
+                  output -> {
+                    actor.submit(this::retryScaleUpSyncIfPending);
+                    return output.build();
+                  });
+        });
+    return created;
+  }
+
+  private void retryScaleUpSyncIfPending() {
+    final CompletableActorFuture<Void> pending;
+    synchronized (scaleUpSyncLock) {
+      pending = scaleUpSyncFuture;
+    }
+    if (closing || pending == null || pending.isDone()) {
+      cancelScaleUpSyncRetry();
+      return;
+    }
+    if (logEventWriter != null && logEventWriter.timerChecker().isStartTimerGateOpen()) {
+      onScaleUpSyncReady(repository.distributeParallelRepository().getLastAppliedDistSeq());
+      return;
+    }
+    sendScaleUpSyncCommand();
+  }
+
+  private void sendScaleUpSyncCommand() {
+    final long localWm = repository.distributeParallelRepository().getLastAppliedDistSeq();
+    final int p1ShardId = commandSender.getPartitionShardId(Protocol.DEPLOYMENT_PARTITION);
+    final DistributeParallelRecord req =
+        new DistributeParallelRecord()
+            .setSyncPartitionId(partitionId.id())
+            .setLastAppliedDistSeq(localWm);
+    commandSender.sendCommand(p1ShardId, DistributeParallelLifeCycle.PARTITION_SCALE_UP, req);
+  }
+
+  private void onScaleUpSyncReady(final long readyDistSeq) {
+    cancelScaleUpSyncRetry();
+    final CompletableActorFuture<Void> pending;
+    synchronized (scaleUpSyncLock) {
+      pending = scaleUpSyncFuture;
+      scaleUpSyncFuture = null;
+    }
+    if (pending != null && !pending.isDone()) {
+      pending.complete(null);
+    }
+  }
+
+  private void cancelScaleUpSyncRetry() {
+    final TimerScheduler.TimerHandle handle = scaleUpSyncRetryHandle;
+    if (handle != null) {
+      handle.cancel();
+      scaleUpSyncRetryHandle = null;
+    }
+  }
+
+  /**
+   * 缩容移除分区分发清理（仅 1 分区 Leader 调用）：将 {@code PARTITION_REMOVE} 写入本分区事件日志， 待处理器提交 {@code
+   * PARTITION_REMOVED} 后完成返回 future。
+   */
+  public ActorFuture<Void> removeDistributionPartition(final int removedPartitionId) {
+    final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
+    actor.submit(
+        () -> {
+          if (partitionId.id() != Protocol.DEPLOYMENT_PARTITION) {
+            future.completeExceptionally(
+                new IllegalStateException(
+                    "PARTITION_REMOVE must run on partition 1, got " + partitionId.id()));
+            return;
+          }
+          if (closing) {
+            future.completeExceptionally(
+                new IllegalStateException(
+                    "partition 1 is closing while removing partition " + removedPartitionId));
+            return;
+          }
+          final CompletableActorFuture<Void> inFlight =
+              pendingRemoveFutures.putIfAbsent(removedPartitionId, future);
+          if (inFlight != null) {
+            inFlight.onComplete(
+                (ignored, err) -> {
+                  if (err != null) {
+                    future.completeExceptionally(err);
+                  } else {
+                    future.complete(null);
+                  }
+                });
+            return;
+          }
+          final DistributeParallelRecord removeCmd =
+              new DistributeParallelRecord().setSyncPartitionId(removedPartitionId);
+          final RecordMetadata cmdMeta =
+              new RecordMetadata()
+                  .recordType(RecordType.COMMAND)
+                  .valueType(ValueType.DISTRIBUTE_PARALLEL)
+                  .valueLifeCycle(DistributeParallelLifeCycle.PARTITION_REMOVE)
+                  .recordVersion(1)
+                  .brokerVersion(LogEventWriter.BROKER_VERSION)
+                  .batchOperationReference(-1)
+                  .operationReference(-1)
+                  .requestId(-1);
+          final AppendResult result =
+              logStreamWriter.tryAppend(
+                  WriteContext.INTERNAL,
+                  List.of(AppendEntry.of(removedPartitionId, cmdMeta, removeCmd)));
+          if (!(result instanceof AppendResult.Appended)) {
+            pendingRemoveFutures.remove(removedPartitionId, future);
+            future.completeExceptionally(
+                new IllegalStateException(
+                    "Failed to append PARTITION_REMOVE for partition "
+                        + removedPartitionId
+                        + ": "
+                        + result));
+          }
+        });
+    return future;
+  }
+
+  private void onPartitionRemoved(final int removedPartitionId) {
+    final CompletableActorFuture<Void> pending = pendingRemoveFutures.remove(removedPartitionId);
+    if (pending != null && !pending.isDone()) {
+      pending.complete(null);
+    }
+  }
+
   /** 全部 sink 最低确认位（repository 直读；未装配 sink 为 -1） */
   private long sinkLowestPosition() {
     return repository.sinkRepository().getLowestPosition();
@@ -895,6 +1136,10 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
             });
         currentTransaction.commit();
         currentTransaction = null;
+        if (metadata.getValueType() == ValueType.DISTRIBUTE_PARALLEL) {
+          committedDistWatermark =
+              repository.distributeParallelRepository().getLastAppliedDistSeq();
+        }
         processingCollect.sendResponse();
         final List<SideEffectProducer> sideEffectProducers = processingCollect.sideEffect();
         if (!sideEffectProducers.isEmpty()) {

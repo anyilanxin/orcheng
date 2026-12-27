@@ -21,21 +21,25 @@ import com.anyilanxin.orcheng.engine.bpmn.command.distribute.parallel.AbstractDi
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.distribute.parallel.DistributeParallelRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.distribute.parallel.DistributeParallelLifeCycle;
+import com.anyilanxin.orcheng.store.business.modules.distribute.parallel.ImmutableDistributeParallelRepository;
 import java.util.ArrayList;
 import java.util.List;
-import org.agrona.collections.IntHashSet;
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
- * 并行分发创建命令处理器。
+ * 并行分发创建命令处理器：分配全局递增 {@code distSeq}，取持久化受管分区与当前活跃分区的并集作为目标集（排除自身）， 防止短暂离线分区漏发并保障按目标分区队列严格有序推送。
  *
  * @author zxuanhong
  * @since 2026.9.0
  */
 public class DistributeParallelCreateProcessor extends AbstractDistributeParallelProcessor {
   final LogEventWriter writer;
+  private final ImmutableDistributeParallelRepository distribute;
 
   public DistributeParallelCreateProcessor(final LogEventWriter writer) {
     this.writer = writer;
+    this.distribute = writer.getRepository().distributeParallelRepository();
   }
 
   @Override
@@ -43,11 +47,13 @@ public class DistributeParallelCreateProcessor extends AbstractDistributeParalle
     final DistributeParallelRecord value = record.getValue();
     value.setDistributeId(writer.nextShardKey());
     value.setStartTime(writer.millis());
+    value.setDistSeq(distribute.getLatestDistSeq() + 1L);
     final int partitionId = writer.getPartitionId();
-    final IntHashSet activityPartitionIds = writer.getActivityPartitionIds();
-    final List<Integer> distributeIndexSet =
-        new ArrayList<>(activityPartitionIds.stream().toList());
-    distributeIndexSet.remove((Integer) partitionId);
+    // 关键不变量：managedPartitions ∪ activityPartitionIds，避免短暂离线分区被漏计
+    final Set<Integer> targets = new TreeSet<>(distribute.getManagedPartitionIds());
+    targets.addAll(writer.getActivityPartitionIds());
+    targets.remove(partitionId);
+    final List<Integer> distributeIndexSet = new ArrayList<>(targets);
     value.setDistributeIndex(distributeIndexSet);
     writer.addEvent(
         value.getDistributeId(),

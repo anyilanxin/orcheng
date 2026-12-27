@@ -73,6 +73,7 @@ class DataSurgeryMigrationFamiliesTest {
     assertTrue(migration.contains(BusinessRepositoryColumnFamilies.PROCESS_INSTANCE));
     assertTrue(migration.contains(BusinessRepositoryColumnFamilies.VARIABLE));
     assertTrue(migration.contains(BusinessRepositoryColumnFamilies.TIMER));
+    assertTrue(migration.contains(BusinessRepositoryColumnFamilies.START_EVENT_TIMER));
     assertTrue(migration.contains(BusinessRepositoryColumnFamilies.JOB));
     assertTrue(migration.contains(BusinessRepositoryColumnFamilies.INCIDENT));
     // 全局（部署类）与不可迁移（default 块）不得混入

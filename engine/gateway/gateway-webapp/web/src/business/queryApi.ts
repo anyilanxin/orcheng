@@ -219,6 +219,104 @@ export interface JobPage {
   nextCursor: number | null;
 }
 
+/** 消息订阅分页查询请求（startEvent=true 走部署分区 1；false 须指定业务分区） */
+export interface MessageSubscriptionQuery {
+  partitionId?: number;
+  startEvent: boolean;
+  afterId: number;
+  limit: number;
+  messageName?: string;
+  correlationKey?: string;
+  definitionKey?: string;
+  tenantId?: string;
+}
+
+export interface MessageSubscriptionRow {
+  id: number;
+  messageName: string | null;
+  messageType: string | null;
+  correlationKey: string | null;
+  interrupting: boolean;
+  processDefinitionId: number;
+  processDefinitionKey: string | null;
+  processInstanceId: number;
+  activityDefinitionKey: string | null;
+  activityInstanceId: number;
+  tenantId: string | null;
+}
+
+export interface MessageSubscriptionPage {
+  rows: MessageSubscriptionRow[];
+  nextCursor: number | null;
+}
+
+/** 信号订阅分页查询请求（startEvent=true 走部署分区 1；false 须指定业务分区） */
+export interface SignalSubscriptionQuery {
+  partitionId?: number;
+  startEvent: boolean;
+  afterId: number;
+  limit: number;
+  signalName?: string;
+  definitionKey?: string;
+  tenantId?: string;
+}
+
+export interface SignalSubscriptionRow {
+  id: number;
+  signalName: string | null;
+  signalType: string | null;
+  interrupting: boolean;
+  processDefinitionId: number;
+  processDefinitionKey: string | null;
+  processInstanceId: number;
+  activityDefinitionKey: string | null;
+  activityInstanceId: number;
+  tenantId: string | null;
+}
+
+export interface SignalSubscriptionPage {
+  rows: SignalSubscriptionRow[];
+  nextCursor: number | null;
+}
+
+/** 定时器分页查询请求（双 Tab 均须显式业务分区） */
+export interface TimerQuery {
+  partitionId: number;
+  startEvent: boolean;
+  afterId: number;
+  limit: number;
+  state?: string;
+  timerType?: string;
+  elementType?: string;
+  definitionKey?: string;
+  tenantId?: string;
+}
+
+export interface TimerRow {
+  id: number;
+  partitionId: number;
+  shardId: number;
+  timerElementType: string | null;
+  timerType: string | null;
+  timerContent: string | null;
+  dueDate: number;
+  repetitions: number;
+  state: string;
+  interrupting: boolean;
+  processDefinitionId: number;
+  processDefinitionKey: string | null;
+  processInstanceId: number;
+  activityDefinitionKey: string | null;
+  activityInstanceId: number;
+  startTime: number;
+  tenantId: string | null;
+}
+
+export interface TimerPage {
+  rows: TimerRow[];
+  nextCursor: number | null;
+}
+
 const QUERY_PARAMS: Record<string, string> = {
   tenantId: 'tenantId',
   definitionKey: 'definitionKey',
@@ -226,6 +324,11 @@ const QUERY_PARAMS: Record<string, string> = {
   assignee: 'assignee',
   jobType: 'jobType',
   lockOwner: 'lockOwner',
+  messageName: 'messageName',
+  correlationKey: 'correlationKey',
+  signalName: 'signalName',
+  timerType: 'timerType',
+  elementType: 'elementType',
 };
 
 /** 过滤字段 → 查询串（空值剔除） */
@@ -291,6 +394,47 @@ export function queryJobs(query: JobQuery): Promise<JobPage> {
   );
 }
 
+/** 消息订阅分页（startEvent=true 时不拼接 partitionId，固定路由部署分区 1） */
+export function queryMessageSubscriptions(query: MessageSubscriptionQuery): Promise<MessageSubscriptionPage> {
+  const part = query.startEvent || query.partitionId == null ? '' : `&partitionId=${query.partitionId}`;
+  const filters = filterString({
+    messageName: query.messageName,
+    correlationKey: query.startEvent ? undefined : query.correlationKey,
+    definitionKey: query.definitionKey,
+    tenantId: query.tenantId,
+  });
+  return api<MessageSubscriptionPage>(
+    `/business/message-subscriptions?startEvent=${query.startEvent}${part}&after=${query.afterId}&limit=${query.limit}${filters ? `&${filters}` : ''}`,
+  );
+}
+
+/** 信号订阅分页（startEvent=true 时不拼接 partitionId，固定路由部署分区 1） */
+export function querySignalSubscriptions(query: SignalSubscriptionQuery): Promise<SignalSubscriptionPage> {
+  const part = query.startEvent || query.partitionId == null ? '' : `&partitionId=${query.partitionId}`;
+  const filters = filterString({
+    signalName: query.signalName,
+    definitionKey: query.definitionKey,
+    tenantId: query.tenantId,
+  });
+  return api<SignalSubscriptionPage>(
+    `/business/signal-subscriptions?startEvent=${query.startEvent}${part}&after=${query.afterId}&limit=${query.limit}${filters ? `&${filters}` : ''}`,
+  );
+}
+
+/** 定时器分页（显式业务分区，startEvent=true 查 START_EVENT_TIMER、false 查 TIMER） */
+export function queryTimers(query: TimerQuery): Promise<TimerPage> {
+  const filters = filterString({
+    state: query.state,
+    timerType: query.timerType,
+    elementType: query.startEvent ? undefined : query.elementType,
+    definitionKey: query.definitionKey,
+    tenantId: query.tenantId,
+  });
+  return api<TimerPage>(
+    `/business/timers?partitionId=${query.partitionId}&startEvent=${query.startEvent}&after=${query.afterId}&limit=${query.limit}${filters ? `&${filters}` : ''}`,
+  );
+}
+
 /** 业务分区 id 清单（集群拓扑投影去重升序；分区选择器数据源） */
 export function businessPartitionIds(brokers: Broker[]): number[] {
   const ids = new Set<number>();
@@ -304,9 +448,9 @@ export function businessPartitionIds(brokers: Broker[]): number[] {
   return Array.from(ids).sort((a, b) => a - b);
 }
 
-/** 实例/活动/任务/job 状态 → 徽章色（运行/完成/终止/取消/超时语义映射） */
+/** 实例/活动/任务/job/定时器 状态 → 徽章色（运行/完成/触发/终止/取消/超时语义映射） */
 export function stateColor(state: string): string {
-  if (state === 'COMPLETED') {
+  if (state === 'COMPLETED' || state === 'TRIGGERED') {
     return 'green';
   }
   if (state === 'TERMINATED' || state === 'CANCELED' || state === 'CANCEL') {

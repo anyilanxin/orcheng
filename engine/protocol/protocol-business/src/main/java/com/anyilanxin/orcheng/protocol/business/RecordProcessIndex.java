@@ -277,8 +277,17 @@ public interface RecordProcessIndex {
   short PROCESS_INDEX_254 = 254;
   // 历史实例手动清空 API（2026-12-27 feat/history-archive-split 申号）
   short PROCESS_INDEX_255 = 255;
+  // 全局分发一致性（2026-12-27 feat/dist-consistency-and-start-timer-split 申号）
+  short PROCESS_INDEX_256 = 256;
+  short PROCESS_INDEX_257 = 257;
+  short PROCESS_INDEX_258 = 258;
+  short PROCESS_INDEX_259 = 259;
+  short PROCESS_INDEX_260 = 260;
+  short PROCESS_INDEX_261 = 261;
+  short PROCESS_INDEX_262 = 262;
+  short PROCESS_INDEX_263 = 263;
 
   static short size() {
-    return PROCESS_INDEX_255 + 1;
+    return PROCESS_INDEX_263 + 1;
   }
 }

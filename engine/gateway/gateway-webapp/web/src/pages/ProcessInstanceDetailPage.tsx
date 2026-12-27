@@ -99,8 +99,15 @@ export default function ProcessInstanceDetailPage() {
   const validParams = Number.isFinite(partitionId) && partitionId > 0 && Number.isFinite(instanceId) && instanceId > 0;
 
   const fromParam = searchParams.get('from') ?? (location.state as { from?: string } | null)?.from;
-  const backTarget = fromParam === 'user-tasks' ? '/user-tasks' : '/instances';
-  const backLabel = fromParam === 'user-tasks' ? t('app.menu.userTasks') : t('app.menu.instances');
+  const backRoutes: Record<string, { path: string; labelKey: string }> = {
+    'user-tasks': { path: '/user-tasks', labelKey: 'app.menu.userTasks' },
+    'message-subscriptions': { path: '/message-subscriptions', labelKey: 'app.menu.messageSubscriptions' },
+    'signal-subscriptions': { path: '/signal-subscriptions', labelKey: 'app.menu.signalSubscriptions' },
+    timers: { path: '/timers', labelKey: 'app.menu.timers' },
+  };
+  const backInfo = (fromParam && backRoutes[fromParam]) || { path: '/instances', labelKey: 'app.menu.instances' };
+  const backTarget = backInfo.path;
+  const backLabel = t(backInfo.labelKey);
 
   const [detail, setDetail] = useState<InstanceDetail>();
   const [definition, setDefinition] = useState<DefinitionDetail>();

@@ -2123,6 +2123,173 @@ html[data-theme='dark'] .biz-hv-tpl-card__icon,
 html[data-theme='dark'] .biz-hv-tpl-card__head em { color: #b9a3ef; }
 html[data-theme='dark'] .biz-hv-tpl-target__icon { color: #3fc5d4; }
 
+/* 消息订阅 / 信号订阅 / 定时任务 hero 概念示意动画（原生 360x108） */
+.biz-hv-flows--msg use { stroke: url(#biz-msg-grad); }
+.biz-hv-flows--sig use { stroke: url(#biz-sig-grad); }
+.biz-hv-flows--tmr use { stroke: url(#biz-tmr-grad); }
+.biz-hv-anchor--msg { fill: #35b6c6; }
+.biz-hv-dot--cyan { background: #35b6c6; }
+.biz-hv-dot--violet { background: #8a76df; }
+.biz-hv-particle--amber { fill: #f59e0b; }
+
+.biz-hv-msg-pulse {
+  fill: rgba(53, 182, 198, 0.14);
+  stroke: rgba(53, 182, 198, 0.45);
+  stroke-width: 1.4;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: biz-hv-msg-wave 2.4s ease-out infinite;
+}
+@keyframes biz-hv-msg-wave {
+  0% { transform: scale(0.86); opacity: 0.9; }
+  100% { transform: scale(1.22); opacity: 0; }
+}
+
+.biz-hv-msg-source,
+.biz-hv-sig-tower {
+  position: absolute;
+  left: 28px;
+  top: 16px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 56px;
+  height: 56px;
+  background: var(--surface);
+  border: 1px solid var(--accent-line);
+  border-radius: 14px;
+  box-shadow: 0 6px 16px rgba(49, 86, 137, 0.12);
+}
+.biz-hv-msg-source__icon,
+.biz-hv-sig-tower__icon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+.biz-hv-msg-source__icon { color: #1994a8; background: rgba(53, 182, 198, 0.16); }
+.biz-hv-sig-tower__icon { color: #7a4fd1; background: var(--violet-soft); }
+.biz-hv-msg-source small,
+.biz-hv-sig-tower small {
+  font-size: 8.5px;
+  font-weight: 700;
+  color: var(--text-2);
+  line-height: 1;
+}
+
+.biz-hv-sig-ripple {
+  fill: none;
+  stroke: rgba(138, 118, 223, 0.5);
+  stroke-width: 1.5;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: biz-hv-sig-ring 2.6s ease-out infinite;
+}
+.biz-hv-sig-ripple--2 { animation-delay: 1.3s; }
+@keyframes biz-hv-sig-ring {
+  0% { transform: scale(0.9); opacity: 0.9; }
+  100% { transform: scale(1.85); opacity: 0; }
+}
+
+.biz-hv-route-chip {
+  position: absolute;
+  z-index: 2;
+  padding: 1px 7px;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--text-2);
+  background: var(--panel);
+  border: 1px solid var(--accent-line);
+  border-radius: 999px;
+  line-height: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.biz-hv-sub-slot {
+  position: absolute;
+  right: 14px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 124px;
+  height: 24px;
+  padding: 0 9px;
+  background: var(--surface);
+  border: 1px solid var(--accent-line);
+  border-radius: 7px;
+  box-shadow: 0 4px 12px rgba(49, 86, 137, 0.09);
+  animation: biz-hv-slot-pulse 2.8s ease-in-out infinite;
+}
+.biz-hv-sub-slot strong {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text);
+}
+.biz-hv-sub-slot em {
+  margin-left: auto;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 8.5px;
+  font-style: normal;
+  font-weight: 600;
+  color: var(--text-2);
+}
+@keyframes biz-hv-slot-pulse {
+  0%, 100% { opacity: 0.88; transform: translateX(0); }
+  50% { opacity: 1; transform: translateX(-2px); }
+}
+
+.biz-hv-tmr-dial {
+  fill: var(--surface);
+  stroke: rgba(245, 158, 11, 0.65);
+  stroke-width: 1.8;
+}
+.biz-hv-tmr-inner {
+  fill: rgba(245, 158, 11, 0.08);
+  stroke: rgba(245, 158, 11, 0.25);
+  stroke-width: 1;
+}
+.biz-hv-tmr-hand {
+  stroke: #d97706;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  transform-origin: 56px 44px;
+  animation: biz-hv-tmr-spin 6s linear infinite;
+}
+.biz-hv-tmr-hour {
+  stroke: #3778f6;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+.biz-hv-tmr-pivot { fill: #d97706; }
+@keyframes biz-hv-tmr-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+html[data-theme='dark'] .biz-hv-msg-source__icon { color: #3fc5d4; background: rgba(63, 197, 212, 0.2); }
+html[data-theme='dark'] .biz-hv-sig-tower__icon { color: #b9a3ef; }
+html[data-theme='dark'] .biz-hv-msg-pulse { fill: rgba(63, 197, 212, 0.16); stroke: rgba(63, 197, 212, 0.52); }
+html[data-theme='dark'] .biz-hv-sig-ripple { stroke: rgba(185, 163, 239, 0.58); }
+html[data-theme='dark'] .biz-hv-anchor--msg { fill: #3fc5d4; }
+html[data-theme='dark'] .biz-hv-tmr-dial { stroke: rgba(251, 191, 36, 0.65); }
+html[data-theme='dark'] .biz-hv-tmr-inner { fill: rgba(251, 191, 36, 0.1); stroke: rgba(251, 191, 36, 0.3); }
+html[data-theme='dark'] .biz-hv-tmr-hand { stroke: #fbbf24; }
+html[data-theme='dark'] .biz-hv-tmr-hour { stroke: #60a5fa; }
+html[data-theme='dark'] .biz-hv-tmr-pivot { fill: #fbbf24; }
+html[data-theme='dark'] .biz-hv-msg-source,
+html[data-theme='dark'] .biz-hv-sig-tower,
+html[data-theme='dark'] .biz-hv-sub-slot,
+html[data-theme='dark'] .biz-hv-route-chip { border-color: rgba(126, 166, 224, 0.35); }
+
 /* ===== 集群大屏 hero 视觉（MonitoringVisual）：时序波形 × 雷达扫描观测台，纯示意死数据 ===== */
 .monitoring-visual { position: relative; width: 170px; height: 118px; margin: 0 auto; }
 .monitoring-visual__wave {
@@ -2717,7 +2884,8 @@ html[data-theme='dark'] .dg-pdelta__chip--move { color: #b9a3ef; }
   .dg-live-badge, .dg-legend__pulse, .dg-pdelta__dot, .dg-step--now .dg-step__dot,
   .dg-branch--live, .dg-particle__glow, .dg-chip--landing,
   .dg-nrow--live .dg-nrow__rail, .dg-core-glow,
-  .biz-hv-tpl-card__field i::after, .biz-hv-tpl-target { animation: none; }
+  .biz-hv-tpl-card__field i::after, .biz-hv-tpl-target,
+  .biz-hv-msg-pulse, .biz-hv-sig-ripple, .biz-hv-sub-slot, .biz-hv-tmr-hand { animation: none; }
 }
 
 /* ===== 侧栏分组子菜单（概览 / 集群运维 / 业务监管）：默认展开，折叠态走分组悬浮 ===== */
@@ -2869,6 +3037,8 @@ html[data-theme='dark'] .dg-pdelta__chip--move { color: #b9a3ef; }
 .nav-menu-wrap--stagger .navigation-menu .ant-menu-sub .ant-menu-item:nth-child(4) { animation-delay: 0.09s; }
 .nav-menu-wrap--stagger .navigation-menu .ant-menu-sub .ant-menu-item:nth-child(5) { animation-delay: 0.12s; }
 .nav-menu-wrap--stagger .navigation-menu .ant-menu-sub .ant-menu-item:nth-child(6) { animation-delay: 0.15s; }
+.nav-menu-wrap--stagger .navigation-menu .ant-menu-sub .ant-menu-item:nth-child(7) { animation-delay: 0.18s; }
+.nav-menu-wrap--stagger .navigation-menu .ant-menu-sub .ant-menu-item:nth-child(8) { animation-delay: 0.21s; }
 .navigation-menu .ant-menu-submenu-arrow { transition: opacity 0.2s ease, transform 0.2s ease; }
 
 @media (prefers-reduced-motion: reduce) {

@@ -38,6 +38,7 @@ import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
 public class DistributeParallelBehavior {
   private final LogEventWriter writer;
   private final InterPartitionCommandSender commandSender;
+  private boolean suppressAutoAck;
 
   @SuppressWarnings("unchecked")
   private final RecordValueMapper<UnifiedRecordValue> valueMapper =
@@ -81,8 +82,22 @@ public class DistributeParallelBehavior {
     writer.addCommandWrite(distributeRecord, metadata);
   }
 
+  /** 在 {@code DISTRIBUTE_APPLY} 内调用业务分发处理器时抑制其内部自动 ACK，统一由外层原子回发携 {@code distSeq} 的 ACK。 */
+  public void runWithoutAutoAck(final Runnable action) {
+    final boolean previous = suppressAutoAck;
+    suppressAutoAck = true;
+    try {
+      action.run();
+    } finally {
+      suppressAutoAck = previous;
+    }
+  }
+
   public <T extends UnifiedRecordValue> void distributeParallelAck(
       final BusinessLogRecord<T> record) {
+    if (suppressAutoAck) {
+      return;
+    }
     final long operationReference = record.getOperationReferenceKey();
     final int shardId = Protocol.decodeShardId(operationReference);
     final DistributeParallelRecord distributeRecord = new DistributeParallelRecord();
@@ -138,6 +153,88 @@ public class DistributeParallelBehavior {
         () -> {
           commandSender.sendCommand(
               partitionShardId, lifeCycle, distributeRecordId, distributeId, snapshot);
+          return true;
+        });
+  }
+
+  /** 目标分区向 1 分区回发携 {@code distSeq} 与 {@code catchUpOnly} 的有序分发 ACK（post-commit sideEffect）。 */
+  public void distributeParallelAckWithSeq(final DistributeParallelRecord applyRecord) {
+    final long distributeId = applyRecord.getDistributeId();
+    final int targetShardId = Protocol.decodeShardId(distributeId);
+    final DistributeParallelRecord ackRecord =
+        new DistributeParallelRecord()
+            .setDistributeRecordLifeCycle(applyRecord.getDistributeRecordLifeCycle())
+            .setDistributeRecordValueType(applyRecord.getDistributeRecordValueType())
+            .setDistributeRecordId(applyRecord.getDistributeRecordId())
+            .setDistributeId(distributeId)
+            .setDistSeq(applyRecord.getDistSeq())
+            .setCatchUpOnly(applyRecord.isCatchUpOnly())
+            .setCurrentDistributeIndex(writer.getPartitionId());
+    writer.addSideEffect(
+        () -> {
+          commandSender.sendCommand(
+              targetShardId, DistributeParallelLifeCycle.DISTRIBUTE_ACK, distributeId, ackRecord);
+          return true;
+        });
+  }
+
+  /** 1 分区向目标分区推送队首有序分发信封（{@code DISTRIBUTE_APPLY}）。 */
+  public void pushQueueHead(
+      final int targetPartitionId,
+      final DistributeParallelRecord logEntry,
+      final boolean catchUpOnly) {
+    final int partitionShardId = commandSender.getPartitionShardId(targetPartitionId);
+    final DistributeParallelRecord envelope =
+        new DistributeParallelRecord()
+            .setDistributeId(logEntry.getDistributeId())
+            .setDistSeq(logEntry.getDistSeq())
+            .setDistributeRecordId(logEntry.getDistributeRecordId())
+            .setDistributeRecordType(logEntry.getDistributeRecordType())
+            .setDistributeRecordValueType(logEntry.getDistributeRecordValueType())
+            .setDistributeRecordLifeCycle(logEntry.getDistributeRecordLifeCycle())
+            .setFollowUpLifeCycle(logEntry.getFollowUpLifeCycle())
+            .setDistributeRecord(logEntry.getDistributeRecord())
+            .setCurrentDistributeIndex(targetPartitionId)
+            .setCatchUpOnly(catchUpOnly);
+    final long distributeId = envelope.getDistributeId();
+    writer.addSideEffect(
+        () -> {
+          commandSender.sendCommand(
+              partitionShardId,
+              DistributeParallelLifeCycle.DISTRIBUTE_APPLY,
+              distributeId,
+              distributeId,
+              envelope);
+          return true;
+        });
+  }
+
+  /** 非 1 分区向 1 分区发起启动/空洞补拉同步检查。 */
+  public void sendSyncCheck(final int selfPartitionId, final long localWatermark) {
+    final int p1ShardId = commandSender.getPartitionShardId(Protocol.DEPLOYMENT_PARTITION);
+    final DistributeParallelRecord req =
+        new DistributeParallelRecord()
+            .setSyncPartitionId(selfPartitionId)
+            .setLastAppliedDistSeq(localWatermark);
+    writer.addSideEffect(
+        () -> {
+          commandSender.sendCommand(
+              p1ShardId, DistributeParallelLifeCycle.PARTITION_SYNC_CHECK, req);
+          return true;
+        });
+  }
+
+  /** 1 分区向目标分区通知队列已清空且水位齐平，允许打开开始定时闸门并完成扩容同步。 */
+  public void sendSyncReady(final int targetPartitionId, final long readyDistSeq) {
+    final int partitionShardId = commandSender.getPartitionShardId(targetPartitionId);
+    final DistributeParallelRecord ready =
+        new DistributeParallelRecord()
+            .setSyncPartitionId(targetPartitionId)
+            .setLastAppliedDistSeq(readyDistSeq);
+    writer.addSideEffect(
+        () -> {
+          commandSender.sendCommand(
+              partitionShardId, DistributeParallelLifeCycle.PARTITION_SYNC_READY, ready);
           return true;
         });
   }

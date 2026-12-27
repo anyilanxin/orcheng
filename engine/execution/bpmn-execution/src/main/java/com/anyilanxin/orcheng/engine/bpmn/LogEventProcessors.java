@@ -51,7 +51,15 @@ public final class LogEventProcessors {
    * 由调用方（BpmnEngine）对该记录回失败应答，不抛异常打断整批处理。
    */
   public LogEventProcessor<?> getProcessor(final BusinessLogRecord record) {
-    final short index = record.getValueState().processIndex();
+    return getProcessor(record.getValueState());
+  }
+
+  /** 按 {@link ValueLifeCycle} 获取已注册处理器；未注册或哨兵槽位返回 null。 */
+  public LogEventProcessor<?> getProcessor(final ValueLifeCycle lifeCycle) {
+    if (lifeCycle == null) {
+      return null;
+    }
+    final short index = lifeCycle.processIndex();
     if (index < 0) {
       return null;
     }

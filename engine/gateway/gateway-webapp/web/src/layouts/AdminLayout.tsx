@@ -26,6 +26,7 @@ import {
   AuditOutlined,
   BellOutlined,
   CheckCircleFilled,
+  ClockCircleOutlined,
   ClusterOutlined,
   ControlOutlined,
   DashboardOutlined,
@@ -34,12 +35,14 @@ import {
   GatewayOutlined,
   LineChartOutlined,
   LogoutOutlined,
+  MailOutlined,
   MenuFoldOutlined,
   MenuOutlined,
   MenuUnfoldOutlined,
   NodeIndexOutlined,
   PartitionOutlined,
   SearchOutlined,
+  SoundOutlined,
   ThunderboltOutlined,
   WarningFilled,
 } from '@ant-design/icons';
@@ -68,6 +71,9 @@ const ROUTES: { path: string; labelKey: string; subtitle: string }[] = [
   { path: '/instances', labelKey: 'app.menu.instances', subtitle: 'Process instances & history archive' },
   { path: '/user-tasks', labelKey: 'app.menu.userTasks', subtitle: 'Active user tasks per partition' },
   { path: '/jobs', labelKey: 'app.menu.jobs', subtitle: 'Active jobs per partition' },
+  { path: '/message-subscriptions', labelKey: 'app.menu.messageSubscriptions', subtitle: 'Message start & activity subscriptions' },
+  { path: '/signal-subscriptions', labelKey: 'app.menu.signalSubscriptions', subtitle: 'Signal start & activity subscriptions' },
+  { path: '/timers', labelKey: 'app.menu.timers', subtitle: 'Start event & activity timers' },
 ];
 
 const MENU_ICONS: Record<string, ReactNode> = {
@@ -84,13 +90,16 @@ const MENU_ICONS: Record<string, ReactNode> = {
   '/instances': <DeploymentUnitOutlined />,
   '/user-tasks': <AuditOutlined />,
   '/jobs': <ThunderboltOutlined />,
+  '/message-subscriptions': <MailOutlined />,
+  '/signal-subscriptions': <SoundOutlined />,
+  '/timers': <ClockCircleOutlined />,
 };
 
 /** 侧栏分组（默认全部展开；侧栏折叠时由 AntD 自动切换为分组图标悬浮子菜单） */
 const MENU_GROUPS: { key: string; labelKey: string; icon: ReactNode; paths: string[] }[] = [
   { key: 'group-overview', labelKey: 'app.menu.groupOverview', icon: <DashboardOutlined />, paths: ['/', '/overview'] },
   { key: 'group-cluster', labelKey: 'app.menu.groupCluster', icon: <ClusterOutlined />, paths: ['/nodes', '/partitions', '/admin-partitions', '/dispatch-graph', '/gateways', '/workers'] },
-  { key: 'group-business', labelKey: 'app.menu.groupBusiness', icon: <DeploymentUnitOutlined />, paths: ['/definitions', '/templates', '/instances', '/user-tasks', '/jobs'] },
+  { key: 'group-business', labelKey: 'app.menu.groupBusiness', icon: <DeploymentUnitOutlined />, paths: ['/definitions', '/templates', '/instances', '/user-tasks', '/jobs', '/message-subscriptions', '/signal-subscriptions', '/timers'] },
 ];
 
 export default function AdminLayout({ user, onLoggedOut }: { user: MeInfo; onLoggedOut: () => void }) {

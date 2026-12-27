@@ -40,9 +40,15 @@ import com.anyilanxin.orcheng.engine.query.business.instance.ProcessInstancePage
 import com.anyilanxin.orcheng.engine.query.business.instance.ProcessInstanceQueryVo;
 import com.anyilanxin.orcheng.engine.query.business.job.JobPageVo;
 import com.anyilanxin.orcheng.engine.query.business.job.JobQueryVo;
+import com.anyilanxin.orcheng.engine.query.business.message.MessageSubscriptionPageVo;
+import com.anyilanxin.orcheng.engine.query.business.message.MessageSubscriptionQueryVo;
+import com.anyilanxin.orcheng.engine.query.business.signal.SignalSubscriptionPageVo;
+import com.anyilanxin.orcheng.engine.query.business.signal.SignalSubscriptionQueryVo;
 import com.anyilanxin.orcheng.engine.query.business.template.TemplateDetailQueryVo;
 import com.anyilanxin.orcheng.engine.query.business.template.TemplateListQueryVo;
 import com.anyilanxin.orcheng.engine.query.business.template.TemplateListVo;
+import com.anyilanxin.orcheng.engine.query.business.timer.TimerPageVo;
+import com.anyilanxin.orcheng.engine.query.business.timer.TimerQueryVo;
 import com.anyilanxin.orcheng.engine.query.business.usertask.UserTaskPageVo;
 import com.anyilanxin.orcheng.engine.query.business.usertask.UserTaskQueryVo;
 import com.anyilanxin.orcheng.protocol.common.LanguageType;
@@ -223,6 +229,52 @@ public class WebappBusinessQueryService {
    */
   public JobPageVo jobs(final JobQueryVo query, final LanguageType language) {
     return query(QueryTypes.JOB_PAGE, query.partitionId(), query, JobPageVo.class, language);
+  }
+
+  /**
+   * 消息订阅分页查询（startEvent=true 固定路由部署分区 1；false 路由显式业务分区）。
+   *
+   * @param query 查询请求
+   * @return 当页行与下一页 cursor
+   */
+  public MessageSubscriptionPageVo messageSubscriptions(
+      final MessageSubscriptionQueryVo query, final LanguageType language) {
+    final int targetPartition =
+        query.startEvent() ? Protocol.DEPLOYMENT_PARTITION : query.partitionId();
+    return query(
+        QueryTypes.MESSAGE_SUBSCRIPTION_PAGE,
+        targetPartition,
+        query,
+        MessageSubscriptionPageVo.class,
+        language);
+  }
+
+  /**
+   * 信号订阅分页查询（startEvent=true 固定路由部署分区 1；false 路由显式业务分区）。
+   *
+   * @param query 查询请求
+   * @return 当页行与下一页 cursor
+   */
+  public SignalSubscriptionPageVo signalSubscriptions(
+      final SignalSubscriptionQueryVo query, final LanguageType language) {
+    final int targetPartition =
+        query.startEvent() ? Protocol.DEPLOYMENT_PARTITION : query.partitionId();
+    return query(
+        QueryTypes.SIGNAL_SUBSCRIPTION_PAGE,
+        targetPartition,
+        query,
+        SignalSubscriptionPageVo.class,
+        language);
+  }
+
+  /**
+   * 定时器分页查询（显式业务分区，startEvent=true 读 START_EVENT_TIMER、false 读 TIMER）。
+   *
+   * @param query 查询请求
+   * @return 当页行与下一页 cursor
+   */
+  public TimerPageVo timers(final TimerQueryVo query, final LanguageType language) {
+    return query(QueryTypes.TIMER_PAGE, query.partitionId(), query, TimerPageVo.class, language);
   }
 
   /** 统一信封查询：按类型与分区发到分区 leader 所在 broker，失败信封转异常（原因必达） */

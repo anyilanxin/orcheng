@@ -65,6 +65,7 @@ public class BpmnEngine {
     this.commandSender = commandSender;
     this.beanFactory = beanFactory;
     writer = logEventWriter;
+    writer.setProcessors(processors);
     this.collectSupplier = collectSupplier;
     init();
   }

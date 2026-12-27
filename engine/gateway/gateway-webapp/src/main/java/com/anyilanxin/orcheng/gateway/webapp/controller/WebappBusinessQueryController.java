@@ -26,9 +26,15 @@ import com.anyilanxin.orcheng.engine.query.business.instance.ProcessInstancePage
 import com.anyilanxin.orcheng.engine.query.business.instance.ProcessInstanceQueryVo;
 import com.anyilanxin.orcheng.engine.query.business.job.JobPageVo;
 import com.anyilanxin.orcheng.engine.query.business.job.JobQueryVo;
+import com.anyilanxin.orcheng.engine.query.business.message.MessageSubscriptionPageVo;
+import com.anyilanxin.orcheng.engine.query.business.message.MessageSubscriptionQueryVo;
+import com.anyilanxin.orcheng.engine.query.business.signal.SignalSubscriptionPageVo;
+import com.anyilanxin.orcheng.engine.query.business.signal.SignalSubscriptionQueryVo;
 import com.anyilanxin.orcheng.engine.query.business.template.TemplateDetailQueryVo;
 import com.anyilanxin.orcheng.engine.query.business.template.TemplateListQueryVo;
 import com.anyilanxin.orcheng.engine.query.business.template.TemplateListVo;
+import com.anyilanxin.orcheng.engine.query.business.timer.TimerPageVo;
+import com.anyilanxin.orcheng.engine.query.business.timer.TimerQueryVo;
 import com.anyilanxin.orcheng.engine.query.business.usertask.UserTaskPageVo;
 import com.anyilanxin.orcheng.engine.query.business.usertask.UserTaskQueryVo;
 import com.anyilanxin.orcheng.gateway.webapp.ConditionalOnWebappEnabled;
@@ -48,8 +54,8 @@ import org.springframework.web.bind.annotation.RestController;
 import reactor.core.publisher.Mono;
 
 /**
- * 业务数据查询接口：流程定义/模版/实例/用户任务/job 五域只读查询（cursor 分页 + 值级过滤），
- * 定义与模版固定路由部署分区（模版为全局资源，任意分区可得）、其余显式指定分区，不聚合多分区。 全部只读，写操作（改派/办理等）列二期。
+ * 业务数据查询接口：流程定义/模版/实例/用户任务/job/消息订阅/信号订阅/定时任务 八域只读查询（cursor 分页 + 值级过滤），
+ * 定义、模版与开始事件消息/信号订阅固定路由部署分区，其余显式指定分区，不聚合多分区。 全部只读，写操作（改派/办理等）列二期。
  *
  * @author zxuanhong
  * @since 2026.9.0
@@ -235,6 +241,107 @@ public class WebappBusinessQueryController {
                         partitionId, afterJobId, limit, state, jobType, lockOwner, tenantId),
                     resolveLanguage(languageHeader)))
         .map(WebappResult::ok);
+  }
+
+  /** 消息订阅分页（startEvent=true 固定路由部署分区 1；false 须显式指定正整数业务分区） */
+  @GetMapping("/message-subscriptions")
+  public Mono<WebappResult<MessageSubscriptionPageVo>> messageSubscriptions(
+      @RequestParam(name = "startEvent", defaultValue = "true") final boolean startEvent,
+      @RequestParam(name = "partitionId", required = false) final Integer partitionId,
+      @RequestParam(name = "after", defaultValue = "0") final long afterId,
+      @RequestParam(name = "limit", defaultValue = "0") final int limit,
+      @RequestParam(name = "messageName", required = false) final String messageName,
+      @RequestParam(name = "correlationKey", required = false) final String correlationKey,
+      @RequestParam(name = "definitionKey", required = false) final String definitionKey,
+      @RequestParam(name = "tenantId", required = false) final String tenantId,
+      @RequestHeader(name = LanguageConstant.X_ORCHENG_LANGUAGE, required = false)
+          final String languageHeader) {
+    return Mono.fromSupplier(
+            () -> {
+              final int targetPartition =
+                  startEvent ? DEPLOYMENT_PARTITION : requirePositivePartitionId(partitionId);
+              return queryService.messageSubscriptions(
+                  new MessageSubscriptionQueryVo(
+                      targetPartition,
+                      startEvent,
+                      afterId,
+                      limit,
+                      messageName,
+                      correlationKey,
+                      definitionKey,
+                      tenantId),
+                  resolveLanguage(languageHeader));
+            })
+        .map(WebappResult::ok);
+  }
+
+  /** 信号订阅分页（startEvent=true 固定路由部署分区 1；false 须显式指定正整数业务分区） */
+  @GetMapping("/signal-subscriptions")
+  public Mono<WebappResult<SignalSubscriptionPageVo>> signalSubscriptions(
+      @RequestParam(name = "startEvent", defaultValue = "true") final boolean startEvent,
+      @RequestParam(name = "partitionId", required = false) final Integer partitionId,
+      @RequestParam(name = "after", defaultValue = "0") final long afterId,
+      @RequestParam(name = "limit", defaultValue = "0") final int limit,
+      @RequestParam(name = "signalName", required = false) final String signalName,
+      @RequestParam(name = "definitionKey", required = false) final String definitionKey,
+      @RequestParam(name = "tenantId", required = false) final String tenantId,
+      @RequestHeader(name = LanguageConstant.X_ORCHENG_LANGUAGE, required = false)
+          final String languageHeader) {
+    return Mono.fromSupplier(
+            () -> {
+              final int targetPartition =
+                  startEvent ? DEPLOYMENT_PARTITION : requirePositivePartitionId(partitionId);
+              return queryService.signalSubscriptions(
+                  new SignalSubscriptionQueryVo(
+                      targetPartition,
+                      startEvent,
+                      afterId,
+                      limit,
+                      signalName,
+                      definitionKey,
+                      tenantId),
+                  resolveLanguage(languageHeader));
+            })
+        .map(WebappResult::ok);
+  }
+
+  /** 定时器分页（双 Tab 均须显式指定正整数业务分区） */
+  @GetMapping("/timers")
+  public Mono<WebappResult<TimerPageVo>> timers(
+      @RequestParam(name = "partitionId", required = false) final Integer partitionId,
+      @RequestParam(name = "startEvent", defaultValue = "true") final boolean startEvent,
+      @RequestParam(name = "after", defaultValue = "0") final long afterId,
+      @RequestParam(name = "limit", defaultValue = "0") final int limit,
+      @RequestParam(name = "state", required = false) final String state,
+      @RequestParam(name = "timerType", required = false) final String timerType,
+      @RequestParam(name = "elementType", required = false) final String elementType,
+      @RequestParam(name = "definitionKey", required = false) final String definitionKey,
+      @RequestParam(name = "tenantId", required = false) final String tenantId,
+      @RequestHeader(name = LanguageConstant.X_ORCHENG_LANGUAGE, required = false)
+          final String languageHeader) {
+    return Mono.fromSupplier(
+            () ->
+                queryService.timers(
+                    new TimerQueryVo(
+                        requirePositivePartitionId(partitionId),
+                        startEvent,
+                        afterId,
+                        limit,
+                        state,
+                        timerType,
+                        elementType,
+                        definitionKey,
+                        tenantId),
+                    resolveLanguage(languageHeader)))
+        .map(WebappResult::ok);
+  }
+
+  /** 业务分区参数显式必填校验：缺参或非正数一律抛 IllegalArgumentException（由 GlobalRestExceptionHandler 转 400） */
+  private static int requirePositivePartitionId(final Integer partitionId) {
+    if (partitionId == null || partitionId <= 0) {
+      throw new IllegalArgumentException("partitionId 必须为正整数: " + partitionId);
+    }
+    return partitionId;
   }
 
   /** 请求语言解析：缺头为 UNSET；非法值抛 IllegalArgumentException（错误信封响亮呈现，不静默兜底） */

@@ -201,6 +201,117 @@ class TimerEventRepositoryTest {
     assertEquals(-1L, exhausted);
   }
 
+  @Test
+  void shouldIsolateStartEventTimersFromActivityTimersAndSupportSplitAndDelete() {
+    final var repo = repository().timerEventRepository();
+    final long startTimerId =
+        com.anyilanxin.orcheng.protocol.common.Protocol.encodeShardId(2, 1L);
+    final long activityTimerId =
+        com.anyilanxin.orcheng.protocol.common.Protocol.encodeShardId(2, 2L);
+    repo.save(
+        startTimerId,
+        new TimerEventRecord()
+            .setTimerId(startTimerId)
+            .setDueDate(500L)
+            .setProcessDefinitionKey("proc-start")
+            .setProcessDefinitionId(1001L)
+            .setTimerElementType(TimerElementType.PROCESS_START_EVENT)
+            .setTenantId("tenant-a"));
+    repo.save(
+        activityTimerId,
+        new TimerEventRecord()
+            .setTimerId(activityTimerId)
+            .setDueDate(600L)
+            .setProcessDefinitionKey("proc-act")
+            .setProcessDefinitionId(1002L)
+            .setTimerElementType(TimerElementType.ACTIVITY)
+            .setActivityInstanceId(2001L)
+            .setTenantId("tenant-a"));
+
+    // 主表隔离与快速判定
+    org.junit.jupiter.api.Assertions.assertTrue(repo.isStartTimer(startTimerId));
+    org.junit.jupiter.api.Assertions.assertFalse(repo.isStartTimer(activityTimerId));
+    org.junit.jupiter.api.Assertions.assertNotNull(repo.queryStartTimer(startTimerId));
+    org.junit.jupiter.api.Assertions.assertNull(repo.queryStartTimer(activityTimerId));
+    org.junit.jupiter.api.Assertions.assertNotNull(repo.query(startTimerId));
+    org.junit.jupiter.api.Assertions.assertNotNull(repo.query(activityTimerId));
+
+    // 对称遍历接口
+    final List<Long> startIds = new ArrayList<>();
+    repo.forEachStartTimer(
+        r -> {
+          startIds.add(r.getTimerId());
+          return true;
+        });
+    assertEquals(List.of(startTimerId), startIds);
+
+    final List<Long> actIds = new ArrayList<>();
+    repo.forEachActivityTimer(
+        r -> {
+          actIds.add(r.getTimerId());
+          return true;
+        });
+    assertEquals(List.of(activityTimerId), actIds);
+
+    // 二级索引双向回表正确（开始定时查 START_EVENT_TIMER，活动定时查 TIMER）
+    final List<Long> byDef = new ArrayList<>();
+    repo.visitorStartTimerByTenantAndProcessDefinitionKey(
+        "tenant-a",
+        "proc-start",
+        r -> {
+          byDef.add(r.getTimerId());
+          return true;
+        });
+    assertEquals(List.of(startTimerId), byDef);
+
+    final List<Long> byActivity = new ArrayList<>();
+    repo.visitorActivityTimerByActivityInstanceId(
+        2001L,
+        r -> {
+          byActivity.add(r.getTimerId());
+          return true;
+        });
+    assertEquals(List.of(activityTimerId), byActivity);
+
+    // splitLocalFamilyData 正确导出 START_EVENT_TIMER 与 TIMER
+    final List<Integer> exportedFamilies = new ArrayList<>();
+    repo.splitLocalFamilyData(
+        2,
+        (keyBytes, _) ->
+            exportedFamilies.add(
+                java.nio.ByteBuffer.wrap(keyBytes, 0, Integer.BYTES)
+                    .order(java.nio.ByteOrder.BIG_ENDIAN)
+                    .getInt()));
+    org.junit.jupiter.api.Assertions.assertTrue(
+        exportedFamilies.contains(
+            BusinessRepositoryColumnFamilies.START_EVENT_TIMER.virtualFamily()));
+    org.junit.jupiter.api.Assertions.assertTrue(
+        exportedFamilies.contains(BusinessRepositoryColumnFamilies.TIMER.virtualFamily()));
+
+    // 共用 TIMER_DUE_DATE 仍按 dueDate 排序命中两类定时器
+    final List<Long> dueOrder = new ArrayList<>();
+    repo.processTimersWithDueDateBefore(
+        1_000L,
+        r -> {
+          dueOrder.add(r.getTimerId());
+          return true;
+        });
+    assertEquals(List.of(startTimerId, activityTimerId), dueOrder);
+
+    // 删除开始定时清除主表 + 到期索引 + 定义索引
+    repo.delete(startTimerId);
+    org.junit.jupiter.api.Assertions.assertNull(repo.query(startTimerId));
+    org.junit.jupiter.api.Assertions.assertFalse(repo.isStartTimer(startTimerId));
+    final List<Long> afterDeleteDue = new ArrayList<>();
+    repo.processTimersWithDueDateBefore(
+        1_000L,
+        r -> {
+          afterDeleteDue.add(r.getTimerId());
+          return true;
+        });
+    assertEquals(List.of(activityTimerId), afterDeleteDue);
+  }
+
   private void save(
       final com.anyilanxin.orcheng.store.business.modules.timer.MutableTimerEventRepository repo,
       final long timerId,

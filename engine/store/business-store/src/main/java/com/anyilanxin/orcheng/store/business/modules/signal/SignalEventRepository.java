@@ -34,6 +34,7 @@ import com.anyilanxin.orcheng.store.business.modules.signal.record.SignalSubscri
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.BiFunction;
 import org.agrona.collections.MutableReference;
 
 /**
@@ -390,6 +391,34 @@ public class SignalEventRepository implements MutableSignalEventRepository, Rock
           }
           return true;
         });
+  }
+
+  @Override
+  public void whileStartRecordReverse(
+      final long startAfterId, final BiFunction<Long, SignalSubscriptionRecord, Boolean> callback) {
+    if (startAfterId > 0) {
+      signalIdDbKey.wrapLong(startAfterId);
+      startEventSignColumnFamily.whileTrueReverse(
+          signalIdDbKey,
+          (key, value) -> callback.apply(key.getValue(), value.unwrap(recordBuffer)));
+    } else {
+      startEventSignColumnFamily.whileTrueReverse(
+          (key, value) -> callback.apply(key.getValue(), value.unwrap(recordBuffer)));
+    }
+  }
+
+  @Override
+  public void whileActivityRecordReverse(
+      final long startAfterId, final BiFunction<Long, SignalSubscriptionRecord, Boolean> callback) {
+    if (startAfterId > 0) {
+      signalIdDbKey.wrapLong(startAfterId);
+      signColumnFamily.whileTrueReverse(
+          signalIdDbKey,
+          (key, value) -> callback.apply(key.getValue(), value.unwrap(recordBuffer)));
+    } else {
+      signColumnFamily.whileTrueReverse(
+          (key, value) -> callback.apply(key.getValue(), value.unwrap(recordBuffer)));
+    }
   }
 
   @Override

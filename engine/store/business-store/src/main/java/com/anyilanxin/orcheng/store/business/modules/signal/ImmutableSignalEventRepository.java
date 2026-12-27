@@ -21,6 +21,7 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.command.signal.Signa
 import com.anyilanxin.orcheng.store.business.ShardDataSplit;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.BiFunction;
 
 /**
  * 信号域只读仓储接口：订阅与分发关联的查询。
@@ -43,6 +44,24 @@ public interface ImmutableSignalEventRepository extends ShardDataSplit {
       String tenantId, String processDefinitionKey, SignalVisitor visitor);
 
   void visitorActivitySignalByActivityInstanceId(long activityInstanceId, SignalVisitor visitor);
+
+  /**
+   * 按订阅 ID 降序游标遍历开始事件信号订阅列族 {@code START_EVENT_SIGNAL_SUBSCRIPTION}。
+   *
+   * <p>{@code startAfterId > 0} 时严格从小于该 ID 的记录开始（排他游标）；回调返回 {@code false} 提前终止。 回调内传入的 record
+   * 复用仓储内部缓冲，回调内须完成字段提取或自行 copy，且不得嵌套调用本仓储的其他方法。
+   */
+  void whileStartRecordReverse(
+      long startAfterId, BiFunction<Long, SignalSubscriptionRecord, Boolean> callback);
+
+  /**
+   * 按订阅 ID 降序游标遍历活动信号订阅列族 {@code SIGNAL_SUBSCRIPTION}。
+   *
+   * <p>{@code startAfterId > 0} 时严格从小于该 ID 的记录开始（排他游标）；回调返回 {@code false} 提前终止。 回调内传入的 record
+   * 复用仓储内部缓冲，回调内须完成字段提取或自行 copy，且不得嵌套调用本仓储的其他方法。
+   */
+  void whileActivityRecordReverse(
+      long startAfterId, BiFunction<Long, SignalSubscriptionRecord, Boolean> callback);
 
   @FunctionalInterface
   interface SignalVisitor {

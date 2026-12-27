@@ -29,6 +29,7 @@ import com.anyilanxin.orcheng.protocol.business.record.command.timer.TimerLifeCy
 import com.anyilanxin.orcheng.store.business.modules.timer.ImmutableTimerEventRepository;
 import java.time.Duration;
 import java.time.InstantSource;
+import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -86,18 +87,28 @@ public class TimerDueDateChecker implements SchedulerCheckerAware<ValueLifeCycle
   private volatile boolean shouldRescheduleChecker;
   private volatile boolean needsReset;
   private volatile boolean throttledByInFlight;
+  private volatile boolean startTimerGateOpen;
+  private final AtomicLong heldStartTimerFloor = new AtomicLong(Long.MAX_VALUE);
   private volatile long coldFloorDueDate = Long.MIN_VALUE;
   private volatile RetargetableTimerHandle slotHandle;
 
   public TimerDueDateChecker(
       final ImmutableTimerEventRepository repositoryTimer, final InstantSource clock) {
-    this(repositoryTimer, clock, 0L);
+    this(repositoryTimer, clock, 0L, true);
   }
 
   public TimerDueDateChecker(
       final ImmutableTimerEventRepository repositoryTimer,
       final InstantSource clock,
       final long coalesceWindowMs) {
+    this(repositoryTimer, clock, coalesceWindowMs, true);
+  }
+
+  public TimerDueDateChecker(
+      final ImmutableTimerEventRepository repositoryTimer,
+      final InstantSource clock,
+      final long coalesceWindowMs,
+      final boolean initialStartTimerGateOpen) {
     this(
         repositoryTimer,
         clock,
@@ -109,7 +120,8 @@ public class TimerDueDateChecker implements SchedulerCheckerAware<ValueLifeCycle
         DEFAULT_REFILL_LOOKAHEAD_MS,
         coalesceWindowMs,
         DEFAULT_MAX_IN_FLIGHT_TIMERS,
-        DEFAULT_RESUME_IN_FLIGHT_THRESHOLD);
+        DEFAULT_RESUME_IN_FLIGHT_THRESHOLD,
+        initialStartTimerGateOpen);
   }
 
   TimerDueDateChecker(
@@ -134,7 +146,8 @@ public class TimerDueDateChecker implements SchedulerCheckerAware<ValueLifeCycle
         refillLookaheadMs,
         0L,
         maxInFlightTimers,
-        resumeInFlightThreshold);
+        resumeInFlightThreshold,
+        true);
   }
 
   TimerDueDateChecker(
@@ -149,6 +162,34 @@ public class TimerDueDateChecker implements SchedulerCheckerAware<ValueLifeCycle
       final long coalesceWindowMs,
       final int maxInFlightTimers,
       final int resumeInFlightThreshold) {
+    this(
+        repositoryTimer,
+        clock,
+        hotCapacity,
+        refillHighWater,
+        refillLowWater,
+        inboxCapacity,
+        horizonMs,
+        refillLookaheadMs,
+        coalesceWindowMs,
+        maxInFlightTimers,
+        resumeInFlightThreshold,
+        true);
+  }
+
+  TimerDueDateChecker(
+      final ImmutableTimerEventRepository repositoryTimer,
+      final InstantSource clock,
+      final int hotCapacity,
+      final int refillHighWater,
+      final int refillLowWater,
+      final int inboxCapacity,
+      final long horizonMs,
+      final long refillLookaheadMs,
+      final long coalesceWindowMs,
+      final int maxInFlightTimers,
+      final int resumeInFlightThreshold,
+      final boolean initialStartTimerGateOpen) {
     if (coalesceWindowMs < 0L) {
       throw new IllegalArgumentException("coalesceWindowMs must be >= 0, got " + coalesceWindowMs);
     }
@@ -161,8 +202,30 @@ public class TimerDueDateChecker implements SchedulerCheckerAware<ValueLifeCycle
     this.coalesceWindowMs = coalesceWindowMs;
     this.maxInFlightTimers = maxInFlightTimers;
     this.resumeInFlightThreshold = resumeInFlightThreshold;
+    this.startTimerGateOpen = initialStartTimerGateOpen;
     hotIndex = new HotTimerIndex(hotCapacity);
     inbox = new TimerMutationInbox(inboxCapacity);
+  }
+
+  /** 开始事件定时启动闸门是否已开启（1 分区默认开启，非 1 分区收到 {@code PARTITION_SYNC_READY} 后开启）。 */
+  public boolean isStartTimerGateOpen() {
+    return startTimerGateOpen;
+  }
+
+  /** 打开开始事件定时启动闸门：若关闸期间曾暂缓开始定时，将冷层水位拉回并立即唤醒补触发。 */
+  public void openStartTimerGate() {
+    if (startTimerGateOpen) {
+      return;
+    }
+    startTimerGateOpen = true;
+    final long held = heldStartTimerFloor.getAndSet(Long.MAX_VALUE);
+    if (held != Long.MAX_VALUE) {
+      inbox.recordColdFloor(held);
+    }
+    final RetargetableTimerHandle handle = slotHandle;
+    if (shouldRescheduleChecker && handle != null) {
+      handle.wakeNow();
+    }
   }
 
   /** 主引擎提交新定时器后回调（Post-Commit Side Effect）。 */
@@ -317,6 +380,7 @@ public class TimerDueDateChecker implements SchedulerCheckerAware<ValueLifeCycle
         needsReset = false;
         hotIndex.clear();
         inbox.clear();
+        heldStartTimerFloor.set(Long.MAX_VALUE);
         coldFloorDueDate = Long.MIN_VALUE;
       }
 
@@ -394,6 +458,11 @@ public class TimerDueDateChecker implements SchedulerCheckerAware<ValueLifeCycle
 
         final long dueDate = hotIndex.peekDueDate();
         final long timerId = hotIndex.peekTimerId();
+        if (!startTimerGateOpen && repositoryTimer.isStartTimer(timerId)) {
+          heldStartTimerFloor.accumulateAndGet(dueDate, Math::min);
+          hotIndex.popMin();
+          continue;
+        }
         if (output.isPending(TimerLifeCycle.TRIGGER, timerId)) {
           // 已在途：出堆避免重复提交；若最终回滚由 onTriggerAborted 重新投入
           hotIndex.popMin();
@@ -495,6 +564,10 @@ public class TimerDueDateChecker implements SchedulerCheckerAware<ValueLifeCycle
               if (output.isPending(TimerLifeCycle.TRIGGER, timerId)) {
                 return true;
               }
+              if (!startTimerGateOpen && dueDate <= now && repositoryTimer.isStartTimer(timerId)) {
+                heldStartTimerFloor.accumulateAndGet(dueDate, Math::min);
+                return true;
+              }
               return hotIndex.add(dueDate, timerId) || hotIndex.contains(timerId);
             });
     coldFloorDueDate = nextCold < 0L ? Long.MAX_VALUE : nextCold;
@@ -533,6 +606,10 @@ public class TimerDueDateChecker implements SchedulerCheckerAware<ValueLifeCycle
                 return false;
               }
               if (output.isPending(TimerLifeCycle.TRIGGER, timerId)) {
+                return true;
+              }
+              if (!startTimerGateOpen && repositoryTimer.isStartTimer(timerId)) {
+                heldStartTimerFloor.accumulateAndGet(dueDate, Math::min);
                 return true;
               }
               if (!appendMinimalTrigger(output, timerId, dueDate)) {
