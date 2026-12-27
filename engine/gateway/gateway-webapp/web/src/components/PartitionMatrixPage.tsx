@@ -245,7 +245,15 @@ export default function PartitionMatrixPage({ group, eyebrow, titleKey, descript
     if (status === 'unavailable') return t('app.partitions.watermarkUnavailable');
     if (status === 'source') return t('app.partitions.wmSource');
     if (status === 'unregistered') return t('app.partitions.wmUnregistered');
-    if (status === 'syncing') return t('app.partitions.wmSyncing');
+    if (status === 'syncing') {
+      if (watermarkData && row) {
+        const gap = Math.max(watermarkData.latestDistSeq - row.ackedDistSeq, row.pendingCount);
+        if (gap > 0) {
+          return t('app.partitions.wmSyncingLagging', { count: gap });
+        }
+      }
+      return t('app.partitions.wmSyncing');
+    }
     if (status === 'lagging' && watermarkData && row) {
       return t('app.partitions.wmLaggingCount', {
         count: Math.max(watermarkData.latestDistSeq - row.ackedDistSeq, row.pendingCount),
@@ -404,9 +412,7 @@ export default function PartitionMatrixPage({ group, eyebrow, titleKey, descript
                     const chipWmText = showChipWm
                       ? wmStatus === 'unregistered'
                         ? t('app.partitions.wmUnregisteredShort')
-                        : wmStatus === 'syncing' || wmStatus === 'lagging'
-                          ? `${row?.ackedDistSeq ?? 0}/${watermarkData.latestDistSeq}`
-                          : `#${row?.ackedDistSeq ?? watermarkData.latestDistSeq}`
+                        : `${row?.ackedDistSeq ?? watermarkData.latestDistSeq}/${watermarkData.latestDistSeq}`
                       : '';
                     return (
                       <button
@@ -471,13 +477,16 @@ export default function PartitionMatrixPage({ group, eyebrow, titleKey, descript
                             : wmStatus === 'unregistered'
                               ? 'red'
                               : undefined;
-                    const wmContent = !watermarkAvailable || !watermarkData
+                    const maxWmContent = !watermarkAvailable || !watermarkData
+                      ? <Tag title={watermarkError}>{t('app.partitions.watermarkUnavailable')}</Tag>
+                      : <span className="drawer-wm-cell">#{watermarkData.latestDistSeq}</span>;
+                    const partitionWmContent = !watermarkAvailable || !watermarkData
                       ? <Tag title={watermarkError}>{t('app.partitions.watermarkUnavailable')}</Tag>
                       : wmStatus === 'unregistered'
                         ? <Tag color="red">{t('app.partitions.wmUnregistered')}</Tag>
                         : (
                           <span className="drawer-wm-cell">
-                            <span>#{row?.ackedDistSeq ?? watermarkData.latestDistSeq} / #{watermarkData.latestDistSeq}</span>
+                            <span>#{row?.ackedDistSeq ?? watermarkData.latestDistSeq}</span>
                             <Tag color={wmTagColor}>{watermarkStatusLabel(wmStatus, row)}</Tag>
                           </span>
                         );
@@ -487,7 +496,8 @@ export default function PartitionMatrixPage({ group, eyebrow, titleKey, descript
                         ? t('app.partitions.queueEmpty')
                         : t('app.partitions.queuePending', { count: row.pendingCount, head: row.headDistSeq });
                     return [
-                      { key: 'watermark', label: t('app.partitions.labelWatermark'), children: wmContent, span: 2 },
+                      { key: 'clusterMaxWatermark', label: t('app.partitions.labelClusterMaxWatermark'), children: maxWmContent },
+                      { key: 'partitionWatermark', label: t('app.partitions.labelPartitionWatermark'), children: partitionWmContent },
                       { key: 'queue', label: t('app.partitions.labelQueue'), children: queueContent, span: 2 },
                     ];
                   })()
