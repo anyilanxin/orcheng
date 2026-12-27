@@ -285,6 +285,34 @@ class DistributeParallelRepositoryTest {
     assertNotNull(repo.getLogEntry(6L));
   }
 
+  @Test
+  void shouldNotLeakManagedPartitionKeyWhenGcDistributeLogRunsInSameTransactionAsScaleUp()
+      throws Exception {
+    final var businessRepo = repository();
+    final var repo = businessRepo.distributeParallelRepository();
+    repo.registerManagedPartitions(List.of(2));
+    repo.saveWithSequence(601L, newDistRecord(601L, 1L, List.of(2)));
+    repo.ackDistributeWithQueue(601L, 2, 1L, false);
+
+    // 复现 PartitionScaleUpProcessor 同事务先后执行 scaleUpPartition(写 DISTRIBUTE_MANAGED_PARTITION=11)
+    // 与 gcDistributeLog(扫 DISTRIBUTE_LOG=10)
+    final var tx = businessRepo.getContext().getCurrentTransaction();
+    final int[] deleted = {0};
+    tx.run(
+        () -> {
+          repo.scaleUpPartition(4, 1L);
+          final long safeWm = repo.computeSafeGcWatermark(1L);
+          assertEquals(1L, safeWm);
+          deleted[0] = repo.gcDistributeLog(safeWm);
+        });
+    tx.commit();
+
+    assertEquals(1, deleted[0]);
+    assertNull(repo.getLogEntry(1L));
+    assertNotNull(repo.getManagedPartition(4));
+    assertEquals(1L, repo.getManagedPartition(4).ackedDistSeq());
+  }
+
   private DistributeParallelRecord newDistRecord(
       final long distributeId, final long distSeq, final List<Integer> targets) {
     return new DistributeParallelRecord()

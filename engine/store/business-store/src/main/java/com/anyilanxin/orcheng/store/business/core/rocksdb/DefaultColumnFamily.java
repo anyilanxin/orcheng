@@ -258,62 +258,33 @@ public final class DefaultColumnFamily<Key extends StoreKey, Value extends Store
   @Override
   public void forEach(final Consumer<Value> consumer) {
     ensureInOpenTransaction(
-        transaction -> {
-          try (final RocksIterator iterator = getIterator(prefixReadOptions, transaction)) {
-            withSeekKeyBuffer(
+        transaction ->
+            forEachInPrefix(
                 NullKeyType.INSTANCE,
-                buffer -> {
-                  for (iterator.seek(buffer); iterator.isValid(); iterator.next()) {
-                    toInstance(
-                        iterator,
-                        (key, value) -> {
-                          consumer.accept(value);
-                          return false;
-                        });
-                  }
-                });
-          }
-        });
+                (_, value) -> {
+                  consumer.accept(value);
+                  return true;
+                },
+                transaction));
   }
 
   @Override
   public void forEach(final BiConsumer<Key, Value> consumer) {
     ensureInOpenTransaction(
-        transaction -> {
-          try (final RocksIterator iterator = getIterator(prefixReadOptions, transaction)) {
-            withSeekKeyBuffer(
+        transaction ->
+            forEachInPrefix(
                 NullKeyType.INSTANCE,
-                buffer -> {
-                  for (iterator.seek(buffer); iterator.isValid(); iterator.next()) {
-                    toInstance(
-                        iterator,
-                        (key, value) -> {
-                          consumer.accept(key, value);
-                          return false;
-                        });
-                  }
-                });
-          }
-        });
+                (key, value) -> {
+                  consumer.accept(key, value);
+                  return true;
+                },
+                transaction));
   }
 
   @Override
   public void whileTrue(final KeyValuePairVisitor<Key, Value> visitor) {
     ensureInOpenTransaction(
-        transaction -> {
-          try (final RocksIterator iterator = getIterator(prefixReadOptions, transaction)) {
-            withSeekKeyBuffer(
-                NullKeyType.INSTANCE,
-                buffer -> {
-                  for (iterator.seek(buffer); iterator.isValid(); iterator.next()) {
-                    final boolean result = toInstance(iterator, visitor);
-                    if (!result) {
-                      break;
-                    }
-                  }
-                });
-          }
-        });
+        transaction -> forEachInPrefix(NullKeyType.INSTANCE, visitor, transaction));
   }
 
   @Override

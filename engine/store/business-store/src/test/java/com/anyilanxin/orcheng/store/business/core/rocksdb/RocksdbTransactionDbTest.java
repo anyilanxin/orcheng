@@ -23,6 +23,7 @@ import com.anyilanxin.orcheng.configuration.broker.rocksdb.RocksdbConfiguration;
 import com.anyilanxin.orcheng.store.business.core.ColumnFamily;
 import com.anyilanxin.orcheng.store.business.core.TransactionContext;
 import com.anyilanxin.orcheng.store.business.core.types.CompositeKeyType;
+import com.anyilanxin.orcheng.store.business.core.types.IntType;
 import com.anyilanxin.orcheng.store.business.core.types.LongType;
 import com.anyilanxin.orcheng.store.business.core.types.NilType;
 import com.anyilanxin.orcheng.store.business.core.types.StringType;
@@ -268,6 +269,75 @@ class RocksdbTransactionDbTest {
     assertThat(first.count()).isEqualTo(1);
     assertThat(second.count()).isZero();
     assertThat(transferable.count()).isEqualTo(1);
+  }
+
+  @Test
+  void shouldIsolateVirtualColumnFamiliesForFullScanWithinUncommittedTransaction()
+      throws Exception {
+    final var context = db.createTransactionContext();
+    // FIRST(1) 使用 8 字节 LongType key，相邻高号虚拟列族 SECOND(2) 使用 4 字节 IntType key
+    final var first =
+        db.createColumnFamily(TestColumnFamilies.FIRST, context, new LongType(), new LongType());
+    final var second =
+        db.createColumnFamily(TestColumnFamilies.SECOND, context, new IntType(), new LongType());
+
+    final var firstKey = new LongType();
+    firstKey.wrapLong(1L);
+    final var firstVal = new LongType();
+    firstVal.wrapLong(100L);
+    first.put(firstKey, firstVal);
+
+    // 同一未提交事务内写入相邻高号虚拟列族（WBWI 迭代器不遵循 prefix_same_as_start），
+    // 再全表扫描低号虚拟列族，绝不可越界串读到 SECOND 的 4 字节 key
+    final List<Long> whileTrueKeys = new ArrayList<>();
+    final List<Long> forEachBiKeys = new ArrayList<>();
+    final List<Long> forEachValues = new ArrayList<>();
+    context.runInTransaction(
+        () -> {
+          final var secondKey = new IntType();
+          secondKey.wrapInt(4);
+          final var secondVal = new LongType();
+          secondVal.wrapLong(200L);
+          second.put(secondKey, secondVal);
+
+          first.whileTrue(
+              (k, v) -> {
+                whileTrueKeys.add(k.getValue());
+                return true;
+              });
+          first.forEach((k, v) -> forEachBiKeys.add(k.getValue()));
+          first.forEach(v -> forEachValues.add(v.getValue()));
+        });
+
+    assertThat(whileTrueKeys).containsExactly(1L);
+    assertThat(forEachBiKeys).containsExactly(1L);
+    assertThat(forEachValues).containsExactly(100L);
+
+    // 低号虚拟列族为空且同事务写入相邻高号虚拟列族时，全表扫描同样应返回空而非串读
+    first.delete(firstKey);
+    whileTrueKeys.clear();
+    forEachBiKeys.clear();
+    forEachValues.clear();
+    context.runInTransaction(
+        () -> {
+          final var secondKey = new IntType();
+          secondKey.wrapInt(5);
+          final var secondVal = new LongType();
+          secondVal.wrapLong(300L);
+          second.put(secondKey, secondVal);
+
+          first.whileTrue(
+              (k, v) -> {
+                whileTrueKeys.add(k.getValue());
+                return true;
+              });
+          first.forEach((k, v) -> forEachBiKeys.add(k.getValue()));
+          first.forEach(v -> forEachValues.add(v.getValue()));
+        });
+
+    assertThat(whileTrueKeys).isEmpty();
+    assertThat(forEachBiKeys).isEmpty();
+    assertThat(forEachValues).isEmpty();
   }
 
   @Test
