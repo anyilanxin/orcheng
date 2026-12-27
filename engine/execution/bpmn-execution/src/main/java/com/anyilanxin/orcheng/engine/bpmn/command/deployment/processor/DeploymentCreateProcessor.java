@@ -181,6 +181,21 @@ public class DeploymentCreateProcessor extends LogEventDistributeProcessor<Deplo
       if (definitionRecord.isSuspension()) {
         continue;
       }
+      // 注册前版本护栏：防止极端乱序场景下旧版本 CREATE_DISTRIBUTE_AFTER 复活已被新版本覆盖的开始定时
+      final ProcessDefinitionRecord latest =
+          bpmnResource.get(
+              definitionRecord.getProcessDefinitionKey(), definitionRecord.getTenantId());
+      if (latest == null
+          || latest.getProcessDefinitionId() != definitionRecord.getProcessDefinitionId()) {
+        LOG.info(
+            "Skip registering start timer for outdated process definition {} (key={}, tenant={},"
+                + " latest={})",
+            definitionRecord.getProcessDefinitionId(),
+            definitionRecord.getProcessDefinitionKey(),
+            definitionRecord.getTenantId(),
+            latest == null ? "null" : latest.getProcessDefinitionId());
+        continue;
+      }
       final ProcessDefinitionRuntime processDefinitionCache =
           bpmnResource.getRuntime(definitionRecord.getProcessDefinitionId());
       final BpmnProcess executableProcess = processDefinitionCache.executableProcess();

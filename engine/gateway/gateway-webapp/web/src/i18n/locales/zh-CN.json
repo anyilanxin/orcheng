@@ -187,7 +187,9 @@
             "console": "集群控制台",
             "gateways": "网关管理",
             "groupBusiness": "业务监管",
+            "timers": "定时任务",
             "dispatch": "调度中心",
+            "signalSubscriptions": "信号订阅",
             "instances": "流程实例",
             "jobs": "Job 监控",
             "templates": "模版管理",
@@ -197,6 +199,7 @@
             "nodes": "节点管理",
             "collapseNav": "收起导航",
             "adminPartitions": "管理分区",
+            "messageSubscriptions": "消息订阅",
             "userTasks": "用户任务",
             "groupCluster": "集群运维",
             "workers": "任务监控",
@@ -476,7 +479,6 @@
         }
     },
     "biz": {
-        "diagram": {"renderFailed": "流程图渲染失败"},
         "template": {
             "summary": "已部署模版",
             "preview": "预览",
@@ -524,6 +526,63 @@
             "variableScope": "作用域 ID",
             "deleteHistoryConfirmTitle": "确认清空该历史流程实例？"
         },
+        "visuals": {
+            "definitionBadge": "BPMN 2.0 · 部署分区权威",
+            "archiveCaption": "完结增量归档",
+            "signalBadge": "全局广播 · 多节点订阅",
+            "timerBadge": "开始定时 · 活动触发",
+            "instanceBadge": "运行态 · 历史归档",
+            "taskBadge": "审批派发中",
+            "templateBadge": "模版定义 · 元素绑定复用",
+            "messageBadge": "关联路由 · 双列族隔离",
+            "jobBadge": "分区队列派发",
+            "jobWorkerCaption": "任务执行器"
+        },
+        "subscription": {
+            "interrupting": "中断模式",
+            "typeStart": "开始事件",
+            "activityKey": "节点 Key",
+            "typeActivity": "活动",
+            "globalNote": "全局资源 · 部署分区 1",
+            "typeBoundary": "边界事件",
+            "activityInstanceId": "活动实例 ID",
+            "type": "订阅类型",
+            "interruptingYes": "中断",
+            "interruptingNo": "非中断",
+            "definitionId": "流程定义 ID"
+        },
+        "message": {
+            "summary": "消息订阅",
+            "name": "消息名称",
+            "filterName": "消息名称",
+            "description": "按开始事件（全局部署分区 1）与活动订阅（显式业务分区）双视图查看消息订阅。",
+            "tabActivity": "活动消息订阅",
+            "tabStart": "开始事件消息",
+            "id": "订阅 ID",
+            "title": "消息订阅",
+            "correlationKey": "关联键",
+            "filterCorrelationKey": "关联键 (Correlation Key)"
+        },
+        "diagram": {"renderFailed": "流程图渲染失败"},
+        "timer": {
+            "summary": "定时任务",
+            "dueDate": "下次触发时间",
+            "description": "按业务分区查看开始事件定时（START_EVENT_TIMER）与活动/边界定时（TIMER），追踪激活分区、原始分片与到期时间。",
+            "tabActivity": "活动与边界定时",
+            "tabStart": "开始事件定时",
+            "filterElementType": "元素类型",
+            "title": "定时任务",
+            "content": "定时表达式",
+            "repetitions": "重复次数",
+            "filterTimerType": "定时类型",
+            "timerType": "定时类型",
+            "overdue": "已逾期",
+            "originShard": "原始分片",
+            "activePartition": "激活分区",
+            "id": "定时 ID",
+            "elementType": "元素类型",
+            "proxiedShardHint": "跨分片代理：原始分片 S{{shardId}}，当前由分区 P{{partitionId}} 激活承载"
+        },
         "task": {
             "summary": "用户任务",
             "owner": "所有者",
@@ -540,15 +599,6 @@
             "id": "任务 ID",
             "assignee": "办理人",
             "addSignRoleAddSign": "加签"
-        },
-        "visuals": {
-            "definitionBadge": "BPMN 2.0 · 部署分区权威",
-            "archiveCaption": "完结增量归档",
-            "instanceBadge": "运行态 · 历史归档",
-            "taskBadge": "审批派发中",
-            "templateBadge": "模版定义 · 元素绑定复用",
-            "jobBadge": "分区队列派发",
-            "jobWorkerCaption": "任务执行器"
         },
         "common": {
             "copied": "已复制",
@@ -602,6 +652,16 @@
             "filterType": "Job 类型",
             "filterLockOwner": "锁定执行器",
             "lockExpire": "锁到期时间"
+        },
+        "signal": {
+            "summary": "信号订阅",
+            "name": "信号名称",
+            "filterName": "信号名称",
+            "description": "按开始事件（全局部署分区 1）与活动订阅（显式业务分区）双视图查看信号订阅。",
+            "tabActivity": "活动信号订阅",
+            "tabStart": "开始事件信号",
+            "id": "订阅 ID",
+            "title": "信号订阅"
         },
         "bpm": {
             "diagramLegend": "蓝已走 · 发光进行中 · 灰未到达，点击节点查看基本信息与节点变量",

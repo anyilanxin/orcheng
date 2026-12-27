@@ -37,6 +37,9 @@ import ProcessInstancesPage from './pages/ProcessInstancesPage';
 import ProcessInstanceDetailPage from './pages/ProcessInstanceDetailPage';
 import UserTasksPage from './pages/UserTasksPage';
 import JobsPage from './pages/JobsPage';
+import MessageSubscriptionsPage from './pages/MessageSubscriptionsPage';
+import SignalSubscriptionsPage from './pages/SignalSubscriptionsPage';
+import TimersPage from './pages/TimersPage';
 import LoginPage from './pages/LoginPage';
 import { ClusterDataProvider } from './data/ClusterDataContext';
 
@@ -109,6 +112,9 @@ export default function App() {
           <Route path="/instances/:partitionId/:instanceId" element={<ProcessInstanceDetailPage />} />
           <Route path="/user-tasks" element={<UserTasksPage />} />
           <Route path="/jobs" element={<JobsPage />} />
+          <Route path="/message-subscriptions" element={<MessageSubscriptionsPage />} />
+          <Route path="/signal-subscriptions" element={<SignalSubscriptionsPage />} />
+          <Route path="/timers" element={<TimersPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

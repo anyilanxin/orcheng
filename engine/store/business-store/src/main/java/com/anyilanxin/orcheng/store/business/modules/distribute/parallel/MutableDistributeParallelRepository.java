@@ -27,9 +27,30 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.command.distribute.p
 public interface MutableDistributeParallelRepository extends ImmutableDistributeParallelRepository {
   void save(long key, DistributeParallelRecord record);
 
+  /** 原子写入分发记录、递增序列、1 分区水位、分发流水、受管集合及各目标分区队列（distSeq <= 0 退化为旧 save）。 */
+  void saveWithSequence(long key, DistributeParallelRecord record);
+
   void update(long key, DistributeParallelRecord record);
 
   void removeDistribute(long key);
 
   void ackDistribute(long key, int currentDistributeIndex);
+
+  /** 出队并单调推进受管分区水位；非 catchUpOnly 时同时摘除 {@code DISTRIBUTE_PARALLEL_INDEX}。 */
+  void ackDistributeWithQueue(long key, int partitionId, long distSeq, boolean catchUpOnly);
+
+  /** 单调推进本分区 {@code GLOBAL_DIST_WATERMARK}（Raft 事件回放确定性保证）。 */
+  void advanceWatermark(long distSeq);
+
+  /**
+   * 登记/标记受管分区处于同步态，并将 {@code (snapDistSeq, latestDistSeq]} 缺失流水按 {@code catchUpOnly=true}
+   * 补插进队列；流水任一缺号立即抛 {@link IllegalStateException}。
+   */
+  void scaleUpPartition(int partitionId, long snapDistSeq);
+
+  /** 缩容移除受管分区：摘除受管记录、清空其分发队列、并从 {@code DISTRIBUTE_PARALLEL_INDEX} 移除该分区。 */
+  void removeManagedPartition(int partitionId);
+
+  /** 删除 {@code DISTRIBUTE_LOG} 中 {@code distSeq <= gcWatermark} 的条目，返回删除数量。 */
+  int gcDistributeLog(long gcWatermark);
 }

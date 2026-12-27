@@ -469,6 +469,49 @@ class TimerDueDateCheckerTest {
     assertEquals(3, batch.entries().size());
   }
 
+  @Test
+  void shouldHoldStartTimersWhenGateClosedWithoutBlockingActivityTimersAndFlushOnOpen() {
+    final var clock = new MutableClock(1_000);
+    final var repository = mock(ImmutableTimerEventRepository.class);
+    when(repository.isStartTimer(10L)).thenReturn(true);
+    when(repository.isStartTimer(20L)).thenReturn(false);
+    when(repository.scanDueDateIndex(anyLong(), anyLong(), any()))
+        .thenAnswer(
+            invocation -> {
+              final long start = invocation.getArgument(1);
+              final TimerIndexVisitor visitor = invocation.getArgument(2);
+              if (start <= 800L) {
+                visitor.visit(800L, 10L);
+              }
+              visitor.visit(900L, 20L);
+              return -1L;
+            });
+    final var handle = mock(RetargetableTimerHandle.class);
+    final var scheduler = mockScheduler(handle);
+    final var checker = new TimerDueDateChecker(repository, clock, 0L, false);
+    final var registry = timerRegistry();
+    checker.onRecovered(new SchedulerContext<>(scheduler, 2, TimerClock.passthrough(clock)));
+    clearInvocations(handle);
+
+    // 关闸期间：开始定时 10L 被暂缓，但排在后面的活动定时 20L 照常触发
+    final var batchClosed = execute(checker, registry);
+    assertEquals(1, batchClosed.entries().size());
+    final var emittedCmd = (CommandRecord) batchClosed.entries().getFirst();
+    assertEquals(20L, emittedCmd.key());
+    assertFalse(checker.isStartTimerGateOpen());
+
+    // 开闸：立刻拉回 coldFloor 并唤醒，补触发被扣住的开始定时 10L
+    checker.openStartTimerGate();
+    assertTrue(checker.isStartTimerGateOpen());
+    verify(handle).wakeNow();
+    clearInvocations(repository);
+
+    final var batchOpened = execute(checker, registry);
+    assertTrue(batchOpened.entries().stream().anyMatch(e -> ((CommandRecord) e).key() == 10L));
+    // 稳态开闸后短路，零额外 isStartTimer 点查
+    verify(repository, never()).isStartTimer(anyLong());
+  }
+
   private static CommandBatch execute(
       final TimerDueDateChecker checker, final BoundedPendingCommandRegistry<ValueLifeCycle> registry) {
     final var staged = registry.stage();

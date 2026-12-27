@@ -27,6 +27,7 @@ import com.anyilanxin.orcheng.store.business.core.KvStore;
 import com.anyilanxin.orcheng.store.business.core.TransactionContext;
 import com.anyilanxin.orcheng.store.business.core.types.*;
 import com.anyilanxin.orcheng.store.business.modules.timer.record.TimerEntity;
+import java.util.function.BiFunction;
 import java.util.function.LongPredicate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,8 +42,11 @@ public class TimerEventRepository implements MutableTimerEventRepository, RockSh
   private static final Logger LOG = LoggerFactory.getLogger(TimerEventRepository.class);
   private final TimerEventRecord recordBuffer;
   private final LongType timerIdDbKey;
+  private final LongType startTimerCheckIdDbKey;
   private final TimerEntity entityDbValue;
   private final ColumnFamily<LongType, TimerEntity> timerColumnFamily;
+  private final ColumnFamily<LongType, TimerEntity> startTimerColumnFamily;
+  private final ColumnFamily<LongType, TimerEntity> startTimerCheckColumnFamily;
 
   private final LongType dueDateDbKey;
   private final CompositeKeyType<LongType, LongType> dueDateTimerIdDbCompositeKey;
@@ -72,10 +76,24 @@ public class TimerEventRepository implements MutableTimerEventRepository, RockSh
     splitRegister.register(this);
     recordBuffer = new TimerEventRecord();
     timerIdDbKey = new LongType();
+    startTimerCheckIdDbKey = new LongType();
     entityDbValue = new TimerEntity();
     timerColumnFamily =
         db.createColumnFamily(
             BusinessRepositoryColumnFamilies.TIMER, transaction, timerIdDbKey, entityDbValue);
+    startTimerColumnFamily =
+        db.createColumnFamily(
+            BusinessRepositoryColumnFamilies.START_EVENT_TIMER,
+            transaction,
+            timerIdDbKey,
+            entityDbValue);
+    // 独立 key 实例供 isStartTimer 在 scanDueDateIndex 迭代回调内安全点查，避免篡改复合键共享的 timerIdDbKey
+    startTimerCheckColumnFamily =
+        db.createColumnFamily(
+            BusinessRepositoryColumnFamilies.START_EVENT_TIMER,
+            transaction,
+            startTimerCheckIdDbKey,
+            new TimerEntity());
 
     dueDateDbKey = new LongType();
     dueDateTimerIdDbCompositeKey = new CompositeKeyType<>(dueDateDbKey, timerIdDbKey);
@@ -119,40 +137,52 @@ public class TimerEventRepository implements MutableTimerEventRepository, RockSh
   @Override
   public void delete(final long key) {
     timerIdDbKey.wrapLong(key);
+    entityDbValue.reset();
     if (timerColumnFamily.get(timerIdDbKey) != null) {
       dueDateDbKey.wrapLong(entityDbValue.getDueDate());
       dueDateTimerIdColumnFamily.delete(dueDateTimerIdDbCompositeKey);
       final TimerElementType timerElementType = entityDbValue.getTimerElementType();
-      if (timerElementType == TimerElementType.PROCESS_START_EVENT) {
-        tenantIdDbKey.wrapString(entityDbValue.getTenantId());
-        processDefinitionKeyDbKey.wrapString(entityDbValue.getProcessDefinitionKey());
-        startTimerEventColumnFamily.delete(processDefinitionKeyTimerIdDbTenantAwareKey);
-      } else if (timerElementType == TimerElementType.ACTIVITY
+      if (timerElementType == TimerElementType.ACTIVITY
           || timerElementType == TimerElementType.BOUNDARY_EVENT) {
         activityInstanceDbKey.wrapLong(entityDbValue.getActivityInstanceId());
         activityTimerColumnFamily.delete(activityInstanceTimerIdDbCompositeKey);
       }
+      timerColumnFamily.delete(timerIdDbKey);
+      return;
     }
-    timerColumnFamily.delete(timerIdDbKey);
+    entityDbValue.reset();
+    if (startTimerColumnFamily.get(timerIdDbKey) != null) {
+      dueDateDbKey.wrapLong(entityDbValue.getDueDate());
+      dueDateTimerIdColumnFamily.delete(dueDateTimerIdDbCompositeKey);
+      tenantIdDbKey.wrapString(entityDbValue.getTenantId());
+      processDefinitionKeyDbKey.wrapString(entityDbValue.getProcessDefinitionKey());
+      startTimerEventColumnFamily.delete(processDefinitionKeyTimerIdDbTenantAwareKey);
+      startTimerColumnFamily.delete(timerIdDbKey);
+    }
   }
 
   @Override
   public void save(final long key, final TimerEventRecord record) {
     timerIdDbKey.wrapLong(key);
     entityDbValue.wrap(record);
-    timerColumnFamily.put(timerIdDbKey, entityDbValue);
-    dueDateDbKey.wrapLong(entityDbValue.getDueDate());
-    dueDateTimerIdColumnFamily.put(dueDateTimerIdDbCompositeKey, NilType.INSTANCE);
     final TimerElementType timerElementType = record.getTimerElementType();
     if (timerElementType == TimerElementType.PROCESS_START_EVENT) {
+      startTimerColumnFamily.put(timerIdDbKey, entityDbValue);
+      dueDateDbKey.wrapLong(entityDbValue.getDueDate());
+      dueDateTimerIdColumnFamily.put(dueDateTimerIdDbCompositeKey, NilType.INSTANCE);
       tenantIdDbKey.wrapString(entityDbValue.getTenantId());
       processDefinitionKeyDbKey.wrapString(entityDbValue.getProcessDefinitionKey());
       startTimerEventColumnFamily.put(
           processDefinitionKeyTimerIdDbTenantAwareKey, NilType.INSTANCE);
-    } else if (timerElementType == TimerElementType.ACTIVITY
-        || timerElementType == TimerElementType.BOUNDARY_EVENT) {
-      activityInstanceDbKey.wrapLong(entityDbValue.getActivityInstanceId());
-      activityTimerColumnFamily.put(activityInstanceTimerIdDbCompositeKey, NilType.INSTANCE);
+    } else {
+      timerColumnFamily.put(timerIdDbKey, entityDbValue);
+      dueDateDbKey.wrapLong(entityDbValue.getDueDate());
+      dueDateTimerIdColumnFamily.put(dueDateTimerIdDbCompositeKey, NilType.INSTANCE);
+      if (timerElementType == TimerElementType.ACTIVITY
+          || timerElementType == TimerElementType.BOUNDARY_EVENT) {
+        activityInstanceDbKey.wrapLong(entityDbValue.getActivityInstanceId());
+        activityTimerColumnFamily.put(activityInstanceTimerIdDbCompositeKey, NilType.INSTANCE);
+      }
     }
   }
 
@@ -174,15 +204,7 @@ public class TimerEventRepository implements MutableTimerEventRepository, RockSh
 
             // save() 按定时器类型写入的二级索引
             final TimerElementType timerElementType = entityDbValue.getTimerElementType();
-            if (timerElementType == TimerElementType.PROCESS_START_EVENT) {
-              tenantIdDbKey.wrapString(entityDbValue.getTenantId());
-              processDefinitionKeyDbKey.wrapString(entityDbValue.getProcessDefinitionKey());
-              visitor.visit(
-                  writeKey(
-                      processDefinitionKeyTimerIdDbTenantAwareKey,
-                      BusinessRepositoryColumnFamilies.TIMER_START_EVENT),
-                  writeValue(NilType.INSTANCE));
-            } else if (timerElementType == TimerElementType.ACTIVITY
+            if (timerElementType == TimerElementType.ACTIVITY
                 || timerElementType == TimerElementType.BOUNDARY_EVENT) {
               activityInstanceDbKey.wrapLong(entityDbValue.getActivityInstanceId());
               visitor.visit(
@@ -191,6 +213,30 @@ public class TimerEventRepository implements MutableTimerEventRepository, RockSh
                       BusinessRepositoryColumnFamilies.TIMER_ACTIVITY),
                   writeValue(NilType.INSTANCE));
             }
+          }
+        });
+
+    startTimerColumnFamily.forEach(
+        (_, _) -> {
+          if (check(timerIdDbKey.getValue(), shardId)) {
+            visitor.visit(
+                writeKey(timerIdDbKey, BusinessRepositoryColumnFamilies.START_EVENT_TIMER),
+                writeValue(entityDbValue));
+
+            // save() 写入的到期时间索引
+            dueDateDbKey.wrapLong(entityDbValue.getDueDate());
+            visitor.visit(
+                writeKey(
+                    dueDateTimerIdDbCompositeKey, BusinessRepositoryColumnFamilies.TIMER_DUE_DATE),
+                writeValue(NilType.INSTANCE));
+
+            tenantIdDbKey.wrapString(entityDbValue.getTenantId());
+            processDefinitionKeyDbKey.wrapString(entityDbValue.getProcessDefinitionKey());
+            visitor.visit(
+                writeKey(
+                    processDefinitionKeyTimerIdDbTenantAwareKey,
+                    BusinessRepositoryColumnFamilies.TIMER_START_EVENT),
+                writeValue(NilType.INSTANCE));
           }
         });
   }
@@ -208,7 +254,63 @@ public class TimerEventRepository implements MutableTimerEventRepository, RockSh
     if (timerColumnFamily.get(timerIdDbKey) != null) {
       return entityDbValue.unwrap(recordBuffer);
     }
+    entityDbValue.reset();
+    if (startTimerColumnFamily.get(timerIdDbKey) != null) {
+      return entityDbValue.unwrap(recordBuffer);
+    }
     return null;
+  }
+
+  @Override
+  public TimerEventRecord queryStartTimer(final long key) {
+    timerIdDbKey.wrapLong(key);
+    entityDbValue.reset();
+    if (startTimerColumnFamily.get(timerIdDbKey) != null) {
+      return entityDbValue.unwrap(recordBuffer);
+    }
+    return null;
+  }
+
+  @Override
+  public boolean isStartTimer(final long key) {
+    startTimerCheckIdDbKey.wrapLong(key);
+    return startTimerCheckColumnFamily.exists(startTimerCheckIdDbKey);
+  }
+
+  @Override
+  public void forEachStartTimer(final TimerVisitor visitor) {
+    startTimerColumnFamily.whileTrue((_, value) -> visitor.visit(value.unwrap(recordBuffer)));
+  }
+
+  @Override
+  public void forEachActivityTimer(final TimerVisitor visitor) {
+    timerColumnFamily.whileTrue((_, value) -> visitor.visit(value.unwrap(recordBuffer)));
+  }
+
+  @Override
+  public void whileStartRecordReverse(
+      final long startAfterId, final BiFunction<Long, TimerEventRecord, Boolean> callback) {
+    if (startAfterId > 0) {
+      timerIdDbKey.wrapLong(startAfterId);
+      startTimerColumnFamily.whileTrueReverse(
+          timerIdDbKey, (key, value) -> callback.apply(key.getValue(), value.unwrap(recordBuffer)));
+    } else {
+      startTimerColumnFamily.whileTrueReverse(
+          (key, value) -> callback.apply(key.getValue(), value.unwrap(recordBuffer)));
+    }
+  }
+
+  @Override
+  public void whileActivityRecordReverse(
+      final long startAfterId, final BiFunction<Long, TimerEventRecord, Boolean> callback) {
+    if (startAfterId > 0) {
+      timerIdDbKey.wrapLong(startAfterId);
+      timerColumnFamily.whileTrueReverse(
+          timerIdDbKey, (key, value) -> callback.apply(key.getValue(), value.unwrap(recordBuffer)));
+    } else {
+      timerColumnFamily.whileTrueReverse(
+          (key, value) -> callback.apply(key.getValue(), value.unwrap(recordBuffer)));
+    }
   }
 
   @Override
@@ -241,7 +343,10 @@ public class TimerEventRepository implements MutableTimerEventRepository, RockSh
             timerIdDbKey.wrapLong(timerId.getValue());
             entityDbValue.reset();
             if (timerColumnFamily.get(timerIdDbKey) == null) {
-              return true;
+              entityDbValue.reset();
+              if (startTimerColumnFamily.get(timerIdDbKey) == null) {
+                return true;
+              }
             }
             consumed = timerVisitor.visit(entityDbValue.unwrap(recordBuffer));
           }
@@ -299,7 +404,7 @@ public class TimerEventRepository implements MutableTimerEventRepository, RockSh
         processDefinitionKeyPrefixQueryKey,
         (_, _) -> {
           entityDbValue.reset();
-          if (timerColumnFamily.get(timerIdDbKey) != null) {
+          if (startTimerColumnFamily.get(timerIdDbKey) != null) {
             return visitor.visit(entityDbValue.unwrap(recordBuffer));
           }
           return true;

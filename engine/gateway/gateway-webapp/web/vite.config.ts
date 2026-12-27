@@ -249,6 +249,154 @@ function webappMockPlugin(): Plugin {
           json({ nodeId: 'node01', sampledAt: Date.now(), windowSize: 1800, summary: [], series: [] });
           return;
         }
+        if (req.method === 'GET' && path === '/api/v1/webapp/business/message-subscriptions') {
+          const url = new URL(req.url ?? '/', 'http://localhost');
+          const startEvent = url.searchParams.get('startEvent') !== 'false';
+          json({
+            rows: startEvent
+              ? [
+                  {
+                    id: 10002,
+                    messageName: 'order-created',
+                    messageType: 'PROCESS_START_EVENT',
+                    correlationKey: '',
+                    interrupting: true,
+                    processDefinitionId: 50001,
+                    processDefinitionKey: 'order-fulfillment',
+                    processInstanceId: -1,
+                    activityDefinitionKey: 'StartEvent_Order',
+                    activityInstanceId: -1,
+                    tenantId: 'default',
+                  },
+                ]
+              : [
+                  {
+                    id: 20005,
+                    messageName: 'payment-received',
+                    messageType: 'ACTIVITY',
+                    correlationKey: 'ORD-2026-0091',
+                    interrupting: true,
+                    processDefinitionId: 50001,
+                    processDefinitionKey: 'order-fulfillment',
+                    processInstanceId: 30001,
+                    activityDefinitionKey: 'CatchEvent_Payment',
+                    activityInstanceId: 40001,
+                    tenantId: 'default',
+                  },
+                ],
+            nextCursor: null,
+          });
+          return;
+        }
+        if (req.method === 'GET' && path === '/api/v1/webapp/business/signal-subscriptions') {
+          const url = new URL(req.url ?? '/', 'http://localhost');
+          const startEvent = url.searchParams.get('startEvent') !== 'false';
+          json({
+            rows: startEvent
+              ? [
+                  {
+                    id: 11001,
+                    signalName: 'config-refreshed',
+                    signalType: 'PROCESS_START_EVENT',
+                    interrupting: true,
+                    processDefinitionId: 50002,
+                    processDefinitionKey: 'sync-config',
+                    processInstanceId: -1,
+                    activityDefinitionKey: 'StartEvent_Signal',
+                    activityInstanceId: -1,
+                    tenantId: 'default',
+                  },
+                ]
+              : [
+                  {
+                    id: 21003,
+                    signalName: 'manual-abort',
+                    signalType: 'BOUNDARY_EVENT',
+                    interrupting: true,
+                    processDefinitionId: 50001,
+                    processDefinitionKey: 'order-fulfillment',
+                    processInstanceId: 30001,
+                    activityDefinitionKey: 'BoundaryEvent_Abort',
+                    activityInstanceId: 40002,
+                    tenantId: 'default',
+                  },
+                ],
+            nextCursor: null,
+          });
+          return;
+        }
+        if (req.method === 'GET' && path === '/api/v1/webapp/business/timers') {
+          const url = new URL(req.url ?? '/', 'http://localhost');
+          const startEvent = url.searchParams.get('startEvent') !== 'false';
+          const partitionId = Number(url.searchParams.get('partitionId') ?? '1');
+          const now = Date.now();
+          json({
+            rows: startEvent
+              ? [
+                  {
+                    id: 30001,
+                    partitionId,
+                    shardId: partitionId,
+                    timerElementType: 'PROCESS_START_EVENT',
+                    timerType: 'CYCLE',
+                    timerContent: 'R/PT5M',
+                    dueDate: now + 180_000,
+                    repetitions: -1,
+                    state: 'CREATED',
+                    interrupting: true,
+                    processDefinitionId: 50003,
+                    processDefinitionKey: 'daily-report',
+                    processInstanceId: -1,
+                    activityDefinitionKey: 'StartEvent_Timer',
+                    activityInstanceId: -1,
+                    startTime: now - 3_600_000,
+                    tenantId: 'default',
+                  },
+                  {
+                    id: 30002,
+                    partitionId,
+                    shardId: partitionId + 1,
+                    timerElementType: 'PROCESS_START_EVENT',
+                    timerType: 'DATE',
+                    timerContent: '2026-12-01T00:00:00Z',
+                    dueDate: now - 120_000,
+                    repetitions: 0,
+                    state: 'CREATED',
+                    interrupting: true,
+                    processDefinitionId: 50004,
+                    processDefinitionKey: 'proxied-settlement',
+                    processInstanceId: -1,
+                    activityDefinitionKey: 'StartEvent_Overdue',
+                    activityInstanceId: -1,
+                    startTime: now - 7_200_000,
+                    tenantId: 'default',
+                  },
+                ]
+              : [
+                  {
+                    id: 31001,
+                    partitionId,
+                    shardId: partitionId,
+                    timerElementType: 'BOUNDARY_EVENT',
+                    timerType: 'DURATION',
+                    timerContent: 'PT30M',
+                    dueDate: now + 900_000,
+                    repetitions: 1,
+                    state: 'CREATED',
+                    interrupting: false,
+                    processDefinitionId: 50001,
+                    processDefinitionKey: 'order-fulfillment',
+                    processInstanceId: 30001,
+                    activityDefinitionKey: 'BoundaryEvent_SLA',
+                    activityInstanceId: 40005,
+                    startTime: now - 900_000,
+                    tenantId: 'default',
+                  },
+                ],
+            nextCursor: null,
+          });
+          return;
+        }
         if (req.method === 'GET' && path.startsWith('/api/v1/webapp/business/')) {
           // 游标分页查询统一空页；单查（/business/xxx/{id}）返回 null，详情页自身有空态
           json(path.match(/\/business\/[^/]+\/[^/]+\/?$/) && !path.includes('?') ? null : { rows: [], nextCursor: null });

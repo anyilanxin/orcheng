@@ -127,7 +127,10 @@ class ExecutionHardeningRegressionTest {
 
   @Test
   void distributeParallelCreateSinglePartitionUsesParallelEnum() {
-    final LogEventWriter writer = mock(LogEventWriter.class);
+    final LogEventWriter writer = mock(LogEventWriter.class, RETURNS_DEEP_STUBS);
+    when(writer.getRepository().distributeParallelRepository().getLatestDistSeq()).thenReturn(0L);
+    when(writer.getRepository().distributeParallelRepository().getManagedPartitionIds())
+        .thenReturn(List.of());
     when(writer.nextShardKey()).thenReturn(88L);
     when(writer.millis()).thenReturn(1000L);
     when(writer.getPartitionId()).thenReturn(1);

@@ -27,6 +27,7 @@ import com.anyilanxin.orcheng.engine.bpmn.command.timer.TimerAbstractProcessor;
 import com.anyilanxin.orcheng.engine.script.ScriptContext;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinstance.ActivityInstanceRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.ProcessDefinitionRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.processinstance.ProcessInstanceRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.timer.TimerEventRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceLifeCycle;
@@ -68,6 +69,24 @@ public final class TimerTriggerProcessor extends TimerAbstractProcessor {
     }
     writer.observeTimerDueLag(query.getDueDate());
     final TimerElementType timerElementType = query.getTimerElementType();
+    if (timerElementType == TimerElementType.PROCESS_START_EVENT) {
+      // 触发前版本护栏：若开始定时所属定义已过期或已挂起，取消该定时器而不触发实例创建
+      final ProcessDefinitionRecord latest =
+          bpmnResource.get(query.getProcessDefinitionKey(), query.getTenantId());
+      if (latest == null
+          || latest.getProcessDefinitionId() != query.getProcessDefinitionId()
+          || latest.isSuspension()) {
+        LOG.info(
+            "Cancelling stale or suspended start timer {} for definition {} (latest={})",
+            timerId,
+            query.getProcessDefinitionId(),
+            latest == null ? "null" : latest.getProcessDefinitionId());
+        query.setEndTime(writer.millis());
+        query.setState(TimerState.CANCELED);
+        writer.addEvent(timerId, TimerLifeCycle.CANCELED, record.getRequestId(), query);
+        return;
+      }
+    }
     final ProcessDefinitionRuntime processDefinition =
         bpmnResource.getRuntime(query.getProcessDefinitionId());
     final BpmnCatchEventElement catchEvent =

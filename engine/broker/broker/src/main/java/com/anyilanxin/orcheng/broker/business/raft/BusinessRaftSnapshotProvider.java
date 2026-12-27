@@ -78,8 +78,22 @@ public class BusinessRaftSnapshotProvider
   /** 业务仓库晚绑定（库由 transition 链 recover 后经工厂创建）：拆分镜像拍摄遍历运行库（冻结窗口内静止）。 */
   private volatile Supplier<BusinessRepository> businessRepositorySupplier;
 
+  /** 最近一次持久化 Raft 快照对应的全局分发水位（仅 1 分区用于 DISTRIBUTE_LOG 安全 GC，无快照为 0L）。 */
+  private volatile long lastPersistedDistSeq = 0L;
+
+  /** 全局分发已提交水位只读供应器（由 EngineProcessService 暴露 volatile long，避免快照线程直读非线程安全 RocksDB 仓储）。 */
+  private Supplier<Long> distWatermarkSupplier = () -> 0L;
+
   public void setBusinessRepositorySupplier(final Supplier<BusinessRepository> supplier) {
     this.businessRepositorySupplier = supplier;
+  }
+
+  public void setDistWatermarkSupplier(final Supplier<Long> distWatermarkSupplier) {
+    this.distWatermarkSupplier = distWatermarkSupplier == null ? () -> 0L : distWatermarkSupplier;
+  }
+
+  public long getLastPersistedDistSeq() {
+    return lastPersistedDistSeq;
   }
 
   public BusinessRaftSnapshotProvider(
@@ -101,12 +115,16 @@ public class BusinessRaftSnapshotProvider
     } catch (final Exception e) {
       LOG.debug("Failed to delete snapshot directory when closing", e);
     }
+    // 线性化顺序：先读单调递增水位，再拍 RocksDB 检查点，保证落盘快照水位恒 >= 记录值（防 GC 误删快照未覆盖的流水）
+    final long snapshotDistWatermark = distWatermarkSupplier.get();
     rocksdbDb.createSnapshot(snapshotDirectory.toFile());
+    lastPersistedDistSeq = Math.max(lastPersistedDistSeq, snapshotDistWatermark);
     return Map.of(
         PROCESS_POSITION, processPositionSupplier.get(),
         SINK_POSITION, sinkPositionSupplier.get(),
         COMPACTION_POSITION, getCompactionFloorPosition(),
-        SNAPSHOT_TIME, timerClock.millis());
+        SNAPSHOT_TIME, timerClock.millis(),
+        DIST_WATERMARK, snapshotDistWatermark);
   }
 
   /**
@@ -197,6 +215,18 @@ public class BusinessRaftSnapshotProvider
   private void recoverFromSnapshot(
       final ActorFuture<KvStore> future, final PersistedSnapshot snapshot) {
     LOG.debug("Recovering state from available snapshot: {}", snapshot.getMetadata().snapshotId());
+    final String distWmStr = snapshot.getMetadata().metaInfo().get(DIST_WATERMARK);
+    if (distWmStr != null && !distWmStr.isBlank()) {
+      try {
+        lastPersistedDistSeq = Math.max(lastPersistedDistSeq, Long.parseLong(distWmStr.trim()));
+      } catch (final NumberFormatException e) {
+        LOG.warn(
+            "Invalid {} metadata value '{}' in snapshot {}",
+            DIST_WATERMARK,
+            distWmStr,
+            snapshot.getMetadata().snapshotId());
+      }
+    }
     try (final var db =
         rocksdbFactory.createReadOnlyDb(
             snapshot.getPath().toString(), BusinessRepositoryColumnFamilies.DEFAULT)) {
@@ -319,16 +349,35 @@ public class BusinessRaftSnapshotProvider
     } catch (final Exception e) {
       LOG.debug("Failed to delete snapshot directory when closing", e);
     }
-    snapshotStore
-        .getLatestSnapshot()
-        .ifPresent(
-            snapshot -> {
-              rocksdbDb.createCopy(
-                  snapshot.getPath(),
-                  snapshotDirectory,
-                  Set.of(BusinessRepositoryColumnFamilies.DEPLOYMENT),
-                  ColumnCopyType.FAMILY);
-            });
+    final var latestSnapshot = snapshotStore.getLatestSnapshot();
+    if (latestSnapshot.isPresent()) {
+      rocksdbDb.createCopy(
+          latestSnapshot.get().getPath(),
+          snapshotDirectory,
+          Set.of(BusinessRepositoryColumnFamilies.DEPLOYMENT),
+          ColumnCopyType.FAMILY);
+    } else if (rocksdbDb != null) {
+      // 尚未拍过首个 Raft 快照：从运行库拍临时一致性检查点，再导出 GLOBAL_COLUMN_FAMILY（含 GLOBAL_DIST_WATERMARK）
+      final Path tempCheckpoint =
+          snapshotDirectory.resolveSibling(snapshotDirectory.getFileName() + "-tmp");
+      try {
+        FileUtil.deleteTreeIfExists(tempCheckpoint);
+        rocksdbDb.createSnapshot(tempCheckpoint.toFile());
+        rocksdbDb.createCopy(
+            tempCheckpoint,
+            snapshotDirectory,
+            Set.of(BusinessRepositoryColumnFamilies.DEPLOYMENT),
+            ColumnCopyType.FAMILY);
+      } catch (final Exception e) {
+        throw new KvStoreException("Failed to export bootstrap snapshot from live db", e);
+      } finally {
+        try {
+          FileUtil.deleteTreeIfExists(tempCheckpoint);
+        } catch (final Exception ignored) {
+          LOG.debug("Failed to clean temp bootstrap checkpoint {}", tempCheckpoint, ignored);
+        }
+      }
+    }
 
     return Map.of("timestamp", System.currentTimeMillis());
   }

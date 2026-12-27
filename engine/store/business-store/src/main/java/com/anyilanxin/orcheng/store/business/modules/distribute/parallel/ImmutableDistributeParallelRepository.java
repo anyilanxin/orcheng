@@ -39,6 +39,45 @@ public interface ImmutableDistributeParallelRepository extends ShardDataSplit {
 
   void foreachRetriableDistributionAfter(WaitDistributionVisitor visitor);
 
+  /** 1 分区当前已分配的最新全局分发序号（无记录返回 0L） */
+  long getLatestDistSeq();
+
+  /** 本分区在 GLOBAL_COLUMN_FAMILY 中已原子提交的全局分发水位（随引导快照携带，无记录返回 0L） */
+  long getLastAppliedDistSeq();
+
+  /** 按 {@code distSeq} 读取分发流水（缺失返回 null） */
+  DistributeParallelRecord getLogEntry(long distSeq);
+
+  /** 1 分区持久化的受管目标分区 id 升序列表 */
+  List<Integer> getManagedPartitionIds();
+
+  /** 查询单个受管分区状态（不存在返回 null） */
+  ManagedPartitionState getManagedPartition(int partitionId);
+
+  /** 读取目标分区有序分发队列队首（最小 distSeq；队空返回 null） */
+  QueueHead getPartitionQueueHead(int partitionId);
+
+  /** 判断队列中是否已存在 {@code (partitionId, distSeq)} */
+  boolean hasQueueEntry(int partitionId, long distSeq);
+
+  /** 获取全部非空目标分区队列的队首条目（供周期重推使用） */
+  List<QueueHead> getAllPartitionQueueHeads();
+
+  /** 计算仍包含指定分区且一旦摘除即归零的在途 {@code distributeId} 列表 */
+  List<Long> findDistributionsBecomingEmptyOnRemove(int partitionId);
+
+  /**
+   * 计算 {@code DISTRIBUTE_LOG} 的安全 GC 水位： {@code min(minManagedAcked,
+   * lastPersistedSnapshotDistSeq)}。
+   */
+  long computeSafeGcWatermark(long lastPersistedSnapshotDistSeq);
+
+  /** 受管目标分区快照视图 */
+  record ManagedPartitionState(int partitionId, long ackedDistSeq, boolean syncing) {}
+
+  /** 目标分区队列队首快照视图 */
+  record QueueHead(int partitionId, long distSeq, long distributeId, boolean catchUpOnly) {}
+
   @FunctionalInterface
   interface WaitDistributionVisitor {
     boolean visit(final long distributionKey, final DistributeParallelRecord distributeRecord);

@@ -83,6 +83,13 @@ public final class EngineProcessServiceTransitionStep
                   TimerClock.passthrough(context.getTimerClock()),
                   context.getSchedulingService(),
                   context.getBrokerCfg().getEngine().getTimerCoalesceWindowMs());
+          if (context.getSnapshotProvider() != null) {
+            context
+                .getSnapshotProvider()
+                .setDistWatermarkSupplier(engineService::getCommittedDistWatermark);
+            engineService.setPersistedSnapshotDistSeqSupplier(
+                context.getSnapshotProvider()::getLastPersistedDistSeq);
+          }
           context
               .getSchedulingService()
               .submitActor(engineService)

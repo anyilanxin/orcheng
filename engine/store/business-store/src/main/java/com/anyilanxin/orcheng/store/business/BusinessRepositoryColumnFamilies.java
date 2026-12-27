@@ -41,6 +41,14 @@ public enum BusinessRepositoryColumnFamilies implements ColumnFamilies {
   BUSINESS_VALUE_ROUTE_LOCK(DEFAULT_COLUMN_FAMILY, 6),
   SINK(DEFAULT_COLUMN_FAMILY, 7),
   PARTITION_STATE(DEFAULT_COLUMN_FAMILY, 8),
+  /** 全局分发序号计数器（仅 1 分区写，key=0L -> latestDistSeq） */
+  DISTRIBUTE_SEQUENCE(DEFAULT_COLUMN_FAMILY, 9),
+  /** 全局分发完整流水（仅 1 分区写，key=distSeq -> DistributeParallelRecordEntity，可按安全水位 GC） */
+  DISTRIBUTE_LOG(DEFAULT_COLUMN_FAMILY, 10),
+  /** 受管目标分区集合（仅 1 分区写，key=partitionId -> ManagedPartitionDistEntity） */
+  DISTRIBUTE_MANAGED_PARTITION(DEFAULT_COLUMN_FAMILY, 11),
+  /** 按目标分区的有序分发队列（仅 1 分区写，key=(partitionId, distSeq) -> PartitionDistQueueEntity） */
+  DISTRIBUTE_PARTITION_QUEUE(DEFAULT_COLUMN_FAMILY, 12),
 
   // 全局数据，引导新分区时迁移(全局分区存在)
   RESOURCE_DEFINITION(GLOBAL_COLUMN_FAMILY, 40),
@@ -62,6 +70,8 @@ public enum BusinessRepositoryColumnFamilies implements ColumnFamilies {
   TEMPLATE_DEFINITION(GLOBAL_COLUMN_FAMILY, 54),
   TEMPLATE_DEFINITION_KEY_VERSION(GLOBAL_COLUMN_FAMILY, 55),
   TEMPLATE_DEFINITION_KEY_LASTER_VERSION(GLOBAL_COLUMN_FAMILY, 56),
+  /** 全局分发已应用水位（全部分区存在，随 GLOBAL_COLUMN_FAMILY 引导快照自动携带，key=0L -> lastAppliedDistSeq） */
+  GLOBAL_DIST_WATERMARK(GLOBAL_COLUMN_FAMILY, 57),
 
   // 本地业务数据，需要进行迁移，如果集群变更(跟随 分区分片 id 变动)
   KEY(LOCAL_COLUMN_FAMILY, 80),
@@ -113,6 +123,8 @@ public enum BusinessRepositoryColumnFamilies implements ColumnFamilies {
   ADD_SIGN_CORRELATION(LOCAL_COLUMN_FAMILY, 132),
   /** 活动定义索引列族：key = 流程定义 id + 活动定义 key + 活动实例 id（value 空），按定义+元素全局检索活动实例 */
   ACTIVITY_DEFINITION_INDEX(LOCAL_COLUMN_FAMILY, 119),
+  /** 流程开始事件定时主表（与活动/边界定时 TIMER(98) 隔离，共用 TIMER_DUE_DATE(101)） */
+  START_EVENT_TIMER(LOCAL_COLUMN_FAMILY, 120),
 
   // 历史归档数据（独立物理列族，与活跃数据隔离）：4 类核心实体拆分为独立虚拟列族（为跟踪与历史实例激活铺路）
   /** 历史归档流程实例列族：key = ~实例 id，value = ProcessInstanceRecord 透传帧（全局倒序分页与单查） */

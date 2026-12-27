@@ -60,5 +60,14 @@ public final class QueryTypes {
   /** 已部署模版详情（任意分区可执行——同取值；按资源定义 id 单查，行含模版 JSON 内容与扩展元数据） */
   public static final String TEMPLATE_DETAIL = "template-detail";
 
+  /** 消息订阅分页（startEvent=true 走部署分区全局列族；false 走显式业务分区活动列族；id 降序 cursor 续扫） */
+  public static final String MESSAGE_SUBSCRIPTION_PAGE = "message-subscription-page";
+
+  /** 信号订阅分页（startEvent=true 走部署分区全局列族；false 走显式业务分区活动列族；id 降序 cursor 续扫） */
+  public static final String SIGNAL_SUBSCRIPTION_PAGE = "signal-subscription-page";
+
+  /** 定时器分页（显式业务分区；startEvent=true 读 START_EVENT_TIMER、false 读 TIMER；id 降序 cursor 续扫） */
+  public static final String TIMER_PAGE = "timer-page";
+
   private QueryTypes() {}
 }

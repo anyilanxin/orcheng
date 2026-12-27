@@ -187,7 +187,9 @@
             "console": "叢集控制台",
             "gateways": "網關管理",
             "groupBusiness": "業務監管",
+            "timers": "定時任務",
             "dispatch": "調度中心",
+            "signalSubscriptions": "訊號訂閱",
             "instances": "流程實例",
             "jobs": "Job 監控",
             "templates": "模版管理",
@@ -197,6 +199,7 @@
             "nodes": "節點管理",
             "collapseNav": "收起導航",
             "adminPartitions": "管理分區",
+            "messageSubscriptions": "訊息訂閱",
             "userTasks": "使用者任務",
             "groupCluster": "叢集運維",
             "workers": "任務監控",
@@ -476,7 +479,6 @@
         }
     },
     "biz": {
-        "diagram": {"renderFailed": "流程圖渲染失敗"},
         "template": {
             "summary": "已部署模版",
             "preview": "預覽",
@@ -524,6 +526,63 @@
             "variableScope": "作用域 ID",
             "deleteHistoryConfirmTitle": "確認清空該歷史流程實例？"
         },
+        "visuals": {
+            "definitionBadge": "BPMN 2.0 · 部署分區權威",
+            "archiveCaption": "完結增量歸檔",
+            "signalBadge": "全域廣播 · 多節點訂閱",
+            "timerBadge": "開始定時 · 活動觸發",
+            "instanceBadge": "執行態 · 歷史歸檔",
+            "taskBadge": "審批派發中",
+            "templateBadge": "模版定義 · 元素綁定複用",
+            "messageBadge": "關聯路由 · 雙列族隔離",
+            "jobBadge": "分區佇列派發",
+            "jobWorkerCaption": "任務執行器"
+        },
+        "subscription": {
+            "interrupting": "中斷模式",
+            "typeStart": "開始事件",
+            "activityKey": "節點 Key",
+            "typeActivity": "活動",
+            "globalNote": "全域資源 · 部署分區 1",
+            "typeBoundary": "邊界事件",
+            "activityInstanceId": "活動實例 ID",
+            "type": "訂閱類型",
+            "interruptingYes": "中斷",
+            "interruptingNo": "非中斷",
+            "definitionId": "流程定義 ID"
+        },
+        "message": {
+            "summary": "訊息訂閱",
+            "name": "訊息名稱",
+            "filterName": "訊息名稱",
+            "description": "依開始事件（全域部署分區 1）與活動訂閱（顯式業務分區）雙檢視查詢訊息訂閱。",
+            "tabActivity": "活動訊息訂閱",
+            "tabStart": "開始事件訊息",
+            "id": "訂閱 ID",
+            "title": "訊息訂閱",
+            "correlationKey": "關聯鍵",
+            "filterCorrelationKey": "關聯鍵 (Correlation Key)"
+        },
+        "diagram": {"renderFailed": "流程圖渲染失敗"},
+        "timer": {
+            "summary": "定時任務",
+            "dueDate": "下次觸發時間",
+            "description": "依業務分區檢視開始事件定時（START_EVENT_TIMER）與活動/邊界定時（TIMER），追蹤啟動分區、原始分片與到期時間。",
+            "tabActivity": "活動與邊界定時",
+            "tabStart": "開始事件定時",
+            "filterElementType": "元素類型",
+            "title": "定時任務",
+            "content": "定時運算式",
+            "repetitions": "重複次數",
+            "filterTimerType": "定時類型",
+            "timerType": "定時類型",
+            "overdue": "已逾期",
+            "originShard": "原始分片",
+            "activePartition": "啟動分區",
+            "id": "定時 ID",
+            "elementType": "元素類型",
+            "proxiedShardHint": "跨分片代理：原始分片 S{{shardId}}，目前由分區 P{{partitionId}} 啟動承載"
+        },
         "task": {
             "summary": "用戶任務",
             "owner": "擁有者",
@@ -540,15 +599,6 @@
             "id": "任務 ID",
             "assignee": "辦理人",
             "addSignRoleAddSign": "加簽"
-        },
-        "visuals": {
-            "definitionBadge": "BPMN 2.0 · 部署分區權威",
-            "archiveCaption": "完結增量歸檔",
-            "instanceBadge": "執行態 · 歷史歸檔",
-            "taskBadge": "審批派發中",
-            "templateBadge": "模版定義 · 元素綁定複用",
-            "jobBadge": "分區佇列派發",
-            "jobWorkerCaption": "任務執行器"
         },
         "common": {
             "copied": "已複製",
@@ -602,6 +652,16 @@
             "filterType": "Job 類型",
             "filterLockOwner": "鎖定執行器",
             "lockExpire": "鎖到期時間"
+        },
+        "signal": {
+            "summary": "訊號訂閱",
+            "name": "訊號名稱",
+            "filterName": "訊號名稱",
+            "description": "依開始事件（全域部署分區 1）與活動訂閱（顯式業務分區）雙檢視查詢訊號訂閱。",
+            "tabActivity": "活動訊號訂閱",
+            "tabStart": "開始事件訊號",
+            "id": "訂閱 ID",
+            "title": "訊號訂閱"
         },
         "bpm": {
             "diagramLegend": "藍已走 · 發光進行中 · 灰未到達，點擊節點檢視基本資訊與節點變數",

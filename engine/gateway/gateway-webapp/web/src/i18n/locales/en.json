@@ -187,7 +187,9 @@
             "console": "Cluster Console",
             "gateways": "Gateway Management",
             "groupBusiness": "Business",
+            "timers": "Timers",
             "dispatch": "Dispatch Center",
+            "signalSubscriptions": "Signal Subscriptions",
             "instances": "Instances",
             "jobs": "Jobs",
             "templates": "Templates",
@@ -197,6 +199,7 @@
             "nodes": "Node Management",
             "collapseNav": "Collapse navigation",
             "adminPartitions": "Admin Partitions",
+            "messageSubscriptions": "Message Subscriptions",
             "userTasks": "User Tasks",
             "groupCluster": "Cluster Ops",
             "workers": "Job Monitor",
@@ -476,7 +479,6 @@
         }
     },
     "biz": {
-        "diagram": {"renderFailed": "Failed to render BPMN diagram"},
         "template": {
             "summary": "Deployed templates",
             "preview": "Preview",
@@ -524,6 +526,63 @@
             "variableScope": "Scope ID",
             "deleteHistoryConfirmTitle": "Purge this archived process instance?"
         },
+        "visuals": {
+            "definitionBadge": "BPMN 2.0 · Deployment Partition",
+            "archiveCaption": "Incremental archive",
+            "signalBadge": "Broadcast · Multi-node",
+            "timerBadge": "Start & activity timers",
+            "instanceBadge": "Active · History Archive",
+            "taskBadge": "Dispatching tasks",
+            "templateBadge": "Template catalog · Element binding",
+            "messageBadge": "Key routing · Dual CF",
+            "jobBadge": "Partition job dispatch",
+            "jobWorkerCaption": "Task executor"
+        },
+        "subscription": {
+            "interrupting": "Interrupting",
+            "typeStart": "Start event",
+            "activityKey": "Activity key",
+            "typeActivity": "Activity",
+            "globalNote": "Global · Deployment Partition 1",
+            "typeBoundary": "Boundary",
+            "activityInstanceId": "Activity instance ID",
+            "type": "Subscription type",
+            "interruptingYes": "Yes",
+            "interruptingNo": "No",
+            "definitionId": "Definition ID"
+        },
+        "message": {
+            "summary": "Message subscriptions",
+            "name": "Message name",
+            "filterName": "Message name",
+            "description": "Inspect message start subscriptions (global deployment partition 1) and active message subscriptions per business partition.",
+            "tabActivity": "Activity subscriptions",
+            "tabStart": "Start events",
+            "id": "Subscription ID",
+            "title": "Message Subscriptions",
+            "correlationKey": "Correlation key",
+            "filterCorrelationKey": "Correlation key"
+        },
+        "diagram": {"renderFailed": "Failed to render BPMN diagram"},
+        "timer": {
+            "summary": "Timers",
+            "dueDate": "Due date",
+            "description": "Inspect start event timers (START_EVENT_TIMER) and activity/boundary timers (TIMER) per partition, including active partition, origin shard and due date.",
+            "tabActivity": "Activity & boundary timers",
+            "tabStart": "Start event timers",
+            "filterElementType": "Element type",
+            "title": "Timers",
+            "content": "Expression",
+            "repetitions": "Repetitions",
+            "filterTimerType": "Timer type",
+            "timerType": "Timer type",
+            "overdue": "Overdue",
+            "originShard": "Origin shard",
+            "activePartition": "Active partition",
+            "id": "Timer ID",
+            "elementType": "Element type",
+            "proxiedShardHint": "Proxied shard: originated from S{{shardId}}, hosted by partition P{{partitionId}}"
+        },
         "task": {
             "summary": "User tasks",
             "owner": "Owner",
@@ -540,15 +599,6 @@
             "id": "Task ID",
             "assignee": "Assignee",
             "addSignRoleAddSign": "Add-sign"
-        },
-        "visuals": {
-            "definitionBadge": "BPMN 2.0 · Deployment Partition",
-            "archiveCaption": "Incremental archive",
-            "instanceBadge": "Active · History Archive",
-            "taskBadge": "Dispatching tasks",
-            "templateBadge": "Template catalog · Element binding",
-            "jobBadge": "Partition job dispatch",
-            "jobWorkerCaption": "Task executor"
         },
         "common": {
             "copied": "Copied",
@@ -602,6 +652,16 @@
             "filterType": "Job type",
             "filterLockOwner": "Lock owner",
             "lockExpire": "Lock expires"
+        },
+        "signal": {
+            "summary": "Signal subscriptions",
+            "name": "Signal name",
+            "filterName": "Signal name",
+            "description": "Inspect signal start subscriptions (global deployment partition 1) and active signal subscriptions per business partition.",
+            "tabActivity": "Activity subscriptions",
+            "tabStart": "Start events",
+            "id": "Subscription ID",
+            "title": "Signal Subscriptions"
         },
         "bpm": {
             "diagramLegend": "Blue visited · Glowing active · Gray unreached \u2014 click a node for details & variables",

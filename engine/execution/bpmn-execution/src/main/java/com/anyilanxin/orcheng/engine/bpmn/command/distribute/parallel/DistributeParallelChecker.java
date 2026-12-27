@@ -112,19 +112,24 @@ public class DistributeParallelChecker implements SchedulerCheckerAware<ValueLif
     }
   }
 
-  /** 待重试的首轮分发改标 DISTRIBUTE_START */
+  /** 待重试的首轮分发改标 DISTRIBUTE_START，仅写极简触发命令（不带大 payload，缺失流水交由处理器显式报错）。 */
   private final class RetryDistribution implements TimerJob<ValueLifeCycle> {
     @Override
     public CommandBatch run(final CommandCollector<ValueLifeCycle> output) {
       if (!running) {
         return output.build();
       }
-      distribute.foreachRetriableDistribution(
-          (distributionKey, distributeRecord) ->
-              output.appendCommand(
-                  distributeRecord.getDistributeId(),
-                  DistributeParallelLifeCycle.DISTRIBUTE_START,
-                  distributeRecord));
+      for (final var head : distribute.getAllPartitionQueueHeads()) {
+        final var trigger =
+            new com.anyilanxin.orcheng.protocol.business.impl.record.command.distribute.parallel
+                    .DistributeParallelRecord()
+                .setDistributeId(head.distributeId())
+                .setCurrentDistributeIndex(head.partitionId())
+                .setDistSeq(head.distSeq())
+                .setCatchUpOnly(head.catchUpOnly());
+        output.appendCommand(
+            head.distributeId(), DistributeParallelLifeCycle.DISTRIBUTE_START, trigger);
+      }
       return output.build();
     }
   }

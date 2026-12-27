@@ -21,10 +21,14 @@ import com.anyilanxin.orcheng.engine.bpmn.command.behavior.Behavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.DistributeParallelBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.distribute.parallel.AbstractDistributeParallelProcessor;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.DeploymentRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.ProcessDefinitionRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.distribute.parallel.DistributeParallelRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.distribute.parallel.DistributeParallelLifeCycle;
+import com.anyilanxin.orcheng.structpack.value.ValueArray;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 并行分发启动后命令处理器。
@@ -46,12 +50,24 @@ public class DistributeParallelDistributeAfterStartProcessor
   @Override
   public void processRecord(final BusinessLogRecord<DistributeParallelRecord> record) {
     final DistributeParallelRecord value = record.getValue();
-    final List<Integer> activityPartitionIds = new ArrayList<>(writer.getActivityPartitionIds());
-    if (activityPartitionIds.isEmpty()) {
+    final List<Integer> activeIds = new ArrayList<>(writer.getActivityPartitionIds());
+    if (activeIds.isEmpty()) {
       return;
     }
+    final var managedIds =
+        writer.getRepository().distributeParallelRepository().getManagedPartitionIds();
+    final List<Integer> activityPartitionIds;
+    if (!managedIds.isEmpty()) {
+      final var allowed = new java.util.HashSet<>(managedIds);
+      allowed.add(com.anyilanxin.orcheng.protocol.common.Protocol.DEPLOYMENT_PARTITION);
+      final List<Integer> intersection =
+          activeIds.stream().filter(allowed::contains).sorted(Integer::compareTo).toList();
+      activityPartitionIds = intersection.isEmpty() ? activeIds : new ArrayList<>(intersection);
+    } else {
+      activityPartitionIds = activeIds;
+    }
     activityPartitionIds.sort(Integer::compareTo);
-    final int targetIndex = Math.floorMod(value.getDistributeId(), activityPartitionIds.size());
+    final int targetIndex = resolveTargetIndex(value, activityPartitionIds.size());
     value.setDistributeAfterIndex(activityPartitionIds.get(targetIndex));
     value.setLifeCycle(DistributeParallelLifeCycle.DISTRIBUTE_AFTER_STARTED);
     writer.addEvent(
@@ -60,6 +76,23 @@ public class DistributeParallelDistributeAfterStartProcessor
         record.getRequestId(),
         value);
     distributeParallelBehavior.distributeParallelAfter(value, value.getDistributeAfterIndex());
+  }
+
+  /**
+   * 阶段二路由亲和：部署载荷含流程定义时，按首条定义的 {@code (tenantId, processDefinitionKey)} 确定性哈希选分区，
+   * 使同定义历代版本默认命中同一分区；其余场景回落 {@code distributeId} 取模。
+   */
+  private int resolveTargetIndex(final DistributeParallelRecord value, final int partitionCount) {
+    if (value.getDistributeRecord() instanceof DeploymentRecord deploymentRecord) {
+      final ValueArray<ProcessDefinitionRecord> definitions = deploymentRecord.processDefinitions();
+      final var it = definitions.iterator();
+      if (it.hasNext()) {
+        final ProcessDefinitionRecord first = it.next();
+        final int hash = Objects.hash(first.getTenantId(), first.getProcessDefinitionKey());
+        return Math.floorMod(hash, partitionCount);
+      }
+    }
+    return Math.floorMod(value.getDistributeId(), partitionCount);
   }
 
   @Override

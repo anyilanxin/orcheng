@@ -45,6 +45,10 @@ public enum PartitionExecutionType {
   FREEZE(11),
   /** 解冻分区（数据手术收尾：重扫补触发、开写入入口、清除不可用通告） */
   RESUME(12),
+  /** 扩容新分区全局分发追平（BOOTSTRAP 之后、JOIN 之前：新分区上报 S_snap 给 1 分区并等待追平） */
+  DIST_PARTITION_SCALE_UP(13),
+  /** 缩容移除分区分发清理（STOP 之后下发给 1 分区：摘除受管分区、清队、解除在途屏障） */
+  DIST_PARTITION_REMOVE(14),
   ;
 
   /** 全部成员中最大的 value，类加载时计算并缓存 */

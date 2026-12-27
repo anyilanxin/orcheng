@@ -32,6 +32,7 @@ import com.anyilanxin.orcheng.cluster.raft.partition.RaftPartitionShards;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.Behavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.BehaviorImpl;
 import com.anyilanxin.orcheng.engine.bpmn.command.distribute.parallel.DistributeParallelChecker;
+import com.anyilanxin.orcheng.engine.bpmn.command.distribute.parallel.PartitionSyncChecker;
 import com.anyilanxin.orcheng.engine.bpmn.command.distribute.serial.DistributeSerialChecker;
 import com.anyilanxin.orcheng.engine.bpmn.command.historycleanup.HistoryCleanupDueDateChecker;
 import com.anyilanxin.orcheng.engine.bpmn.command.job.JobTimeoutChecker;
@@ -104,6 +105,11 @@ public class LogEventWriter {
   private final boolean isLeaderPartition;
   private final List<SchedulerCheckerAware<ValueLifeCycle>> checkerAwareList = new ArrayList<>();
   private TimerDueDateChecker timerChecker;
+  private PartitionSyncChecker partitionSyncChecker;
+  private LogEventProcessors processors;
+  private Runnable distributeLogGcAction = () -> {};
+  private java.util.function.LongConsumer scaleUpSyncCompleteCallback;
+  private java.util.function.IntConsumer partitionRemovedCallback;
   private final BusinessRepositoryFactory repositoryFactory;
   private final JobDeliveryPort deliveryPort;
 
@@ -188,7 +194,10 @@ public class LogEventWriter {
 
     timerChecker =
         new TimerDueDateChecker(
-            checkerRepository.timerEventRepository(), clock, timerCoalesceWindowMs);
+            checkerRepository.timerEventRepository(),
+            clock,
+            timerCoalesceWindowMs,
+            partitionId == DEPLOYMENT_PARTITION);
 
     final HistoryCleanupDueDateChecker historyCleanupDueDateChecker =
         new HistoryCleanupDueDateChecker(checkerRepository.historyCleanupRepository(), clock);
@@ -203,6 +212,61 @@ public class LogEventWriter {
     checkerAwareList.add(distributeParallelProcessor);
     checkerAwareList.add(distributeSerialProcessor);
     checkerAwareList.add(historyCleanupDueDateChecker);
+    if (partitionId != DEPLOYMENT_PARTITION) {
+      partitionSyncChecker =
+          new PartitionSyncChecker(
+              partitionId,
+              checkerRepository.distributeParallelRepository(),
+              commandSender,
+              timerChecker);
+      checkerAwareList.add(partitionSyncChecker);
+    }
+  }
+
+  public void setProcessors(final LogEventProcessors processors) {
+    this.processors = processors;
+  }
+
+  public LogEventProcessors getProcessors() {
+    return processors;
+  }
+
+  public void stopPartitionSyncChecker() {
+    if (partitionSyncChecker != null) {
+      partitionSyncChecker.stop();
+    }
+  }
+
+  public void setDistributeLogGcAction(final Runnable distributeLogGcAction) {
+    this.distributeLogGcAction = distributeLogGcAction == null ? () -> {} : distributeLogGcAction;
+  }
+
+  public void triggerDistributeLogGc() {
+    distributeLogGcAction.run();
+  }
+
+  public void setScaleUpSyncCompleteCallback(
+      final java.util.function.LongConsumer scaleUpSyncCompleteCallback) {
+    this.scaleUpSyncCompleteCallback = scaleUpSyncCompleteCallback;
+  }
+
+  public void notifyScaleUpSyncReady(final long readyDistSeq) {
+    final var callback = scaleUpSyncCompleteCallback;
+    if (callback != null) {
+      callback.accept(readyDistSeq);
+    }
+  }
+
+  public void setPartitionRemovedCallback(
+      final java.util.function.IntConsumer partitionRemovedCallback) {
+    this.partitionRemovedCallback = partitionRemovedCallback;
+  }
+
+  public void notifyPartitionRemoved(final int removedPartitionId) {
+    final var callback = partitionRemovedCallback;
+    if (callback != null) {
+      callback.accept(removedPartitionId);
+    }
   }
 
   /** 当前命令链授权元数据（信封 JSON，null=未携带）：分发层每条记录边界重置，本链生成记录自动携带 */

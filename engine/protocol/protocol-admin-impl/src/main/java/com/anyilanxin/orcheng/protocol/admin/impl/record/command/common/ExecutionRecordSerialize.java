@@ -62,6 +62,10 @@ public class ExecutionRecordSerialize {
         PartitionShardTransferRecord::new;
     recordValues[PartitionExecutionType.FREEZE.getValue()] = PartitionFreezeRecord::new;
     recordValues[PartitionExecutionType.RESUME.getValue()] = PartitionResumeRecord::new;
+    recordValues[PartitionExecutionType.DIST_PARTITION_SCALE_UP.getValue()] =
+        PartitionDistScaleUpRecord::new;
+    recordValues[PartitionExecutionType.DIST_PARTITION_REMOVE.getValue()] =
+        PartitionDistRemoveRecord::new;
   }
 
   /** 解码 */

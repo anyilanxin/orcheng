@@ -38,7 +38,7 @@ public class RocksdbDistributeParallelCreateApplierImpl
 
   @Override
   public void applyState(final long key, final DistributeParallelRecord recordValue) {
-    distribute.save(key, recordValue);
+    distribute.saveWithSequence(key, recordValue);
   }
 
   @Override

@@ -78,11 +78,17 @@ public class DistributeParallelRecord extends UnifiedRecordValue<DistributeParal
       new ArrayProperty<>(10, "DISTRIBUTE_INDEX", IntegerValue::new);
   private final IntegerProperty distributeAfterIndexProp =
       new IntegerProperty(11, "DISTRIBUTE_AFTER_INDEX", -1);
+  private final LongProperty distSeqProp = new LongProperty(17, "DIST_SEQ", -1L);
+  private final IntegerProperty syncPartitionIdProp =
+      new IntegerProperty(18, "SYNC_PARTITION_ID", -1);
+  private final LongProperty lastAppliedDistSeqProp =
+      new LongProperty(19, "LAST_APPLIED_DIST_SEQ", 0L);
+  private final BooleanProperty catchUpOnlyProp = new BooleanProperty(20, "CATCH_UP_ONLY", false);
   private final PackerReader commandValueReader = new PackerReader();
   private static final RecordValueMapper VALUE_MAPPER = DefaultRecordValueMapper.getInstance();
 
   public DistributeParallelRecord() {
-    super(16);
+    super(20);
     declareProperty(distributeIdProp)
         .declareProperty(stateProp)
         .declareProperty(startTimeProp)
@@ -98,7 +104,11 @@ public class DistributeParallelRecord extends UnifiedRecordValue<DistributeParal
         .declareProperty(haveFollowUpProp)
         .declareProperty(followUpLifeCycleProp)
         .declareProperty(distributeIndexProp)
-        .declareProperty(distributeAfterIndexProp);
+        .declareProperty(distributeAfterIndexProp)
+        .declareProperty(distSeqProp)
+        .declareProperty(syncPartitionIdProp)
+        .declareProperty(lastAppliedDistSeqProp)
+        .declareProperty(catchUpOnlyProp);
   }
 
   @Override
@@ -292,6 +302,46 @@ public class DistributeParallelRecord extends UnifiedRecordValue<DistributeParal
 
   public DistributeParallelRecord setDistributeAfterIndex(final int distributeAfterIndex) {
     distributeAfterIndexProp.setValue(distributeAfterIndex);
+    return this;
+  }
+
+  @Override
+  public long getDistSeq() {
+    return distSeqProp.getValue();
+  }
+
+  public DistributeParallelRecord setDistSeq(final long distSeq) {
+    distSeqProp.setValue(distSeq);
+    return this;
+  }
+
+  @Override
+  public int getSyncPartitionId() {
+    return syncPartitionIdProp.getValue();
+  }
+
+  public DistributeParallelRecord setSyncPartitionId(final int syncPartitionId) {
+    syncPartitionIdProp.setValue(syncPartitionId);
+    return this;
+  }
+
+  @Override
+  public long getLastAppliedDistSeq() {
+    return lastAppliedDistSeqProp.getValue();
+  }
+
+  public DistributeParallelRecord setLastAppliedDistSeq(final long lastAppliedDistSeq) {
+    lastAppliedDistSeqProp.setValue(lastAppliedDistSeq);
+    return this;
+  }
+
+  @Override
+  public boolean isCatchUpOnly() {
+    return catchUpOnlyProp.getValue();
+  }
+
+  public DistributeParallelRecord setCatchUpOnly(final boolean catchUpOnly) {
+    catchUpOnlyProp.setValue(catchUpOnly);
     return this;
   }
 

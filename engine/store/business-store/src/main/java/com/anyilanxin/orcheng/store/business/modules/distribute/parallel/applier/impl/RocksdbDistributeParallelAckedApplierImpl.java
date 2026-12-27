@@ -38,7 +38,15 @@ public class RocksdbDistributeParallelAckedApplierImpl
 
   @Override
   public void applyState(final long key, final DistributeParallelRecord recordValue) {
-    distribute.ackDistribute(key, recordValue.getCurrentDistributeIndex());
+    if (recordValue.getDistSeq() > 0L) {
+      distribute.ackDistributeWithQueue(
+          key,
+          recordValue.getCurrentDistributeIndex(),
+          recordValue.getDistSeq(),
+          recordValue.isCatchUpOnly());
+    } else {
+      distribute.ackDistribute(key, recordValue.getCurrentDistributeIndex());
+    }
   }
 
   @Override

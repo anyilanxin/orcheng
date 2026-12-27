@@ -247,7 +247,7 @@ public class ChangePartitionDispatchPlanGenerator extends AbstractDispatchPlanGe
     for (int i = 0; i < resourceTransfers.size(); i++) {
       addExecution(dispatchPlan, resourceTransfers.get(i), resourceTransferMembers.get(i));
     }
-    // 第五阶段：计划末尾统一恢复——接收分区解冻 + re-JOIN 恢复期望副本（未命中合并映射的保留分区全程不动）
+    // 第五阶段：先统一 RESUME 解冻（全部仍保持单副本 Leader，确保 1 分区若为接收分区时已解冻且 Leader 确定）
     for (final PartitionInfoMetaRecord target : receivingTargets) {
       final MemberId targetLeader = requireLeader(target);
       addExecution(
@@ -255,6 +255,23 @@ public class ChangePartitionDispatchPlanGenerator extends AbstractDispatchPlanGe
           ExecutionRecordFactory.resume(
               dispatchPlanId, nextExecutionId(), targetLeader.id(), partitionIdOf(target)),
           targetLeader.id());
+    }
+    // 解冻后、re-JOIN 前向 1 分区 Leader 清理被缩分区的受管登记与分发队列，并解除在途屏障
+    final PartitionInfoMetaRecord partition1 = keptPartitions.getFirst();
+    final MemberId partition1Leader = requireLeader(partition1);
+    for (final PartitionInfoMetaRecord partition : removedPartitions) {
+      addExecution(
+          dispatchPlan,
+          ExecutionRecordFactory.distRemove(
+              dispatchPlanId,
+              nextExecutionId(),
+              partition1Leader.id(),
+              partitionIdOf(partition1),
+              partition.getPartitionId()),
+          partition1Leader.id());
+    }
+    // 第六阶段：receivingTargets re-JOIN 恢复期望副本
+    for (final PartitionInfoMetaRecord target : receivingTargets) {
       for (final MemberId member : nonLeadersOf(target)) {
         addExecution(
             dispatchPlan,
