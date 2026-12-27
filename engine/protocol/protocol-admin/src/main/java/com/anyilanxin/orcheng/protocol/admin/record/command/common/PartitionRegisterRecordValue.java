@@ -13,20 +13,26 @@
 package com.anyilanxin.orcheng.protocol.admin.record.command.common;
 
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionExecutionRecordValue;
+import java.util.List;
 
 /**
- * 缩容移除分区分发清理命令记录契约（发往 1 分区 Leader）。
+ * 业务分区受管台账登记命令记录契约（发往 1 分区 Leader）。
  *
  * @author zxuanhong
  * @since 2026.9.0
  */
-public interface PartitionDistRemoveRecordValue extends PartitionExecutionRecordValue {
+public interface PartitionRegisterRecordValue extends PartitionExecutionRecordValue {
   /** 分区组 */
   String getPartitionGroup();
 
   /** 目标执行分区 id（固定为 1 分区） */
   int getPartitionId();
 
-  /** 被缩容销毁的分区 id */
-  int getRemovedPartitionId();
+  /** 要登记的非 1 业务分区 id 升序列表 */
+  List<Integer> getRegisteredPartitionIds();
+
+  /** {@code true} 表示扩容引导前预登记（存在即记账+钉 GC+等待转正，不补插旧历史）；{@code false} 表示初始化/对账正式登记。 */
+  default boolean isScaleUpPreRegister() {
+    return false;
+  }
 }

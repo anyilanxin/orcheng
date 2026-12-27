@@ -22,25 +22,32 @@ import static com.anyilanxin.orcheng.structpack.util.BufferUtil.wrapString;
 import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionExecutionType;
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionType;
-import com.anyilanxin.orcheng.protocol.admin.record.command.common.PartitionDistScaleUpRecordValue;
+import com.anyilanxin.orcheng.protocol.admin.record.command.common.PartitionRegisterRecordValue;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
 import com.anyilanxin.orcheng.structpack.AutoDeclareProperties;
+import com.anyilanxin.orcheng.structpack.property.ArrayProperty;
+import com.anyilanxin.orcheng.structpack.property.BooleanProperty;
 import com.anyilanxin.orcheng.structpack.property.EnumProperty;
 import com.anyilanxin.orcheng.structpack.property.IntegerProperty;
 import com.anyilanxin.orcheng.structpack.property.LongProperty;
 import com.anyilanxin.orcheng.structpack.property.StringProperty;
+import com.anyilanxin.orcheng.structpack.value.IntegerValue;
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.StreamSupport;
 import org.agrona.DirectBuffer;
 
 /**
- * 扩容新分区全局分发追平命令记录。
+ * 业务分区受管台账登记命令记录（目标固定为 1 分区 Leader）。
  *
  * @author zxuanhong
  * @since 2026.9.0
  */
 @AutoDeclareProperties
-public class PartitionDistScaleUpRecord extends UnifiedRecordValue<PartitionDistScaleUpRecord>
-    implements PartitionDistScaleUpRecordValue {
+public class PartitionRegisterRecord extends UnifiedRecordValue<PartitionRegisterRecord>
+    implements PartitionRegisterRecordValue {
   private final EnumProperty<PartitionType> partitionTypeProp =
       new EnumProperty<>(1, "PARTITION_TYPE", PartitionType.class, PartitionType.BUSINESS);
   private final EnumProperty<PartitionExecutionType> executionTypeProp =
@@ -48,25 +55,31 @@ public class PartitionDistScaleUpRecord extends UnifiedRecordValue<PartitionDist
           2,
           "EXECUTION_TYPE",
           PartitionExecutionType.class,
-          PartitionExecutionType.DIST_PARTITION_SCALE_UP);
+          PartitionExecutionType.PARTITION_REGISTER);
   private final StringProperty executionMemberIdProp =
       new StringProperty(3, "EXECUTION_MEMBER_ID", "");
   private final StringProperty partitionGroupProp = new StringProperty(4, "PARTITION_GROUP", "");
-  private final IntegerProperty partitionIdProp = new IntegerProperty(5, "PARTITION_ID", -1);
-  private final LongProperty dispatchPlanIdProp = new LongProperty(6, "DISPATCH_PLAN_ID", -1);
+  private final IntegerProperty partitionIdProp = new IntegerProperty(5, "PARTITION_ID", 1);
+  private final ArrayProperty<IntegerValue> registeredPartitionIdsProp =
+      new ArrayProperty<>(6, "REGISTERED_PARTITION_IDS", IntegerValue::new);
+  private final LongProperty dispatchPlanIdProp = new LongProperty(7, "DISPATCH_PLAN_ID", -1);
   private final LongProperty dispatchPlanExecutionIdProp =
-      new LongProperty(7, "DISPATCH_PLAN_EXECUTION_ID", -1);
+      new LongProperty(8, "DISPATCH_PLAN_EXECUTION_ID", -1);
+  private final BooleanProperty scaleUpPreRegisterProp =
+      new BooleanProperty(9, "SCALE_UP_PRE_REGISTER", false);
 
-  public PartitionDistScaleUpRecord() {
-    super(7);
+  public PartitionRegisterRecord() {
+    super(9);
     // formatting:off
     declareProperty(partitionTypeProp)
       .declareProperty(executionTypeProp)
       .declareProperty(executionMemberIdProp)
       .declareProperty(partitionGroupProp)
       .declareProperty(partitionIdProp)
+      .declareProperty(registeredPartitionIdsProp)
       .declareProperty(dispatchPlanIdProp)
-      .declareProperty(dispatchPlanExecutionIdProp);
+      .declareProperty(dispatchPlanExecutionIdProp)
+      .declareProperty(scaleUpPreRegisterProp);
     // formatting:on
   }
 
@@ -75,7 +88,7 @@ public class PartitionDistScaleUpRecord extends UnifiedRecordValue<PartitionDist
     return dispatchPlanIdProp.getValue();
   }
 
-  public PartitionDistScaleUpRecord setDispatchPlanId(final long dispatchPlanId) {
+  public PartitionRegisterRecord setDispatchPlanId(final long dispatchPlanId) {
     dispatchPlanIdProp.setValue(dispatchPlanId);
     return this;
   }
@@ -85,7 +98,7 @@ public class PartitionDistScaleUpRecord extends UnifiedRecordValue<PartitionDist
     return dispatchPlanExecutionIdProp.getValue();
   }
 
-  public PartitionDistScaleUpRecord setDispatchPlanExecutionId(final long dispatchPlanExecutionId) {
+  public PartitionRegisterRecord setDispatchPlanExecutionId(final long dispatchPlanExecutionId) {
     dispatchPlanExecutionIdProp.setValue(dispatchPlanExecutionId);
     return this;
   }
@@ -95,7 +108,7 @@ public class PartitionDistScaleUpRecord extends UnifiedRecordValue<PartitionDist
     return partitionTypeProp.getValue();
   }
 
-  public PartitionDistScaleUpRecord setPartitionType(final PartitionType partitionType) {
+  public PartitionRegisterRecord setPartitionType(final PartitionType partitionType) {
     partitionTypeProp.setValue(partitionType);
     return this;
   }
@@ -105,7 +118,7 @@ public class PartitionDistScaleUpRecord extends UnifiedRecordValue<PartitionDist
     return executionTypeProp.getValue();
   }
 
-  public PartitionDistScaleUpRecord setExecutionType(final PartitionExecutionType executionType) {
+  public PartitionRegisterRecord setExecutionType(final PartitionExecutionType executionType) {
     executionTypeProp.setValue(executionType);
     return this;
   }
@@ -120,14 +133,14 @@ public class PartitionDistScaleUpRecord extends UnifiedRecordValue<PartitionDist
     return executionMemberIdProp.getValue();
   }
 
-  public PartitionDistScaleUpRecord setExecutionMemberId(final String executionMemberId) {
+  public PartitionRegisterRecord setExecutionMemberId(final String executionMemberId) {
     if (executionMemberId != null) {
       executionMemberIdProp.setValue(wrapString(executionMemberId));
     }
     return this;
   }
 
-  public PartitionDistScaleUpRecord setExecutionMemberId(final DirectBuffer executionMemberId) {
+  public PartitionRegisterRecord setExecutionMemberId(final DirectBuffer executionMemberId) {
     executionMemberIdProp.setValue(executionMemberId);
     return this;
   }
@@ -142,14 +155,14 @@ public class PartitionDistScaleUpRecord extends UnifiedRecordValue<PartitionDist
     return partitionGroupProp.getValue();
   }
 
-  public PartitionDistScaleUpRecord setPartitionGroup(final String partitionGroup) {
+  public PartitionRegisterRecord setPartitionGroup(final String partitionGroup) {
     if (partitionGroup != null) {
       partitionGroupProp.setValue(wrapString(partitionGroup));
     }
     return this;
   }
 
-  public PartitionDistScaleUpRecord setPartitionGroup(final DirectBuffer partitionGroup) {
+  public PartitionRegisterRecord setPartitionGroup(final DirectBuffer partitionGroup) {
     partitionGroupProp.setValue(partitionGroup);
     return this;
   }
@@ -159,12 +172,41 @@ public class PartitionDistScaleUpRecord extends UnifiedRecordValue<PartitionDist
     return partitionIdProp.getValue();
   }
 
-  public PartitionDistScaleUpRecord setPartitionId(final int partitionId) {
+  public PartitionRegisterRecord setPartitionId(final int partitionId) {
     partitionIdProp.setValue(partitionId);
     return this;
   }
 
-  public PartitionDistScaleUpRecord fromPartitionId(final PartitionId partitionId) {
+  @Override
+  public List<Integer> getRegisteredPartitionIds() {
+    return StreamSupport.stream(registeredPartitionIdsProp.spliterator(), false)
+        .map(IntegerValue::getValue)
+        .collect(Collectors.toList());
+  }
+
+  public PartitionRegisterRecord setRegisteredPartitionIds(final List<Integer> partitionIds) {
+    registeredPartitionIdsProp.reset();
+    if (partitionIds != null) {
+      final List<Integer> sorted = new ArrayList<>(partitionIds);
+      sorted.sort(Integer::compareTo);
+      for (final Integer id : sorted) {
+        registeredPartitionIdsProp.add().setValue(id);
+      }
+    }
+    return this;
+  }
+
+  @Override
+  public boolean isScaleUpPreRegister() {
+    return scaleUpPreRegisterProp.getValue();
+  }
+
+  public PartitionRegisterRecord setScaleUpPreRegister(final boolean scaleUpPreRegister) {
+    scaleUpPreRegisterProp.setValue(scaleUpPreRegister);
+    return this;
+  }
+
+  public PartitionRegisterRecord fromPartitionId(final PartitionId partitionId) {
     partitionIdProp.setValue(partitionId.id());
     partitionGroupProp.setValue(partitionId.group());
     return this;
@@ -175,7 +217,7 @@ public class PartitionDistScaleUpRecord extends UnifiedRecordValue<PartitionDist
   }
 
   @Override
-  protected PartitionDistScaleUpRecord newRecord() {
-    return new PartitionDistScaleUpRecord();
+  protected PartitionRegisterRecord newRecord() {
+    return new PartitionRegisterRecord();
   }
 }

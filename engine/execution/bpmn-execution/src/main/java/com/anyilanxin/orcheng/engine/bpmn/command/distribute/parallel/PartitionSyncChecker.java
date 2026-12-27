@@ -25,8 +25,8 @@ import com.anyilanxin.orcheng.actor.scheduling.TimerScheduler;
 import com.anyilanxin.orcheng.engine.bpmn.InterPartitionCommandSender;
 import com.anyilanxin.orcheng.engine.bpmn.command.timer.TimerDueDateChecker;
 import com.anyilanxin.orcheng.protocol.business.ValueLifeCycle;
-import com.anyilanxin.orcheng.protocol.business.impl.record.command.distribute.parallel.DistributeParallelRecord;
-import com.anyilanxin.orcheng.protocol.business.record.command.distribute.parallel.DistributeParallelLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.partitionlifecycle.PartitionLifecycleRecord;
+import com.anyilanxin.orcheng.protocol.business.record.command.partitionlifecycle.PartitionLifecycleLifeCycle;
 import com.anyilanxin.orcheng.protocol.common.Protocol;
 import com.anyilanxin.orcheng.store.business.modules.distribute.parallel.ImmutableDistributeParallelRepository;
 import java.time.Duration;
@@ -119,11 +119,11 @@ public class PartitionSyncChecker implements SchedulerCheckerAware<ValueLifeCycl
   private void sendSyncCheckNow() {
     final long localWm = distribute.getLastAppliedDistSeq();
     final int p1ShardId = commandSender.getPartitionShardId(Protocol.DEPLOYMENT_PARTITION);
-    final DistributeParallelRecord req =
-        new DistributeParallelRecord()
-            .setSyncPartitionId(selfPartitionId)
+    final PartitionLifecycleRecord req =
+        new PartitionLifecycleRecord()
+            .setPartitionId(selfPartitionId)
             .setLastAppliedDistSeq(localWm);
-    commandSender.sendCommand(p1ShardId, DistributeParallelLifeCycle.PARTITION_SYNC_CHECK, req);
+    commandSender.sendCommand(p1ShardId, PartitionLifecycleLifeCycle.PARTITION_SYNC_CHECK, req);
   }
 
   private final class SyncCheckJob implements TimerJob<ValueLifeCycle> {

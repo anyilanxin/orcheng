@@ -22,31 +22,25 @@ import static com.anyilanxin.orcheng.structpack.util.BufferUtil.wrapString;
 import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionExecutionType;
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionType;
-import com.anyilanxin.orcheng.protocol.admin.record.command.common.PartitionDistRegisterRecordValue;
+import com.anyilanxin.orcheng.protocol.admin.record.command.common.PartitionRemoveRecordValue;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
 import com.anyilanxin.orcheng.structpack.AutoDeclareProperties;
-import com.anyilanxin.orcheng.structpack.property.ArrayProperty;
 import com.anyilanxin.orcheng.structpack.property.EnumProperty;
 import com.anyilanxin.orcheng.structpack.property.IntegerProperty;
 import com.anyilanxin.orcheng.structpack.property.LongProperty;
 import com.anyilanxin.orcheng.structpack.property.StringProperty;
-import com.anyilanxin.orcheng.structpack.value.IntegerValue;
 import com.fasterxml.jackson.annotation.JsonIgnore;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.stream.Collectors;
-import java.util.stream.StreamSupport;
 import org.agrona.DirectBuffer;
 
 /**
- * 初始化业务分区受管台账登记命令记录（目标固定为 1 分区 Leader）。
+ * 缩容移除分区生命周期清理命令记录（目标固定为 1 分区 Leader）。
  *
  * @author zxuanhong
  * @since 2026.9.0
  */
 @AutoDeclareProperties
-public class PartitionDistRegisterRecord extends UnifiedRecordValue<PartitionDistRegisterRecord>
-    implements PartitionDistRegisterRecordValue {
+public class PartitionRemoveRecord extends UnifiedRecordValue<PartitionRemoveRecord>
+    implements PartitionRemoveRecordValue {
   private final EnumProperty<PartitionType> partitionTypeProp =
       new EnumProperty<>(1, "PARTITION_TYPE", PartitionType.class, PartitionType.BUSINESS);
   private final EnumProperty<PartitionExecutionType> executionTypeProp =
@@ -54,18 +48,18 @@ public class PartitionDistRegisterRecord extends UnifiedRecordValue<PartitionDis
           2,
           "EXECUTION_TYPE",
           PartitionExecutionType.class,
-          PartitionExecutionType.DIST_PARTITION_REGISTER);
+          PartitionExecutionType.PARTITION_REMOVE);
   private final StringProperty executionMemberIdProp =
       new StringProperty(3, "EXECUTION_MEMBER_ID", "");
   private final StringProperty partitionGroupProp = new StringProperty(4, "PARTITION_GROUP", "");
   private final IntegerProperty partitionIdProp = new IntegerProperty(5, "PARTITION_ID", 1);
-  private final ArrayProperty<IntegerValue> registeredPartitionIdsProp =
-      new ArrayProperty<>(6, "REGISTERED_PARTITION_IDS", IntegerValue::new);
+  private final IntegerProperty removedPartitionIdProp =
+      new IntegerProperty(6, "REMOVED_PARTITION_ID", -1);
   private final LongProperty dispatchPlanIdProp = new LongProperty(7, "DISPATCH_PLAN_ID", -1);
   private final LongProperty dispatchPlanExecutionIdProp =
       new LongProperty(8, "DISPATCH_PLAN_EXECUTION_ID", -1);
 
-  public PartitionDistRegisterRecord() {
+  public PartitionRemoveRecord() {
     super(8);
     // formatting:off
     declareProperty(partitionTypeProp)
@@ -73,7 +67,7 @@ public class PartitionDistRegisterRecord extends UnifiedRecordValue<PartitionDis
       .declareProperty(executionMemberIdProp)
       .declareProperty(partitionGroupProp)
       .declareProperty(partitionIdProp)
-      .declareProperty(registeredPartitionIdsProp)
+      .declareProperty(removedPartitionIdProp)
       .declareProperty(dispatchPlanIdProp)
       .declareProperty(dispatchPlanExecutionIdProp);
     // formatting:on
@@ -84,7 +78,7 @@ public class PartitionDistRegisterRecord extends UnifiedRecordValue<PartitionDis
     return dispatchPlanIdProp.getValue();
   }
 
-  public PartitionDistRegisterRecord setDispatchPlanId(final long dispatchPlanId) {
+  public PartitionRemoveRecord setDispatchPlanId(final long dispatchPlanId) {
     dispatchPlanIdProp.setValue(dispatchPlanId);
     return this;
   }
@@ -94,8 +88,7 @@ public class PartitionDistRegisterRecord extends UnifiedRecordValue<PartitionDis
     return dispatchPlanExecutionIdProp.getValue();
   }
 
-  public PartitionDistRegisterRecord setDispatchPlanExecutionId(
-      final long dispatchPlanExecutionId) {
+  public PartitionRemoveRecord setDispatchPlanExecutionId(final long dispatchPlanExecutionId) {
     dispatchPlanExecutionIdProp.setValue(dispatchPlanExecutionId);
     return this;
   }
@@ -105,7 +98,7 @@ public class PartitionDistRegisterRecord extends UnifiedRecordValue<PartitionDis
     return partitionTypeProp.getValue();
   }
 
-  public PartitionDistRegisterRecord setPartitionType(final PartitionType partitionType) {
+  public PartitionRemoveRecord setPartitionType(final PartitionType partitionType) {
     partitionTypeProp.setValue(partitionType);
     return this;
   }
@@ -115,7 +108,7 @@ public class PartitionDistRegisterRecord extends UnifiedRecordValue<PartitionDis
     return executionTypeProp.getValue();
   }
 
-  public PartitionDistRegisterRecord setExecutionType(final PartitionExecutionType executionType) {
+  public PartitionRemoveRecord setExecutionType(final PartitionExecutionType executionType) {
     executionTypeProp.setValue(executionType);
     return this;
   }
@@ -130,14 +123,14 @@ public class PartitionDistRegisterRecord extends UnifiedRecordValue<PartitionDis
     return executionMemberIdProp.getValue();
   }
 
-  public PartitionDistRegisterRecord setExecutionMemberId(final String executionMemberId) {
+  public PartitionRemoveRecord setExecutionMemberId(final String executionMemberId) {
     if (executionMemberId != null) {
       executionMemberIdProp.setValue(wrapString(executionMemberId));
     }
     return this;
   }
 
-  public PartitionDistRegisterRecord setExecutionMemberId(final DirectBuffer executionMemberId) {
+  public PartitionRemoveRecord setExecutionMemberId(final DirectBuffer executionMemberId) {
     executionMemberIdProp.setValue(executionMemberId);
     return this;
   }
@@ -152,14 +145,14 @@ public class PartitionDistRegisterRecord extends UnifiedRecordValue<PartitionDis
     return partitionGroupProp.getValue();
   }
 
-  public PartitionDistRegisterRecord setPartitionGroup(final String partitionGroup) {
+  public PartitionRemoveRecord setPartitionGroup(final String partitionGroup) {
     if (partitionGroup != null) {
       partitionGroupProp.setValue(wrapString(partitionGroup));
     }
     return this;
   }
 
-  public PartitionDistRegisterRecord setPartitionGroup(final DirectBuffer partitionGroup) {
+  public PartitionRemoveRecord setPartitionGroup(final DirectBuffer partitionGroup) {
     partitionGroupProp.setValue(partitionGroup);
     return this;
   }
@@ -169,31 +162,22 @@ public class PartitionDistRegisterRecord extends UnifiedRecordValue<PartitionDis
     return partitionIdProp.getValue();
   }
 
-  public PartitionDistRegisterRecord setPartitionId(final int partitionId) {
+  public PartitionRemoveRecord setPartitionId(final int partitionId) {
     partitionIdProp.setValue(partitionId);
     return this;
   }
 
   @Override
-  public List<Integer> getRegisteredPartitionIds() {
-    return StreamSupport.stream(registeredPartitionIdsProp.spliterator(), false)
-        .map(IntegerValue::getValue)
-        .collect(Collectors.toList());
+  public int getRemovedPartitionId() {
+    return removedPartitionIdProp.getValue();
   }
 
-  public PartitionDistRegisterRecord setRegisteredPartitionIds(final List<Integer> partitionIds) {
-    registeredPartitionIdsProp.reset();
-    if (partitionIds != null) {
-      final List<Integer> sorted = new ArrayList<>(partitionIds);
-      sorted.sort(Integer::compareTo);
-      for (final Integer id : sorted) {
-        registeredPartitionIdsProp.add().setValue(id);
-      }
-    }
+  public PartitionRemoveRecord setRemovedPartitionId(final int removedPartitionId) {
+    removedPartitionIdProp.setValue(removedPartitionId);
     return this;
   }
 
-  public PartitionDistRegisterRecord fromPartitionId(final PartitionId partitionId) {
+  public PartitionRemoveRecord fromPartitionId(final PartitionId partitionId) {
     partitionIdProp.setValue(partitionId.id());
     partitionGroupProp.setValue(partitionId.group());
     return this;
@@ -204,7 +188,7 @@ public class PartitionDistRegisterRecord extends UnifiedRecordValue<PartitionDis
   }
 
   @Override
-  protected PartitionDistRegisterRecord newRecord() {
-    return new PartitionDistRegisterRecord();
+  protected PartitionRemoveRecord newRecord() {
+    return new PartitionRemoveRecord();
   }
 }

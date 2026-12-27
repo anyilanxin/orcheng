@@ -178,7 +178,7 @@ public class DistributeParallelRepository
     logEntityDbValue.wrap(record);
     distributeLogColumnFamily.put(distSeqDbKey, logEntityDbValue);
 
-    // 3. 严格校验受管台账并逐分区入队（禁止懒登记，未知目标必须显式报错暴露不变量破坏）
+    // 3. 严格校验受管台账并逐分区入队（只要登记存在即记账，含 awaitingScaleUp=true；禁止懒登记，未知目标必须显式报错）
     for (final Integer targetPartitionId : record.getDistributeIndex()) {
       partitionIdDbKey.wrapInt(targetPartitionId);
       if (managedPartitionColumnFamily.get(partitionIdDbKey) == null) {
@@ -249,10 +249,13 @@ public class DistributeParallelRepository
         final long newAcked = Math.max(managedPartitionDbValue.getAckedDistSeq(), distSeq);
         final boolean stillSyncing =
             managedPartitionDbValue.isSyncing() && !(queueEmpty && newAcked >= latest);
+        // 保留 awaitingScaleUp 不变：仅 scaleUpPartition 可清除 awaitingScaleUp，防止提前开闸
+        final boolean awaitingScaleUp = managedPartitionDbValue.isAwaitingScaleUp();
         managedPartitionDbValue
             .setPartitionId(partitionId)
             .setAckedDistSeq(newAcked)
-            .setSyncing(stillSyncing);
+            .setSyncing(stillSyncing)
+            .setAwaitingScaleUp(awaitingScaleUp);
         managedPartitionColumnFamily.put(partitionIdDbKey, managedPartitionDbValue);
       } else {
         // 防僵尸复活：已被缩容删除或从未登记的分区严禁通过迟到 ACK 重新写回受管台账
@@ -285,33 +288,46 @@ public class DistributeParallelRepository
   public void scaleUpPartition(final int partitionId, final long snapDistSeq) {
     final long latest = getLatestDistSeq();
     final long normalizedSnap = Math.max(0L, snapDistSeq);
-    final long effectiveAcked;
-    final boolean needSync;
 
     partitionIdDbKey.wrapInt(partitionId);
     managedPartitionDbValue.reset();
-    if (managedPartitionColumnFamily.get(partitionIdDbKey) == null) {
-      effectiveAcked = normalizedSnap;
-      needSync = effectiveAcked < latest;
-      managedPartitionDbValue
-          .setPartitionId(partitionId)
-          .setAckedDistSeq(effectiveAcked)
-          .setSyncing(needSync);
-      managedPartitionColumnFamily.put(partitionIdDbKey, managedPartitionDbValue);
-    } else {
-      // 单调不回退：目标分区仅在 WATERMARK_ADVANCED 提交后发 ACK，故小于已记录 ackedDistSeq 的包必然迟到旧包
-      effectiveAcked = Math.max(managedPartitionDbValue.getAckedDistSeq(), normalizedSnap);
-      needSync = effectiveAcked < latest;
-      managedPartitionDbValue
-          .setPartitionId(partitionId)
-          .setAckedDistSeq(effectiveAcked)
-          .setSyncing(needSync || managedPartitionDbValue.isSyncing());
-      managedPartitionColumnFamily.put(partitionIdDbKey, managedPartitionDbValue);
+    final boolean exists = managedPartitionColumnFamily.get(partitionIdDbKey) != null;
+    // 一律单调取较大值：JOIN 期间若已有提前到达的 DISTRIBUTE_ACK 推进水位，绝不被旧快照水位回滚
+    final long effectiveAcked =
+        exists
+            ? Math.max(managedPartitionDbValue.getAckedDistSeq(), normalizedSnap)
+            : normalizedSnap;
+
+    // ① 裁低：收集并删除 QUEUE[partitionId] 中所有 distSeq <= effectiveAcked，对 !catchUpOnly 同步解除阶段一屏障
+    record PrunedEntry(long distSeq, long distributeId, boolean catchUpOnly) {}
+    final List<PrunedEntry> prunedEntries = new ArrayList<>();
+    partitionIdDbKey.wrapInt(partitionId);
+    partitionQueueColumnFamily.whileEqualPrefix(
+        partitionIdDbKey,
+        (key, value) -> {
+          final long seq = key.getSecond().getValue();
+          if (seq > effectiveAcked) {
+            return false;
+          }
+          prunedEntries.add(new PrunedEntry(seq, value.getDistributeId(), value.isCatchUpOnly()));
+          return true;
+        });
+    for (final PrunedEntry entry : prunedEntries) {
+      partitionIdDbKey.wrapInt(partitionId);
+      distSeqDbKey.wrapLong(entry.distSeq());
+      partitionQueueColumnFamily.delete(queueCompositeDbKey);
+      if (!entry.catchUpOnly()) {
+        ackDistribute(entry.distributeId(), partitionId);
+      }
     }
 
-    // 严格核验并按 catchUpOnly=true 补齐 (effectiveAcked, latest]，缺失任一序号即显式报错（禁止静默兜底）
+    // ② 补洞兜底（老快照边界）：(effectiveAcked, latest] 若已入队则保留原 catchUpOnly；缺失则查流水补插 catchUpOnly=true
     for (long seq = effectiveAcked + 1L; seq <= latest; seq++) {
+      partitionIdDbKey.wrapInt(partitionId);
       distSeqDbKey.wrapLong(seq);
+      if (partitionQueueColumnFamily.exists(queueCompositeDbKey)) {
+        continue;
+      }
       logEntityDbValue.reset();
       if (distributeLogColumnFamily.get(distSeqDbKey) == null) {
         throw new IllegalStateException(
@@ -327,12 +343,22 @@ public class DistributeParallelRepository
       final long distributeId = logEntityDbValue.getDistributeId();
       partitionIdDbKey.wrapInt(partitionId);
       distSeqDbKey.wrapLong(seq);
-      if (!partitionQueueColumnFamily.exists(queueCompositeDbKey)) {
-        queueEntityDbValue.reset();
-        queueEntityDbValue.setDistributeId(distributeId).setCatchUpOnly(true);
-        partitionQueueColumnFamily.put(queueCompositeDbKey, queueEntityDbValue);
-      }
+      queueEntityDbValue.reset();
+      queueEntityDbValue.setDistributeId(distributeId).setCatchUpOnly(true);
+      partitionQueueColumnFamily.put(queueCompositeDbKey, queueEntityDbValue);
     }
+
+    // ③ 落台账：推进 ackedDistSeq=effectiveAcked 并清除 awaitingScaleUp=false
+    final boolean queueNonEmpty = getPartitionQueueHead(partitionId) != null;
+    final boolean stillSyncing = queueNonEmpty || effectiveAcked < latest;
+    partitionIdDbKey.wrapInt(partitionId);
+    managedPartitionDbValue.reset();
+    managedPartitionDbValue
+        .setPartitionId(partitionId)
+        .setAckedDistSeq(effectiveAcked)
+        .setSyncing(stillSyncing)
+        .setAwaitingScaleUp(false);
+    managedPartitionColumnFamily.put(partitionIdDbKey, managedPartitionDbValue);
   }
 
   @Override
@@ -368,10 +394,34 @@ public class DistributeParallelRepository
   }
 
   @Override
-  public void registerManagedPartitions(final List<Integer> partitionIds) {
+  public void registerManagedPartitions(
+      final List<Integer> partitionIds, final boolean scaleUpPreRegister) {
     if (partitionIds == null || partitionIds.isEmpty()) {
       return;
     }
+    if (scaleUpPreRegister) {
+      // 扩容引导前预登记（「存在即记账」）：对未知分区写 acked=0, syncing=true, awaitingScaleUp=true，
+      // 不补插旧 1..latest，但立即纳入后续新部署记账与 GC 下界，待 scaleUpPartition 携真实快照水位裁低推高并转正
+      for (final Integer rawId : partitionIds) {
+        if (rawId == null || rawId <= 0 || rawId == Protocol.DEPLOYMENT_PARTITION) {
+          continue;
+        }
+        final int partitionId = rawId;
+        partitionIdDbKey.wrapInt(partitionId);
+        if (managedPartitionColumnFamily.exists(partitionIdDbKey)) {
+          continue;
+        }
+        managedPartitionDbValue.reset();
+        managedPartitionDbValue
+            .setPartitionId(partitionId)
+            .setAckedDistSeq(0L)
+            .setSyncing(true)
+            .setAwaitingScaleUp(true);
+        managedPartitionColumnFamily.put(partitionIdDbKey, managedPartitionDbValue);
+      }
+      return;
+    }
+
     final long latest = getLatestDistSeq();
     boolean logComplete = true;
     if (latest > 0L) {
@@ -389,15 +439,18 @@ public class DistributeParallelRepository
       }
       final int partitionId = rawId;
       partitionIdDbKey.wrapInt(partitionId);
-      if (managedPartitionColumnFamily.exists(partitionIdDbKey)) {
-        // 幂等跳过：绝不覆盖或回退已有受管分区的水位与同步状态
+      managedPartitionDbValue.reset();
+      if (managedPartitionColumnFamily.get(partitionIdDbKey) != null
+          && !managedPartitionDbValue.isAwaitingScaleUp()) {
+        // 幂等跳过：绝不覆盖或回退已有已转正受管分区的水位与同步状态
         continue;
       }
       managedPartitionDbValue.reset();
       managedPartitionDbValue
           .setPartitionId(partitionId)
           .setAckedDistSeq(0L)
-          .setSyncing(latest > 0L);
+          .setSyncing(latest > 0L)
+          .setAwaitingScaleUp(false);
       managedPartitionColumnFamily.put(partitionIdDbKey, managedPartitionDbValue);
 
       if (latest > 0L) {
@@ -538,10 +591,29 @@ public class DistributeParallelRepository
 
   @Override
   public List<Integer> getManagedPartitionIds() {
+    // 只要登记存在即记账（包含 awaitingScaleUp=true 的扩容新分区）
     final List<Integer> ids = new ArrayList<>();
     managedPartitionColumnFamily.forEach((key, _) -> ids.add(key.getValue()));
     ids.sort(Integer::compareTo);
     return ids;
+  }
+
+  @Override
+  public List<Integer> getReadyManagedPartitionIds() {
+    final List<Integer> ids = new ArrayList<>();
+    managedPartitionColumnFamily.forEach(
+        (key, entity) -> {
+          if (!entity.isAwaitingScaleUp()) {
+            ids.add(key.getValue());
+          }
+        });
+    ids.sort(Integer::compareTo);
+    return ids;
+  }
+
+  @Override
+  public List<Integer> getAllRecordedPartitionIds() {
+    return getManagedPartitionIds();
   }
 
   @Override
@@ -554,7 +626,8 @@ public class DistributeParallelRepository
     return new ManagedPartitionState(
         managedPartitionDbValue.getPartitionId(),
         managedPartitionDbValue.getAckedDistSeq(),
-        managedPartitionDbValue.isSyncing());
+        managedPartitionDbValue.isSyncing(),
+        managedPartitionDbValue.isAwaitingScaleUp());
   }
 
   @Override
@@ -631,10 +704,43 @@ public class DistributeParallelRepository
   }
 
   @Override
+  public List<Long> findDistributionsBecomingEmptyOnPruneUpTo(
+      final int partitionId, final long maxDistSeq) {
+    if (maxDistSeq <= 0L) {
+      return List.of();
+    }
+    final List<Long> prunedDistIds = new ArrayList<>();
+    partitionIdDbKey.wrapInt(partitionId);
+    partitionQueueColumnFamily.whileEqualPrefix(
+        partitionIdDbKey,
+        (key, value) -> {
+          final long seq = key.getSecond().getValue();
+          if (seq > maxDistSeq) {
+            return false;
+          }
+          if (!value.isCatchUpOnly()) {
+            prunedDistIds.add(value.getDistributeId());
+          }
+          return true;
+        });
+    final List<Long> result = new ArrayList<>();
+    for (final Long distributeId : prunedDistIds) {
+      final List<Integer> remain = getDistributeRemainIndex(distributeId);
+      if (remain.size() == 1 && remain.getFirst() == partitionId) {
+        if (!result.contains(distributeId)) {
+          result.add(distributeId);
+        }
+      }
+    }
+    return result;
+  }
+
+  @Override
   public long computeSafeGcWatermark(final long lastPersistedSnapshotDistSeq) {
     final long latest = getLatestDistSeq();
     final long[] minAcked = {Long.MAX_VALUE};
     final boolean[] hasManaged = {false};
+    // 遍历全部台账行（含 awaitingScaleUp=true 预登记行，其 ackedDistSeq=0L 天然将安全水位钉在 0，冻结引导期 GC）
     managedPartitionColumnFamily.forEach(
         entity -> {
           hasManaged[0] = true;

@@ -299,60 +299,10 @@
   color: #d8404a;
 }
 
-/* 业务分区全局分发水位角标（仅 raft-partition 启用；保持 32px 单 chip 高度不变，不撑爆 3×4 网格） */
+/* 业务分区全局分发水位指标卡与抽屉单元格样式 */
 .metric-card--orange .metric-card__icon {
   color: #c07b16;
   background: var(--orange-soft);
-}
-
-.node-partition-chip--biz {
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 1px;
-  padding: 2px 5px;
-}
-
-.node-partition-chip--biz span {
-  max-width: calc(100% - 16px);
-  font-size: 9px;
-  line-height: 1.1;
-}
-
-.chip-wm {
-  max-width: 100%;
-  padding: 0 3px;
-  overflow: hidden;
-  font-size: 8px;
-  font-style: normal;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.15;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  border-radius: 3px;
-}
-
-.chip-wm--source,
-.chip-wm--aligned {
-  padding-left: 0;
-  color: var(--muted-2);
-  background: transparent;
-}
-
-.chip-wm--syncing {
-  color: var(--primary);
-  background: var(--accent-soft);
-}
-
-.chip-wm--lagging {
-  color: #c07b16;
-  background: var(--orange-soft);
-}
-
-.chip-wm--unregistered {
-  color: #d8404a;
-  background: var(--red-soft);
 }
 
 .drawer-wm-cell {
@@ -981,9 +931,6 @@ html[data-theme='dark'] .node-partition-chip--unhealthy {
 }
 
 html[data-theme='dark'] .metric-card--orange .metric-card__icon { color: #e2a866; }
-html[data-theme='dark'] .chip-wm--syncing { color: #5ca4ff; }
-html[data-theme='dark'] .chip-wm--lagging { color: #e2a866; }
-html[data-theme='dark'] .chip-wm--unregistered { color: #f07b82; }
 
 html[data-theme='dark'] .partition-group-card:hover {
   border-color: rgba(140, 165, 200, 0.45);

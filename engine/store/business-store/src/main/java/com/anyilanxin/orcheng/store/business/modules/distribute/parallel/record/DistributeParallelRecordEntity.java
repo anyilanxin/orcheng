@@ -80,16 +80,12 @@ public class DistributeParallelRecordEntity extends UnpackedObject implements St
   private final IntegerProperty distributeAfterIndexProp =
       new IntegerProperty(16, "DISTRIBUTE_AFTER_INDEX", -1);
   private final LongProperty distSeqProp = new LongProperty(17, "DIST_SEQ", -1L);
-  private final IntegerProperty syncPartitionIdProp =
-      new IntegerProperty(18, "SYNC_PARTITION_ID", -1);
-  private final LongProperty lastAppliedDistSeqProp =
-      new LongProperty(19, "LAST_APPLIED_DIST_SEQ", 0L);
   private final BooleanProperty catchUpOnlyProp = new BooleanProperty(20, "CATCH_UP_ONLY", false);
   private final PackerReader commandValueReader = new PackerReader();
   private static final RecordValueMapper VALUE_MAPPER = DefaultRecordValueMapper.getInstance();
 
   public DistributeParallelRecordEntity() {
-    super(20);
+    super(18);
     declareProperty(distributeIdProp)
         .declareProperty(stateProp)
         .declareProperty(startTimeProp)
@@ -107,8 +103,6 @@ public class DistributeParallelRecordEntity extends UnpackedObject implements St
         .declareProperty(distributeIndexProp)
         .declareProperty(distributeAfterIndexProp)
         .declareProperty(distSeqProp)
-        .declareProperty(syncPartitionIdProp)
-        .declareProperty(lastAppliedDistSeqProp)
         .declareProperty(catchUpOnlyProp);
   }
 
@@ -130,8 +124,6 @@ public class DistributeParallelRecordEntity extends UnpackedObject implements St
         .setDistributeIndex(record.getDistributeIndex())
         .setDistributeAfterIndex(record.getDistributeAfterIndex())
         .setDistSeq(record.getDistSeq())
-        .setSyncPartitionId(record.getSyncPartitionId())
-        .setLastAppliedDistSeq(record.getLastAppliedDistSeq())
         .setCatchUpOnly(record.isCatchUpOnly());
   }
 
@@ -155,8 +147,6 @@ public class DistributeParallelRecordEntity extends UnpackedObject implements St
         .setDistributeIndex(getDistributeIndex())
         .setDistributeAfterIndex(getDistributeAfterIndex())
         .setDistSeq(getDistSeq())
-        .setSyncPartitionId(getSyncPartitionId())
-        .setLastAppliedDistSeq(getLastAppliedDistSeq())
         .setCatchUpOnly(isCatchUpOnly());
   }
 
@@ -353,24 +343,6 @@ public class DistributeParallelRecordEntity extends UnpackedObject implements St
 
   public DistributeParallelRecordEntity setDistSeq(final long distSeq) {
     distSeqProp.setValue(distSeq);
-    return this;
-  }
-
-  public int getSyncPartitionId() {
-    return syncPartitionIdProp.getValue();
-  }
-
-  public DistributeParallelRecordEntity setSyncPartitionId(final int syncPartitionId) {
-    syncPartitionIdProp.setValue(syncPartitionId);
-    return this;
-  }
-
-  public long getLastAppliedDistSeq() {
-    return lastAppliedDistSeqProp.getValue();
-  }
-
-  public DistributeParallelRecordEntity setLastAppliedDistSeq(final long lastAppliedDistSeq) {
-    lastAppliedDistSeqProp.setValue(lastAppliedDistSeq);
     return this;
   }
 

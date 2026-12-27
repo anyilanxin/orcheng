@@ -48,8 +48,18 @@ public interface ImmutableDistributeParallelRepository extends ShardDataSplit {
   /** 按 {@code distSeq} 读取分发流水（缺失返回 null） */
   DistributeParallelRecord getLogEntry(long distSeq);
 
-  /** 1 分区持久化的受管目标分区 id 升序列表 */
+  /** 1 分区持久化的全部受管目标分区 id 升序列表（「只要登记存在即记账」，含 {@code awaitingScaleUp=true} 的扩容分区） */
   List<Integer> getManagedPartitionIds();
+
+  /** 1 分区已转正的活跃受管分区 id 升序列表（仅 {@code !awaitingScaleUp}，供稳态对账识别卡滞分区） */
+  default List<Integer> getReadyManagedPartitionIds() {
+    return getManagedPartitionIds();
+  }
+
+  /** 1 分区台账中全部已记录的分区 id 升序列表（供稳态对账清理失败/取消残留的孤儿行） */
+  default List<Integer> getAllRecordedPartitionIds() {
+    return getManagedPartitionIds();
+  }
 
   /** 查询单个受管分区状态（不存在返回 null） */
   ManagedPartitionState getManagedPartition(int partitionId);
@@ -70,13 +80,24 @@ public interface ImmutableDistributeParallelRepository extends ShardDataSplit {
   List<Long> findDistributionsBecomingEmptyOnRemove(int partitionId);
 
   /**
+   * 扩容裁低 {@code distSeq <= maxDistSeq && !catchUpOnly} 时，计算因摘除指定分区而 {@code remainIndex} 归零的在途分发 id。
+   */
+  List<Long> findDistributionsBecomingEmptyOnPruneUpTo(int partitionId, long maxDistSeq);
+
+  /**
    * 计算 {@code DISTRIBUTE_LOG} 的安全 GC 水位： {@code min(minManagedAcked,
    * lastPersistedSnapshotDistSeq)}。
    */
   long computeSafeGcWatermark(long lastPersistedSnapshotDistSeq);
 
   /** 受管目标分区快照视图 */
-  record ManagedPartitionState(int partitionId, long ackedDistSeq, boolean syncing) {}
+  record ManagedPartitionState(
+      int partitionId, long ackedDistSeq, boolean syncing, boolean awaitingScaleUp) {
+    public ManagedPartitionState(
+        final int partitionId, final long ackedDistSeq, final boolean syncing) {
+      this(partitionId, ackedDistSeq, syncing, false);
+    }
+  }
 
   /** 目标分区队列队首快照视图 */
   record QueueHead(int partitionId, long distSeq, long distributeId, boolean catchUpOnly) {}

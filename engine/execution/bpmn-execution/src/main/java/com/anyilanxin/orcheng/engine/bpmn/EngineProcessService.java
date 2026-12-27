@@ -37,11 +37,11 @@ import com.anyilanxin.orcheng.protocol.business.ValueType;
 import com.anyilanxin.orcheng.protocol.business.impl.RecordMetadata;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.TypedRecordReader;
 import com.anyilanxin.orcheng.protocol.business.impl.record.DefaultRecordValueMapper;
-import com.anyilanxin.orcheng.protocol.business.impl.record.command.distribute.parallel.DistributeParallelRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.partitionlifecycle.PartitionLifecycleRecord;
 import com.anyilanxin.orcheng.protocol.business.record.RecordType;
 import com.anyilanxin.orcheng.protocol.business.record.RecordValueMapper;
-import com.anyilanxin.orcheng.protocol.business.record.command.distribute.parallel.DistributeParallelLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.job.JobLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.partitionlifecycle.PartitionLifecycleLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.timer.TimerLifeCycle;
 import com.anyilanxin.orcheng.protocol.common.Protocol;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
@@ -152,12 +152,9 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
   /** 本分区已提交的全局分发水位镜像（主引擎 actor 线程单写、Raft 快照线程只读，零跨线程仓储竞态）。 */
   private volatile long committedDistWatermark = 0L;
 
-  /** 扩容同步在途 future 与重试定时句柄（收到 PARTITION_SYNC_READY 时完成并取消）。 */
-  private final Object scaleUpSyncLock = new Object();
-
-  private CompletableActorFuture<Void> scaleUpSyncFuture;
-
-  private volatile TimerScheduler.TimerHandle scaleUpSyncRetryHandle;
+  /** 扩容追平在途 future（仅 1 分区使用，收到 PARTITION_SYNC_READY 发送回调后按新分区 id 完成）。 */
+  private final Map<Integer, CompletableActorFuture<Void>> pendingScaleUpFutures =
+      new ConcurrentHashMap<>();
 
   /** 缩容清理在途 future（PARTITION_REMOVED 提交后按被移除分区 id 完成）。 */
   private final Map<Integer, CompletableActorFuture<Void>> pendingRemoveFutures =
@@ -338,13 +335,14 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
             meterRegistry,
             timerCoalesceWindowMs);
     logEventWriter.setDistributeLogGcAction(this::runDistributeLogGc);
-    logEventWriter.setScaleUpSyncCompleteCallback(this::onScaleUpSyncReady);
+    logEventWriter.setPartitionScaleUpCompletedCallback(this::onPartitionScaleUpCompleted);
     logEventWriter.setPartitionRemovedCallback(this::onPartitionRemoved);
     logEventWriter.setPartitionsRegisteredCallback(this::onPartitionsRegistered);
     logEventWriter.setDispatchPartitionRegistryClient(dispatchPartitionRegistryClient);
     logEventWriter.setReconcileSupport(
         actor::submit,
-        () -> repository.distributeParallelRepository().getManagedPartitionIds(),
+        () -> repository.distributeParallelRepository().getReadyManagedPartitionIds(),
+        () -> repository.distributeParallelRepository().getAllRecordedPartitionIds(),
         this::registerDistributionPartitions,
         this::removeDistributionPartition);
 
@@ -519,17 +517,18 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
           if (logEventWriter != null) {
             logEventWriter.schedulerCheckerAwares().forEach(SchedulerCheckerAware::onClose);
           }
-          cancelScaleUpSyncRetry();
-          final CompletableActorFuture<Void> pendingScaleUp;
-          synchronized (scaleUpSyncLock) {
-            pendingScaleUp = scaleUpSyncFuture;
-            scaleUpSyncFuture = null;
-          }
-          if (pendingScaleUp != null && !pendingScaleUp.isDone()) {
-            pendingScaleUp.completeExceptionally(
-                new IllegalStateException(
-                    "partition " + partitionId + " closed before scale-up sync ready"));
-          }
+          pendingScaleUpFutures.forEach(
+              (scaledId, scaleUpFuture) -> {
+                if (!scaleUpFuture.isDone()) {
+                  scaleUpFuture.completeExceptionally(
+                      new IllegalStateException(
+                          "partition "
+                              + partitionId
+                              + " closed before scaling up partition "
+                              + scaledId));
+                }
+              });
+          pendingScaleUpFutures.clear();
           pendingRemoveFutures.forEach(
               (removedId, removeFuture) -> {
                 if (!removeFuture.isDone()) {
@@ -890,100 +889,75 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
   }
 
   /**
-   * 扩容新分区启动追平同步（由 {@code ClusterBusinessService.handleDistScaleUp} 在新分区 Leader 上调用）： 读取本分区 {@code
-   * GLOBAL_DIST_WATERMARK} 并周期向 1 分区发送 {@code PARTITION_SCALE_UP}，直至收到 {@code PARTITION_SYNC_READY}
-   * 后完成返回的 future。
+   * 扩容新分区生命周期追平（仅业务分区 1 Leader 调用，与 {@link #removeDistributionPartition} 对称）： 将 {@code
+   * PARTITION_SCALE_UP(partitionId=scaledUpPartitionId, lastAppliedDistSeq=snapDistSeq)} 写入 1
+   * 分区本地事件日志，待队空齐平并发送 {@code PARTITION_SYNC_READY} 后完成返回 future。
    */
-  public ActorFuture<Void> requestScaleUpSync() {
-    final CompletableActorFuture<Void> created;
-    synchronized (scaleUpSyncLock) {
-      if (scaleUpSyncFuture != null) {
-        return scaleUpSyncFuture;
-      }
-      if (logEventWriter != null && logEventWriter.timerChecker().isStartTimerGateOpen()) {
-        return CompletableActorFuture.completed();
-      }
-      created = new CompletableActorFuture<>();
-      scaleUpSyncFuture = created;
-    }
+  public ActorFuture<Void> scaleUpDistributionPartition(
+      final int scaledUpPartitionId, final long snapDistSeq) {
+    final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
     actor.submit(
         () -> {
-          if (closing) {
-            synchronized (scaleUpSyncLock) {
-              if (scaleUpSyncFuture == created) {
-                scaleUpSyncFuture = null;
-              }
-            }
-            created.completeExceptionally(
+          if (partitionId.id() != Protocol.DEPLOYMENT_PARTITION) {
+            future.completeExceptionally(
                 new IllegalStateException(
-                    "partition " + partitionId + " is closing before scale-up sync"));
+                    "PARTITION_SCALE_UP must run on partition 1, got " + partitionId.id()));
             return;
           }
-          if (logEventWriter.timerChecker().isStartTimerGateOpen()) {
-            synchronized (scaleUpSyncLock) {
-              if (scaleUpSyncFuture == created) {
-                scaleUpSyncFuture = null;
-              }
-            }
-            created.complete(null);
+          if (closing) {
+            future.completeExceptionally(
+                new IllegalStateException(
+                    "partition 1 is closing while scaling up partition " + scaledUpPartitionId));
             return;
           }
-          sendScaleUpSyncCommand();
-          cancelScaleUpSyncRetry();
-          scaleUpSyncRetryHandle =
-              primaryScheduler.scheduleEvery(
-                  Duration.ofSeconds(2),
-                  output -> {
-                    actor.submit(this::retryScaleUpSyncIfPending);
-                    return output.build();
-                  });
+          final CompletableActorFuture<Void> inFlight =
+              pendingScaleUpFutures.putIfAbsent(scaledUpPartitionId, future);
+          if (inFlight != null) {
+            inFlight.onComplete(
+                (ignored, err) -> {
+                  if (err != null) {
+                    future.completeExceptionally(err);
+                  } else {
+                    future.complete(null);
+                  }
+                });
+            return;
+          }
+          final PartitionLifecycleRecord scaleUpCmd =
+              new PartitionLifecycleRecord()
+                  .setPartitionId(scaledUpPartitionId)
+                  .setLastAppliedDistSeq(Math.max(0L, snapDistSeq));
+          final RecordMetadata cmdMeta =
+              new RecordMetadata()
+                  .recordType(RecordType.COMMAND)
+                  .valueType(ValueType.PARTITION_LIFECYCLE)
+                  .valueLifeCycle(PartitionLifecycleLifeCycle.PARTITION_SCALE_UP)
+                  .recordVersion(1)
+                  .brokerVersion(LogEventWriter.BROKER_VERSION)
+                  .batchOperationReference(-1)
+                  .operationReference(-1)
+                  .requestId(-1);
+          final AppendResult result =
+              logStreamWriter.tryAppend(
+                  WriteContext.INTERNAL,
+                  List.of(AppendEntry.of(scaledUpPartitionId, cmdMeta, scaleUpCmd)));
+          if (!(result instanceof AppendResult.Appended)) {
+            pendingScaleUpFutures.remove(scaledUpPartitionId, future);
+            future.completeExceptionally(
+                new IllegalStateException(
+                    "Failed to append PARTITION_SCALE_UP for partition "
+                        + scaledUpPartitionId
+                        + ": "
+                        + result));
+          }
         });
-    return created;
+    return future;
   }
 
-  private void retryScaleUpSyncIfPending() {
-    final CompletableActorFuture<Void> pending;
-    synchronized (scaleUpSyncLock) {
-      pending = scaleUpSyncFuture;
-    }
-    if (closing || pending == null || pending.isDone()) {
-      cancelScaleUpSyncRetry();
-      return;
-    }
-    if (logEventWriter != null && logEventWriter.timerChecker().isStartTimerGateOpen()) {
-      onScaleUpSyncReady(repository.distributeParallelRepository().getLastAppliedDistSeq());
-      return;
-    }
-    sendScaleUpSyncCommand();
-  }
-
-  private void sendScaleUpSyncCommand() {
-    final long localWm = repository.distributeParallelRepository().getLastAppliedDistSeq();
-    final int p1ShardId = commandSender.getPartitionShardId(Protocol.DEPLOYMENT_PARTITION);
-    final DistributeParallelRecord req =
-        new DistributeParallelRecord()
-            .setSyncPartitionId(partitionId.id())
-            .setLastAppliedDistSeq(localWm);
-    commandSender.sendCommand(p1ShardId, DistributeParallelLifeCycle.PARTITION_SCALE_UP, req);
-  }
-
-  private void onScaleUpSyncReady(final long readyDistSeq) {
-    cancelScaleUpSyncRetry();
-    final CompletableActorFuture<Void> pending;
-    synchronized (scaleUpSyncLock) {
-      pending = scaleUpSyncFuture;
-      scaleUpSyncFuture = null;
-    }
+  private void onPartitionScaleUpCompleted(final int scaledUpPartitionId) {
+    final CompletableActorFuture<Void> pending = pendingScaleUpFutures.remove(scaledUpPartitionId);
     if (pending != null && !pending.isDone()) {
       pending.complete(null);
-    }
-  }
-
-  private void cancelScaleUpSyncRetry() {
-    final TimerScheduler.TimerHandle handle = scaleUpSyncRetryHandle;
-    if (handle != null) {
-      handle.cancel();
-      scaleUpSyncRetryHandle = null;
     }
   }
 
@@ -1020,13 +994,13 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
                 });
             return;
           }
-          final DistributeParallelRecord removeCmd =
-              new DistributeParallelRecord().setSyncPartitionId(removedPartitionId);
+          final PartitionLifecycleRecord removeCmd =
+              new PartitionLifecycleRecord().setPartitionId(removedPartitionId);
           final RecordMetadata cmdMeta =
               new RecordMetadata()
                   .recordType(RecordType.COMMAND)
-                  .valueType(ValueType.DISTRIBUTE_PARALLEL)
-                  .valueLifeCycle(DistributeParallelLifeCycle.PARTITION_REMOVE)
+                  .valueType(ValueType.PARTITION_LIFECYCLE)
+                  .valueLifeCycle(PartitionLifecycleLifeCycle.PARTITION_REMOVE)
                   .recordVersion(1)
                   .brokerVersion(LogEventWriter.BROKER_VERSION)
                   .batchOperationReference(-1)
@@ -1061,6 +1035,15 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
    * PARTITION_REGISTERED} 后完成返回 future。
    */
   public ActorFuture<Void> registerDistributionPartitions(final List<Integer> partitionIds) {
+    return registerDistributionPartitions(partitionIds, false);
+  }
+
+  /**
+   * 批量登记受管业务分区或扩容引导前预登记（仅 1 分区 Leader 调用）：{@code scaleUpPreRegister=true} 登记「存在即记账」并钉住 GC 下界，待
+   * {@code PARTITION_SCALE_UP} 裁低推高并转正。
+   */
+  public ActorFuture<Void> registerDistributionPartitions(
+      final List<Integer> partitionIds, final boolean scaleUpPreRegister) {
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
     actor.submit(
         () -> {
@@ -1090,13 +1073,15 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
           }
           final long requestKey = logEventWriter.nextShardKey();
           pendingRegisterFutures.put(requestKey, future);
-          final DistributeParallelRecord registerCmd =
-              new DistributeParallelRecord().setDistributeIndex(filtered);
+          final PartitionLifecycleRecord registerCmd =
+              new PartitionLifecycleRecord()
+                  .setPartitionIds(filtered)
+                  .setScaleUpPreRegister(scaleUpPreRegister);
           final RecordMetadata cmdMeta =
               new RecordMetadata()
                   .recordType(RecordType.COMMAND)
-                  .valueType(ValueType.DISTRIBUTE_PARALLEL)
-                  .valueLifeCycle(DistributeParallelLifeCycle.PARTITION_REGISTER)
+                  .valueType(ValueType.PARTITION_LIFECYCLE)
+                  .valueLifeCycle(PartitionLifecycleLifeCycle.PARTITION_REGISTER)
                   .recordVersion(1)
                   .brokerVersion(LogEventWriter.BROKER_VERSION)
                   .batchOperationReference(-1)

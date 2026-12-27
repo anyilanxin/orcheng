@@ -26,6 +26,7 @@ import com.anyilanxin.orcheng.protocol.business.record.command.job.JobBatchLifeC
 import com.anyilanxin.orcheng.protocol.business.record.command.job.JobLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.message.MessageDistributeCorrelateLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.message.MessageSubscriptionLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.partitionlifecycle.PartitionLifecycleLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.ProcessInstanceBatchState;
 import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.ProcessInstanceLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.secret.SecretLifeCycle;
@@ -97,7 +98,8 @@ public interface ValueLifeCycle {
           CommandApiEmptyValueLifeCycle.class,
           CommandApiExpressionValueLifeCycle.class,
           CommandApiSecretValueLifeCycle.class,
-          SecretLifeCycle.class);
+          SecretLifeCycle.class,
+          PartitionLifecycleLifeCycle.class);
   short NULL_VAL = 255;
   ValueLifeCycle UNKNOWN = UnknownState.UNKNOWN;
 
@@ -161,6 +163,7 @@ public interface ValueLifeCycle {
       case EXPRESSION_API -> CommandApiExpressionValueLifeCycle.from(state);
       case SECRET_API -> CommandApiSecretValueLifeCycle.from(state);
       case SECRET -> SecretLifeCycle.from(state);
+      case PARTITION_LIFECYCLE -> PartitionLifecycleLifeCycle.from(state);
       default -> throw new IllegalStateException("Illegal valueType: " + valueType);
     };
   }

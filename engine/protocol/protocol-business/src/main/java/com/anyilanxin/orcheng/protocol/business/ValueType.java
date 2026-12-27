@@ -71,6 +71,9 @@ public enum ValueType {
 
   // 模板定义（与流程/决策定义同构的部署定义层）
   TEMPLATE_DEFINITION((short) 56),
+
+  // 分区生命周期独立控制面命令域（注册/扩容追平/同步检查/就绪/缩容移除）
+  PARTITION_LIFECYCLE((short) 57),
   ;
 
   private final short value;

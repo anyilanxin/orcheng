@@ -13,21 +13,20 @@
 package com.anyilanxin.orcheng.protocol.admin.record.command.common;
 
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionExecutionRecordValue;
-import java.util.List;
 
 /**
- * 初始化业务分区受管台账登记命令记录契约（发往 1 分区 Leader）。
+ * 扩容新分区生命周期追平命令记录契约（发往业务分区 1 Leader）。
  *
  * @author zxuanhong
  * @since 2026.9.0
  */
-public interface PartitionDistRegisterRecordValue extends PartitionExecutionRecordValue {
+public interface PartitionScaleUpRecordValue extends PartitionExecutionRecordValue {
   /** 分区组 */
   String getPartitionGroup();
 
-  /** 目标执行分区 id（固定为 1 分区） */
+  /** 目标执行分区 id（固定为业务分区 1） */
   int getPartitionId();
 
-  /** 要预登记的非 1 业务分区 id 升序列表 */
-  List<Integer> getRegisteredPartitionIds();
+  /** 刚扩容创建完成的新分区 id */
+  int getScaledUpPartitionId();
 }

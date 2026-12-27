@@ -58,14 +58,6 @@ public interface DistributeParallelRecordValue extends RecordValue {
     return -1L;
   }
 
-  default int getSyncPartitionId() {
-    return -1;
-  }
-
-  default long getLastAppliedDistSeq() {
-    return 0L;
-  }
-
   default boolean isCatchUpOnly() {
     return false;
   }

@@ -31,6 +31,7 @@ import com.anyilanxin.orcheng.store.business.modules.historycleanup.applier.Repo
 import com.anyilanxin.orcheng.store.business.modules.incident.applier.RepositoryIncidentApplierRegister;
 import com.anyilanxin.orcheng.store.business.modules.job.applier.RepositoryJobApplierRegister;
 import com.anyilanxin.orcheng.store.business.modules.message.applier.RepositoryMessageApplierRegister;
+import com.anyilanxin.orcheng.store.business.modules.partitionlifecycle.applier.RocksdbPartitionLifecycleApplierRegister;
 import com.anyilanxin.orcheng.store.business.modules.processinstance.applier.RepositoryProcessInstanceApplierRegister;
 import com.anyilanxin.orcheng.store.business.modules.secret.applier.RepositorySecretApplierRegister;
 import com.anyilanxin.orcheng.store.business.modules.signal.applier.RepositorySignalApplierRegister;
@@ -65,6 +66,7 @@ final class RocksdbBusinessRepositoryApplier implements EnableRegisterRepository
     RepositoryDelayApplierRegister.register(this, repository);
     RepositoryDeploymentApplierRegister.register(this, repository);
     RepositoryDistributeParallelApplierRegister.register(this, repository);
+    RocksdbPartitionLifecycleApplierRegister.register(this, repository);
     RepositoryDistributeSerialApplierRegister.register(this, repository);
     RepositoryHistoryCleanupApplierRegister.register(this, repository);
     RepositoryProcessInstanceApplierRegister.register(this, repository);

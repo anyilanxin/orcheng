@@ -34,13 +34,16 @@ public class ManagedPartitionDistEntity extends UnpackedObject implements StoreV
   private final IntegerProperty partitionIdProp = new IntegerProperty(1, "PARTITION_ID", -1);
   private final LongProperty ackedDistSeqProp = new LongProperty(2, "ACKED_DIST_SEQ", 0L);
   private final BooleanProperty syncingProp = new BooleanProperty(3, "SYNCING", false);
+  private final BooleanProperty awaitingScaleUpProp =
+      new BooleanProperty(4, "AWAITING_SCALE_UP", false);
 
   public ManagedPartitionDistEntity() {
-    super(3);
+    super(4);
     // formatting:off
     declareProperty(partitionIdProp)
         .declareProperty(ackedDistSeqProp)
-        .declareProperty(syncingProp);
+        .declareProperty(syncingProp)
+        .declareProperty(awaitingScaleUpProp);
     // formatting:on
   }
 
@@ -68,6 +71,15 @@ public class ManagedPartitionDistEntity extends UnpackedObject implements StoreV
 
   public ManagedPartitionDistEntity setSyncing(final boolean syncing) {
     syncingProp.setValue(syncing);
+    return this;
+  }
+
+  public boolean isAwaitingScaleUp() {
+    return awaitingScaleUpProp.getValue();
+  }
+
+  public ManagedPartitionDistEntity setAwaitingScaleUp(final boolean awaitingScaleUp) {
+    awaitingScaleUpProp.setValue(awaitingScaleUp);
     return this;
   }
 }

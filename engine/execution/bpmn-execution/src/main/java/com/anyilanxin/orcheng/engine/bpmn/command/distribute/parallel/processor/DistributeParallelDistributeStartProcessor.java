@@ -37,8 +37,7 @@ import org.slf4j.LoggerFactory;
  * <ul>
  *   <li>若携带 {@code currentDistributeIndex > 0}（来自 {@code DistributeParallelChecker} 周期重推），
  *       仅推送该分区当前队首（同时覆盖正常与 {@code catchUpOnly} 补发）；
- *   <li>否则（新建分发首次扇出），对仍在线且本条即为其队首的目标分区立即推送；离线分区保留在队列中等待恢复追平， 仅缩容 {@code DIST_PARTITION_REMOVE}
- *       允许摘除死分区。
+ *   <li>否则（新建分发首次扇出），对仍在线且本条即为其队首的目标分区立即推送；离线分区保留在队列中等待恢复追平， 仅缩容 {@code PARTITION_REMOVE} 允许摘除死分区。
  * </ul>
  *
  * @author zxuanhong

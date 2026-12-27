@@ -14,35 +14,36 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
-package com.anyilanxin.orcheng.store.business.modules.distribute.parallel.applier.impl;
+package com.anyilanxin.orcheng.store.business.modules.partitionlifecycle.applier.impl;
 
-import com.anyilanxin.orcheng.protocol.business.impl.record.command.distribute.parallel.DistributeParallelRecord;
-import com.anyilanxin.orcheng.protocol.business.record.command.distribute.parallel.DistributeParallelLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.partitionlifecycle.PartitionLifecycleRecord;
+import com.anyilanxin.orcheng.protocol.business.record.command.partitionlifecycle.PartitionLifecycleLifeCycle;
 import com.anyilanxin.orcheng.store.business.BusinessRepository;
 import com.anyilanxin.orcheng.store.business.modules.distribute.parallel.MutableDistributeParallelRepository;
-import com.anyilanxin.orcheng.store.business.modules.distribute.parallel.applier.RepositoryDistributeParallelApplier;
+import com.anyilanxin.orcheng.store.business.modules.partitionlifecycle.applier.RepositoryPartitionLifecycleApplier;
 
 /**
- * 缩容移除分区事件应用器（1 分区原子摘除受管分区、清队并从 {@code DISTRIBUTE_PARALLEL_INDEX} 移除该分区）。
+ * 权威受管分区批量登记事件应用器（响应 {@code PARTITION_REGISTERED}）。
  *
  * @author zxuanhong
- * @since 2026.9.0
+ * @since 2026.12.0
  */
-public class RocksdbDistributeParallelPartitionRemovedApplierImpl
-    implements RepositoryDistributeParallelApplier<DistributeParallelRecord> {
+public class RocksdbPartitionRegisteredApplierImpl
+    implements RepositoryPartitionLifecycleApplier<PartitionLifecycleRecord> {
   private final MutableDistributeParallelRepository distribute;
 
-  public RocksdbDistributeParallelPartitionRemovedApplierImpl(final BusinessRepository repository) {
+  public RocksdbPartitionRegisteredApplierImpl(final BusinessRepository repository) {
     distribute = repository.distributeParallelRepository();
   }
 
   @Override
-  public void applyState(final long key, final DistributeParallelRecord recordValue) {
-    distribute.removeManagedPartition(recordValue.getSyncPartitionId());
+  public void applyState(final long key, final PartitionLifecycleRecord recordValue) {
+    distribute.registerManagedPartitions(
+        recordValue.getPartitionIds(), recordValue.isScaleUpPreRegister());
   }
 
   @Override
-  public DistributeParallelLifeCycle valueState() {
-    return DistributeParallelLifeCycle.PARTITION_REMOVED;
+  public PartitionLifecycleLifeCycle valueState() {
+    return PartitionLifecycleLifeCycle.PARTITION_REGISTERED;
   }
 }

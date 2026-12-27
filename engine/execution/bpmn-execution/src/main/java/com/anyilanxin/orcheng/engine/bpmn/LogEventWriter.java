@@ -111,12 +111,13 @@ public class LogEventWriter {
   private PartitionRegistryReconciler partitionRegistryReconciler;
   private LogEventProcessors processors;
   private Runnable distributeLogGcAction = () -> {};
-  private java.util.function.LongConsumer scaleUpSyncCompleteCallback;
+  private java.util.function.IntConsumer partitionScaleUpCompletedCallback;
   private java.util.function.IntConsumer partitionRemovedCallback;
   private java.util.function.LongConsumer partitionsRegisteredCallback;
   private volatile DispatchPartitionRegistryClient dispatchPartitionRegistryClient;
   private java.util.function.Consumer<Runnable> reconcileActorExecutor = Runnable::run;
   private java.util.function.Supplier<List<Integer>> reconcileManagedIdsSupplier = List::of;
+  private java.util.function.Supplier<List<Integer>> reconcileAllRecordedIdsSupplier = List::of;
   private java.util.function.Function<
           List<Integer>, com.anyilanxin.orcheng.actor.runtime.future.ActorFuture<Void>>
       reconcileRegisterAction =
@@ -239,6 +240,7 @@ public class LogEventWriter {
       partitionRegistryReconciler =
           new PartitionRegistryReconciler(
               () -> reconcileManagedIdsSupplier.get(),
+              () -> reconcileAllRecordedIdsSupplier.get(),
               () -> dispatchPartitionRegistryClient,
               task -> reconcileActorExecutor.accept(task),
               ids -> reconcileRegisterAction.apply(ids),
@@ -254,6 +256,7 @@ public class LogEventWriter {
   public void setReconcileSupport(
       final java.util.function.Consumer<Runnable> actorExecutor,
       final java.util.function.Supplier<List<Integer>> managedIdsSupplier,
+      final java.util.function.Supplier<List<Integer>> allRecordedIdsSupplier,
       final java.util.function.Function<
               List<Integer>, com.anyilanxin.orcheng.actor.runtime.future.ActorFuture<Void>>
           registerAction,
@@ -262,6 +265,8 @@ public class LogEventWriter {
           removeAction) {
     this.reconcileActorExecutor = actorExecutor == null ? Runnable::run : actorExecutor;
     this.reconcileManagedIdsSupplier = managedIdsSupplier == null ? List::of : managedIdsSupplier;
+    this.reconcileAllRecordedIdsSupplier =
+        allRecordedIdsSupplier == null ? this.reconcileManagedIdsSupplier : allRecordedIdsSupplier;
     this.reconcileRegisterAction =
         registerAction == null
             ? _ -> com.anyilanxin.orcheng.actor.runtime.future.CompletableActorFuture.completed()
@@ -294,15 +299,15 @@ public class LogEventWriter {
     distributeLogGcAction.run();
   }
 
-  public void setScaleUpSyncCompleteCallback(
-      final java.util.function.LongConsumer scaleUpSyncCompleteCallback) {
-    this.scaleUpSyncCompleteCallback = scaleUpSyncCompleteCallback;
+  public void setPartitionScaleUpCompletedCallback(
+      final java.util.function.IntConsumer partitionScaleUpCompletedCallback) {
+    this.partitionScaleUpCompletedCallback = partitionScaleUpCompletedCallback;
   }
 
-  public void notifyScaleUpSyncReady(final long readyDistSeq) {
-    final var callback = scaleUpSyncCompleteCallback;
+  public void notifyPartitionScaleUpCompleted(final int scaledUpPartitionId) {
+    final var callback = partitionScaleUpCompletedCallback;
     if (callback != null) {
-      callback.accept(readyDistSeq);
+      callback.accept(scaledUpPartitionId);
     }
   }
 

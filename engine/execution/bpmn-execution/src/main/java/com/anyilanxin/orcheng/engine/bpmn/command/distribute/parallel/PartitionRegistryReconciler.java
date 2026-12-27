@@ -54,6 +54,7 @@ public class PartitionRegistryReconciler implements SchedulerCheckerAware<ValueL
   public static final Duration RECONCILE_INTERVAL = Duration.ofSeconds(2);
 
   private final Supplier<List<Integer>> managedPartitionIdsSupplier;
+  private final Supplier<List<Integer>> allRecordedPartitionIdsSupplier;
   private final Supplier<DispatchPartitionRegistryClient> clientSupplier;
   private final Consumer<Runnable> actorExecutor;
   private final Function<List<Integer>, ActorFuture<Void>> registerAction;
@@ -71,7 +72,27 @@ public class PartitionRegistryReconciler implements SchedulerCheckerAware<ValueL
       final Consumer<Runnable> actorExecutor,
       final Function<List<Integer>, ActorFuture<Void>> registerAction,
       final IntFunction<ActorFuture<Void>> removeAction) {
+    this(
+        managedPartitionIdsSupplier,
+        managedPartitionIdsSupplier,
+        clientSupplier,
+        actorExecutor,
+        registerAction,
+        removeAction);
+  }
+
+  public PartitionRegistryReconciler(
+      final Supplier<List<Integer>> managedPartitionIdsSupplier,
+      final Supplier<List<Integer>> allRecordedPartitionIdsSupplier,
+      final Supplier<DispatchPartitionRegistryClient> clientSupplier,
+      final Consumer<Runnable> actorExecutor,
+      final Function<List<Integer>, ActorFuture<Void>> registerAction,
+      final IntFunction<ActorFuture<Void>> removeAction) {
     this.managedPartitionIdsSupplier = managedPartitionIdsSupplier;
+    this.allRecordedPartitionIdsSupplier =
+        allRecordedPartitionIdsSupplier == null
+            ? managedPartitionIdsSupplier
+            : allRecordedPartitionIdsSupplier;
     this.clientSupplier = clientSupplier;
     this.actorExecutor = actorExecutor;
     this.registerAction = registerAction;
@@ -195,17 +216,25 @@ public class PartitionRegistryReconciler implements SchedulerCheckerAware<ValueL
       }
     }
     final List<Integer> currentManaged = managedPartitionIdsSupplier.get();
-    final Set<Integer> local = new TreeSet<>(currentManaged == null ? List.of() : currentManaged);
-    local.remove(Protocol.DEPLOYMENT_PARTITION);
+    final Set<Integer> activeLocal =
+        new TreeSet<>(currentManaged == null ? List.of() : currentManaged);
+    activeLocal.remove(Protocol.DEPLOYMENT_PARTITION);
 
+    final List<Integer> allRecorded = allRecordedPartitionIdsSupplier.get();
+    final Set<Integer> allLocal = new TreeSet<>(allRecorded == null ? List.of() : allRecorded);
+    allLocal.addAll(activeLocal);
+    allLocal.remove(Protocol.DEPLOYMENT_PARTITION);
+
+    // 权威名单中尚未转正的（含卡在 awaitingScaleUp 态的）走正式补登；
+    // 台账中不在权威名单内的（含扩容失败/取消遗留的孤儿预登记行）走 REMOVE 清理并释放 GC 钉子
     final List<Integer> missing = new ArrayList<>();
     for (final Integer id : authoritative) {
-      if (!local.contains(id)) {
+      if (!activeLocal.contains(id)) {
         missing.add(id);
       }
     }
     final List<Integer> extra = new ArrayList<>();
-    for (final Integer id : local) {
+    for (final Integer id : allLocal) {
       if (!authoritative.contains(id)) {
         extra.add(id);
       }

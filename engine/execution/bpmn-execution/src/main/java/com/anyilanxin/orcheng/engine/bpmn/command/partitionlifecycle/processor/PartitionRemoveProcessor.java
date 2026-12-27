@@ -14,42 +14,43 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
-package com.anyilanxin.orcheng.engine.bpmn.command.distribute.parallel.processor;
+package com.anyilanxin.orcheng.engine.bpmn.command.partitionlifecycle.processor;
 
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
-import com.anyilanxin.orcheng.engine.bpmn.command.distribute.parallel.AbstractDistributeParallelProcessor;
+import com.anyilanxin.orcheng.engine.bpmn.command.partitionlifecycle.AbstractPartitionLifecycleProcessor;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.distribute.parallel.DistributeParallelRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.partitionlifecycle.PartitionLifecycleRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.distribute.parallel.DistributeParallelLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.partitionlifecycle.PartitionLifecycleLifeCycle;
 import com.anyilanxin.orcheng.store.business.modules.distribute.parallel.ImmutableDistributeParallelRepository;
 import java.util.ArrayList;
 import java.util.List;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * 1 分区缩容移除分区命令处理器：原子摘除受管分区、清空其分发队列、解除被其阻塞的在途分发并立即推进阶段二/完结， 同时触发一次安全 GC。
+ * 1 分区缩容移除分区命令处理器（{@code PARTITION_REMOVE}）：原子摘除受管分区、清空其分发队列、解除被其阻塞的在途分发并立即推进阶段二/完结， 同时触发一次安全 GC。
  *
  * @author zxuanhong
- * @since 2026.9.0
+ * @since 2026.12.0
  */
-public class DistributeParallelPartitionRemoveProcessor
-    extends AbstractDistributeParallelProcessor {
-  private static final Logger LOG =
-      LoggerFactory.getLogger(DistributeParallelPartitionRemoveProcessor.class);
+public class PartitionRemoveProcessor extends AbstractPartitionLifecycleProcessor {
+  private static final Logger LOG = LoggerFactory.getLogger(PartitionRemoveProcessor.class);
 
   private final LogEventWriter writer;
   private final ImmutableDistributeParallelRepository distribute;
 
-  public DistributeParallelPartitionRemoveProcessor(final LogEventWriter writer) {
+  public PartitionRemoveProcessor(final LogEventWriter writer) {
     this.writer = writer;
     this.distribute = writer.getRepository().distributeParallelRepository();
   }
 
   @Override
-  public void processRecord(final BusinessLogRecord<DistributeParallelRecord> record) {
-    final DistributeParallelRecord value = record.getValue();
-    final int removedPartitionId = value.getSyncPartitionId();
+  public void processRecord(final BusinessLogRecord<PartitionLifecycleRecord> record) {
+    final PartitionLifecycleRecord value = record.getValue();
+    final int removedPartitionId = value.getPartitionId();
     LOG.info("Removing shrunk partition={} from distribution registry", removedPartitionId);
 
     // 写事件前先收集将被解除阻塞的在途分发记录快照
@@ -60,33 +61,31 @@ public class DistributeParallelPartitionRemoveProcessor
       if (existing != null
           && existing.getLifeCycle() != DistributeParallelLifeCycle.DISTRIBUTE_AFTER_STARTED) {
         final DistributeParallelRecord copy = new DistributeParallelRecord();
-        final var buf = new org.agrona.concurrent.UnsafeBuffer(new byte[existing.getLength()]);
+        final UnsafeBuffer buf = new UnsafeBuffer(new byte[existing.getLength()]);
         existing.write(buf, 0);
         copy.wrap(buf, 0, existing.getLength());
         toAdvance.add(copy);
       }
     }
 
+    final PartitionLifecycleRecord eventRecord =
+        new PartitionLifecycleRecord()
+            .setPartitionId(removedPartitionId)
+            .setLifeCycle(PartitionLifecycleLifeCycle.PARTITION_REMOVED);
     writer.addEvent(
         removedPartitionId,
-        DistributeParallelLifeCycle.PARTITION_REMOVED,
+        PartitionLifecycleLifeCycle.PARTITION_REMOVED,
         record.getRequestId(),
-        value);
+        eventRecord);
 
     for (final DistributeParallelRecord pending : toAdvance) {
-      if (pending.isHaveFollowUp()) {
-        writer.addCommand(
-            pending.getDistributeId(),
-            DistributeParallelLifeCycle.DISTRIBUTE_AFTER_START,
-            record.getRequestId(),
-            pending);
-      } else {
-        writer.addCommand(
-            pending.getDistributeId(),
-            DistributeParallelLifeCycle.DISTRIBUTE_COMPLETE,
-            record.getRequestId(),
-            pending);
-      }
+      writer.addCommand(
+          pending.getDistributeId(),
+          pending.isHaveFollowUp()
+              ? DistributeParallelLifeCycle.DISTRIBUTE_AFTER_START
+              : DistributeParallelLifeCycle.DISTRIBUTE_COMPLETE,
+          record.getRequestId(),
+          pending);
     }
     writer.triggerDistributeLogGc();
     writer.addSideEffect(
@@ -97,7 +96,7 @@ public class DistributeParallelPartitionRemoveProcessor
   }
 
   @Override
-  public DistributeParallelLifeCycle valueLifeCycle() {
-    return DistributeParallelLifeCycle.PARTITION_REMOVE;
+  public PartitionLifecycleLifeCycle valueLifeCycle() {
+    return PartitionLifecycleLifeCycle.PARTITION_REMOVE;
   }
 }

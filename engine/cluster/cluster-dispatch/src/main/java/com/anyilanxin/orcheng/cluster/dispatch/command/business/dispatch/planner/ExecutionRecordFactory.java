@@ -228,32 +228,34 @@ public final class ExecutionRecordFactory {
         .setExecutionMemberId(executionMemberId);
   }
 
-  /** 扩容新分区全局分发追平记录（BOOTSTRAP 及可选 donor 手术后、JOIN 前下发给新分区 bootstrap 主成员）。 */
-  public static PartitionDistScaleUpRecord distScaleUp(
+  /** 扩容新分区生命周期追平记录（BOOTSTRAP 及可选 donor 手术、JOIN 之后发往业务分区 1 Leader，与 register/remove 对称）。 */
+  public static PartitionScaleUpRecord partitionScaleUp(
       final long dispatchPlanId,
       final long dispatchPlanExecutionId,
       final String executionMemberId,
-      final PartitionId partitionId) {
-    return new PartitionDistScaleUpRecord()
-        .fromPartitionId(partitionId)
-        .setExecutionType(PartitionExecutionType.DIST_PARTITION_SCALE_UP)
+      final PartitionId partition1Id,
+      final int scaledUpPartitionId) {
+    return new PartitionScaleUpRecord()
+        .fromPartitionId(partition1Id)
+        .setScaledUpPartitionId(scaledUpPartitionId)
+        .setExecutionType(PartitionExecutionType.PARTITION_SCALE_UP)
         .setPartitionType(PartitionType.BUSINESS)
         .setDispatchPlanId(dispatchPlanId)
         .setDispatchPlanExecutionId(dispatchPlanExecutionId)
         .setExecutionMemberId(executionMemberId);
   }
 
-  /** 缩容移除分区分发清理记录（STOP 后下发给 1 分区 Leader：摘除受管分区、清队并推进阻塞中的在途分发）。 */
-  public static PartitionDistRemoveRecord distRemove(
+  /** 缩容移除分区生命周期清理记录（STOP 后下发给 1 分区 Leader：摘除受管分区、清队并推进阻塞中的在途分发）。 */
+  public static PartitionRemoveRecord partitionRemove(
       final long dispatchPlanId,
       final long dispatchPlanExecutionId,
       final String executionMemberId,
       final PartitionId partition1Id,
       final int removedPartitionId) {
-    return new PartitionDistRemoveRecord()
+    return new PartitionRemoveRecord()
         .fromPartitionId(partition1Id)
         .setRemovedPartitionId(removedPartitionId)
-        .setExecutionType(PartitionExecutionType.DIST_PARTITION_REMOVE)
+        .setExecutionType(PartitionExecutionType.PARTITION_REMOVE)
         .setPartitionType(PartitionType.BUSINESS)
         .setDispatchPlanId(dispatchPlanId)
         .setDispatchPlanExecutionId(dispatchPlanExecutionId)
@@ -261,16 +263,37 @@ public final class ExecutionRecordFactory {
   }
 
   /** 初始化业务分区受管台账登记记录（BOOTSTRAP(P1) 后下发给 1 分区主成员：批量预登记非 1 分区）。 */
-  public static PartitionDistRegisterRecord distRegister(
+  public static PartitionRegisterRecord partitionRegister(
       final long dispatchPlanId,
       final long dispatchPlanExecutionId,
       final String executionMemberId,
       final PartitionId partition1Id,
       final java.util.List<Integer> registeredPartitionIds) {
-    return new PartitionDistRegisterRecord()
+    return partitionRegister(
+        dispatchPlanId,
+        dispatchPlanExecutionId,
+        executionMemberId,
+        partition1Id,
+        registeredPartitionIds,
+        false);
+  }
+
+  /**
+   * 业务分区受管台账登记记录（目标固定为 1 分区 Leader）： {@code scaleUpPreRegister=false} 用于初始化正式批量登记；{@code
+   * scaleUpPreRegister=true} 用于扩容首条 {@code BOOTSTRAP} 之前登记存在即记账并钉住 {@code DISTRIBUTE_LOG} GC。
+   */
+  public static PartitionRegisterRecord partitionRegister(
+      final long dispatchPlanId,
+      final long dispatchPlanExecutionId,
+      final String executionMemberId,
+      final PartitionId partition1Id,
+      final java.util.List<Integer> registeredPartitionIds,
+      final boolean scaleUpPreRegister) {
+    return new PartitionRegisterRecord()
         .fromPartitionId(partition1Id)
         .setRegisteredPartitionIds(registeredPartitionIds)
-        .setExecutionType(PartitionExecutionType.DIST_PARTITION_REGISTER)
+        .setScaleUpPreRegister(scaleUpPreRegister)
+        .setExecutionType(PartitionExecutionType.PARTITION_REGISTER)
         .setPartitionType(PartitionType.BUSINESS)
         .setDispatchPlanId(dispatchPlanId)
         .setDispatchPlanExecutionId(dispatchPlanExecutionId)

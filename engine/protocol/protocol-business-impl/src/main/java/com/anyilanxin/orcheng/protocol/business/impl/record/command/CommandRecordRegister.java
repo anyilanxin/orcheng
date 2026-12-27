@@ -28,6 +28,7 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.command.job.JobBatch
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.job.JobRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.message.MessageDistributeCorrelateRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.message.MessageSubscriptionRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.partitionlifecycle.PartitionLifecycleRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.processinstance.ProcessInstanceBatchRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.processinstance.ProcessInstanceRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.secret.SecretRecord;
@@ -49,6 +50,7 @@ import com.anyilanxin.orcheng.protocol.business.record.command.job.JobBatchLifeC
 import com.anyilanxin.orcheng.protocol.business.record.command.job.JobLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.message.MessageDistributeCorrelateLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.message.MessageSubscriptionLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.partitionlifecycle.PartitionLifecycleLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.ProcessInstanceBatchState;
 import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.ProcessInstanceLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.secret.SecretLifeCycle;
@@ -97,6 +99,7 @@ public class CommandRecordRegister {
         .register(SignalSubscriptionLifeCycle.NULL_VAL, SignalSubscriptionRecord::new)
         .register(SignalDistributeCorrelateLifeCycle.NULL_VAL, SignalDistributeCorrelateRecord::new)
         .register(TimerLifeCycle.NULL_VAL, TimerEventRecord::new)
-        .register(AsyncRequestLifeCycle.NULL_VAL, AsyncRequestRecord::new);
+        .register(AsyncRequestLifeCycle.NULL_VAL, AsyncRequestRecord::new)
+        .register(PartitionLifecycleLifeCycle.NULL_VAL, PartitionLifecycleRecord::new);
   }
 }

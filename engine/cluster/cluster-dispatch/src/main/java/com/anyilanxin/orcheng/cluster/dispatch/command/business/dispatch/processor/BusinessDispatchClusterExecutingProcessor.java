@@ -143,9 +143,70 @@ public class BusinessDispatchClusterExecutingProcessor extends AbstractBusinessD
    */
   private void handleBootstrapExecutionShard(
       final BusinessDispatchPlanRecord dispatchPlan, final long requestId) {
+    // 预扫描扩容引导新分区集合：在首条扩容 BOOTSTRAP 之前向 1 分区 Leader 下发 scaleUpPreRegister=true 登记
+    // （「只要登记存在即记账」），持久化冻结 DISTRIBUTE_LOG GC 并让后续新部署天然入队
+    final List<Integer> scaleUpPartitionIds = new ArrayList<>();
+    String scaleUpPartitionGroup = null;
+    for (final BusinessDispatchPlanExecutionRecord executionRecord : dispatchPlan.executionPlan()) {
+      if (executionRecord.getExecutionType() != PartitionExecutionType.BOOTSTRAP) {
+        continue;
+      }
+      final PartitionBootstrapRecord bootstrapRecord =
+          decode(executionRecord.getPlanData(), PartitionExecutionType.BOOTSTRAP);
+      if (bootstrapRecord.isBootstrapSnapshot()) {
+        final PartitionInfoMetaRecord targetMeta = bootstrapRecord.getTargetMeta();
+        if (targetMeta.getPartitionId()
+            != com.anyilanxin.orcheng.protocol.common.Protocol.DEPLOYMENT_PARTITION) {
+          scaleUpPartitionIds.add(targetMeta.getPartitionId());
+          if (scaleUpPartitionGroup == null) {
+            scaleUpPartitionGroup = targetMeta.getPartitionGroup();
+          }
+        }
+      }
+    }
+    final List<Integer> distinctScaleUpIds =
+        scaleUpPartitionIds.stream().distinct().sorted().toList();
+    boolean scaleUpGcPinned = false;
+    PartitionId scaleUpP1Id = null;
+    MemberId scaleUpP1Leader = null;
+    if (!distinctScaleUpIds.isEmpty()) {
+      scaleUpP1Id =
+          PartitionId.from(
+              scaleUpPartitionGroup,
+              com.anyilanxin.orcheng.protocol.common.Protocol.DEPLOYMENT_PARTITION);
+      scaleUpP1Leader = clusterTopologyService.getPartitionLeader(scaleUpP1Id);
+      if (scaleUpP1Leader == null) {
+        throw new IllegalStateException(
+            "部署分区 %s-%d 暂无 Leader，无法预登记扩容分区并下发生命周期命令"
+                .formatted(scaleUpP1Id.group(), scaleUpP1Id.id()));
+      }
+    }
+    Integer pendingScaleUpPartitionId = null;
+    long pendingScaleUpPlanId = -1L;
+
     final List<BusinessDispatchPlanExecutionRecord> rebuilt = new ArrayList<>();
     for (final BusinessDispatchPlanExecutionRecord executionRecord : dispatchPlan.executionPlan()) {
       if (executionRecord.getExecutionType() != PartitionExecutionType.BOOTSTRAP) {
+        if (pendingScaleUpPartitionId != null) {
+          final boolean isOwnJoin =
+              executionRecord.getExecutionType() == PartitionExecutionType.JOIN
+                  && decode(executionRecord.getPlanData(), PartitionExecutionType.JOIN)
+                      instanceof PartitionJoinRecord joinRecord
+                  && joinRecord.getPartitionMeta().getPartitionId() == pendingScaleUpPartitionId;
+          if (!isOwnJoin) {
+            // 紧随 BOOTSTRAP(Pk) 之后的全部 JOIN(Pk) 已收集完毕：向业务分区 1 Leader 插入 PARTITION_SCALE_UP(P1, Pk)
+            appendExecution(
+                rebuilt,
+                ExecutionRecordFactory.partitionScaleUp(
+                    pendingScaleUpPlanId,
+                    repositoryKey.getAsLong(),
+                    scaleUpP1Leader.id(),
+                    scaleUpP1Id,
+                    pendingScaleUpPartitionId));
+            pendingScaleUpPartitionId = null;
+            pendingScaleUpPlanId = -1L;
+          }
+        }
         final BusinessDispatchPlanExecutionRecord planExecutionRecord =
             new BusinessDispatchPlanExecutionRecord();
         copyInto(executionRecord, planExecutionRecord);
@@ -165,6 +226,18 @@ public class BusinessDispatchClusterExecutingProcessor extends AbstractBusinessD
           writer.addEvent(PartitionShardLifeCycle.TRANSFERRED_ADD, requestId, value);
         }
       } else {
+        if (pendingScaleUpPartitionId != null) {
+          appendExecution(
+              rebuilt,
+              ExecutionRecordFactory.partitionScaleUp(
+                  pendingScaleUpPlanId,
+                  repositoryKey.getAsLong(),
+                  scaleUpP1Leader.id(),
+                  scaleUpP1Id,
+                  pendingScaleUpPartitionId));
+          pendingScaleUpPartitionId = null;
+          pendingScaleUpPlanId = -1L;
+        }
         final PartitionBootstrapRecord bootstrapRecord =
             decode(executionRecord.getPlanData(), PartitionExecutionType.BOOTSTRAP);
         final PartitionInfoMetaRecord targetMeta = bootstrapRecord.getTargetMeta();
@@ -190,7 +263,7 @@ public class BusinessDispatchClusterExecutingProcessor extends AbstractBusinessD
             if (!nonOnePartitionIds.isEmpty()) {
               appendExecution(
                   rebuilt,
-                  ExecutionRecordFactory.distRegister(
+                  ExecutionRecordFactory.partitionRegister(
                       executionRecord.getDispatchPlanId(),
                       repositoryKey.getAsLong(),
                       bootstrapRecord.executionMemberId(),
@@ -199,6 +272,18 @@ public class BusinessDispatchClusterExecutingProcessor extends AbstractBusinessD
             }
           }
         } else {
+          if (!scaleUpGcPinned && !distinctScaleUpIds.isEmpty()) {
+            appendExecution(
+                rebuilt,
+                ExecutionRecordFactory.partitionRegister(
+                    executionRecord.getDispatchPlanId(),
+                    repositoryKey.getAsLong(),
+                    scaleUpP1Leader.id(),
+                    scaleUpP1Id,
+                    distinctScaleUpIds,
+                    true));
+            scaleUpGcPinned = true;
+          }
           final PartitionShardRecord transferPartitionShard = nextTransfer(targetMeta, requestId);
           if (transferPartitionShard != null) {
             final BusinessDispatchPlanExecutionRecord planExecutionRecord =
@@ -216,16 +301,21 @@ public class BusinessDispatchClusterExecutingProcessor extends AbstractBusinessD
                 fillBootstrapShard(executionRecord, bootstrapRecord, partitionShard);
             rebuilt.add(planExecutionRecord);
           }
-          // 扩容新分区在 BOOTSTRAP（及可选 donor 拆分手术）之后、JOIN 与 COMPLETING 之前追平全局分发
-          appendExecution(
-              rebuilt,
-              ExecutionRecordFactory.distScaleUp(
-                  executionRecord.getDispatchPlanId(),
-                  repositoryKey.getAsLong(),
-                  bootstrapRecord.executionMemberId(),
-                  PartitionId.from(targetMeta.getPartitionGroup(), targetMeta.getPartitionId())));
+          // 延迟至该分区的全部 JOIN 完成后再向业务分区 1 Leader 插入 PARTITION_SCALE_UP(P1, Pk)
+          pendingScaleUpPartitionId = targetMeta.getPartitionId();
+          pendingScaleUpPlanId = executionRecord.getDispatchPlanId();
         }
       }
+    }
+    if (pendingScaleUpPartitionId != null) {
+      appendExecution(
+          rebuilt,
+          ExecutionRecordFactory.partitionScaleUp(
+              pendingScaleUpPlanId,
+              repositoryKey.getAsLong(),
+              scaleUpP1Leader.id(),
+              scaleUpP1Id,
+              pendingScaleUpPartitionId));
     }
     if (rebuilt.size() == dispatchPlan.executionPlan().size()) {
       return;

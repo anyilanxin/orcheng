@@ -50,23 +50,7 @@ public enum DistributeParallelLifeCycle implements CommandValueLifeCycle {
 
   DISTRIBUTE_APPLY((short) 11, PROCESS_INDEX_256),
 
-  WATERMARK_ADVANCED((short) 12, PROCESS_INDEX_257),
-
-  PARTITION_SCALE_UP((short) 13, PROCESS_INDEX_258),
-
-  PARTITION_SCALED_UP((short) 14, PROCESS_INDEX_259),
-
-  PARTITION_SYNC_CHECK((short) 15, PROCESS_INDEX_260),
-
-  PARTITION_SYNC_READY((short) 16, PROCESS_INDEX_261),
-
-  PARTITION_REMOVE((short) 17, PROCESS_INDEX_262),
-
-  PARTITION_REMOVED((short) 18, PROCESS_INDEX_263),
-
-  PARTITION_REGISTER((short) 19, PROCESS_INDEX_264),
-
-  PARTITION_REGISTERED((short) 20, PROCESS_INDEX_265);
+  WATERMARK_ADVANCED((short) 12, PROCESS_INDEX_257);
 
   private final short value;
   private final short processIndex;
@@ -116,14 +100,6 @@ public enum DistributeParallelLifeCycle implements CommandValueLifeCycle {
       case 10 -> DISTRIBUTE_COMPLETED;
       case 11 -> DISTRIBUTE_APPLY;
       case 12 -> WATERMARK_ADVANCED;
-      case 13 -> PARTITION_SCALE_UP;
-      case 14 -> PARTITION_SCALED_UP;
-      case 15 -> PARTITION_SYNC_CHECK;
-      case 16 -> PARTITION_SYNC_READY;
-      case 17 -> PARTITION_REMOVE;
-      case 18 -> PARTITION_REMOVED;
-      case 19 -> PARTITION_REGISTER;
-      case 20 -> PARTITION_REGISTERED;
       default -> UNKNOWN;
     };
   }
@@ -143,14 +119,6 @@ public enum DistributeParallelLifeCycle implements CommandValueLifeCycle {
       case 10 -> DISTRIBUTE_COMPLETED;
       case 11 -> DISTRIBUTE_APPLY;
       case 12 -> WATERMARK_ADVANCED;
-      case 13 -> PARTITION_SCALE_UP;
-      case 14 -> PARTITION_SCALED_UP;
-      case 15 -> PARTITION_SYNC_CHECK;
-      case 16 -> PARTITION_SYNC_READY;
-      case 17 -> PARTITION_REMOVE;
-      case 18 -> PARTITION_REMOVED;
-      case 19 -> PARTITION_REGISTER;
-      case 20 -> PARTITION_REGISTERED;
       default -> NULL_VAL;
     };
   }

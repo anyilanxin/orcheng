@@ -122,4 +122,39 @@ class PartitionRegistryReconcilerTest {
     verify(registerAction, times(2)).apply(eq(List.of(4, 5)));
     verify(handle).cancel();
   }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void shouldCleanUpOrphanBootstrappingPinsAndPromoteStuckBootstrappingOnceStable() {
+    final var client = mock(DispatchPartitionRegistryClient.class);
+    final Function<List<Integer>, ActorFuture<Void>> registerAction = mock(Function.class);
+    final IntFunction<ActorFuture<Void>> removeAction = mock(IntFunction.class);
+    when(registerAction.apply(any())).thenReturn(CompletableActorFuture.completed());
+    when(removeAction.apply(anyInt())).thenReturn(CompletableActorFuture.completed());
+
+    final var scheduler = mock(TimerScheduler.class);
+    final var handle = mock(TimerScheduler.TimerHandle.class);
+    when(scheduler.scheduleEvery(any(), any(TimerJob.class))).thenReturn(handle);
+
+    // 稳态权威名单为 {1, 2, 3}；活跃受管仅 {2}，台账全集含 {2, 3(卡在 bootstrapping), 4(扩容失败遗留孤儿 bootstrapping)}
+    when(client.queryBusinessPartitions())
+        .thenReturn(
+            CompletableFuture.completedFuture(
+                new DispatchPartitionSnapshot(true, Set.of(1, 2, 3))));
+
+    final var reconciler =
+        new PartitionRegistryReconciler(
+            () -> List.of(2),
+            () -> List.of(2, 3, 4),
+            () -> client,
+            Runnable::run,
+            registerAction,
+            removeAction);
+    reconciler.onRecovered(new SchedulerContext<>(scheduler, 1, null));
+
+    assertTrue(reconciler.isReconciled());
+    verify(registerAction).apply(eq(List.of(3)));
+    verify(removeAction).apply(4);
+    verify(handle).cancel();
+  }
 }

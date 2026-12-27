@@ -14,41 +14,40 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
-package com.anyilanxin.orcheng.engine.bpmn.command.distribute.parallel.processor;
+package com.anyilanxin.orcheng.engine.bpmn.command.partitionlifecycle.processor;
 
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.DistributeParallelBehavior;
-import com.anyilanxin.orcheng.engine.bpmn.command.distribute.parallel.AbstractDistributeParallelProcessor;
+import com.anyilanxin.orcheng.engine.bpmn.command.partitionlifecycle.AbstractPartitionLifecycleProcessor;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
-import com.anyilanxin.orcheng.protocol.business.impl.record.command.distribute.parallel.DistributeParallelRecord;
-import com.anyilanxin.orcheng.protocol.business.record.command.distribute.parallel.DistributeParallelLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.partitionlifecycle.PartitionLifecycleRecord;
+import com.anyilanxin.orcheng.protocol.business.record.command.partitionlifecycle.PartitionLifecycleLifeCycle;
 import com.anyilanxin.orcheng.store.business.modules.distribute.parallel.ImmutableDistributeParallelRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * 非 1 分区同步就绪命令处理器：核验本地水位不落后于 {@code readySeq} 后打开开始定时启动闸门、 停止 {@code PartitionSyncChecker}
- * 周期探测，并通知在途扩容同步 future 完成。
+ * 非 1 分区同步就绪命令处理器（{@code PARTITION_SYNC_READY}）：核验本地水位不落后于 {@code readySeq} 后打开开始定时启动闸门、 停止 {@code
+ * PartitionSyncChecker} 周期探测，并通知在途扩容同步 future 完成。
  *
  * @author zxuanhong
- * @since 2026.9.0
+ * @since 2026.12.0
  */
-public class DistributeParallelSyncReadyProcessor extends AbstractDistributeParallelProcessor {
-  private static final Logger LOG =
-      LoggerFactory.getLogger(DistributeParallelSyncReadyProcessor.class);
+public class PartitionSyncReadyProcessor extends AbstractPartitionLifecycleProcessor {
+  private static final Logger LOG = LoggerFactory.getLogger(PartitionSyncReadyProcessor.class);
 
   private final LogEventWriter writer;
   private final ImmutableDistributeParallelRepository distribute;
   private final DistributeParallelBehavior distributeParallelBehavior;
 
-  public DistributeParallelSyncReadyProcessor(final LogEventWriter writer) {
+  public PartitionSyncReadyProcessor(final LogEventWriter writer) {
     this.writer = writer;
     this.distribute = writer.getRepository().distributeParallelRepository();
     this.distributeParallelBehavior = writer.behavior().distributeParallelBehavior();
   }
 
   @Override
-  public void processRecord(final BusinessLogRecord<DistributeParallelRecord> record) {
+  public void processRecord(final BusinessLogRecord<PartitionLifecycleRecord> record) {
     final long readyDistSeq = record.getValue().getLastAppliedDistSeq();
     final long localWm = distribute.getLastAppliedDistSeq();
     if (localWm < readyDistSeq) {
@@ -67,11 +66,10 @@ public class DistributeParallelSyncReadyProcessor extends AbstractDistributePara
         localWm);
     writer.timerChecker().openStartTimerGate();
     writer.stopPartitionSyncChecker();
-    writer.notifyScaleUpSyncReady(readyDistSeq);
   }
 
   @Override
-  public DistributeParallelLifeCycle valueLifeCycle() {
-    return DistributeParallelLifeCycle.PARTITION_SYNC_READY;
+  public PartitionLifecycleLifeCycle valueLifeCycle() {
+    return PartitionLifecycleLifeCycle.PARTITION_SYNC_READY;
   }
 }

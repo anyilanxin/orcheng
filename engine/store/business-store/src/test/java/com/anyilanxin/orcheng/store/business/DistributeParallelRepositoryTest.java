@@ -191,6 +191,100 @@ class DistributeParallelRepositoryTest {
     assertEquals(new PartitionQueueStats(0, -1L), repo.getPartitionQueueStats(2));
   }
 
+  @Test
+  void shouldBookkeepImmediatelyOnPreRegisterPruneUpToSnapAndBackfillGapsOnScaleUp() {
+    final var repo = repository().distributeParallelRepository();
+    repo.registerManagedPartitions(List.of(2));
+    repo.saveWithSequence(501L, newDistRecord(501L, 1L, List.of(2)));
+    repo.saveWithSequence(502L, newDistRecord(502L, 2L, List.of(2)));
+    repo.ackDistributeWithQueue(501L, 2, 1L, false);
+    repo.ackDistributeWithQueue(502L, 2, 2L, false);
+
+    // 扩容 2 -> 4 前置预登记 P3、P4（「存在即记账」，幂等跳过已转正 P2，绝不降级 P2）
+    repo.registerManagedPartitions(List.of(2, 3, 4), true);
+    assertEquals(List.of(2, 3, 4), repo.getManagedPartitionIds());
+    assertEquals(List.of(2), repo.getReadyManagedPartitionIds());
+    assertEquals(List.of(2, 3, 4), repo.getAllRecordedPartitionIds());
+    assertFalse(repo.getManagedPartition(2).awaitingScaleUp());
+    assertEquals(2L, repo.getManagedPartition(2).ackedDistSeq());
+    assertTrue(repo.getManagedPartition(3).awaitingScaleUp());
+    assertTrue(repo.getManagedPartition(4).awaitingScaleUp());
+
+    // 场景 A：登记后、拍镜像前发起新部署 seq=3（自动记入 P3/P4 队列与 INDEX，catchUpOnly=false）
+    repo.saveWithSequence(503L, newDistRecord(503L, 3L, List.of(2, 3, 4)));
+    assertEquals(new QueueHead(3, 3L, 503L, false), repo.getPartitionQueueHead(3));
+    assertEquals(List.of(2, 3, 4), repo.getDistributeRemainIndex(503L));
+    repo.ackDistributeWithQueue(503L, 2, 3L, false);
+
+    // 情况 2：拍完 P3 引导镜像（S_snap=3）后又发起新部署 seq=4, 5（P2 迅速 ACK，仅剩 P3/P4 在途）；
+    // 因 P3/P4 acked=0 钉住 GC，DISTRIBUTE_LOG[3..5] 绝不会被裁剪
+    repo.saveWithSequence(504L, newDistRecord(504L, 4L, List.of(2, 3, 4)));
+    repo.saveWithSequence(505L, newDistRecord(505L, 5L, List.of(2, 3, 4)));
+    repo.ackDistributeWithQueue(504L, 2, 4L, false);
+    repo.ackDistributeWithQueue(505L, 2, 5L, false);
+    assertEquals(0L, repo.computeSafeGcWatermark(5L));
+    assertEquals(0, repo.gcDistributeLog(repo.computeSafeGcWatermark(5L)));
+    assertNotNull(repo.getLogEntry(4L));
+    assertNotNull(repo.getLogEntry(5L));
+
+    // P3 在 waiting 态收到早到 ACK 必须保留 awaitingScaleUp=true 不提前转正
+    repo.ackDistributeWithQueue(503L, 3, 3L, false);
+    assertTrue(repo.getManagedPartition(3).awaitingScaleUp());
+    assertEquals(3L, repo.getManagedPartition(3).ackedDistSeq());
+
+    // 模拟 P3 携更旧快照水位 S_snap=1 调用 scaleUpPartition：单调不回退至 1，保持 ackedDistSeq=3
+    repo.scaleUpPartition(3, 1L);
+    assertFalse(repo.getManagedPartition(3).awaitingScaleUp());
+    assertEquals(3L, repo.getManagedPartition(3).ackedDistSeq());
+    assertTrue(repo.hasQueueEntry(3, 4L));
+    assertTrue(repo.hasQueueEntry(3, 5L));
+
+    // P4 在 seq=3 上已仅剩自己（P2、P3 均已确认），新增 seq=6 仅投 P4：验证裁低不同水位时准确返回归零项
+    repo.saveWithSequence(506L, newDistRecord(506L, 6L, List.of(4)));
+    assertEquals(List.of(503L), repo.findDistributionsBecomingEmptyOnPruneUpTo(4, 3L));
+    assertEquals(List.of(503L, 506L), repo.findDistributionsBecomingEmptyOnPruneUpTo(4, 6L));
+
+    // P4 以 S_snap=3 转正（模拟场景 A + 情况 2）：
+    // ① 自动删掉 <= 3 的冗余队列项 seq=3 并摘除 INDEX[503]
+    // ② 保留 > 3 的原有队列项 seq=4, 5, 6（原 catchUpOnly=false 不丢失）
+    // ③ 清除 awaitingScaleUp=false，保留 syncing=true 立即推队首 seq=4
+    repo.scaleUpPartition(4, 3L);
+    assertFalse(repo.getManagedPartition(4).awaitingScaleUp());
+    assertTrue(repo.getManagedPartition(4).syncing());
+    assertEquals(3L, repo.getManagedPartition(4).ackedDistSeq());
+    assertFalse(repo.hasQueueEntry(4, 3L));
+    assertFalse(repo.haveDistributeAck(503L));
+    assertEquals(new QueueHead(4, 4L, 504L, false), repo.getPartitionQueueHead(4));
+
+    // 情况 1：P4 追平 4, 5, 6 后队空且水位齐平；若 P3 携老快照 S_snap=1 转正，自动补插 (1, 3] 缺口 catchUpOnly=true
+    repo.ackDistributeWithQueue(504L, 4, 4L, false);
+    repo.ackDistributeWithQueue(505L, 4, 5L, false);
+    repo.ackDistributeWithQueue(506L, 4, 6L, false);
+    assertFalse(repo.getManagedPartition(4).syncing());
+    assertNull(repo.getPartitionQueueHead(4));
+
+    // 老快照边界：新分区 P5 携 S_snap=1 转正，自动补插 seq=2..6 (catchUpOnly=true)
+    repo.scaleUpPartition(5, 1L);
+    assertFalse(repo.getManagedPartition(5).awaitingScaleUp());
+    assertTrue(repo.getManagedPartition(5).syncing());
+    assertEquals(new QueueHead(5, 2L, 502L, true), repo.getPartitionQueueHead(5));
+    assertTrue(repo.hasQueueEntry(5, 6L));
+
+    // 情况 1 完整解锁 GC：将 P3 转正至 latest=6（裁低队列并解锁）
+    repo.scaleUpPartition(3, 6L);
+    assertFalse(repo.getManagedPartition(3).awaitingScaleUp());
+    assertFalse(repo.getManagedPartition(3).syncing());
+    assertNull(repo.getPartitionQueueHead(3));
+    assertEquals(1L, repo.computeSafeGcWatermark(6L));
+    // P5 追平至 6 后，由于 P2 最高仅确认到 seq=5（seq=6 仅投 P4），安全水位正确停在 5L
+    for (long seq = 2L; seq <= 6L; seq++) {
+      repo.ackDistributeWithQueue(500L + seq, 5, seq, true);
+    }
+    assertEquals(5L, repo.computeSafeGcWatermark(6L));
+    assertEquals(5, repo.gcDistributeLog(5L));
+    assertNotNull(repo.getLogEntry(6L));
+  }
+
   private DistributeParallelRecord newDistRecord(
       final long distributeId, final long distSeq, final List<Integer> targets) {
     return new DistributeParallelRecord()

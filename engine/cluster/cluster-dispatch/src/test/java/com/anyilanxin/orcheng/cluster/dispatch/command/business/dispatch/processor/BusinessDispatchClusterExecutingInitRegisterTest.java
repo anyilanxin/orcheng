@@ -24,13 +24,17 @@ import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.anyilanxin.orcheng.cluster.cluster.MemberId;
+import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
+import com.anyilanxin.orcheng.cluster.config.topology.cluster.ClusterTopologyService;
 import com.anyilanxin.orcheng.cluster.dispatch.LogEventWriter;
 import com.anyilanxin.orcheng.cluster.dispatch.command.business.dispatch.planner.ExecutionRecordFactory;
 import com.anyilanxin.orcheng.protocol.admin.impl.eventlog.AdminLogRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.BusinessDispatchPlanExecutionRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.BusinessDispatchPlanRecord;
-import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionDistRegisterRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionInfoMetaRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionRegisterRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionScaleUpRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionShardMetaRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionExecutionType;
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionType;
@@ -42,34 +46,35 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 
-/** 初始化计划在 {@code BOOTSTRAP(P1)} 后按集群规模插入 {@code DIST_PARTITION_REGISTER} 单元测试。 */
+/** 初始化计划与扩容计划编排单元测试（{@code PARTITION_REGISTER} / {@code BOOTSTRAP} / {@code JOIN} / {@code PARTITION_SCALE_UP}）。 */
 class BusinessDispatchClusterExecutingInitRegisterTest {
 
   @Test
-  void shouldInsertDistRegisterImmediatelyAfterBootstrapP1ForMultiPartitionInit() {
+  void shouldInsertPartitionRegisterImmediatelyAfterBootstrapP1ForMultiPartitionInit() {
     final BusinessDispatchPlanRecord plan = buildInitPlan(100L, 5);
     runExecuting(plan);
 
     assertThat(plan.executionPlan().get(0).getExecutionType())
         .isEqualTo(PartitionExecutionType.BOOTSTRAP);
     assertThat(plan.executionPlan().get(1).getExecutionType())
-        .isEqualTo(PartitionExecutionType.DIST_PARTITION_REGISTER);
+        .isEqualTo(PartitionExecutionType.PARTITION_REGISTER);
     assertThat(plan.executionPlan().get(1).getExecutionOrder()).isEqualTo(1);
     assertThat(plan.executionPlan().get(1).executionMemberId()).isEqualTo("member-1");
 
-    final PartitionDistRegisterRecord registerRecord =
+    final PartitionRegisterRecord registerRecord =
         decode(
             plan.executionPlan().get(1).getPlanData(),
-            PartitionExecutionType.DIST_PARTITION_REGISTER);
+            PartitionExecutionType.PARTITION_REGISTER);
     assertThat(registerRecord.getPartitionId()).isEqualTo(1);
     assertThat(registerRecord.getRegisteredPartitionIds()).containsExactly(2, 3, 4, 5);
+    assertThat(registerRecord.isScaleUpPreRegister()).isFalse();
     assertThat(plan.executionPlan().get(2).getExecutionType())
         .isEqualTo(PartitionExecutionType.BOOTSTRAP);
     assertThat(plan.executionPlan().get(2).getExecutionOrder()).isEqualTo(2);
   }
 
   @Test
-  void shouldNotInsertDistRegisterForSinglePartitionInit() {
+  void shouldNotInsertPartitionRegisterForSinglePartitionInit() {
     final BusinessDispatchPlanRecord plan = buildInitPlan(101L, 1);
     runExecuting(plan);
 
@@ -78,15 +83,97 @@ class BusinessDispatchClusterExecutingInitRegisterTest {
         .isEqualTo(PartitionExecutionType.BOOTSTRAP);
   }
 
+  @Test
+  void shouldOrderSingleReplicaScaleUpAsRegisterThenBootstrapThenScaleUp() {
+    final BusinessDispatchPlanRecord plan = buildScaleUpPlan(102L, List.of(2, 3, 4), 1);
+    runExecuting(plan);
+
+    // 期望序列：PARTITION_REGISTER(P1, [2,3,4], preRegister=true) -> (BOOTSTRAP -> PARTITION_SCALE_UP) x3
+    assertThat(plan.executionPlan()).hasSize(7);
+    assertThat(plan.executionPlan().get(0).getExecutionType())
+        .isEqualTo(PartitionExecutionType.PARTITION_REGISTER);
+    assertThat(plan.executionPlan().get(0).executionMemberId()).isEqualTo("member-1");
+    final PartitionRegisterRecord pinRecord =
+        decode(
+            plan.executionPlan().get(0).getPlanData(),
+            PartitionExecutionType.PARTITION_REGISTER);
+    assertThat(pinRecord.getPartitionId()).isEqualTo(1);
+    assertThat(pinRecord.getRegisteredPartitionIds()).containsExactly(2, 3, 4);
+    assertThat(pinRecord.isScaleUpPreRegister()).isTrue();
+
+    assertThat(plan.executionPlan())
+        .extracting(BusinessDispatchPlanExecutionRecord::getExecutionType)
+        .containsExactly(
+            PartitionExecutionType.PARTITION_REGISTER,
+            PartitionExecutionType.BOOTSTRAP,
+            PartitionExecutionType.PARTITION_SCALE_UP,
+            PartitionExecutionType.BOOTSTRAP,
+            PartitionExecutionType.PARTITION_SCALE_UP,
+            PartitionExecutionType.BOOTSTRAP,
+            PartitionExecutionType.PARTITION_SCALE_UP);
+    // 全部 PARTITION_SCALE_UP 统一发往业务分区 1 Leader (member-1) 并携带新分区 id
+    for (int i = 0; i < 3; i++) {
+      final var exec = plan.executionPlan().get(2 + i * 2);
+      assertThat(exec.executionMemberId()).isEqualTo("member-1");
+      final PartitionScaleUpRecord scaleUp =
+          decode(exec.getPlanData(), PartitionExecutionType.PARTITION_SCALE_UP);
+      assertThat(scaleUp.getPartitionId()).isEqualTo(1);
+      assertThat(scaleUp.getScaledUpPartitionId()).isEqualTo(2 + i);
+    }
+  }
+
+  @Test
+  void shouldOrderMultiReplicaScaleUpWithJoinBeforePartitionScaleUp() {
+    final BusinessDispatchPlanRecord plan = buildScaleUpPlan(103L, List.of(2, 3), 3);
+    runExecuting(plan);
+
+    // 期望序列：REGISTER(P1,[2,3],preRegister=true) -> BOOTSTRAP(2) -> JOIN(2) -> JOIN(2) -> SCALE_UP(P1,2)
+    //                                             -> BOOTSTRAP(3) -> JOIN(3) -> JOIN(3) -> SCALE_UP(P1,3)
+    assertThat(plan.executionPlan())
+        .extracting(BusinessDispatchPlanExecutionRecord::getExecutionType)
+        .containsExactly(
+            PartitionExecutionType.PARTITION_REGISTER,
+            PartitionExecutionType.BOOTSTRAP,
+            PartitionExecutionType.JOIN,
+            PartitionExecutionType.JOIN,
+            PartitionExecutionType.PARTITION_SCALE_UP,
+            PartitionExecutionType.BOOTSTRAP,
+            PartitionExecutionType.JOIN,
+            PartitionExecutionType.JOIN,
+            PartitionExecutionType.PARTITION_SCALE_UP);
+    final PartitionScaleUpRecord scaleUp2 =
+        decode(
+            plan.executionPlan().get(4).getPlanData(), PartitionExecutionType.PARTITION_SCALE_UP);
+    assertThat(scaleUp2.getPartitionId()).isEqualTo(1);
+    assertThat(scaleUp2.getScaledUpPartitionId()).isEqualTo(2);
+    assertThat(plan.executionPlan().get(4).executionMemberId()).isEqualTo("member-1");
+    final PartitionScaleUpRecord scaleUp3 =
+        decode(
+            plan.executionPlan().get(8).getPlanData(), PartitionExecutionType.PARTITION_SCALE_UP);
+    assertThat(scaleUp3.getPartitionId()).isEqualTo(1);
+    assertThat(scaleUp3.getScaledUpPartitionId()).isEqualTo(3);
+    assertThat(plan.executionPlan().get(8).executionMemberId()).isEqualTo("member-1");
+    final var orders =
+        plan.executionPlan().stream()
+            .map(BusinessDispatchPlanExecutionRecord::getExecutionOrder)
+            .toList();
+    assertThat(orders).containsExactly(0, 1, 2, 3, 4, 5, 6, 7, 8);
+  }
+
   private void runExecuting(final BusinessDispatchPlanRecord plan) {
     final LogEventWriter writer = mock(LogEventWriter.class, RETURNS_DEEP_STUBS);
     final SqliteAdminStore store = mock(SqliteAdminStore.class);
     final BusinessStore businessStore = mock(BusinessStore.class);
     final PartitionShardStore shardStore = mock(PartitionShardStore.class);
+    final ClusterTopologyService topologyService = mock(ClusterTopologyService.class);
     final AtomicLong seq = new AtomicLong(1000L);
     when(writer.getRepository()).thenReturn(store);
+    when(writer.getClusterTopologyService()).thenReturn(topologyService);
+    when(topologyService.getPartitionLeader(PartitionId.from(BUSINESS_RAFT_GROUP, 1)))
+        .thenReturn(MemberId.from("member-1"));
     when(store.businessRepository()).thenReturn(businessStore);
     when(store.partitionShardRepository()).thenReturn(shardStore);
+    when(shardStore.getPartitionProxiedShards()).thenReturn(List.of());
     final var keyStore =
         mock(com.anyilanxin.orcheng.store.admin.modules.key.KeyStore.class);
     when(keyStore.getAsLong()).thenAnswer(_ -> seq.incrementAndGet());
@@ -128,6 +215,64 @@ class BusinessDispatchClusterExecutingInitRegisterTest {
               .setDispatchMemberId(memberId)
               .setExecutionMemberId(memberId)
               .setPlanData(encode(bootstrap)));
+    }
+    return new BusinessDispatchPlanRecord()
+        .setDispatchPlanId(planId)
+        .setMeta(meta)
+        .setExecutionPlan(executions);
+  }
+
+  private BusinessDispatchPlanRecord buildScaleUpPlan(
+      final long planId, final List<Integer> addedPartitions, final int replicationFactor) {
+    final List<PartitionInfoMetaRecord> meta = new ArrayList<>();
+    final List<BusinessDispatchPlanExecutionRecord> executions = new ArrayList<>();
+    final PartitionInfoMetaRecord p1Meta =
+        new PartitionInfoMetaRecord()
+            .setPartitionGroup(BUSINESS_RAFT_GROUP)
+            .setPartitionId(1)
+            .setTargetPriority(1)
+            .setPrimaryMemberId("member-1");
+    p1Meta.members().add().setMemberId("member-1").setPriority(1);
+    meta.add(p1Meta);
+    int order = 0;
+    long execId = 10;
+    for (final int p : addedPartitions) {
+      final String memberId = "member-" + p;
+      final PartitionInfoMetaRecord pMeta =
+          new PartitionInfoMetaRecord()
+              .setPartitionGroup(BUSINESS_RAFT_GROUP)
+              .setPartitionId(p)
+              .setTargetPriority(replicationFactor)
+              .setPrimaryMemberId(memberId);
+      for (int r = 0; r < replicationFactor; r++) {
+        pMeta.members().add().setMemberId(r == 0 ? memberId : "follower-" + r).setPriority(1);
+      }
+      meta.add(pMeta);
+      final var bootstrap = ExecutionRecordFactory.bootstrap(planId, execId, memberId, pMeta, true);
+      executions.add(
+          new BusinessDispatchPlanExecutionRecord()
+              .setDispatchPlanId(planId)
+              .setDispatchPlanExecutionId(execId++)
+              .setExecutionOrder(order++)
+              .setPartitionType(PartitionType.BUSINESS)
+              .setExecutionType(PartitionExecutionType.BOOTSTRAP)
+              .setDispatchMemberId(memberId)
+              .setExecutionMemberId(memberId)
+              .setPlanData(encode(bootstrap)));
+      for (int r = 1; r < replicationFactor; r++) {
+        final String followerId = "follower-" + r;
+        final var join = ExecutionRecordFactory.join(planId, execId, followerId, pMeta);
+        executions.add(
+            new BusinessDispatchPlanExecutionRecord()
+                .setDispatchPlanId(planId)
+                .setDispatchPlanExecutionId(execId++)
+                .setExecutionOrder(order++)
+                .setPartitionType(PartitionType.BUSINESS)
+                .setExecutionType(PartitionExecutionType.JOIN)
+                .setDispatchMemberId(followerId)
+                .setExecutionMemberId(followerId)
+                .setPlanData(encode(join)));
+      }
     }
     return new BusinessDispatchPlanRecord()
         .setDispatchPlanId(planId)

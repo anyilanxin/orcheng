@@ -127,8 +127,10 @@ public interface RecordMappingIndex {
   // 历史实例手动清空 API（2026-12-27 feat/history-archive-split 申号：REQUEST / RESPONSE）
   short RECORD_INDEX_105 = 105;
   short RECORD_INDEX_106 = 106;
+  // 分区生命周期独立命令域（2026-12-27 申号）
+  short RECORD_INDEX_107 = 107;
 
   static short size() {
-    return RECORD_INDEX_106 + 1;
+    return RECORD_INDEX_107 + 1;
   }
 }

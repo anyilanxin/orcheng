@@ -93,8 +93,21 @@ public class ClusterBusinessService extends Actor
     implements ClusterBusiness, BusinessExecutionService {
   private static final Logger LOG = BrokerLoggers.CLUSTER_BUSINESS;
 
+  /** 查询目标业务分区 Leader 当前已提交全局分发水位的集群通信主题（4 字节 int partitionId → 8 字节 long watermark） */
+  private static final String DIST_WATERMARK_SUBJECT = "business-partition-dist-watermark";
+
+  private static final Duration DIST_WATERMARK_QUERY_TIMEOUT = Duration.ofSeconds(10);
+
   /** ack 重试次数上限 */
   private static final int ACK_RETRY_LIMIT = 10;
+
+  /**
+   * BOOTSTRAP 在 Raft 切主完成即回 ACK，异步 9 步 Transition（步骤 7/9 Engine Process Service）仍在后台启动； 紧随其后的
+   * PARTITION_* 生命周期明细在 Leader 节点上短暂轮询等待引擎就绪，避免直接失败跌入 60s 延迟看门狗。
+   */
+  private static final Duration ENGINE_READY_POLL_INTERVAL = Duration.ofMillis(200);
+
+  private static final long ENGINE_READY_WAIT_TIMEOUT_NS = Duration.ofSeconds(15).toNanos();
 
   private final ClusterMetaStore clusterMetaStore;
   private final RaftPartitionFactory raftPartitionFactory;
@@ -355,16 +368,16 @@ public class ClusterBusinessService extends Actor
     messagingService.registerHandler(
         getTopic(PartitionType.BUSINESS, PartitionExecutionType.RESUME), this::handleResume, actor);
     messagingService.registerHandler(
-        getTopic(PartitionType.BUSINESS, PartitionExecutionType.DIST_PARTITION_SCALE_UP),
-        this::handleDistScaleUp,
+        getTopic(PartitionType.BUSINESS, PartitionExecutionType.PARTITION_SCALE_UP),
+        this::handlePartitionScaleUp,
         actor);
     messagingService.registerHandler(
-        getTopic(PartitionType.BUSINESS, PartitionExecutionType.DIST_PARTITION_REMOVE),
-        this::handleDistRemove,
+        getTopic(PartitionType.BUSINESS, PartitionExecutionType.PARTITION_REMOVE),
+        this::handlePartitionRemove,
         actor);
     messagingService.registerHandler(
-        getTopic(PartitionType.BUSINESS, PartitionExecutionType.DIST_PARTITION_REGISTER),
-        this::handleDistRegister,
+        getTopic(PartitionType.BUSINESS, PartitionExecutionType.PARTITION_REGISTER),
+        this::handlePartitionRegister,
         actor);
     // Leader 均衡转移请求（管理分区 leader 上的均衡器发起）：异步应答在转移完成（目标当选）后回送
     communicationService.replyToAsync(
@@ -372,6 +385,13 @@ public class ClusterBusinessService extends Actor
         LeaderBalanceTransferRequest::decode,
         this::handleLeaderBalanceTransfer,
         LeaderBalanceTransferResponse::encode,
+        actor);
+    // 分区全局分发水位查询（扩容收尾由业务分区 1 Leader 查新分区 Leader 的 S_snap）
+    communicationService.replyToAsync(
+        DIST_WATERMARK_SUBJECT,
+        ClusterBusinessService::decodeInt,
+        this::handleDistWatermarkQuery,
+        ClusterBusinessService::encodeLong,
         actor);
   }
 
@@ -400,12 +420,13 @@ public class ClusterBusinessService extends Actor
     messagingService.unregisterHandler(
         getTopic(PartitionType.BUSINESS, PartitionExecutionType.RESUME));
     messagingService.unregisterHandler(
-        getTopic(PartitionType.BUSINESS, PartitionExecutionType.DIST_PARTITION_SCALE_UP));
+        getTopic(PartitionType.BUSINESS, PartitionExecutionType.PARTITION_SCALE_UP));
     messagingService.unregisterHandler(
-        getTopic(PartitionType.BUSINESS, PartitionExecutionType.DIST_PARTITION_REMOVE));
+        getTopic(PartitionType.BUSINESS, PartitionExecutionType.PARTITION_REMOVE));
     messagingService.unregisterHandler(
-        getTopic(PartitionType.BUSINESS, PartitionExecutionType.DIST_PARTITION_REGISTER));
+        getTopic(PartitionType.BUSINESS, PartitionExecutionType.PARTITION_REGISTER));
     communicationService.unsubscribe(LeaderBalanceSubjects.LEADER_BALANCE_TRANSFER);
+    communicationService.unsubscribe(DIST_WATERMARK_SUBJECT);
   }
 
   /**
@@ -832,160 +853,240 @@ public class ClusterBusinessService extends Actor
         });
   }
 
-  /** 扩容新分区全局分发追平调度（在飞守卫：看门狗重发回 IN_PROGRESS 续期）。 */
-  private void handleDistScaleUp(final Address address, final byte[] bytes) {
-    final PartitionDistScaleUpRecord record =
-        decodeBytes(bytes, PartitionExecutionType.DIST_PARTITION_SCALE_UP);
+  /** 扩容新分区生命周期追平调度（固定在业务分区 1 Leader 执行，向新分区 Leader 查询 S_snap 后触发裁低推高并等待追平就绪）。 */
+  private void handlePartitionScaleUp(final Address address, final byte[] bytes) {
+    final PartitionScaleUpRecord record =
+        decodeBytes(bytes, PartitionExecutionType.PARTITION_SCALE_UP);
     actor.submit(
         () -> {
-          final int partitionId = record.getPartitionId();
-          final BusinessPartitionService businessPartitionService =
-              raftPartitionMap.get(partitionId);
-          if (businessPartitionService == null) {
-            dispatchFailed(
-                new IllegalStateException(
-                    "partition " + partitionId + " is not started on this member for scale-up"));
-            return;
-          }
-          if (businessPartitionService.raftPartition().getRole() != RaftServer.Role.LEADER) {
-            dispatchFailed(
-                new IllegalStateException(
-                    "partition " + partitionId + " is not led by this member for scale-up"));
-            return;
-          }
-          final EngineProcessService engineProcessService = engineOf(businessPartitionService);
-          if (engineProcessService == null) {
-            dispatchFailed(
-                new IllegalStateException(
-                    "partition " + partitionId + " has no engine process service for scale-up"));
-            return;
-          }
+          final int partition1Id = record.getPartitionId();
+          final int scaledUpPartitionId = record.getScaledUpPartitionId();
           final long executionId = record.getDispatchPlanExecutionId();
           if (inFlightScaleUpSyncs.putIfAbsent(executionId, new CompletableFuture<>()) != null) {
             ackInProgress(record, 0);
             return;
           }
-          engineProcessService
-              .requestScaleUpSync()
-              .onComplete(
-                  (ignored, error) ->
-                      actor.submit(
-                          () -> {
-                            inFlightScaleUpSyncs.remove(executionId);
-                            if (error != null) {
-                              LOG.error(
-                                  "Scale-up distribution sync failed for partition {}",
-                                  partitionId,
-                                  error);
-                              dispatchFailed(error);
-                            } else {
-                              dispatchComplete();
-                            }
-                          }));
+          awaitLeaderEngineReady(
+              partition1Id,
+              "partition-scale-up",
+              System.nanoTime() + ENGINE_READY_WAIT_TIMEOUT_NS,
+              p1Engine ->
+                  fetchPartitionDistWatermark(
+                      record.getPartitionGroup(),
+                      scaledUpPartitionId,
+                      snapDistSeq ->
+                          p1Engine
+                              .scaleUpDistributionPartition(scaledUpPartitionId, snapDistSeq)
+                              .onComplete(
+                                  (ignored, error) ->
+                                      actor.submit(
+                                          () -> {
+                                            inFlightScaleUpSyncs.remove(executionId);
+                                            if (error != null) {
+                                              LOG.error(
+                                                  "Scale-up distribution sync failed for partition"
+                                                      + " {} (snapDistSeq={})",
+                                                  scaledUpPartitionId,
+                                                  snapDistSeq,
+                                                  error);
+                                              dispatchFailed(error);
+                                            } else {
+                                              dispatchComplete();
+                                            }
+                                          })),
+                      error -> {
+                        inFlightScaleUpSyncs.remove(executionId);
+                        dispatchFailed(error);
+                      }),
+              error -> {
+                inFlightScaleUpSyncs.remove(executionId);
+                dispatchFailed(error);
+              });
         });
   }
 
-  /** 缩容移除分区分发清理调度（固定在 1 分区 Leader 上执行；非 Leader 显式失败走重试链）。 */
-  private void handleDistRemove(final Address address, final byte[] bytes) {
-    final PartitionDistRemoveRecord record =
-        decodeBytes(bytes, PartitionExecutionType.DIST_PARTITION_REMOVE);
+  private void fetchPartitionDistWatermark(
+      final String partitionGroup,
+      final int targetPartitionId,
+      final java.util.function.LongConsumer onWatermark,
+      final java.util.function.Consumer<Throwable> onFailed) {
+    final PartitionId targetId = PartitionId.from(partitionGroup, targetPartitionId);
+    final MemberId targetLeader = topologyService.getPartitionLeader(targetId);
+    if (targetLeader == null) {
+      onFailed.accept(
+          new IllegalStateException(
+              "scaled-up partition " + targetId + " has no leader to query dist watermark"));
+      return;
+    }
+    if (targetLeader.equals(membershipService.getLocalMember().id())) {
+      awaitLeaderEngineReady(
+          targetPartitionId,
+          "query-dist-watermark",
+          System.nanoTime() + ENGINE_READY_WAIT_TIMEOUT_NS,
+          engine -> onWatermark.accept(engine.getCommittedDistWatermark()),
+          onFailed);
+      return;
+    }
+    communicationService
+        .send(
+            DIST_WATERMARK_SUBJECT,
+            targetPartitionId,
+            ClusterBusinessService::encodeInt,
+            ClusterBusinessService::decodeLong,
+            targetLeader,
+            DIST_WATERMARK_QUERY_TIMEOUT)
+        .whenComplete(
+            (watermark, error) ->
+                actor.submit(
+                    () -> {
+                      if (error != null || watermark == null) {
+                        onFailed.accept(
+                            error != null
+                                ? error
+                                : new IllegalStateException(
+                                    "null dist watermark returned from " + targetLeader));
+                      } else {
+                        onWatermark.accept(watermark);
+                      }
+                    }));
+  }
+
+  private CompletableFuture<Long> handleDistWatermarkQuery(final int targetPartitionId) {
+    final CompletableFuture<Long> result = new CompletableFuture<>();
+    awaitLeaderEngineReady(
+        targetPartitionId,
+        "dist-watermark-query",
+        System.nanoTime() + ENGINE_READY_WAIT_TIMEOUT_NS,
+        engine -> result.complete(engine.getCommittedDistWatermark()),
+        result::completeExceptionally);
+    return result;
+  }
+
+  private static byte[] encodeInt(final int value) {
+    return java.nio.ByteBuffer.allocate(Integer.BYTES).putInt(value).array();
+  }
+
+  private static int decodeInt(final byte[] bytes) {
+    return java.nio.ByteBuffer.wrap(bytes).getInt();
+  }
+
+  private static byte[] encodeLong(final long value) {
+    return java.nio.ByteBuffer.allocate(Long.BYTES).putLong(value).array();
+  }
+
+  private static long decodeLong(final byte[] bytes) {
+    return java.nio.ByteBuffer.wrap(bytes).getLong();
+  }
+
+  /** 缩容移除分区生命周期清理调度（固定在 1 分区 Leader 上执行；非 Leader 显式失败走重试链）。 */
+  private void handlePartitionRemove(final Address address, final byte[] bytes) {
+    final PartitionRemoveRecord record =
+        decodeBytes(bytes, PartitionExecutionType.PARTITION_REMOVE);
     actor.submit(
         () -> {
           final int partition1Id = record.getPartitionId();
-          final BusinessPartitionService businessPartitionService =
-              raftPartitionMap.get(partition1Id);
-          if (businessPartitionService == null) {
-            dispatchFailed(
-                new IllegalStateException(
-                    "partition " + partition1Id + " is not hosted on this member for dist-remove"));
-            return;
-          }
-          if (businessPartitionService.raftPartition().getRole() != RaftServer.Role.LEADER) {
-            dispatchFailed(
-                new IllegalStateException(
-                    "partition " + partition1Id + " is not led by this member for dist-remove"));
-            return;
-          }
-          final EngineProcessService engineProcessService = engineOf(businessPartitionService);
-          if (engineProcessService == null) {
-            dispatchFailed(
-                new IllegalStateException(
-                    "partition "
-                        + partition1Id
-                        + " has no engine process service for dist-remove"));
-            return;
-          }
           final int removedPartitionId = record.getRemovedPartitionId();
-          engineProcessService
-              .removeDistributionPartition(removedPartitionId)
-              .onComplete(
-                  (ignored, error) ->
-                      actor.submit(
-                          () -> {
-                            if (error != null) {
-                              LOG.error(
-                                  "Remove shrunk partition {} from distribution failed",
-                                  removedPartitionId,
-                                  error);
-                              dispatchFailed(error);
-                            } else {
-                              dispatchComplete();
-                            }
-                          }));
+          awaitLeaderEngineReady(
+              partition1Id,
+              "dist-remove",
+              System.nanoTime() + ENGINE_READY_WAIT_TIMEOUT_NS,
+              engineProcessService ->
+                  engineProcessService
+                      .removeDistributionPartition(removedPartitionId)
+                      .onComplete(
+                          (ignored, error) ->
+                              actor.submit(
+                                  () -> {
+                                    if (error != null) {
+                                      LOG.error(
+                                          "Remove shrunk partition {} from distribution failed",
+                                          removedPartitionId,
+                                          error);
+                                      dispatchFailed(error);
+                                    } else {
+                                      dispatchComplete();
+                                    }
+                                  })),
+              this::dispatchFailed);
         });
   }
 
-  /** 初始化业务分区受管台账登记调度（固定在 1 分区 Leader 上执行；非 Leader 显式失败走重试链）。 */
-  private void handleDistRegister(final Address address, final byte[] bytes) {
-    final PartitionDistRegisterRecord record =
-        decodeBytes(bytes, PartitionExecutionType.DIST_PARTITION_REGISTER);
+  /** 业务分区受管台账登记调度（固定在 1 分区 Leader 上执行；Leader 切主过渡期短暂等引擎就绪）。 */
+  private void handlePartitionRegister(final Address address, final byte[] bytes) {
+    final PartitionRegisterRecord record =
+        decodeBytes(bytes, PartitionExecutionType.PARTITION_REGISTER);
     actor.submit(
         () -> {
           final int partition1Id = record.getPartitionId();
-          final BusinessPartitionService businessPartitionService =
-              raftPartitionMap.get(partition1Id);
-          if (businessPartitionService == null) {
-            dispatchFailed(
-                new IllegalStateException(
-                    "partition "
-                        + partition1Id
-                        + " is not hosted on this member for dist-register"));
-            return;
-          }
-          if (businessPartitionService.raftPartition().getRole() != RaftServer.Role.LEADER) {
-            dispatchFailed(
-                new IllegalStateException(
-                    "partition " + partition1Id + " is not led by this member for dist-register"));
-            return;
-          }
-          final EngineProcessService engineProcessService = engineOf(businessPartitionService);
-          if (engineProcessService == null) {
-            dispatchFailed(
-                new IllegalStateException(
-                    "partition "
-                        + partition1Id
-                        + " has no engine process service for dist-register"));
-            return;
-          }
           final var partitionIds = record.getRegisteredPartitionIds();
-          engineProcessService
-              .registerDistributionPartitions(partitionIds)
-              .onComplete(
-                  (ignored, error) ->
-                      actor.submit(
-                          () -> {
-                            if (error != null) {
-                              LOG.error(
-                                  "Register business partitions {} into distribution registry"
-                                      + " failed",
-                                  partitionIds,
-                                  error);
-                              dispatchFailed(error);
-                            } else {
-                              dispatchComplete();
-                            }
-                          }));
+          final boolean scaleUpPreRegister = record.isScaleUpPreRegister();
+          awaitLeaderEngineReady(
+              partition1Id,
+              "partition-register",
+              System.nanoTime() + ENGINE_READY_WAIT_TIMEOUT_NS,
+              engineProcessService ->
+                  engineProcessService
+                      .registerDistributionPartitions(partitionIds, scaleUpPreRegister)
+                      .onComplete(
+                          (ignored, error) ->
+                              actor.submit(
+                                  () -> {
+                                    if (error != null) {
+                                      LOG.error(
+                                          "Register business partitions {} into distribution"
+                                              + " registry failed",
+                                          partitionIds,
+                                          error);
+                                      dispatchFailed(error);
+                                    } else {
+                                      dispatchComplete();
+                                    }
+                                  })),
+              this::dispatchFailed);
         });
+  }
+
+  /**
+   * 校验本节点为目标分区 Leader 并等待异步切主步骤 7/9 启动 {@link EngineProcessService}： 非本节点托管或非 Leader 立即快速失败；已是
+   * Leader 但引擎尚在初始化时按 200ms 轮询至超时。
+   */
+  private void awaitLeaderEngineReady(
+      final int partitionId,
+      final String operation,
+      final long deadlineNs,
+      final java.util.function.Consumer<EngineProcessService> onReady,
+      final java.util.function.Consumer<Throwable> onFailed) {
+    final BusinessPartitionService businessPartitionService = raftPartitionMap.get(partitionId);
+    if (businessPartitionService == null) {
+      onFailed.accept(
+          new IllegalStateException(
+              "partition " + partitionId + " is not started on this member for " + operation));
+      return;
+    }
+    if (businessPartitionService.raftPartition().getRole() != RaftServer.Role.LEADER) {
+      onFailed.accept(
+          new IllegalStateException(
+              "partition " + partitionId + " is not led by this member for " + operation));
+      return;
+    }
+    final EngineProcessService engineProcessService = engineOf(businessPartitionService);
+    if (engineProcessService != null) {
+      onReady.accept(engineProcessService);
+      return;
+    }
+    if (System.nanoTime() >= deadlineNs) {
+      onFailed.accept(
+          new IllegalStateException(
+              "partition "
+                  + partitionId
+                  + " has no engine process service for "
+                  + operation
+                  + " after waiting transition"));
+      return;
+    }
+    actor.schedule(
+        ENGINE_READY_POLL_INTERVAL,
+        () -> awaitLeaderEngineReady(partitionId, operation, deadlineNs, onReady, onFailed));
   }
 
   /** 取分区的引擎处理服务（经启动上下文持有的分区转换对象透出） */
@@ -1139,9 +1240,9 @@ public class ClusterBusinessService extends Actor
           case BOOTSTRAP_SHARD_DATA_TRANSFER -> handleBootstrapResourceDataTransfer(null, bytes);
           case FREEZE -> handleFreeze(null, bytes);
           case RESUME -> handleResume(null, bytes);
-          case DIST_PARTITION_SCALE_UP -> handleDistScaleUp(null, bytes);
-          case DIST_PARTITION_REMOVE -> handleDistRemove(null, bytes);
-          case DIST_PARTITION_REGISTER -> handleDistRegister(null, bytes);
+          case PARTITION_SCALE_UP -> handlePartitionScaleUp(null, bytes);
+          case PARTITION_REMOVE -> handlePartitionRemove(null, bytes);
+          case PARTITION_REGISTER -> handlePartitionRegister(null, bytes);
         }
       }
     }

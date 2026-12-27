@@ -39,7 +39,10 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.Partitio
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionFreezeRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionJoinRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionLeaveRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionRegisterRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionRemoveRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionResumeRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionScaleUpRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionStopRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionBootstrapShardDataTransferRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionBootstrapShardTransferRecord;
@@ -913,8 +916,7 @@ public class WebappConsoleService {
    * 执行负载携带的分区号：引导/加入负载取自其分区拓扑，其余类型为记录自身的分区 id 字段（分片标识转移类为资源落点分区）。 执行明细簿记本身不带分区身份，分区号只存在于 PLAN_DATA
    * 负载内。
    */
-  private static int executionPartitionId(
-      final byte[] planData, final PartitionExecutionType type) {
+  static int executionPartitionId(final byte[] planData, final PartitionExecutionType type) {
     final var payload = ExecutionRecordSerialize.decode(planData, type);
     return switch (payload) {
       case PartitionBootstrapRecord bootstrap -> bootstrap.getPartitionMeta().getPartitionId();
@@ -924,6 +926,9 @@ public class WebappConsoleService {
       case PartitionConfigChangeRecord configChange -> configChange.getPartitionId();
       case PartitionFreezeRecord freeze -> freeze.getPartitionId();
       case PartitionResumeRecord resume -> resume.getPartitionId();
+      case PartitionScaleUpRecord scaleUp -> scaleUp.getPartitionId();
+      case PartitionRemoveRecord remove -> remove.getPartitionId();
+      case PartitionRegisterRecord register -> register.getPartitionId();
       case PartitionLeaveShardDataTransferRecord leaveDataTransfer ->
           leaveDataTransfer.getPartitionId();
       case PartitionLeaveShardTransferRecord leaveTransfer -> leaveTransfer.getPartitionId();

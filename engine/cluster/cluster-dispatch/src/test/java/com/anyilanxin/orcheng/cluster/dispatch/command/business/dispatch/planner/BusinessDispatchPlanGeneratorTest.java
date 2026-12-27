@@ -250,11 +250,11 @@ class BusinessDispatchPlanGeneratorTest {
 
     // 阶段五：先解冻接收分区 p1（仍保持单副本 Leader），再清理 1 分区受管登记与队列，最后 re-JOIN 恢复期望副本
     assertResume(plan, 9, 1, "member-0");
-    final PartitionDistRemoveRecord distRemove =
-        payload(plan, 10, PartitionExecutionType.DIST_PARTITION_REMOVE);
-    assertThat(distRemove.getPartitionId()).isEqualTo(1);
-    assertThat(distRemove.getRemovedPartitionId()).isEqualTo(3);
-    assertThat(distRemove.executionMemberId()).isEqualTo("member-0");
+    final PartitionRemoveRecord partitionRemove =
+        payload(plan, 10, PartitionExecutionType.PARTITION_REMOVE);
+    assertThat(partitionRemove.getPartitionId()).isEqualTo(1);
+    assertThat(partitionRemove.getRemovedPartitionId()).isEqualTo(3);
+    assertThat(partitionRemove.executionMemberId()).isEqualTo("member-0");
     assertJoin(plan, 11, 1, "member-1");
     assertJoin(plan, 12, 1, "member-2");
 
@@ -307,11 +307,11 @@ class BusinessDispatchPlanGeneratorTest {
 
     // 阶段五：先解冻 p1，再向 1 分区 Leader 清理 p2、p3 受管登记与队列，最后 re-JOIN
     assertResume(plan, 15, 1, "member-0");
-    final PartitionDistRemoveRecord removeP2 =
-        payload(plan, 16, PartitionExecutionType.DIST_PARTITION_REMOVE);
+    final PartitionRemoveRecord removeP2 =
+        payload(plan, 16, PartitionExecutionType.PARTITION_REMOVE);
     assertThat(removeP2.getRemovedPartitionId()).isEqualTo(2);
-    final PartitionDistRemoveRecord removeP3 =
-        payload(plan, 17, PartitionExecutionType.DIST_PARTITION_REMOVE);
+    final PartitionRemoveRecord removeP3 =
+        payload(plan, 17, PartitionExecutionType.PARTITION_REMOVE);
     assertThat(removeP3.getRemovedPartitionId()).isEqualTo(3);
     assertJoin(plan, 18, 1, "member-1");
     assertJoin(plan, 19, 1, "member-2");

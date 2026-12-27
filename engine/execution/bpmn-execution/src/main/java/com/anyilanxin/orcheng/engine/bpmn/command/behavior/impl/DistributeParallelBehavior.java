@@ -25,9 +25,11 @@ import com.anyilanxin.orcheng.protocol.business.impl.RecordMetadata;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.DefaultRecordValueMapper;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.distribute.parallel.DistributeParallelRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.partitionlifecycle.PartitionLifecycleRecord;
 import com.anyilanxin.orcheng.protocol.business.record.RecordType;
 import com.anyilanxin.orcheng.protocol.business.record.RecordValueMapper;
 import com.anyilanxin.orcheng.protocol.business.record.command.distribute.parallel.DistributeParallelLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.partitionlifecycle.PartitionLifecycleLifeCycle;
 import com.anyilanxin.orcheng.protocol.common.Protocol;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
 
@@ -212,14 +214,14 @@ public class DistributeParallelBehavior {
   /** 非 1 分区向 1 分区发起启动/空洞补拉同步检查。 */
   public void sendSyncCheck(final int selfPartitionId, final long localWatermark) {
     final int p1ShardId = commandSender.getPartitionShardId(Protocol.DEPLOYMENT_PARTITION);
-    final DistributeParallelRecord req =
-        new DistributeParallelRecord()
-            .setSyncPartitionId(selfPartitionId)
+    final PartitionLifecycleRecord req =
+        new PartitionLifecycleRecord()
+            .setPartitionId(selfPartitionId)
             .setLastAppliedDistSeq(localWatermark);
     writer.addSideEffect(
         () -> {
           commandSender.sendCommand(
-              p1ShardId, DistributeParallelLifeCycle.PARTITION_SYNC_CHECK, req);
+              p1ShardId, PartitionLifecycleLifeCycle.PARTITION_SYNC_CHECK, req);
           return true;
         });
   }
@@ -227,14 +229,14 @@ public class DistributeParallelBehavior {
   /** 1 分区向目标分区通知队列已清空且水位齐平，允许打开开始定时闸门并完成扩容同步。 */
   public void sendSyncReady(final int targetPartitionId, final long readyDistSeq) {
     final int partitionShardId = commandSender.getPartitionShardId(targetPartitionId);
-    final DistributeParallelRecord ready =
-        new DistributeParallelRecord()
-            .setSyncPartitionId(targetPartitionId)
+    final PartitionLifecycleRecord ready =
+        new PartitionLifecycleRecord()
+            .setPartitionId(targetPartitionId)
             .setLastAppliedDistSeq(readyDistSeq);
     writer.addSideEffect(
         () -> {
           commandSender.sendCommand(
-              partitionShardId, DistributeParallelLifeCycle.PARTITION_SYNC_READY, ready);
+              partitionShardId, PartitionLifecycleLifeCycle.PARTITION_SYNC_READY, ready);
           return true;
         });
   }

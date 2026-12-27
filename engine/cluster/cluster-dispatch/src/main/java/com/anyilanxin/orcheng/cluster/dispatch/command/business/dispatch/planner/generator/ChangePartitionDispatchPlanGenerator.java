@@ -262,7 +262,7 @@ public class ChangePartitionDispatchPlanGenerator extends AbstractDispatchPlanGe
     for (final PartitionInfoMetaRecord partition : removedPartitions) {
       addExecution(
           dispatchPlan,
-          ExecutionRecordFactory.distRemove(
+          ExecutionRecordFactory.partitionRemove(
               dispatchPlanId,
               nextExecutionId(),
               partition1Leader.id(),

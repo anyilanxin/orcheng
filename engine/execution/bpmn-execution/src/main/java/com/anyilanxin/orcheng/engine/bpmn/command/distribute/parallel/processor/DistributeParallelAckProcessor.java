@@ -125,8 +125,16 @@ public class DistributeParallelAckProcessor extends AbstractDistributeParallelPr
       } else if (wasSyncing) {
         final long latest = distribute.getLatestDistSeq();
         final ManagedPartitionState managedAfter = distribute.getManagedPartition(fromPartitionId);
-        if (managedAfter != null && managedAfter.ackedDistSeq() >= latest) {
+        // awaitingScaleUp=true 期间严禁提前开闸：等待 JOIN 完成后的 PARTITION_SCALE_UP 正式转正
+        if (managedAfter != null
+            && !managedAfter.awaitingScaleUp()
+            && managedAfter.ackedDistSeq() >= latest) {
           distributeParallelBehavior.sendSyncReady(fromPartitionId, latest);
+          writer.addSideEffect(
+              () -> {
+                writer.notifyPartitionScaleUpCompleted(fromPartitionId);
+                return true;
+              });
         }
       }
       writer.triggerDistributeLogGc();

@@ -409,21 +409,15 @@ export default function PartitionMatrixPage({ group, eyebrow, titleKey, descript
                             status: watermarkStatusLabel(wmStatus, row),
                           })}`
                       : '';
-                    const chipWmText = showChipWm
-                      ? wmStatus === 'unregistered'
-                        ? t('app.partitions.wmUnregisteredShort')
-                        : `${row?.ackedDistSeq ?? watermarkData.latestDistSeq}/${watermarkData.latestDistSeq}`
-                      : '';
                     return (
                       <button
                         key={partition.id}
-                        className={`node-partition-chip node-partition-chip--${partition.role.toLowerCase()} ${partition.health !== 'HEALTHY' ? 'node-partition-chip--unhealthy' : ''} ${showChipWm ? 'node-partition-chip--biz' : ''}`}
+                        className={`node-partition-chip node-partition-chip--${partition.role.toLowerCase()} ${partition.health !== 'HEALTHY' ? 'node-partition-chip--unhealthy' : ''}`}
                         onClick={() => setSelected({ ...partition, broker })}
                         title={`${partition.group}-${partition.id} · ${partition.role} · ${partition.health} · ${t('app.partitions.labelShardId')} #${partition.shardId}${wmTooltip}`}
                       >
                         <b>{partition.id}</b>
                         <span>{partition.role.charAt(0) + partition.role.slice(1).toLowerCase()}</span>
-                        {showChipWm && <em className={`chip-wm chip-wm--${wmStatus}`}>{chipWmText}</em>}
                       </button>
                     );
                   })}
