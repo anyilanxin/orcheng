@@ -299,6 +299,69 @@
   color: #d8404a;
 }
 
+/* 业务分区全局分发水位角标（仅 raft-partition 启用；保持 32px 单 chip 高度不变，不撑爆 3×4 网格） */
+.metric-card--orange .metric-card__icon {
+  color: #c07b16;
+  background: var(--orange-soft);
+}
+
+.node-partition-chip--biz {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  padding: 2px 5px;
+}
+
+.node-partition-chip--biz span {
+  max-width: calc(100% - 16px);
+  font-size: 9px;
+  line-height: 1.1;
+}
+
+.chip-wm {
+  max-width: 100%;
+  padding: 0 3px;
+  overflow: hidden;
+  font-size: 8px;
+  font-style: normal;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: 3px;
+}
+
+.chip-wm--source,
+.chip-wm--aligned {
+  padding-left: 0;
+  color: var(--muted-2);
+  background: transparent;
+}
+
+.chip-wm--syncing {
+  color: var(--primary);
+  background: var(--accent-soft);
+}
+
+.chip-wm--lagging {
+  color: #c07b16;
+  background: var(--orange-soft);
+}
+
+.chip-wm--unregistered {
+  color: #d8404a;
+  background: var(--red-soft);
+}
+
+.drawer-wm-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
 /* JobWorker 页整页撑满视口：页头/指标卡固定，面板吃满剩余高度，滚动只发生在表格体内部 */
 /* 小屏（矮窗口）退化（2026-12-03 大屏适配审计的反向面）：各数据区 min-height 保底不许塌零（1024×600 实测表格体曾塌到 0px），
    保底后装不下时 fill 页自身滚动（hero 先滚走，大屏内容装得下时无滚动条、行为不变）；窄屏由各处 media 查询适配。
@@ -916,6 +979,11 @@ html[data-theme='dark'] .node-partition-chip--candidate {
 html[data-theme='dark'] .node-partition-chip--unhealthy {
   border-color: rgba(216, 64, 74, 0.45);
 }
+
+html[data-theme='dark'] .metric-card--orange .metric-card__icon { color: #e2a866; }
+html[data-theme='dark'] .chip-wm--syncing { color: #5ca4ff; }
+html[data-theme='dark'] .chip-wm--lagging { color: #e2a866; }
+html[data-theme='dark'] .chip-wm--unregistered { color: #f07b82; }
 
 html[data-theme='dark'] .partition-group-card:hover {
   border-color: rgba(140, 165, 200, 0.45);

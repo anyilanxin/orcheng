@@ -23,17 +23,20 @@ export interface Polling<T> {
   refresh: () => Promise<void>;
 }
 
-/** 轮询钩子：interval 毫秒拉取 loader；错误保留上一份数据并记录消息 */
-export function usePolling<T>(loader: () => Promise<T>, interval = 5000): Polling<T> {
+/** 轮询钩子：interval 毫秒拉取 loader；错误保留上一份数据并记录消息；enabled=false 时完全不发起请求 */
+export function usePolling<T>(loader: () => Promise<T>, interval = 5000, enabled = true): Polling<T> {
   const [data, setData] = useState<T>();
   const [error, setError] = useState<string>();
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(enabled);
   const timer = useRef<number>();
   const alive = useRef(true);
   const loaderRef = useRef(loader);
   loaderRef.current = loader;
 
   const tick = useCallback(async () => {
+    if (!enabled) {
+      return;
+    }
     try {
       const next = await loaderRef.current();
       if (!alive.current) {
@@ -51,9 +54,13 @@ export function usePolling<T>(loader: () => Promise<T>, interval = 5000): Pollin
         setLoading(false);
       }
     }
-  }, []);
+  }, [enabled]);
 
   useEffect(() => {
+    if (!enabled) {
+      setLoading(false);
+      return;
+    }
     alive.current = true;
     tick();
     timer.current = window.setInterval(tick, interval);
@@ -61,7 +68,7 @@ export function usePolling<T>(loader: () => Promise<T>, interval = 5000): Pollin
       alive.current = false;
       window.clearInterval(timer.current);
     };
-  }, [tick, interval]);
+  }, [tick, interval, enabled]);
 
   return { data, error, loading, refresh: tick };
 }

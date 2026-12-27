@@ -435,6 +435,26 @@ export function queryTimers(query: TimerQuery): Promise<TimerPage> {
   );
 }
 
+/** 单个业务分区的全局分发水位与记账队列积压统计 */
+export interface PartitionWatermarkRow {
+  partitionId: number;
+  ackedDistSeq: number;
+  syncing: boolean;
+  pendingCount: number;
+  headDistSeq: number;
+}
+
+/** 全局分发水位响应（固定路由部署分区 1） */
+export interface DistributionWatermarkVo {
+  latestDistSeq: number;
+  partitions: PartitionWatermarkRow[];
+}
+
+/** 查询部署 1 分区全局分发水位与各受管分区积压状态 */
+export function fetchDistributionWatermarks(): Promise<DistributionWatermarkVo> {
+  return api<DistributionWatermarkVo>('/business/distribution/watermarks');
+}
+
 /** 业务分区 id 清单（集群拓扑投影去重升序；分区选择器数据源） */
 export function businessPartitionIds(brokers: Broker[]): number[] {
   const ids = new Set<number>();

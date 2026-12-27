@@ -57,6 +57,9 @@ public interface ImmutableDistributeParallelRepository extends ShardDataSplit {
   /** 读取目标分区有序分发队列队首（最小 distSeq；队空返回 null） */
   QueueHead getPartitionQueueHead(int partitionId);
 
+  /** 统计目标分区有序分发队列积压条数与队首 distSeq（队空返回 {@code (0, -1L)}） */
+  PartitionQueueStats getPartitionQueueStats(int partitionId);
+
   /** 判断队列中是否已存在 {@code (partitionId, distSeq)} */
   boolean hasQueueEntry(int partitionId, long distSeq);
 
@@ -77,6 +80,9 @@ public interface ImmutableDistributeParallelRepository extends ShardDataSplit {
 
   /** 目标分区队列队首快照视图 */
   record QueueHead(int partitionId, long distSeq, long distributeId, boolean catchUpOnly) {}
+
+  /** 目标分区队列积压统计视图（队空时 {@code pendingCount=0, headDistSeq=-1L}） */
+  record PartitionQueueStats(int pendingCount, long headDistSeq) {}
 
   @FunctionalInterface
   interface WaitDistributionVisitor {

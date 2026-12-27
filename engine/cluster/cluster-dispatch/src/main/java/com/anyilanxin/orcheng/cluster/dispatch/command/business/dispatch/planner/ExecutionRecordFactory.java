@@ -259,4 +259,21 @@ public final class ExecutionRecordFactory {
         .setDispatchPlanExecutionId(dispatchPlanExecutionId)
         .setExecutionMemberId(executionMemberId);
   }
+
+  /** 初始化业务分区受管台账登记记录（BOOTSTRAP(P1) 后下发给 1 分区主成员：批量预登记非 1 分区）。 */
+  public static PartitionDistRegisterRecord distRegister(
+      final long dispatchPlanId,
+      final long dispatchPlanExecutionId,
+      final String executionMemberId,
+      final PartitionId partition1Id,
+      final java.util.List<Integer> registeredPartitionIds) {
+    return new PartitionDistRegisterRecord()
+        .fromPartitionId(partition1Id)
+        .setRegisteredPartitionIds(registeredPartitionIds)
+        .setExecutionType(PartitionExecutionType.DIST_PARTITION_REGISTER)
+        .setPartitionType(PartitionType.BUSINESS)
+        .setDispatchPlanId(dispatchPlanId)
+        .setDispatchPlanExecutionId(dispatchPlanExecutionId)
+        .setExecutionMemberId(executionMemberId);
+  }
 }

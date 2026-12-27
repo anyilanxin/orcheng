@@ -128,12 +128,12 @@ class DistributeParallelOrderedFlowTest {
   }
 
   @Test
-  void shouldUnionManagedAndActivePartitionsAndAssignNextDistSeq() {
+  void shouldUseOnlyAuthoritativeManagedPartitionsAndAssignNextDistSeq() {
     when(writer.getPartitionId()).thenReturn(1);
     when(writer.nextShardKey()).thenReturn(500L);
     when(writer.millis()).thenReturn(1234L);
     when(distributeRepo.getLatestDistSeq()).thenReturn(4L);
-    // 分区 3 当前短暂离线但已在受管集合中，必须仍纳入目标集
+    // 分区 3 短暂离线但在权威受管台账内必须记账；分区 4 虽在 SWIM 在线视图内但未经调度中心登记，严禁混入
     when(distributeRepo.getManagedPartitionIds()).thenReturn(List.of(2, 3));
     final IntHashSet active = new IntHashSet();
     active.add(1);
@@ -151,7 +151,58 @@ class DistributeParallelOrderedFlowTest {
         .addEvent(
             eq(500L), eq(DistributeParallelLifeCycle.CREATE_DISTRIBUTED), anyLong(), captor.capture());
     assertEquals(5L, captor.getValue().getDistSeq());
-    assertEquals(List.of(2, 3, 4), captor.getValue().getDistributeIndex());
+    assertEquals(List.of(2, 3), captor.getValue().getDistributeIndex());
+  }
+
+  @Test
+  void shouldIgnoreSyncCheckFromUnmanagedOrRemovedPartition() {
+    when(writer.getPartitionId()).thenReturn(1);
+    when(distributeRepo.getLatestDistSeq()).thenReturn(3L);
+    when(distributeRepo.getManagedPartition(5)).thenReturn(null);
+
+    final var processor = new DistributeParallelPartitionSyncCheckProcessor(writer);
+    final var zombie =
+        new DistributeParallelRecord().setSyncPartitionId(5).setLastAppliedDistSeq(1L);
+    processor.processRecord(wrap(zombie));
+
+    // 防僵尸复活：不得写入 PARTITION_SCALED_UP，不得推送队列，不得回发 PARTITION_SYNC_READY
+    verify(writer, never())
+        .addEvent(anyLong(), eq(DistributeParallelLifeCycle.PARTITION_SCALED_UP), anyLong(), any());
+    verify(distributeBehavior, never()).pushQueueHead(eq(5), any(), eq(true));
+    verify(distributeBehavior, never()).pushQueueHead(eq(5), any(), eq(false));
+    verify(distributeBehavior, never()).sendSyncReady(eq(5), anyLong());
+  }
+
+  @Test
+  void shouldRegisterAuthoritativePartitionsAndPushQueueHeadWhenOnline() {
+    when(writer.getPartitionId()).thenReturn(1);
+    final IntHashSet active = new IntHashSet();
+    active.add(1);
+    active.add(2);
+    when(writer.getActivityPartitionIds()).thenReturn(active);
+    when(distributeRepo.getPartitionQueueHead(2))
+        .thenReturn(new ImmutableDistributeParallelRepository.QueueHead(2, 1L, 888L, true));
+    final var logEntry = applyRecord(888L, 1L, true);
+    when(distributeRepo.getLogEntry(1L)).thenReturn(logEntry);
+
+    final var processor = new DistributeParallelPartitionRegisterProcessor(writer);
+    final var cmd =
+        new DistributeParallelRecord().setDistributeId(42L).setDistributeIndex(List.of(1, 2, 5));
+    processor.processRecord(wrap(cmd));
+
+    final ArgumentCaptor<DistributeParallelRecord> captor =
+        ArgumentCaptor.forClass(DistributeParallelRecord.class);
+    verify(writer)
+        .addEvent(
+            eq(42L),
+            eq(DistributeParallelLifeCycle.PARTITION_REGISTERED),
+            anyLong(),
+            captor.capture());
+    assertEquals(List.of(2, 5), captor.getValue().getDistributeIndex());
+    // P2 在线且有队首立即推送；P5 离线跳过推送保持记账
+    verify(distributeBehavior).pushQueueHead(2, logEntry, true);
+    verify(distributeBehavior, never()).pushQueueHead(eq(5), any(), eq(true));
+    verify(writer).addSideEffect(any());
   }
 
   @Test

@@ -25,6 +25,7 @@ import com.anyilanxin.orcheng.actor.scheduling.cache.BoundedPendingCommandRegist
 import com.anyilanxin.orcheng.broker.client.business.commandapi.CommandApiHandle;
 import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
 import com.anyilanxin.orcheng.cluster.raft.partition.RaftPartitionShards;
+import com.anyilanxin.orcheng.engine.bpmn.command.distribute.parallel.DispatchPartitionRegistryClient;
 import com.anyilanxin.orcheng.engine.bpmn.exception.EngineErrorHandleException;
 import com.anyilanxin.orcheng.engine.bpmn.exception.EngineRollbackException;
 import com.anyilanxin.orcheng.engine.bpmn.scheduling.BusinessCommandEnvelopeFactory;
@@ -162,8 +163,22 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
   private final Map<Integer, CompletableActorFuture<Void>> pendingRemoveFutures =
       new ConcurrentHashMap<>();
 
+  /** 受管分区预登记在途 future（PARTITION_REGISTERED 提交后按跨重启单调唯一的 shard key 完成）。 */
+  private final Map<Long, CompletableActorFuture<Void>> pendingRegisterFutures =
+      new ConcurrentHashMap<>();
+
+  /** 调度中心业务分区权威名单只读客户端（仅分区 1 由 broker 注入）。 */
+  private volatile DispatchPartitionRegistryClient dispatchPartitionRegistryClient;
+
   public void setPersistedSnapshotDistSeqSupplier(final LongSupplier supplier) {
     persistedSnapshotDistSeqSupplier = supplier == null ? () -> 0L : supplier;
+  }
+
+  public void setDispatchPartitionRegistryClient(final DispatchPartitionRegistryClient client) {
+    dispatchPartitionRegistryClient = client;
+    if (logEventWriter != null) {
+      logEventWriter.setDispatchPartitionRegistryClient(client);
+    }
   }
 
   public long getCommittedDistWatermark() {
@@ -325,6 +340,13 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
     logEventWriter.setDistributeLogGcAction(this::runDistributeLogGc);
     logEventWriter.setScaleUpSyncCompleteCallback(this::onScaleUpSyncReady);
     logEventWriter.setPartitionRemovedCallback(this::onPartitionRemoved);
+    logEventWriter.setPartitionsRegisteredCallback(this::onPartitionsRegistered);
+    logEventWriter.setDispatchPartitionRegistryClient(dispatchPartitionRegistryClient);
+    logEventWriter.setReconcileSupport(
+        actor::submit,
+        () -> repository.distributeParallelRepository().getManagedPartitionIds(),
+        this::registerDistributionPartitions,
+        this::removeDistributionPartition);
 
     bpmnEngine =
         new BpmnEngine(
@@ -520,6 +542,19 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
                 }
               });
           pendingRemoveFutures.clear();
+          pendingRegisterFutures.forEach(
+              (reqKey, registerFuture) -> {
+                if (!registerFuture.isDone()) {
+                  registerFuture.completeExceptionally(
+                      new IllegalStateException(
+                          "partition "
+                              + partitionId
+                              + " closed before registering partitions (key="
+                              + reqKey
+                              + ")"));
+                }
+              });
+          pendingRegisterFutures.clear();
           if (currentTransaction != null) {
             try {
               currentTransaction.rollback();
@@ -1016,6 +1051,75 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
 
   private void onPartitionRemoved(final int removedPartitionId) {
     final CompletableActorFuture<Void> pending = pendingRemoveFutures.remove(removedPartitionId);
+    if (pending != null && !pending.isDone()) {
+      pending.complete(null);
+    }
+  }
+
+  /**
+   * 批量预登记受管业务分区（仅 1 分区 Leader 调用）：将 {@code PARTITION_REGISTER} 写入本分区事件日志， 待处理器提交 {@code
+   * PARTITION_REGISTERED} 后完成返回 future。
+   */
+  public ActorFuture<Void> registerDistributionPartitions(final List<Integer> partitionIds) {
+    final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
+    actor.submit(
+        () -> {
+          if (partitionId.id() != Protocol.DEPLOYMENT_PARTITION) {
+            future.completeExceptionally(
+                new IllegalStateException(
+                    "PARTITION_REGISTER must run on partition 1, got " + partitionId.id()));
+            return;
+          }
+          if (closing) {
+            future.completeExceptionally(
+                new IllegalStateException(
+                    "partition 1 is closing while registering partitions " + partitionIds));
+            return;
+          }
+          final List<Integer> filtered =
+              partitionIds == null
+                  ? List.of()
+                  : partitionIds.stream()
+                      .filter(id -> id != null && id > 0 && id != Protocol.DEPLOYMENT_PARTITION)
+                      .distinct()
+                      .sorted()
+                      .toList();
+          if (filtered.isEmpty()) {
+            future.complete(null);
+            return;
+          }
+          final long requestKey = logEventWriter.nextShardKey();
+          pendingRegisterFutures.put(requestKey, future);
+          final DistributeParallelRecord registerCmd =
+              new DistributeParallelRecord().setDistributeIndex(filtered);
+          final RecordMetadata cmdMeta =
+              new RecordMetadata()
+                  .recordType(RecordType.COMMAND)
+                  .valueType(ValueType.DISTRIBUTE_PARALLEL)
+                  .valueLifeCycle(DistributeParallelLifeCycle.PARTITION_REGISTER)
+                  .recordVersion(1)
+                  .brokerVersion(LogEventWriter.BROKER_VERSION)
+                  .batchOperationReference(-1)
+                  .operationReference(-1)
+                  .requestId(-1);
+          final AppendResult result =
+              logStreamWriter.tryAppend(
+                  WriteContext.INTERNAL, List.of(AppendEntry.of(requestKey, cmdMeta, registerCmd)));
+          if (!(result instanceof AppendResult.Appended)) {
+            pendingRegisterFutures.remove(requestKey, future);
+            future.completeExceptionally(
+                new IllegalStateException(
+                    "Failed to append PARTITION_REGISTER for partitions "
+                        + filtered
+                        + ": "
+                        + result));
+          }
+        });
+    return future;
+  }
+
+  private void onPartitionsRegistered(final long requestKey) {
+    final CompletableActorFuture<Void> pending = pendingRegisterFutures.remove(requestKey);
     if (pending != null && !pending.isDone()) {
       pending.complete(null);
     }

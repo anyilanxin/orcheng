@@ -57,10 +57,18 @@ public class DistributeParallelPartitionSyncCheckProcessor
     final long localWm = value.getLastAppliedDistSeq();
     final long latest = distribute.getLatestDistSeq();
     final ManagedPartitionState managed = distribute.getManagedPartition(targetPartitionId);
+    if (managed == null) {
+      // 防僵尸复活：已缩容删除或未经调度中心登记的分区严禁通过 SYNC_CHECK 重新写入受管台账或收到 SYNC_READY
+      LOG.warn(
+          "Ignoring PARTITION_SYNC_CHECK from unmanaged/removed partition={} (localWm={})",
+          targetPartitionId,
+          localWm);
+      return;
+    }
     // 单调不回退：已记录的 ackedDistSeq 反映目标分区已提交水位，避免迟到旧 SYNC_CHECK 回滚并命中已 GC 区间
-    final long effectiveWm = managed == null ? localWm : Math.max(localWm, managed.ackedDistSeq());
+    final long effectiveWm = Math.max(localWm, managed.ackedDistSeq());
 
-    if (managed == null || effectiveWm < latest) {
+    if (effectiveWm < latest) {
       final DistributeParallelRecord syncEvent =
           new DistributeParallelRecord()
               .setSyncPartitionId(targetPartitionId)

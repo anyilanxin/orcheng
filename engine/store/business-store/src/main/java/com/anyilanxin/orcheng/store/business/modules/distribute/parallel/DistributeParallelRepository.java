@@ -18,6 +18,7 @@ package com.anyilanxin.orcheng.store.business.modules.distribute.parallel;
 
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.distribute.parallel.DistributeParallelRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.distribute.parallel.DistributeParallelLifeCycle;
+import com.anyilanxin.orcheng.protocol.common.Protocol;
 import com.anyilanxin.orcheng.store.business.BusinessRepositoryColumnFamilies;
 import com.anyilanxin.orcheng.store.business.DataSplitRegister;
 import com.anyilanxin.orcheng.store.business.RockShardDataSplit;
@@ -36,6 +37,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * 并行分发域仓储实现（含全局有序分发序号、流水、受管分区、目标队列与全球水印）。
@@ -45,6 +48,7 @@ import java.util.Optional;
  */
 public class DistributeParallelRepository
     implements MutableDistributeParallelRepository, RockShardDataSplit {
+  private static final Logger LOG = LoggerFactory.getLogger(DistributeParallelRepository.class);
   private static final long SINGLETON_KEY = 0L;
 
   private final LongType distributeIdDbKey;
@@ -174,16 +178,18 @@ public class DistributeParallelRepository
     logEntityDbValue.wrap(record);
     distributeLogColumnFamily.put(distSeqDbKey, logEntityDbValue);
 
-    // 3. 登记新发现目标分区并逐分区入队（未知分区严禁虚报前置已 ACK，统一从 0L 起算避免提前 GC 丢数）
+    // 3. 严格校验受管台账并逐分区入队（禁止懒登记，未知目标必须显式报错暴露不变量破坏）
     for (final Integer targetPartitionId : record.getDistributeIndex()) {
       partitionIdDbKey.wrapInt(targetPartitionId);
       if (managedPartitionColumnFamily.get(partitionIdDbKey) == null) {
-        managedPartitionDbValue.reset();
-        managedPartitionDbValue
-            .setPartitionId(targetPartitionId)
-            .setAckedDistSeq(0L)
-            .setSyncing(distSeq > 1L);
-        managedPartitionColumnFamily.put(partitionIdDbKey, managedPartitionDbValue);
+        throw new IllegalStateException(
+            "Target partition "
+                + targetPartitionId
+                + " is not registered in DISTRIBUTE_MANAGED_PARTITION for distSeq="
+                + distSeq
+                + " (distributeId="
+                + key
+                + ")");
       }
       distSeqDbKey.wrapLong(distSeq);
       queueEntityDbValue.reset();
@@ -249,11 +255,12 @@ public class DistributeParallelRepository
             .setSyncing(stillSyncing);
         managedPartitionColumnFamily.put(partitionIdDbKey, managedPartitionDbValue);
       } else {
-        managedPartitionDbValue
-            .setPartitionId(partitionId)
-            .setAckedDistSeq(distSeq)
-            .setSyncing(false);
-        managedPartitionColumnFamily.put(partitionIdDbKey, managedPartitionDbValue);
+        // 防僵尸复活：已被缩容删除或从未登记的分区严禁通过迟到 ACK 重新写回受管台账
+        LOG.warn(
+            "Ignoring late ACK from unmanaged/removed partition={} (distSeq={}, distributeId={})",
+            partitionId,
+            distSeq,
+            key);
       }
     }
     if (!catchUpOnly) {
@@ -357,6 +364,75 @@ public class DistributeParallelRepository
         });
     for (final Long distId : affectedDistributeIds) {
       ackDistribute(distId, partitionId);
+    }
+  }
+
+  @Override
+  public void registerManagedPartitions(final List<Integer> partitionIds) {
+    if (partitionIds == null || partitionIds.isEmpty()) {
+      return;
+    }
+    final long latest = getLatestDistSeq();
+    boolean logComplete = true;
+    if (latest > 0L) {
+      for (long seq = 1L; seq <= latest; seq++) {
+        distSeqDbKey.wrapLong(seq);
+        if (!distributeLogColumnFamily.exists(distSeqDbKey)) {
+          logComplete = false;
+          break;
+        }
+      }
+    }
+    for (final Integer rawId : partitionIds) {
+      if (rawId == null || rawId <= 0 || rawId == Protocol.DEPLOYMENT_PARTITION) {
+        continue;
+      }
+      final int partitionId = rawId;
+      partitionIdDbKey.wrapInt(partitionId);
+      if (managedPartitionColumnFamily.exists(partitionIdDbKey)) {
+        // 幂等跳过：绝不覆盖或回退已有受管分区的水位与同步状态
+        continue;
+      }
+      managedPartitionDbValue.reset();
+      managedPartitionDbValue
+          .setPartitionId(partitionId)
+          .setAckedDistSeq(0L)
+          .setSyncing(latest > 0L);
+      managedPartitionColumnFamily.put(partitionIdDbKey, managedPartitionDbValue);
+
+      if (latest > 0L) {
+        if (!logComplete) {
+          // 仅旧集群升级极端场景可能出现：严禁伪造 acked=latest，显式保留 acked=0/syncing=true 并告警
+          LOG.error(
+              "DISTRIBUTE_LOG missing early history while registering partition={} (latest={});"
+                  + " keeping ackedDistSeq=0, syncing=true pending sync check or operator action",
+              partitionId,
+              latest);
+          continue;
+        }
+        for (long seq = 1L; seq <= latest; seq++) {
+          distSeqDbKey.wrapLong(seq);
+          logEntityDbValue.reset();
+          if (distributeLogColumnFamily.get(distSeqDbKey) == null) {
+            throw new IllegalStateException(
+                "DISTRIBUTE_LOG missing required distSeq="
+                    + seq
+                    + " while registering partition="
+                    + partitionId
+                    + " (latest="
+                    + latest
+                    + ")");
+          }
+          final long distributeId = logEntityDbValue.getDistributeId();
+          partitionIdDbKey.wrapInt(partitionId);
+          distSeqDbKey.wrapLong(seq);
+          if (!partitionQueueColumnFamily.exists(queueCompositeDbKey)) {
+            queueEntityDbValue.reset();
+            queueEntityDbValue.setDistributeId(distributeId).setCatchUpOnly(true);
+            partitionQueueColumnFamily.put(queueCompositeDbKey, queueEntityDbValue);
+          }
+        }
+      }
     }
   }
 
@@ -497,6 +573,23 @@ public class DistributeParallelRepository
           return false;
         });
     return holder.isEmpty() ? null : holder.getFirst();
+  }
+
+  @Override
+  public PartitionQueueStats getPartitionQueueStats(final int partitionId) {
+    partitionIdDbKey.wrapInt(partitionId);
+    final int[] count = {0};
+    final long[] head = {-1L};
+    partitionQueueColumnFamily.whileEqualPrefix(
+        partitionIdDbKey,
+        (key, _) -> {
+          if (count[0] == 0) {
+            head[0] = key.getSecond().getValue();
+          }
+          count[0]++;
+          return true;
+        });
+    return new PartitionQueueStats(count[0], head[0]);
   }
 
   @Override

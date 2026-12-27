@@ -41,6 +41,7 @@ public final class DistributeParallelProcessorRegister {
         .onCommand(new DistributeParallelPartitionScaleUpProcessor(writer))
         .onCommand(new DistributeParallelPartitionSyncCheckProcessor(writer))
         .onCommand(new DistributeParallelSyncReadyProcessor(writer))
-        .onCommand(new DistributeParallelPartitionRemoveProcessor(writer));
+        .onCommand(new DistributeParallelPartitionRemoveProcessor(writer))
+        .onCommand(new DistributeParallelPartitionRegisterProcessor(writer));
   }
 }

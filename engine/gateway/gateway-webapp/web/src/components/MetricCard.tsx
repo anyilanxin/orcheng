@@ -21,7 +21,7 @@ interface MetricCardProps {
   title: string;
   value: ReactNode;
   icon: ReactNode;
-  tone?: 'blue' | 'cyan' | 'violet' | 'green';
+  tone?: 'blue' | 'cyan' | 'violet' | 'green' | 'orange';
   footer?: ReactNode;
   trend?: number;
 }

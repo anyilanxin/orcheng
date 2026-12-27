@@ -17,6 +17,7 @@
 package com.anyilanxin.orcheng.store.business.modules.distribute.parallel;
 
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.distribute.parallel.DistributeParallelRecord;
+import java.util.List;
 
 /**
  * 并行分发域可写仓储接口。
@@ -50,6 +51,13 @@ public interface MutableDistributeParallelRepository extends ImmutableDistribute
 
   /** 缩容移除受管分区：摘除受管记录、清空其分发队列、并从 {@code DISTRIBUTE_PARALLEL_INDEX} 移除该分区。 */
   void removeManagedPartition(int partitionId);
+
+  /**
+   * 幂等批量预登记受管业务分区（忽略 {@code <= 0} 或分区 1 自身；已有分区不覆盖/不回退水位； 若 {@code latest > 0} 且历史流水完整则按 {@code
+   * catchUpOnly=true} 补队；若首段流水已被 GC 则保持 {@code acked=0, syncing=true} 并打印 ERROR，严禁伪造 {@code
+   * acked=latest}）。
+   */
+  void registerManagedPartitions(List<Integer> partitionIds);
 
   /** 删除 {@code DISTRIBUTE_LOG} 中 {@code distSeq <= gcWatermark} 的条目，返回删除数量。 */
   int gcDistributeLog(long gcWatermark);

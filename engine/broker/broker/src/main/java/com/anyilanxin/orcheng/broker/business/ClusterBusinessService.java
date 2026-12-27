@@ -362,6 +362,10 @@ public class ClusterBusinessService extends Actor
         getTopic(PartitionType.BUSINESS, PartitionExecutionType.DIST_PARTITION_REMOVE),
         this::handleDistRemove,
         actor);
+    messagingService.registerHandler(
+        getTopic(PartitionType.BUSINESS, PartitionExecutionType.DIST_PARTITION_REGISTER),
+        this::handleDistRegister,
+        actor);
     // Leader 均衡转移请求（管理分区 leader 上的均衡器发起）：异步应答在转移完成（目标当选）后回送
     communicationService.replyToAsync(
         LeaderBalanceSubjects.LEADER_BALANCE_TRANSFER,
@@ -399,6 +403,8 @@ public class ClusterBusinessService extends Actor
         getTopic(PartitionType.BUSINESS, PartitionExecutionType.DIST_PARTITION_SCALE_UP));
     messagingService.unregisterHandler(
         getTopic(PartitionType.BUSINESS, PartitionExecutionType.DIST_PARTITION_REMOVE));
+    messagingService.unregisterHandler(
+        getTopic(PartitionType.BUSINESS, PartitionExecutionType.DIST_PARTITION_REGISTER));
     communicationService.unsubscribe(LeaderBalanceSubjects.LEADER_BALANCE_TRANSFER);
   }
 
@@ -929,6 +935,59 @@ public class ClusterBusinessService extends Actor
         });
   }
 
+  /** 初始化业务分区受管台账登记调度（固定在 1 分区 Leader 上执行；非 Leader 显式失败走重试链）。 */
+  private void handleDistRegister(final Address address, final byte[] bytes) {
+    final PartitionDistRegisterRecord record =
+        decodeBytes(bytes, PartitionExecutionType.DIST_PARTITION_REGISTER);
+    actor.submit(
+        () -> {
+          final int partition1Id = record.getPartitionId();
+          final BusinessPartitionService businessPartitionService =
+              raftPartitionMap.get(partition1Id);
+          if (businessPartitionService == null) {
+            dispatchFailed(
+                new IllegalStateException(
+                    "partition "
+                        + partition1Id
+                        + " is not hosted on this member for dist-register"));
+            return;
+          }
+          if (businessPartitionService.raftPartition().getRole() != RaftServer.Role.LEADER) {
+            dispatchFailed(
+                new IllegalStateException(
+                    "partition " + partition1Id + " is not led by this member for dist-register"));
+            return;
+          }
+          final EngineProcessService engineProcessService = engineOf(businessPartitionService);
+          if (engineProcessService == null) {
+            dispatchFailed(
+                new IllegalStateException(
+                    "partition "
+                        + partition1Id
+                        + " has no engine process service for dist-register"));
+            return;
+          }
+          final var partitionIds = record.getRegisteredPartitionIds();
+          engineProcessService
+              .registerDistributionPartitions(partitionIds)
+              .onComplete(
+                  (ignored, error) ->
+                      actor.submit(
+                          () -> {
+                            if (error != null) {
+                              LOG.error(
+                                  "Register business partitions {} into distribution registry"
+                                      + " failed",
+                                  partitionIds,
+                                  error);
+                              dispatchFailed(error);
+                            } else {
+                              dispatchComplete();
+                            }
+                          }));
+        });
+  }
+
   /** 取分区的引擎处理服务（经启动上下文持有的分区转换对象透出） */
   private EngineProcessService engineOf(final BusinessPartitionService service) {
     final PartitionTransition<BusinessTransitionContent> transition =
@@ -1082,6 +1141,7 @@ public class ClusterBusinessService extends Actor
           case RESUME -> handleResume(null, bytes);
           case DIST_PARTITION_SCALE_UP -> handleDistScaleUp(null, bytes);
           case DIST_PARTITION_REMOVE -> handleDistRemove(null, bytes);
+          case DIST_PARTITION_REGISTER -> handleDistRegister(null, bytes);
         }
       }
     }

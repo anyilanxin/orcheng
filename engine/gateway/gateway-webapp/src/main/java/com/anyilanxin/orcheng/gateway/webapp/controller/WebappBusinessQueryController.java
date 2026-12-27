@@ -20,6 +20,7 @@ import com.anyilanxin.orcheng.engine.query.business.definition.ProcessDefinition
 import com.anyilanxin.orcheng.engine.query.business.definition.ProcessDefinitionDetailVo;
 import com.anyilanxin.orcheng.engine.query.business.definition.ProcessDefinitionPageVo;
 import com.anyilanxin.orcheng.engine.query.business.definition.ProcessDefinitionQueryVo;
+import com.anyilanxin.orcheng.engine.query.business.distribution.DistributionWatermarkVo;
 import com.anyilanxin.orcheng.engine.query.business.instance.ProcessInstanceDetailQueryVo;
 import com.anyilanxin.orcheng.engine.query.business.instance.ProcessInstanceDetailVo;
 import com.anyilanxin.orcheng.engine.query.business.instance.ProcessInstancePageVo;
@@ -333,6 +334,16 @@ public class WebappBusinessQueryController {
                         definitionKey,
                         tenantId),
                     resolveLanguage(languageHeader)))
+        .map(WebappResult::ok);
+  }
+
+  /** 全局分发水位（固定路由部署分区 1，返回最新序号及各受管分区确认水位与记账队列积压） */
+  @GetMapping("/distribution/watermarks")
+  public Mono<WebappResult<DistributionWatermarkVo>> distributionWatermarks(
+      @RequestHeader(name = LanguageConstant.X_ORCHENG_LANGUAGE, required = false)
+          final String languageHeader) {
+    return Mono.fromSupplier(
+            () -> queryService.distributionWatermarks(resolveLanguage(languageHeader)))
         .map(WebappResult::ok);
   }
 
