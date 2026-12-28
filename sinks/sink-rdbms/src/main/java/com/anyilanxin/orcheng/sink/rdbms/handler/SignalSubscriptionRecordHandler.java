@@ -36,8 +36,10 @@ public final class SignalSubscriptionRecordHandler implements RecordModelHandler
   private static final Set<ValueLifeCycle> EXPORTABLE =
       Set.of(
           SignalSubscriptionLifeCycle.CREATED,
+          SignalSubscriptionLifeCycle.DISTRIBUTE_CREATED,
           SignalSubscriptionLifeCycle.CORRELATED,
-          SignalSubscriptionLifeCycle.CANCELED);
+          SignalSubscriptionLifeCycle.CANCELED,
+          SignalSubscriptionLifeCycle.DISTRIBUTE_CANCELED);
 
   @Override
   public ValueType valueType() {
@@ -52,7 +54,9 @@ public final class SignalSubscriptionRecordHandler implements RecordModelHandler
   @Override
   public void transition(final BusinessEventRecord<?> record, final ChangeBuffer buffer) {
     final SignalSubscriptionRecordValue value = (SignalSubscriptionRecordValue) record.getValue();
-    if (record.getValueState() == SignalSubscriptionLifeCycle.CREATED) {
+    final ValueLifeCycle state = record.getValueState();
+    if (state == SignalSubscriptionLifeCycle.CREATED
+        || state == SignalSubscriptionLifeCycle.DISTRIBUTE_CREATED) {
       final var model = new SignalSubscriptionDbModel();
       model.setSignalSubscriptionId(value.getSignalSubscriptionId());
       model.setSignalName(value.getSignalName());
@@ -62,7 +66,7 @@ public final class SignalSubscriptionRecordHandler implements RecordModelHandler
       model.setProcessDefinitionId(value.getProcessDefinitionId());
       model.setDefinitionKey(value.getProcessDefinitionKey());
       model.setActivityKey(value.getActivityDefinitionKey());
-      model.setState(record.getValueState().name());
+      model.setState(state.name());
       model.setShardId(record.getShardId());
       buffer.offer(
           RowChange.insert(SIGNAL_SUBSCRIPTION, List.of(value.getSignalSubscriptionId()), model));
@@ -70,7 +74,7 @@ public final class SignalSubscriptionRecordHandler implements RecordModelHandler
     }
     final var model = new SignalSubscriptionDbModel();
     model.setSignalSubscriptionId(value.getSignalSubscriptionId());
-    model.setState(record.getValueState().name());
+    model.setState(state.name());
     buffer.offer(
         RowChange.update(SIGNAL_SUBSCRIPTION, List.of(value.getSignalSubscriptionId()), model));
   }

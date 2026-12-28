@@ -110,20 +110,15 @@ public class SignalValidator implements ModelElementValidator<Signal> {
   }
 
   private boolean isReferredByEventSubProcessStartEvent(final Signal element) {
-    final Collection<StartEvent> startEvents =
-        element.getParentElement().getChildElementsByType(Process.class).stream()
-            .flatMap(p -> p.getChildElementsByType(SubProcess.class).stream())
-            .flatMap(p -> p.getChildElementsByType(StartEvent.class).stream())
-            .collect(Collectors.toList());
-    final long numReferredSubProcessStartEvents =
-        startEvents.stream()
-            .flatMap(i -> i.getEventDefinitions().stream())
-            .filter(
-                e ->
-                    e instanceof SignalEventDefinition
-                        && ((SignalEventDefinition) e).getSignal() == element)
-            .count();
-    return numReferredSubProcessStartEvents == 1;
+    final Collection<SubProcess> subProcesses = getAllElementsByType(element, SubProcess.class);
+    return subProcesses.stream()
+        .filter(SubProcess::triggeredByEvent)
+        .flatMap(p -> p.getChildElementsByType(StartEvent.class).stream())
+        .flatMap(i -> i.getEventDefinitions().stream())
+        .anyMatch(
+            e ->
+                e instanceof SignalEventDefinition
+                    && ((SignalEventDefinition) e).getSignal() == element);
   }
 
   private void validateName(

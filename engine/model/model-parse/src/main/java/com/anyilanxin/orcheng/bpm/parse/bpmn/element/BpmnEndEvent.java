@@ -31,6 +31,12 @@ public class BpmnEndEvent extends BpmnFlowNode {
   /** 任务属性（作为任务型结束事件时），未声明为 null */
   private BpmnJobProperties jobProperties;
 
+  /** 消息发布属性（发布型消息结束事件），未声明为 null */
+  private BpmnIntermediateThrowEvent.MessagePublishProperties messagePublishProperties;
+
+  /** 信号载荷（信号结束事件），未声明为 null */
+  private BpmnSignal signal;
+
   /**
    * 以元素 id 构造结束事件。
    *
@@ -40,9 +46,22 @@ public class BpmnEndEvent extends BpmnFlowNode {
     super(id);
   }
 
-  /** 是否为普通结束事件（非终止、非补偿）。 */
+  /** 是否为普通结束事件（非终止、非补偿、非消息、非信号）。 */
   public boolean isNoneEndEvent() {
-    return !isTerminateEndEvent() && !isCompensationEvent();
+    return !isTerminateEndEvent()
+        && !isCompensationEvent()
+        && !isMessageEndEvent()
+        && !isSignalEndEvent();
+  }
+
+  /** 是否为消息结束事件（任务型或发布型）。 */
+  public boolean isMessageEndEvent() {
+    return jobProperties != null || messagePublishProperties != null;
+  }
+
+  /** 是否为信号结束事件。 */
+  public boolean isSignalEndEvent() {
+    return signal != null;
   }
 
   /** 是否为终止结束事件。 */
@@ -76,5 +95,24 @@ public class BpmnEndEvent extends BpmnFlowNode {
    */
   public void setJobProperties(final BpmnJobProperties jobProperties) {
     this.jobProperties = jobProperties;
+  }
+
+  /** 获取消息发布属性，未声明时返回 null。 */
+  public BpmnIntermediateThrowEvent.MessagePublishProperties getMessagePublishProperties() {
+    return messagePublishProperties;
+  }
+
+  public void setMessagePublishProperties(
+      final BpmnIntermediateThrowEvent.MessagePublishProperties messagePublishProperties) {
+    this.messagePublishProperties = messagePublishProperties;
+  }
+
+  /** 获取信号载荷，非信号结束事件返回 null。 */
+  public BpmnSignal getSignal() {
+    return signal;
+  }
+
+  public void setSignal(final BpmnSignal signal) {
+    this.signal = signal;
   }
 }

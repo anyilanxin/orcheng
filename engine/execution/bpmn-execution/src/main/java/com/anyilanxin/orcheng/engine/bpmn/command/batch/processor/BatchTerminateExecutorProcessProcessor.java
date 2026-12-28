@@ -18,6 +18,7 @@ package com.anyilanxin.orcheng.engine.bpmn.command.batch.processor;
 
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.command.batch.AbstractBatchProcessor;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.BatchBehavior;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinstance.ActivityInstanceRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.processinstance.ProcessInstanceBatchRecord;
@@ -52,6 +53,10 @@ public class BatchTerminateExecutorProcessProcessor extends AbstractBatchProcess
   @Override
   public void processRecord(final BusinessLogRecord<ProcessInstanceBatchRecord> record) {
     final ProcessInstanceBatchRecord value = record.getValue();
+    final long excludeId =
+        BatchBehavior.isEventSubProcessInterruptBatch(value)
+            ? value.getBatchAfterBusinessId()
+            : -1L;
     final List<Long> childRecord =
         activityInstance.getChildRecord(
             value.getBatchBusinessId(),
@@ -60,6 +65,7 @@ public class BatchTerminateExecutorProcessProcessor extends AbstractBatchProcess
                 (v.getLifeCycle() == ActivityInstanceLifeCycle.ACTIVATED
                         || v.getLifeCycle() == ActivityInstanceLifeCycle.ACTIVATING
                         || v.getLifeCycle() == ActivityInstanceLifeCycle.TAKING)
+                    && v.getActivityInstanceId() != excludeId
                     && v.getActivityInstanceId() > value.getCurrentExecutionId());
     LOG.debug("childRecord size {}", childRecord.size());
     if (!childRecord.isEmpty()) {
@@ -82,7 +88,7 @@ public class BatchTerminateExecutorProcessProcessor extends AbstractBatchProcess
             record.getRequestId(),
             value);
       }
-    } else if (!activityInstance.haveChildRecord(value.getBatchBusinessId())) {
+    } else if (!BatchBehavior.hasRemainingChildren(activityInstance, value)) {
       writer.addCommand(
           value.getBatchId(),
           ProcessInstanceBatchState.BATCH_COMPLETE,

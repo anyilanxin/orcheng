@@ -19,15 +19,22 @@ package com.anyilanxin.orcheng.bpm.parse.bpmn.transformer;
 import com.anyilanxin.orcheng.bpm.common.BpmnEventType;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.EndEvent;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.EventDefinition;
+import com.anyilanxin.orcheng.bpm.model.bpmn.instance.Message;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.MessageEventDefinition;
+import com.anyilanxin.orcheng.bpm.model.bpmn.instance.Signal;
+import com.anyilanxin.orcheng.bpm.model.bpmn.instance.SignalEventDefinition;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.TerminateEventDefinition;
+import com.anyilanxin.orcheng.bpm.model.bpmn.instance.orcheng.OrchengPublishMessage;
+import com.anyilanxin.orcheng.bpm.model.bpmn.instance.orcheng.OrchengTaskDefinition;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnEndEvent;
+import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnJobProperties;
+import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnMessage;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.transformation.BpmnTransformContext;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.transformation.ElementTransformer;
 import java.util.Collection;
 
 /**
- * 结束事件转换器：推导事件语义（普通/消息/补偿/终止）。
+ * 结束事件转换器：推导事件语义（普通/消息[任务型或发布型]/信号/补偿/终止）。
  *
  * @author zxuanhong
  * @since 2026.9.0
@@ -59,9 +66,43 @@ public final class EndEventTransformer implements ElementTransformer<EndEvent> {
     for (final EventDefinition eventDefinition : eventDefinitions) {
       if (eventDefinition instanceof TerminateEventDefinition) {
         endEvent.setTerminateEndEvent(true);
-      } else if (eventDefinition instanceof MessageEventDefinition) {
-        endEvent.setEventType(BpmnEventType.MESSAGE);
+      } else if (eventDefinition instanceof final MessageEventDefinition messageDefinition) {
+        applyMessageEndDefinition(element, context, endEvent, messageDefinition);
+      } else if (eventDefinition instanceof final SignalEventDefinition signalDefinition) {
+        final Signal signal = signalDefinition.getSignal();
+        if (signal != null) {
+          endEvent.setSignal(context.getSignal(signal.getId()));
+          endEvent.setEventType(BpmnEventType.SIGNAL);
+        }
       }
+    }
+  }
+
+  private void applyMessageEndDefinition(
+      final EndEvent element,
+      final BpmnTransformContext context,
+      final BpmnEndEvent endEvent,
+      final MessageEventDefinition messageDefinition) {
+    endEvent.setEventType(BpmnEventType.MESSAGE);
+    final OrchengTaskDefinition taskDefinition =
+        element.getSingleExtensionElement(OrchengTaskDefinition.class);
+    if (taskDefinition != null) {
+      BpmnJobProperties jobProperties = endEvent.getJobProperties();
+      if (jobProperties == null) {
+        jobProperties = new BpmnJobProperties();
+        endEvent.setJobProperties(jobProperties);
+      }
+      JobWorkerTaskTransformer.applyTaskDefinition(jobProperties, taskDefinition, context);
+      return;
+    }
+    final OrchengPublishMessage publishMessage =
+        messageDefinition.getSingleExtensionElement(OrchengPublishMessage.class);
+    final Message message = messageDefinition.getMessage();
+    if (publishMessage != null && message != null) {
+      final BpmnMessage bpmnMessage = context.getMessage(message.getId());
+      endEvent.setMessagePublishProperties(
+          IntermediateThrowEventTransformer.applyPublishMessage(
+              bpmnMessage, publishMessage, context));
     }
   }
 }

@@ -39,8 +39,7 @@ public class RocksdbRepositoryFromDistributeActivateProcessDefinitionApplierImpl
 
   @Override
   public void applyState(final long key, final ProcessDefinitionRecord recordValue) {
-    //    repositoryMutableProcessDefinition.updateSuspensionState(key,
-    // ProcessDefinitionState.ACTIVATED);
+    bpmnResource.update(key, recordValue);
   }
 
   @Override

@@ -109,6 +109,55 @@ public class BatchBehavior {
         batchRecord);
   }
 
+  /** 中断型事件子流程触发批：按父容器展开终止全部兄弟活动（排除事件子流程自身），全部终止后回调事件子流程 {@code ACTIVATING_AFTER}。 */
+  public void createEventSubProcessInterruptBatch(
+      final ActivityContent eventSubProcessContext, final boolean parentIsProcessInstance) {
+    final long parentId = eventSubProcessContext.getParentActivityInstanceId();
+    final ProcessInstanceBatchRecord batchRecord = new ProcessInstanceBatchRecord();
+    batchRecord.setBatchId(writer.nextShardKey(eventSubProcessContext.getProcessInstanceId()));
+    batchRecord.setRequestId(eventSubProcessContext.getRequestId());
+
+    batchRecord.setBatchValueType(
+        parentIsProcessInstance ? ValueType.PROCESS_INSTANCE : ValueType.ACTIVITY);
+    batchRecord.setBatchLifeCycle(ActivityInstanceLifeCycle.TERMINATING);
+    batchRecord.setBatchBusinessId(parentId);
+    batchRecord.setBatchType(
+        parentIsProcessInstance
+            ? BatchBusinessType.PROCESS_INSTANCE
+            : BatchBusinessType.ACTIVITY_INSTANCE);
+
+    batchRecord.setBatchAfterValueType(ValueType.ACTIVITY);
+    batchRecord.setBatchAfterLifeCycle(ActivityInstanceLifeCycle.ACTIVATING_AFTER);
+    batchRecord.setBatchAfterBusinessId(eventSubProcessContext.getActivityInstanceId());
+    batchRecord.setBatchAfterType(BatchBusinessType.ACTIVITY_INSTANCE);
+    batchRecord.setBatchAfterBatchOperationReference(-1);
+    batchRecord.setBatchAfterOperationReference(-1);
+    writer.addCommand(
+        batchRecord.getBatchId(),
+        ProcessInstanceBatchState.ACTIVATE_TERMINATE,
+        eventSubProcessContext.getRequestId(),
+        batchRecord);
+  }
+
+  /** 是否为中断型事件子流程触发的兄弟活动终止批。 */
+  public static boolean isEventSubProcessInterruptBatch(final ProcessInstanceBatchRecord record) {
+    return record.getBatchAfterType() == BatchBusinessType.ACTIVITY_INSTANCE
+        && record.getBatchAfterLifeCycle() == ActivityInstanceLifeCycle.ACTIVATING_AFTER;
+  }
+
+  /** 判断批处理目标父容器下是否仍有未终止子节点（中断型事件子流程批会自动排除事件子流程自身）。 */
+  public static boolean hasRemainingChildren(
+      final ImmutableActivityInstanceRepository activityInstance,
+      final ProcessInstanceBatchRecord record) {
+    if (!isEventSubProcessInterruptBatch(record)) {
+      return activityInstance.haveChildRecord(record.getBatchBusinessId());
+    }
+    final long excludeId = record.getBatchAfterBusinessId();
+    return !activityInstance
+        .getChildRecord(record.getBatchBusinessId(), 1, v -> v.getActivityInstanceId() != excludeId)
+        .isEmpty();
+  }
+
   public void createActivityDirectTerminatedBatch(
       final long requestId,
       final ActivityInstanceRecord batchActivityInstanceRecord,

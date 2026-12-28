@@ -70,13 +70,6 @@ public class FlowElementValidator implements ModelElementValidator<FlowElement> 
       return;
     }
 
-    // 事件子流程与普通子流程共用 XSD 元素（triggeredByEvent 属性区分），需单独拦截
-    if (element instanceof SubProcess subProcess && subProcess.triggeredByEvent()) {
-      validationResultCollector.addError(
-          0, "Elements of type 'EventSubProcess' are currently not supported");
-      return;
-    }
-
     // 边界事件引擎侧仅实现 timer/message/signal 三类，其余类型部署期即拒绝（运行期抛未实现属于隐性故障）
     if (element instanceof BoundaryEvent boundaryEvent) {
       for (final EventDefinition definition : boundaryEvent.getEventDefinitions()) {

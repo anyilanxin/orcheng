@@ -44,7 +44,8 @@ public final class SignalSubscriptionRecord extends UnifiedRecordValue<SignalSub
       new LongProperty(1, "SIGNAL_SUBSCRIPTION_ID", -1);
   private final StringProperty signalNameProp = new StringProperty(2, "SIGNAL_NAME", "");
   private final EnumProperty<SignalSubscriptionType> signalTypeProp =
-      new EnumProperty<>(3, "SIGNAL_TYPE", SignalSubscriptionType.class);
+      new EnumProperty<>(
+          3, "SIGNAL_TYPE", SignalSubscriptionType.class, SignalSubscriptionType.NULL);
   private final BooleanProperty interruptingProp = new BooleanProperty(4, "INTERRUPTING", false);
   private final LongProperty processDefinitionIdProp =
       new LongProperty(5, PROCESS_DEFINITION_ID, -1);

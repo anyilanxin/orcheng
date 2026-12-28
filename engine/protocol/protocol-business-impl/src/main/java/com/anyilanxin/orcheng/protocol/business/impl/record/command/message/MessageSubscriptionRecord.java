@@ -100,6 +100,7 @@ public final class MessageSubscriptionRecord extends UnifiedRecordValue<MessageS
     return bufferAsString(messageNameProp.getValue());
   }
 
+  @JsonIgnore
   public DirectBuffer getMessageNameBuffer() {
     return messageNameProp.getValue();
   }

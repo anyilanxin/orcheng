@@ -34,6 +34,7 @@ import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.gateway.*;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.sequenceflow.SequenceFlowElementProcessor;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.task.ReceiveTaskProcessor;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.task.ScriptTaskElementProcessor;
+import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.task.SendTaskElementProcessor;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.task.ServiceTaskElementProcessor;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.task.UserTaskElementProcessor;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
@@ -93,6 +94,7 @@ public final class BpmnElementProcessors {
         .register(new ScriptTaskElementProcessor(writer))
         .register(new BoundaryEventProcessor(writer))
         .register(new ReceiveTaskProcessor(writer))
+        .register(new SendTaskElementProcessor(writer))
         .register(new ServiceTaskElementProcessor(writer))
         .register(new UserTaskElementProcessor(writer));
   }

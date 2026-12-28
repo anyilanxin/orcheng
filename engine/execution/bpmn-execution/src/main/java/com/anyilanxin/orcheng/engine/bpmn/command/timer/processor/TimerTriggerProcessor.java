@@ -16,6 +16,7 @@
  */
 package com.anyilanxin.orcheng.engine.bpmn.command.timer.processor;
 
+import com.anyilanxin.orcheng.bpm.common.BpmnElementType;
 import com.anyilanxin.orcheng.bpm.model.bpmn.util.time.CronTimer;
 import com.anyilanxin.orcheng.bpm.model.bpmn.util.time.Interval;
 import com.anyilanxin.orcheng.bpm.model.bpmn.util.time.RepeatingInterval;
@@ -31,6 +32,7 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.P
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.processinstance.ProcessInstanceRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.timer.TimerEventRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceState;
 import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.ProcessInstanceLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.timer.TimerElementType;
 import com.anyilanxin.orcheng.protocol.business.record.command.timer.TimerLifeCycle;
@@ -124,6 +126,25 @@ public final class TimerTriggerProcessor extends TimerAbstractProcessor {
             "Timer {} triggered but activity instance {} no longer exists",
             timerId,
             query.getActivityInstanceId());
+        return;
+      }
+      if (instanceRecord.getActivityDefinitionType() == BpmnElementType.EVENT_BASED_GATEWAY) {
+        if (instanceRecord.getState() == ActivityInstanceState.COMPLETED
+            || instanceRecord.getState() == ActivityInstanceState.TERMINATED
+            || instanceRecord.getLifeCycle() == ActivityInstanceLifeCycle.COMPLETING
+            || instanceRecord.getLifeCycle() == ActivityInstanceLifeCycle.COMPLETING_AFTER
+            || instanceRecord.getLifeCycle() == ActivityInstanceLifeCycle.COMPLETED
+            || instanceRecord.getLifeCycle() == ActivityInstanceLifeCycle.TERMINATING
+            || instanceRecord.getLifeCycle() == ActivityInstanceLifeCycle.TERMINATING_AFTER
+            || instanceRecord.getLifeCycle() == ActivityInstanceLifeCycle.TERMINATED) {
+          LOG.debug(
+              "Event-based gateway {} already completing/terminated for timer {}",
+              instanceRecord.getActivityInstanceId(),
+              timerId);
+          return;
+        }
+        catchEventBehavior.completeEventBasedGatewayBranch(
+            instanceRecord, query.getActivityDefinitionKey(), null, record.getRequestId());
         return;
       }
       writer.addCommand(

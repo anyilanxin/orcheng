@@ -86,7 +86,7 @@ public final class IntermediateThrowEventTransformer
     }
   }
 
-  /** 装配消息抛出：声明任务定义时走任务型，否则装配发布型属性（消息名、关联键、存活时长）。 */
+  /** 装配消息抛出：声明任务定义时走任务型，否则装配发布型属性（消息名、关联键）。 */
   private void applyMessageThrowDefinition(
       final IntermediateThrowEvent element,
       final BpmnTransformContext context,
@@ -107,17 +107,29 @@ public final class IntermediateThrowEventTransformer
     final BpmnMessage message = context.getMessage(messageEventDefinition.getMessage().getId());
     final OrchengPublishMessage publishMessage =
         messageEventDefinition.getSingleExtensionElement(OrchengPublishMessage.class);
+    executableElement.setMessagePublishProperties(
+        applyPublishMessage(message, publishMessage, context));
+  }
+
+  /**
+   * 解析发布型消息抛出属性（供中间抛出事件、结束事件与发送任务共享）。
+   *
+   * @param message 消息运行时模型
+   * @param publishMessage publishMessage 扩展元素
+   * @param context 转换上下文
+   * @return 消息发布属性
+   */
+  static BpmnIntermediateThrowEvent.MessagePublishProperties applyPublishMessage(
+      final BpmnMessage message,
+      final OrchengPublishMessage publishMessage,
+      final BpmnTransformContext context) {
     final BpmnIntermediateThrowEvent.MessagePublishProperties publishProperties =
         new BpmnIntermediateThrowEvent.MessagePublishProperties();
     publishProperties.setMessageNameExpression(message.getMessageNameExpression());
     publishProperties.setMessageName(message.getMessageName());
     publishProperties.setCorrelationKeyExpression(
         context.parseExpression(publishMessage.getCorrelationKey()));
-    final String timeToLive = publishMessage.getTimeToLive();
-    if (timeToLive != null && !timeToLive.isBlank()) {
-      publishProperties.setTimeToLiveExpression(context.parseExpression(timeToLive));
-    }
-    executableElement.setMessagePublishProperties(publishProperties);
+    return publishProperties;
   }
 
   /** 装配补偿抛出：activityRef 引用的活动作为补偿处理器。 */

@@ -62,6 +62,10 @@ public final class MessageCorrelationCommandImpl
 
   @Override
   public OrchengFuture<MessageCorrelationCommandResponse> send() {
+    final String messageName = requestBuilder.getMessageName();
+    if (messageName == null || messageName.isBlank()) {
+      throw new IllegalArgumentException("messageName must not be blank");
+    }
     return sendGrpcRequest();
   }
 

@@ -62,15 +62,17 @@ public class SignalDistributeCorrelateEntity extends UnpackedObject implements S
           LIFE_CYCLE,
           SignalDistributeCorrelateLifeCycle.class,
           SignalDistributeCorrelateLifeCycle.NULL_VAL);
+  private final LongProperty processInstanceIdProp = new LongProperty(7, PROCESS_INSTANCE_ID, -1);
 
   public SignalDistributeCorrelateEntity() {
-    super(6);
+    super(7);
     declareProperty(distributeSignalSubscriptionIdProp)
         .declareProperty(signalNameProp)
         .declareProperty(subscriptionRecordProp)
         .declareProperty(tenantIdProp)
         .declareProperty(variablesProp)
-        .declareProperty(lifeCycleProp);
+        .declareProperty(lifeCycleProp)
+        .declareProperty(processInstanceIdProp);
   }
 
   public void wrap(final SignalDistributeCorrelateRecord record) {
@@ -79,7 +81,8 @@ public class SignalDistributeCorrelateEntity extends UnpackedObject implements S
         .setSignalName(record.getSignalNameBuffer())
         .setTenantId(record.getTenantIdBuffer())
         .setVariables(record.getVariablesBuffer())
-        .setLifeCycle(record.getLifeCycle());
+        .setLifeCycle(record.getLifeCycle())
+        .setProcessInstanceId(record.getProcessInstanceId());
     subscriptionRecordProp.reset();
     for (final SignalSubscriptionRecord sub : record.subscriptionRecord()) {
       subscriptionRecordProp.add().wrap(sub);
@@ -100,7 +103,8 @@ public class SignalDistributeCorrelateEntity extends UnpackedObject implements S
         .setSignalName(getSignalNameBuffer())
         .setTenantId(getTenantIdBuffer())
         .setVariables(getVariablesBuffer())
-        .setLifeCycle(getLifeCycle());
+        .setLifeCycle(getLifeCycle())
+        .setProcessInstanceId(getProcessInstanceId());
   }
 
   public long getDistributeSignalSubscriptionId() {
@@ -196,6 +200,15 @@ public class SignalDistributeCorrelateEntity extends UnpackedObject implements S
   public SignalDistributeCorrelateEntity setLifeCycle(
       final SignalDistributeCorrelateLifeCycle lifeCycle) {
     lifeCycleProp.setValue(lifeCycle);
+    return this;
+  }
+
+  public long getProcessInstanceId() {
+    return processInstanceIdProp.getValue();
+  }
+
+  public SignalDistributeCorrelateEntity setProcessInstanceId(final long processInstanceId) {
+    processInstanceIdProp.setValue(processInstanceId);
     return this;
   }
 }

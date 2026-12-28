@@ -18,34 +18,38 @@ package com.anyilanxin.orcheng.engine.bpmn.command.message.processor;
 
 import static com.anyilanxin.orcheng.protocol.business.record.command.message.MessageSubscriptionRecordValue.DEFAULT_COLLECTOR_KEY;
 
+import com.anyilanxin.orcheng.bpm.common.BpmnElementType;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnCatchEventElement;
+import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnContainer;
+import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnStartEvent;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.command.LogEventDistributeSerialProcessor;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.Behavior;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.CatchEventBehavior;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.ProcessDefinitionBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.VariableBehavior;
 import com.anyilanxin.orcheng.protocol.business.ValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.ValueType;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinstance.ActivityInstanceRecord;
-import com.anyilanxin.orcheng.protocol.business.impl.record.command.async.AsyncRequestRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.message.MessageDistributeCorrelateRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.message.MessageSubscriptionRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.processinstance.ProcessInstanceRecord;
-import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.message.correlation.MessageCorrelationResponseRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceLifeCycle;
-import com.anyilanxin.orcheng.protocol.business.record.command.async.AsyncRequestLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceState;
 import com.anyilanxin.orcheng.protocol.business.record.command.message.MessageDistributeCorrelateLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.message.MessageSubscriptionLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.message.MessageSubscriptionType;
 import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.ProcessInstanceLifeCycle;
-import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.message.CommandApiMessageValueLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.ProcessInstanceState;
 import com.anyilanxin.orcheng.store.business.ImmutableBusinessRepository;
 import com.anyilanxin.orcheng.store.business.modules.activityinstance.ImmutableActivityInstanceRepository;
-import com.anyilanxin.orcheng.store.business.modules.async.ImmutableAsyncRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.ImmutableBpmnResourceRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.record.ProcessDefinitionRuntime;
 import com.anyilanxin.orcheng.store.business.modules.message.ImmutableMessageEventRepository;
 import com.anyilanxin.orcheng.store.business.modules.processinstance.ImmutableProcessInstanceRepository;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -58,9 +62,9 @@ public class MessageSubscriptionCorrelateProcessor
     extends LogEventDistributeSerialProcessor<MessageDistributeCorrelateRecord> {
   private final LogEventWriter writer;
   private final ImmutableBpmnResourceRepository bpmnResource;
-  private final ImmutableAsyncRepository async;
-  private final MessageCorrelationResponseRecord response = new MessageCorrelationResponseRecord();
   private final VariableBehavior variableBehavior;
+  private final CatchEventBehavior catchEventBehavior;
+  private final ProcessDefinitionBehavior processDefinitionBehavior;
   protected final ImmutableMessageEventRepository subscriptionMessage;
   protected final ImmutableActivityInstanceRepository activityInstance;
   protected final ImmutableProcessInstanceRepository processInstance;
@@ -71,8 +75,9 @@ public class MessageSubscriptionCorrelateProcessor
     final ImmutableBusinessRepository repository = writer.getRepository();
     final Behavior behavior = writer.behavior();
     variableBehavior = behavior.variableBehavior();
+    catchEventBehavior = behavior.catchEvent();
+    processDefinitionBehavior = behavior.processDefinitionBehavior();
     bpmnResource = repository.bpmnResourceRepository();
-    async = repository.asyncRepository();
     subscriptionMessage = repository.messageEventRepository();
     activityInstance = repository.instanceRepository();
     processInstance = repository.processInstanceRepository();
@@ -106,13 +111,8 @@ public class MessageSubscriptionCorrelateProcessor
         MessageDistributeCorrelateLifeCycle.CREATED,
         record.getRequestId(),
         value);
-    final MessageSubscriptionRecord messageSubscriptionRecord;
-    if (value.getCorrelationKey().equals(DEFAULT_COLLECTOR_KEY)) {
-      messageSubscriptionRecord =
-          subscriptionMessage.correlationStartMessage(value.getMessageName(), value.getTenantId());
-      if (messageSubscriptionRecord == null) {
-        completeAsyncWithError(
-            record.getKey(), record.getRequestId(), "未找到匹配的消息启动事件订阅: " + value.getMessageName());
+    if (isStartMessageCorrelationKey(value.getCorrelationKey())) {
+      if (value.getProcessInstanceId() > 0 || !writer.timerChecker().isStartTimerGateOpen()) {
         value.setLifeCycle(MessageDistributeCorrelateLifeCycle.FAILED);
         writer.addEvent(
             value.getDistributeMessageSubscriptionId(),
@@ -121,33 +121,73 @@ public class MessageSubscriptionCorrelateProcessor
             value);
         return;
       }
-    } else {
-      messageSubscriptionRecord =
-          subscriptionMessage.correlationMessage(
-              value.getMessageName(), value.getCorrelationKey(), value.getTenantId());
-      if (messageSubscriptionRecord == null) {
-        distributeSerialBehavior.addDistributeSerial(
-            this,
+      final List<MessageSubscriptionRecord> startSubscriptions = new ArrayList<>();
+      subscriptionMessage.visitorStartMessage(
+          value.getMessageName(),
+          value.getTenantId(),
+          sub -> {
+            startSubscriptions.add(copySubscription(sub));
+            return true;
+          });
+      if (startSubscriptions.isEmpty()) {
+        value.setLifeCycle(MessageDistributeCorrelateLifeCycle.FAILED);
+        writer.addEvent(
             value.getDistributeMessageSubscriptionId(),
-            true,
-            true,
+            MessageDistributeCorrelateLifeCycle.FAILED,
             record.getRequestId(),
             value);
-        // 延迟响应与 AsyncRequest 完成至 processRecordDistributeCompleteConfirm
         return;
       }
+      MessageSubscriptionRecord firstMatched = null;
+      for (final MessageSubscriptionRecord sub : startSubscriptions) {
+        sub.setVariables(value.getVariablesBuffer());
+        if (processMessage(sub, record.getRequestId()) > 0 && firstMatched == null) {
+          firstMatched = sub;
+        }
+      }
+      if (firstMatched == null) {
+        value.setLifeCycle(MessageDistributeCorrelateLifeCycle.FAILED);
+        writer.addEvent(
+            value.getDistributeMessageSubscriptionId(),
+            MessageDistributeCorrelateLifeCycle.FAILED,
+            record.getRequestId(),
+            value);
+        return;
+      }
+      value.setSubscriptionRecord(firstMatched);
+      value.setLifeCycle(MessageDistributeCorrelateLifeCycle.CORRELATED);
+      writer.addEvent(
+          value.getDistributeMessageSubscriptionId(),
+          MessageDistributeCorrelateLifeCycle.CORRELATED,
+          record.getRequestId(),
+          value);
+      return;
     }
-    messageSubscriptionRecord.setVariables(value.getVariablesBuffer());
-    final long processInstanceId = processMessage(messageSubscriptionRecord, record.getRequestId());
-    // 如果需要响应，则处理响应（在 processMessage 之后以携带真实 processInstanceId）
-    completeAsyncWithResponse(
-        record.getKey(),
-        record.getRequestId(),
-        messageSubscriptionRecord.getProcessDefinitionId(),
-        processInstanceId,
-        messageSubscriptionRecord.getMessageName(),
-        messageSubscriptionRecord.getMessageSubscriptionId());
-    value.setSubscriptionRecord(messageSubscriptionRecord);
+
+    final long filterProcessInstanceId = value.getProcessInstanceId();
+    final MessageSubscriptionRecord matched = correlateLocalActivity(value, record.getRequestId());
+    if (matched == null) {
+      // 指定 processInstanceId 且本分区持有该实例时直接收口，不再扫其他分区
+      if (filterProcessInstanceId > 0
+          && processInstance.getRecord(filterProcessInstanceId) != null) {
+        value.setLifeCycle(MessageDistributeCorrelateLifeCycle.FAILED);
+        writer.addEvent(
+            value.getDistributeMessageSubscriptionId(),
+            MessageDistributeCorrelateLifeCycle.FAILED,
+            record.getRequestId(),
+            value);
+        return;
+      }
+      distributeSerialBehavior.addDistributeSerial(
+          this,
+          value.getDistributeMessageSubscriptionId(),
+          true,
+          true,
+          record.getRequestId(),
+          value);
+      return;
+    }
+    value.setSubscriptionRecord(matched);
     value.setLifeCycle(MessageDistributeCorrelateLifeCycle.CORRELATED);
     writer.addEvent(
         value.getDistributeMessageSubscriptionId(),
@@ -160,19 +200,70 @@ public class MessageSubscriptionCorrelateProcessor
   public void processRecordDistribute(
       final BusinessLogRecord<MessageDistributeCorrelateRecord> record) {
     final MessageDistributeCorrelateRecord value = record.getValue();
-    final MessageSubscriptionRecord messageSubscriptionRecord =
-        subscriptionMessage.correlationMessage(
-            value.getMessageName(), value.getCorrelationKey(), value.getTenantId());
-    if (messageSubscriptionRecord == null) {
+    final long operationReference = record.getOperationReferenceKey();
+    if (operationReference > 0) {
+      final Optional<MessageDistributeCorrelateRecord> existing =
+          subscriptionMessage.queryCorrelate(operationReference);
+      if (existing.isPresent()) {
+        // UDP 丢 ACK 触发重投：按 distributeId 幂等回放 ACK，严禁重复触发远端非中断订阅
+        final MessageDistributeCorrelateRecord prev = existing.get();
+        if (prev.getLifeCycle() == MessageDistributeCorrelateLifeCycle.CORRELATED
+            && prev.getSubscriptionRecord() != null) {
+          distributeSerialBehavior.distributeSerialOkAck(this, record, prev);
+        } else {
+          distributeSerialBehavior.distributeSerialFailAck(this, record);
+        }
+        return;
+      }
+    }
+    final MessageSubscriptionRecord matched = correlateLocalActivity(value, record.getRequestId());
+    if (matched == null) {
+      if (operationReference > 0) {
+        // 幂等标记按 distributeId(D) 落盘，严禁覆写 value 内源分区原键 M
+        value.setLifeCycle(MessageDistributeCorrelateLifeCycle.FAILED);
+        writer.addEvent(
+            operationReference,
+            MessageDistributeCorrelateLifeCycle.CREATED,
+            record.getRequestId(),
+            value);
+      }
       // ack 没有关联
       distributeSerialBehavior.distributeSerialFailAck(this, record);
       return;
     }
-    messageSubscriptionRecord.setVariables(value.getVariablesBuffer());
-    processMessage(messageSubscriptionRecord, record.getRequestId());
     // ack 关联
-    value.setSubscriptionRecord(messageSubscriptionRecord);
+    value.setSubscriptionRecord(matched);
+    if (operationReference > 0) {
+      // 幂等标记按 distributeId(D) 落盘，保留 value 内源分区原键 M 供 ACK 与重投回放原样回传
+      value.setLifeCycle(MessageDistributeCorrelateLifeCycle.CORRELATED);
+      writer.addEvent(
+          operationReference,
+          MessageDistributeCorrelateLifeCycle.CREATED,
+          record.getRequestId(),
+          value);
+    }
     distributeSerialBehavior.distributeSerialOkAck(this, record, value);
+  }
+
+  private MessageSubscriptionRecord correlateLocalActivity(
+      final MessageDistributeCorrelateRecord value, final long requestId) {
+    while (true) {
+      final MessageSubscriptionRecord candidate =
+          subscriptionMessage.correlationMessage(
+              value.getMessageName(),
+              value.getCorrelationKey(),
+              value.getTenantId(),
+              value.getProcessInstanceId());
+      if (candidate == null) {
+        return null;
+      }
+      final MessageSubscriptionRecord copy = copySubscription(candidate);
+      copy.setVariables(value.getVariablesBuffer());
+      if (processMessage(copy, requestId) > 0) {
+        return copy;
+      }
+      // 命中陈旧/终态订阅时 processMessage 已同步发射 CANCELED 删除该条订阅，继续检索其余候选
+    }
   }
 
   @Override
@@ -181,7 +272,7 @@ public class MessageSubscriptionCorrelateProcessor
     final MessageDistributeCorrelateRecord value = record.getValue();
     value.setLifeCycle(MessageDistributeCorrelateLifeCycle.CORRELATE_CONFIRMED);
     writer.addEvent(
-        value.getDistributeMessageSubscriptionId(),
+        record.getKey(),
         MessageDistributeCorrelateLifeCycle.CORRELATE_CONFIRMED,
         record.getRequestId(),
         value);
@@ -196,65 +287,25 @@ public class MessageSubscriptionCorrelateProcessor
     if (messageDistributeCorrelateRecord.isPresent()) {
       final MessageDistributeCorrelateRecord correlateRecord =
           messageDistributeCorrelateRecord.get();
-      if (correlateRecord.getLifeCycle()
-          == MessageDistributeCorrelateLifeCycle.CORRELATE_CONFIRMED) {
+      if (correlateRecord.getLifeCycle() == MessageDistributeCorrelateLifeCycle.CORRELATE_CONFIRMED
+          && correlateRecord.getSubscriptionRecord() != null) {
         correlateRecord.setLifeCycle(MessageDistributeCorrelateLifeCycle.CORRELATED);
         writer.addEvent(
             correlateRecord.getDistributeMessageSubscriptionId(),
             MessageDistributeCorrelateLifeCycle.CORRELATED,
             record.getRequestId(),
             correlateRecord);
-        final var sub = correlateRecord.getSubscriptionRecord();
-        if (sub != null) {
-          completeAsyncWithResponse(
-              record.getKey(),
-              record.getRequestId(),
-              sub.getProcessDefinitionId(),
-              sub.getProcessInstanceId(),
-              sub.getMessageName(),
-              sub.getMessageSubscriptionId());
-        } else {
-          completeAsyncWithError(record.getKey(), record.getRequestId(), "消息关联确认缺少订阅记录");
-        }
       } else {
-        final MessageSubscriptionRecord messageSubscriptionRecord =
-            subscriptionMessage.correlationStartMessage(
-                correlateRecord.getMessageName(), correlateRecord.getTenantId());
-        if (messageSubscriptionRecord == null) {
-          completeAsyncWithError(
-              record.getKey(),
-              record.getRequestId(),
-              "未找到匹配的消息订阅: " + correlateRecord.getMessageName());
-          correlateRecord.setLifeCycle(MessageDistributeCorrelateLifeCycle.FAILED);
-          writer.addEvent(
-              correlateRecord.getDistributeMessageSubscriptionId(),
-              MessageDistributeCorrelateLifeCycle.FAILED,
-              record.getRequestId(),
-              correlateRecord);
-        } else {
-          messageSubscriptionRecord.setVariables(correlateRecord.getVariablesBuffer());
-          final long processInstanceId =
-              processMessage(messageSubscriptionRecord, record.getRequestId());
-          correlateRecord.setSubscriptionRecord(messageSubscriptionRecord);
-          correlateRecord.setLifeCycle(MessageDistributeCorrelateLifeCycle.CORRELATED);
-          writer.addEvent(
-              correlateRecord.getDistributeMessageSubscriptionId(),
-              MessageDistributeCorrelateLifeCycle.CORRELATED,
-              record.getRequestId(),
-              correlateRecord);
-          completeAsyncWithResponse(
-              record.getKey(),
-              record.getRequestId(),
-              messageSubscriptionRecord.getProcessDefinitionId(),
-              processInstanceId,
-              messageSubscriptionRecord.getMessageName(),
-              messageSubscriptionRecord.getMessageSubscriptionId());
-        }
+        // BPMN 2.0.2 §13.3.3：携带非空 correlationKey 未命中活跃接收者时严禁回落启动新实例
+        correlateRecord.setLifeCycle(MessageDistributeCorrelateLifeCycle.FAILED);
+        writer.addEvent(
+            correlateRecord.getDistributeMessageSubscriptionId(),
+            MessageDistributeCorrelateLifeCycle.FAILED,
+            record.getRequestId(),
+            correlateRecord);
       }
     } else {
       final MessageDistributeCorrelateRecord value = record.getValue();
-      completeAsyncWithError(
-          record.getKey(), record.getRequestId(), "未找到消息关联记录: " + record.getKey());
       value.setLifeCycle(MessageDistributeCorrelateLifeCycle.FAILED);
       writer.addEvent(
           value.getDistributeMessageSubscriptionId(),
@@ -264,54 +315,21 @@ public class MessageSubscriptionCorrelateProcessor
     }
   }
 
-  private void completeAsyncWithResponse(
-      final long key,
-      final long requestId,
-      final long processDefinitionId,
-      final long processInstanceId,
-      final String messageName,
-      final long messageSubscriptionId) {
-    final Optional<AsyncRequestRecord> query =
-        async.query(
-            key,
-            ValueType.MESSAGE_DISTRIBUTE_CORRELATE,
-            MessageDistributeCorrelateLifeCycle.CREATE);
-    if (query.isPresent()) {
-      final AsyncRequestRecord requestRecord = query.get();
-      response.reset();
-      response.setProcessDefinitionId(processDefinitionId);
-      response.setProcessInstanceId(processInstanceId);
-      response.setMessageName(messageName);
-      response.setMessageSubscriptionId(messageSubscriptionId);
-      writer.adResponse(
-          CommandApiMessageValueLifeCycle.CORRELATION_RESPONSE,
-          requestRecord.getRequestId(),
-          response);
-      writer.addEvent(
-          requestRecord.getKey(), AsyncRequestLifeCycle.COMPLETED, requestId, requestRecord);
-    }
-  }
-
-  private void completeAsyncWithError(
-      final long key, final long requestId, final String errorMessage) {
-    final Optional<AsyncRequestRecord> query =
-        async.query(
-            key,
-            ValueType.MESSAGE_DISTRIBUTE_CORRELATE,
-            MessageDistributeCorrelateLifeCycle.CREATE);
-    if (query.isPresent()) {
-      final AsyncRequestRecord requestRecord = query.get();
-      writer.adErrorResponse(requestRecord.getRequestId(), -1, errorMessage);
-      writer.addEvent(
-          requestRecord.getKey(), AsyncRequestLifeCycle.COMPLETED, requestId, requestRecord);
-    }
-  }
-
   private long processMessage(final MessageSubscriptionRecord value, final long requestId) {
     final MessageSubscriptionType messageType = value.getMessageType();
     final long processInstanceId;
     if (messageType == MessageSubscriptionType.PROCESS_START_EVENT) {
+      if (!processDefinitionBehavior.isStartEventDefinitionActive(
+          value.getProcessDefinitionId(), value.getProcessDefinitionKey(), value.getTenantId())) {
+        writer.addEvent(
+            value.getMessageSubscriptionId(),
+            MessageSubscriptionLifeCycle.CANCELED,
+            requestId,
+            value);
+        return -1L;
+      }
       processInstanceId = writer.nextShardKey();
+      value.setCorrelationProcessInstanceId(processInstanceId);
       final ProcessInstanceRecord instanceRecord =
           new ProcessInstanceRecord()
               .setProcessInstanceId(processInstanceId)
@@ -330,23 +348,116 @@ public class MessageSubscriptionCorrelateProcessor
           ProcessInstanceLifeCycle.ACTIVATING,
           requestId,
           instanceRecord);
-    } else {
+    } else if (messageType == MessageSubscriptionType.EVENT_SUB_PROCESS) {
       processInstanceId = value.getProcessInstanceId();
-      // 处理流程变量
+      final long parentId = value.getActivityInstanceId();
+      final ActivityInstanceRecord espRecord;
+      if (parentId == processInstanceId) {
+        final ProcessInstanceRecord piRecord = processInstance.getRecord(parentId);
+        if (isProcessUnavailable(piRecord)) {
+          writer.addEvent(
+              value.getMessageSubscriptionId(),
+              MessageSubscriptionLifeCycle.CANCELED,
+              requestId,
+              value);
+          return -1L;
+        }
+        espRecord =
+            new ActivityInstanceRecord()
+                .setProcessInstanceId(processInstanceId)
+                .setRootProcessInstanceId(piRecord.getRootProcessInstanceId())
+                .setProcessDefinitionId(piRecord.getProcessDefinitionId())
+                .setProcessDefinitionKey(piRecord.getProcessDefinitionKeyBuffer())
+                .setTenantId(piRecord.getTenantIdBuffer());
+      } else {
+        final ActivityInstanceRecord parentActivity = activityInstance.getRecord(parentId);
+        if (isActivityUnavailable(parentActivity)) {
+          writer.addEvent(
+              value.getMessageSubscriptionId(),
+              MessageSubscriptionLifeCycle.CANCELED,
+              requestId,
+              value);
+          return -1L;
+        }
+        espRecord = parentActivity.copyBase();
+      }
+      final ProcessDefinitionRuntime processDefinition =
+          bpmnResource.getRuntime(value.getProcessDefinitionId());
+      final BpmnStartEvent startEvent =
+          processDefinition
+              .executableProcess()
+              .getElementById(value.getActivityDefinitionKey(), BpmnStartEvent.class);
+      final BpmnContainer eventSubProcess =
+          processDefinition
+              .executableProcess()
+              .getElementById(startEvent.getEventSubProcessId(), BpmnContainer.class);
+      espRecord
+          .setActivityInstanceId(writer.nextShardKey(processInstanceId))
+          .setParentActivityInstanceId(parentId)
+          .setStartActivityInstanceId(parentId)
+          .setStartActivityDefinitionKey(startEvent.getId())
+          .setActivityDefinitionKey(eventSubProcess.getId())
+          .setActivityDefinitionName(eventSubProcess.getName())
+          .setActivityDefinitionType(BpmnElementType.EVENT_SUB_PROCESS)
+          .setSequenceCounter(processInstance.getSequenceCounter(processInstanceId));
+      // 严格 BPMN 2.0.2 §10.4.2：事件载荷写入事件子流程自身隔离作用域
+      variableBehavior.variableUpdate(requestId, espRecord, value.getVariablesBuffer());
+      writer.addCommand(
+          espRecord.getActivityInstanceId(),
+          ActivityInstanceLifeCycle.ACTIVATING,
+          requestId,
+          espRecord);
+      value.setCorrelationProcessInstanceId(processInstanceId);
+      value.setCorrelationActivityInstanceId(espRecord.getActivityInstanceId());
+      if (value.isInterrupting()) {
+        // 先同步删除胜出订阅并立即卸载同父容器下全部兄弟事件子流程订阅，避免后续消息竞态双触发
+        writer.addEvent(
+            value.getMessageSubscriptionId(),
+            MessageSubscriptionLifeCycle.CORRELATED,
+            requestId,
+            value);
+        catchEventBehavior.unsubscribeEventSubProcesses(parentId, requestId);
+      }
+      // 非中断型事件子流程保留订阅，支持并发多次触发
+      return processInstanceId;
+    } else {
       final ActivityInstanceRecord instanceRecord =
           activityInstance.getRecord(value.getActivityInstanceId());
-      if (!value.getVariables().isEmpty()) {
-        // 处理变量
-        variableBehavior.variableCreate(requestId, instanceRecord, value.getVariablesBuffer());
+      if (isActivityUnavailable(instanceRecord)) {
+        writer.addEvent(
+            value.getMessageSubscriptionId(),
+            MessageSubscriptionLifeCycle.CANCELED,
+            requestId,
+            value);
+        return -1L;
       }
+      processInstanceId = value.getProcessInstanceId();
+      value.setCorrelationProcessInstanceId(processInstanceId);
+      value.setCorrelationActivityInstanceId(instanceRecord.getActivityInstanceId());
       if (messageType == MessageSubscriptionType.ACTIVITY) {
+        if (instanceRecord.getActivityDefinitionType() == BpmnElementType.EVENT_BASED_GATEWAY) {
+          // 先发射 CORRELATED 同步删除胜出订阅，再取消网关其余分支订阅，避免误取消胜出分支
+          writer.addEvent(
+              value.getMessageSubscriptionId(),
+              MessageSubscriptionLifeCycle.CORRELATED,
+              requestId,
+              value);
+          catchEventBehavior.completeEventBasedGatewayBranch(
+              instanceRecord,
+              value.getActivityDefinitionKey(),
+              value.getVariablesBuffer(),
+              requestId);
+          return processInstanceId;
+        }
+        // 严格 BPMN 2.0.2 §10.4.2：载荷仅写入事件自身局部作用域（合并更新并校验保留前缀）
+        variableBehavior.variableUpdate(requestId, instanceRecord, value.getVariablesBuffer());
         writer.addCommand(
             instanceRecord.getActivityInstanceId(),
             ActivityInstanceLifeCycle.COMPLETING,
             requestId,
             instanceRecord);
-      } else {
-        // 如果是中断，则需要先结束引用流程实例。否则直接发起时间触发(由边界事件创建批处理中断)
+      } else if (messageType == MessageSubscriptionType.BOUNDARY_EVENT) {
+        // 如果是中断，则需要先结束引用活动实例；否则直接发起边界事件（由边界事件创建批处理中断）
         final ProcessDefinitionRuntime processDefinition =
             bpmnResource.getRuntime(value.getProcessDefinitionId());
         final BpmnCatchEventElement catchEvent =
@@ -367,12 +478,19 @@ public class MessageSubscriptionCorrelateProcessor
             instanceRecord.getParentActivityInstanceId());
         newActivityInstanceRecord.setSequenceCounter(
             processInstance.getSequenceCounter(newActivityInstanceRecord.getProcessInstanceId()));
+        value.setCorrelationActivityInstanceId(newActivityInstanceRecord.getActivityInstanceId());
+
+        // 严格 BPMN 2.0.2 §10.4.2：载荷写入边界事件自身局部作用域，严禁覆盖宿主活动变量
+        variableBehavior.variableUpdate(
+            requestId, newActivityInstanceRecord, value.getVariablesBuffer());
 
         writer.addCommand(
             newActivityInstanceRecord.getActivityInstanceId(),
             ActivityInstanceLifeCycle.ACTIVATING,
             requestId,
             newActivityInstanceRecord);
+      } else {
+        throw new IllegalStateException("Unsupported message subscription type: " + messageType);
       }
     }
     writer.addEvent(
@@ -381,6 +499,64 @@ public class MessageSubscriptionCorrelateProcessor
         requestId,
         value);
     return processInstanceId;
+  }
+
+  private static boolean isStartMessageCorrelationKey(final String correlationKey) {
+    return correlationKey == null
+        || correlationKey.isEmpty()
+        || DEFAULT_COLLECTOR_KEY.equals(correlationKey);
+  }
+
+  private static boolean isProcessUnavailable(final ProcessInstanceRecord record) {
+    if (record == null) {
+      return true;
+    }
+    final ProcessInstanceState state = record.getState();
+    if (state == ProcessInstanceState.COMPLETED
+        || state == ProcessInstanceState.TERMINATING
+        || state == ProcessInstanceState.TERMINATED) {
+      return true;
+    }
+    final ProcessInstanceLifeCycle lifeCycle = record.getLifeCycle();
+    return lifeCycle == ProcessInstanceLifeCycle.COMPLETING
+        || lifeCycle == ProcessInstanceLifeCycle.COMPLETED
+        || lifeCycle == ProcessInstanceLifeCycle.TERMINATING
+        || lifeCycle == ProcessInstanceLifeCycle.TERMINATED;
+  }
+
+  private static boolean isActivityUnavailable(final ActivityInstanceRecord record) {
+    if (record == null) {
+      return true;
+    }
+    final ActivityInstanceState state = record.getState();
+    if (state == ActivityInstanceState.COMPLETED || state == ActivityInstanceState.TERMINATED) {
+      return true;
+    }
+    final ActivityInstanceLifeCycle lifeCycle = record.getLifeCycle();
+    return lifeCycle == ActivityInstanceLifeCycle.COMPLETING
+        || lifeCycle == ActivityInstanceLifeCycle.COMPLETING_AFTER
+        || lifeCycle == ActivityInstanceLifeCycle.COMPLETED
+        || lifeCycle == ActivityInstanceLifeCycle.TERMINATING
+        || lifeCycle == ActivityInstanceLifeCycle.TERMINATING_AFTER
+        || lifeCycle == ActivityInstanceLifeCycle.TERMINATED;
+  }
+
+  private static MessageSubscriptionRecord copySubscription(final MessageSubscriptionRecord src) {
+    return new MessageSubscriptionRecord()
+        .setMessageSubscriptionId(src.getMessageSubscriptionId())
+        .setMessageName(src.getMessageNameBuffer())
+        .setMessageType(src.getMessageType())
+        .setCorrelationKey(src.getCorrelationKeyBuffer())
+        .setInterrupting(src.isInterrupting())
+        .setProcessDefinitionId(src.getProcessDefinitionId())
+        .setProcessDefinitionKey(src.getProcessDefinitionKeyBuffer())
+        .setProcessInstanceId(src.getProcessInstanceId())
+        .setActivityDefinitionKey(src.getActivityDefinitionKeyBuffer())
+        .setActivityInstanceId(src.getActivityInstanceId())
+        .setCorrelationActivityInstanceId(src.getCorrelationActivityInstanceId())
+        .setCorrelationProcessInstanceId(src.getCorrelationProcessInstanceId())
+        .setVariables(src.getVariablesBuffer())
+        .setTenantId(src.getTenantIdBuffer());
   }
 
   @Override

@@ -59,7 +59,7 @@ public class BatchTerminateExecutorProcessor extends AbstractBatchProcessor {
         ProcessInstanceBatchState.ACTIVATE_TERMINATE_PROCESS,
         record.getRequestId(),
         value);
-    if (!activityInstance.haveChildRecord(value.getBatchBusinessId())) {
+    if (!BatchBehavior.hasRemainingChildren(activityInstance, value)) {
       writer.addEvent(
           record.getKey(), ProcessInstanceBatchState.BATCH_COMPLETED, record.getRequestId(), value);
 

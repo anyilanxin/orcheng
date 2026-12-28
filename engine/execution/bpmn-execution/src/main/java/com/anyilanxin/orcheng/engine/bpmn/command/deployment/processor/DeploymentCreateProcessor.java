@@ -307,20 +307,24 @@ public class DeploymentCreateProcessor extends LogEventDistributeProcessor<Deplo
       // 激活态已在部署分区 transformBpmn 阶段一次性判定并随 suspension 字段分发，各分区保持一致
       final boolean activation = !processDefinition.isSuspension();
       if (activation) {
-        writer.addEvent(
-            processDefinition.getProcessDefinitionId(),
-            distribute
-                ? ProcessDefinitionLifeCycle.ACTIVATED_DISTRIBUTE
-                : ProcessDefinitionLifeCycle.ACTIVATED,
-            requestId,
-            processDefinition);
         final ProcessDefinitionRuntime executableProcess =
             bpmnResource.getRuntime(processDefinition.getProcessDefinitionId());
         if (distribute) {
+          writer.addEvent(
+              processDefinition.getProcessDefinitionId(),
+              ProcessDefinitionLifeCycle.ACTIVATED_DISTRIBUTE,
+              requestId,
+              processDefinition);
           processDefinitionBehavior.registerStartEvent(processDefinition);
         } else {
+          // 源分区先填充 starterEvents() 再落库 ACTIVATED，确保后续挂起再激活可完整恢复启动订阅
           processDefinitionBehavior.registerStartEvent(
               processDefinition, executableProcess.executableProcess().getStartEvents());
+          writer.addEvent(
+              processDefinition.getProcessDefinitionId(),
+              ProcessDefinitionLifeCycle.ACTIVATED,
+              requestId,
+              processDefinition);
         }
       } else {
         // 注册流程定义激活服务(此时应该是需要特定时间激活流程定义)

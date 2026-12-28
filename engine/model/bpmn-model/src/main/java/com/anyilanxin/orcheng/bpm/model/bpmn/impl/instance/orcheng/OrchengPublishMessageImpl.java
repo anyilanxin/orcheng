@@ -25,7 +25,6 @@ public class OrchengPublishMessageImpl extends BpmnModelElementInstanceImpl
     implements OrchengPublishMessage {
 
   private static Attribute<String> correlationKeyAttribute;
-  private static Attribute<String> timeToLiveAttribute;
 
   public OrchengPublishMessageImpl(final ModelTypeInstanceContext instanceContext) {
     super(instanceContext);
@@ -45,12 +44,6 @@ public class OrchengPublishMessageImpl extends BpmnModelElementInstanceImpl
             .required()
             .build();
 
-    timeToLiveAttribute =
-        typeBuilder
-            .stringAttribute(OrchengConstants.ATTRIBUTE_MESSAGE_TIME_TO_LIVE)
-            .namespace(BpmnModelConstants.ORCHENG_NS)
-            .build();
-
     typeBuilder.build();
   }
 
@@ -62,15 +55,5 @@ public class OrchengPublishMessageImpl extends BpmnModelElementInstanceImpl
   @Override
   public void setCorrelationKey(final String correlationKey) {
     correlationKeyAttribute.setValue(this, correlationKey);
-  }
-
-  @Override
-  public String getTimeToLive() {
-    return timeToLiveAttribute.getValue(this);
-  }
-
-  @Override
-  public void setTimeToLive(final String timeToLive) {
-    timeToLiveAttribute.setValue(this, timeToLive);
   }
 }

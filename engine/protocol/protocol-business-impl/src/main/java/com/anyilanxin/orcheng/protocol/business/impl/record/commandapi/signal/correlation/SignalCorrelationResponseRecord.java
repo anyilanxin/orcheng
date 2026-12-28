@@ -47,15 +47,17 @@ public class SignalCorrelationResponseRecord
       new LongProperty(4, PROCESS_DEFINITION_ID, -1);
   private final StringProperty tenantIdProp =
       new StringProperty(5, TENANT_ID, TenantOwned.DEFAULT_TENANT_IDENTIFIER);
+  private final LongProperty signalBroadcastIdProp = new LongProperty(6, "SIGNAL_BROADCAST_ID", -1);
 
   public SignalCorrelationResponseRecord() {
-    super(5);
+    super(6);
     // formatting:off
     declareProperty(signalNameProp)
       .declareProperty(signalSubscriptionIdProp)
       .declareProperty(processInstanceIdProp)
       .declareProperty(processDefinitionIdProp)
-      .declareProperty(tenantIdProp);
+      .declareProperty(tenantIdProp)
+      .declareProperty(signalBroadcastIdProp);
     // formatting:on
   }
 
@@ -126,6 +128,15 @@ public class SignalCorrelationResponseRecord
 
   public SignalCorrelationResponseRecord setTenantId(final DirectBuffer tenantId) {
     tenantIdProp.setValue(tenantId);
+    return this;
+  }
+
+  public long getSignalBroadcastId() {
+    return signalBroadcastIdProp.getValue();
+  }
+
+  public SignalCorrelationResponseRecord setSignalBroadcastId(final long signalBroadcastId) {
+    signalBroadcastIdProp.setValue(signalBroadcastId);
     return this;
   }
 }

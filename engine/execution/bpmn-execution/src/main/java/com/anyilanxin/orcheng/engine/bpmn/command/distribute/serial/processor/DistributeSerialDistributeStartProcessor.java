@@ -20,6 +20,7 @@ import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.Behavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.DistributeSerialBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.distribute.serial.AbstractDistributeSerialProcessor;
+import com.anyilanxin.orcheng.protocol.business.ValueType;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.distribute.serial.DistributeSerialRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.distribute.serial.DistributeSerialLifeCycle;
@@ -63,6 +64,9 @@ public class DistributeSerialDistributeStartProcessor extends AbstractDistribute
     if (activityPartitionIds.isEmpty()) {
       return;
     }
+    final boolean parallelFanOut =
+        value.getDistributeRecordValueType() == ValueType.SIGNAL_DISTRIBUTE_CORRELATE;
+    boolean dispatched = false;
     for (final Integer partitionId : remainIndex) {
       value.setCurrentDistributeShardId(partitionId);
       if (!activityPartitionIds.contains(partitionId)) {
@@ -76,12 +80,24 @@ public class DistributeSerialDistributeStartProcessor extends AbstractDistribute
         continue;
       }
       distributeSerialBehavior.distributeSerial(value, partitionId);
+      dispatched = true;
+      if (!parallelFanOut) {
+        writer.addEvent(
+            value.getDistributeId(),
+            DistributeSerialLifeCycle.DISTRIBUTE_CONTINUED,
+            record.getRequestId(),
+            value);
+        // 串行：一次只投一个，等 ACK 摘除后续发下一个
+        return;
+      }
+    }
+    if (parallelFanOut && dispatched) {
+      // 信号广播并行扇出：单轮投递所有存活目标分区（目标分区按 distributeId 幂等去重）
       writer.addEvent(
           value.getDistributeId(),
           DistributeSerialLifeCycle.DISTRIBUTE_CONTINUED,
           record.getRequestId(),
           value);
-      // 串行：一次只投一个，等 ACK 摘除后续发下一个
       return;
     }
     // 剩余目标全为死目标（或已摘空）：完成分发

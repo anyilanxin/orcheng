@@ -65,29 +65,4 @@ public class PublishMessageBuilder
       final String correlationKeyExpression) {
     return orchengCorrelationKey(asOrchengExpression(correlationKeyExpression));
   }
-
-  /**
-   * Sets a static time to live of the message.
-   *
-   * @param timeToLive the correlation key of the message
-   * @return the builder object
-   */
-  public PublishMessageBuilder orchengTimeToLive(final String timeToLive) {
-    final OrchengPublishMessage publishMessage =
-        getCreateSingleExtensionElement(OrchengPublishMessage.class);
-    publishMessage.setTimeToLive(timeToLive);
-
-    return myself;
-  }
-
-  /**
-   * Sets a dynamic time to live of the message. The time to live is retrieved from the given
-   * expression.
-   *
-   * @param timeToLiveExpression the expression for the time to live of the message
-   * @return the builder object
-   */
-  public PublishMessageBuilder orchengTimeToLiveExpression(final String timeToLiveExpression) {
-    return orchengTimeToLive(asOrchengExpression(timeToLiveExpression));
-  }
 }

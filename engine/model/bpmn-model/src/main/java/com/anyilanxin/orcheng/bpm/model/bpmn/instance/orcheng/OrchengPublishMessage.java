@@ -27,16 +27,4 @@ public interface OrchengPublishMessage extends BpmnModelElementInstance {
    * @param correlationKey the correlation key of the message
    */
   void setCorrelationKey(String correlationKey);
-
-  /**
-   * @return the time to live of the message
-   */
-  String getTimeToLive();
-
-  /**
-   * Sets the time to live of the message.
-   *
-   * @param timeToLive the time to live of the message
-   */
-  void setTimeToLive(final String timeToLive);
 }

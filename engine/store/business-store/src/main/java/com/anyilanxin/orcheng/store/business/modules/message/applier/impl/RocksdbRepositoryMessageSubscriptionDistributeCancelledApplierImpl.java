@@ -44,6 +44,6 @@ public class RocksdbRepositoryMessageSubscriptionDistributeCancelledApplierImpl
 
   @Override
   public void applyState(final long key, final MessageSubscriptionRecord record) {
-    messageSubscription.cancelSubscription(record);
+    messageSubscription.delete(key);
   }
 }

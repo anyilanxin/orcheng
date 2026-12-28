@@ -56,13 +56,21 @@ public final class StartEventTransformer implements ElementTransformer<StartEven
     final BpmnStartEvent startEvent = process.getElementById(element.getId(), BpmnStartEvent.class);
 
     startEvent.setInterrupting(element.isInterrupting());
-    startEvent.setEventType(BpmnEventType.NONE);
     if (startEvent.isMessage()) {
       startEvent.setEventType(BpmnEventType.MESSAGE);
     } else if (startEvent.isTimer()) {
       startEvent.setEventType(BpmnEventType.TIMER);
+    } else if (startEvent.isSignal()) {
+      startEvent.setEventType(BpmnEventType.SIGNAL);
+    } else if (startEvent.isError()) {
+      startEvent.setEventType(BpmnEventType.ERROR);
+    } else if (startEvent.isEscalation()) {
+      startEvent.setEventType(BpmnEventType.ESCALATION);
     } else if (startEvent.isCompensation()) {
       startEvent.setEventType(BpmnEventType.COMPENSATION);
+    } else if (startEvent.getEventType() == null
+        || startEvent.getEventType() == BpmnEventType.UNSPECIFIED) {
+      startEvent.setEventType(BpmnEventType.NONE);
     }
 
     if (element.getScope() instanceof FlowNode) {

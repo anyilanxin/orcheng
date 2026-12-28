@@ -26,6 +26,26 @@ public class CorrelateMessageResponseDummy implements MessageCorrelationCommandR
   }
 
   @Override
+  public long getMessageCorrelationId() {
+    return -1L;
+  }
+
+  @Override
+  public String getMessageName() {
+    return "";
+  }
+
+  @Override
+  public String getCorrelationKey() {
+    return "";
+  }
+
+  @Override
+  public long getProcessInstanceId() {
+    return -1L;
+  }
+
+  @Override
   public String getTenantId() {
     return "default";
   }

@@ -105,6 +105,14 @@ public class SubProcessElementProcessor
           activityContext, ActivityInstanceLifeCycle.ACTIVATED, either.getLeft());
       return;
     }
+    final Either<String, Boolean> eventSubs =
+        catchEventBehavior.subscribeEventSubProcesses(element, activityContext);
+    if (eventSubs.isLeft()) {
+      catchEventBehavior.unsubscribeEvent(activityContext);
+      incidentBehavior.createActivityIncident(
+          activityContext, ActivityInstanceLifeCycle.ACTIVATED, eventSubs.getLeft());
+      return;
+    }
     final ActivityInstanceRecord newInstanceRecord = activityContext.copyBase();
     newInstanceRecord.setParentActivityInstanceId(activityContext.getActivityInstanceId());
     newInstanceRecord.setActivityInstanceId(
@@ -128,6 +136,10 @@ public class SubProcessElementProcessor
 
   @Override
   public void onCompleting(final BpmnContainer element, final ActivityContent activityContext) {
+    // 非中断型事件子流程仍在运行时，父子流程须等待其完成后再收口（BPMN 2.0.2 §13.5.4）
+    if (activityInstance.haveChildRecord(activityContext.getActivityInstanceId())) {
+      return;
+    }
     catchEventBehavior.unsubscribeEvent(activityContext);
     final ActivityInstanceRecord value = activityContext.getValue();
     value.setEndTime(writer.millis());

@@ -98,6 +98,14 @@ public class ModelUtil {
         .collect(Collectors.toList());
   }
 
+  public static List<EventDefinition> getEventDefinitionsForMessageStartEvents(
+      final ModelElementInstance element) {
+    return element.getChildElementsByType(StartEvent.class).stream()
+        .flatMap(i -> i.getEventDefinitions().stream())
+        .filter(e -> e instanceof MessageEventDefinition)
+        .collect(Collectors.toList());
+  }
+
   public static List<EventDefinition> getEventDefinitionsForLinkCatchEvents(
       final ModelElementInstance element) {
     final List<EventDefinition> definitions =
@@ -135,6 +143,14 @@ public class ModelUtil {
       final ModelElementInstance element, final Consumer<String> errorCollector) {
 
     final List<EventDefinition> definitions = getEventDefinitionsForSignalStartEvents(element);
+
+    verifyNoDuplicatedEventDefinition(definitions, errorCollector);
+  }
+
+  public static void verifyNoDuplicateMessageStartEvents(
+      final ModelElementInstance element, final Consumer<String> errorCollector) {
+
+    final List<EventDefinition> definitions = getEventDefinitionsForMessageStartEvents(element);
 
     verifyNoDuplicatedEventDefinition(definitions, errorCollector);
   }

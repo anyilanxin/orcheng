@@ -171,7 +171,7 @@ public class BpmnIntermediateThrowEvent extends BpmnFlowNode {
     this.compensation = compensation;
   }
 
-  /** 发布型消息抛出属性：消息名、关联键与存活时长的表达式。 */
+  /** 发布型消息抛出属性：消息名与关联键的表达式。 */
   public static final class MessagePublishProperties {
     /** 消息名表达式 */
     private ScriptExpression messageNameExpression;
@@ -181,9 +181,6 @@ public class BpmnIntermediateThrowEvent extends BpmnFlowNode {
 
     /** 关联键表达式 */
     private ScriptExpression correlationKeyExpression;
-
-    /** 消息存活时长表达式，未声明为 null */
-    private ScriptExpression timeToLiveExpression;
 
     /** 获取消息名表达式。 */
     public ScriptExpression getMessageNameExpression() {
@@ -225,20 +222,6 @@ public class BpmnIntermediateThrowEvent extends BpmnFlowNode {
      */
     public void setCorrelationKeyExpression(final ScriptExpression correlationKeyExpression) {
       this.correlationKeyExpression = correlationKeyExpression;
-    }
-
-    /** 获取消息存活时长表达式，未声明时返回 null。 */
-    public ScriptExpression getTimeToLiveExpression() {
-      return timeToLiveExpression;
-    }
-
-    /**
-     * 设置消息存活时长表达式。
-     *
-     * @param timeToLiveExpression 存活时长表达式
-     */
-    public void setTimeToLiveExpression(final ScriptExpression timeToLiveExpression) {
-      this.timeToLiveExpression = timeToLiveExpression;
     }
   }
 }

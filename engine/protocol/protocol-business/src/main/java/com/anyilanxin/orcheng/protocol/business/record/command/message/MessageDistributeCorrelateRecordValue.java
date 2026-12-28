@@ -30,5 +30,7 @@ public interface MessageDistributeCorrelateRecordValue
 
   String getCorrelationKey();
 
+  long getProcessInstanceId();
+
   MessageSubscriptionRecordValue getSubscriptionRecord();
 }

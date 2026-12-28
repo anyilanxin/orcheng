@@ -30,22 +30,23 @@ message SignalCorrelationRequest {
 
 
 message SignalCorrelationResponse {
+  int64 signalBroadcastId = 1;
+  string signalName = 2;
+  int64 processInstanceId = 3;
+  string tenantId = 4;
 }
 
 
 
 service SignalService {
   /*
-   Iterates through all known partitions round-robin and activates up to the requested
-   maximum and streams them back to the client as they are activated.
+   Accepts a BPMN 2.0.2 signal broadcast command asynchronously and returns
+   an acceptance receipt.
 
    Errors:
     INVALID_ARGUMENT:
-     - type is blank (empty string, null)
-     - worker is blank (empty string, null)
-     - timeout less than 1
-     - maxJobsToActivate is less than 1
+     - signalName is blank (empty string, whitespace, null)
   */
-  rpc SignalCorrelation (SignalCorrelationRequest) returns (stream SignalCorrelationResponse) {
+  rpc SignalCorrelation (SignalCorrelationRequest) returns (SignalCorrelationResponse) {
   }
 }

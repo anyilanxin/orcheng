@@ -18,11 +18,14 @@ package com.anyilanxin.orcheng.engine.bpmn.command.deployment.processor;
 
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.command.LogEventDistributeProcessor;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.ProcessDefinitionBehavior;
 import com.anyilanxin.orcheng.protocol.business.ValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.ValueType;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.DeploymentRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.ProcessDefinitionRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.deployment.DeploymentLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.deployment.ProcessDefinitionLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.deployment.CommandApiDeploymentValueLifeCycle;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,15 +39,18 @@ import org.slf4j.LoggerFactory;
 public class DeploymentDeleteProcessor extends LogEventDistributeProcessor<DeploymentRecord> {
   private static final Logger LOG = LoggerFactory.getLogger(DeploymentDeleteProcessor.class);
   final LogEventWriter writer;
+  private final ProcessDefinitionBehavior processDefinitionBehavior;
 
   public DeploymentDeleteProcessor(final LogEventWriter writer) {
     super(writer);
     this.writer = writer;
+    processDefinitionBehavior = writer.behavior().processDefinitionBehavior();
   }
 
   @Override
-  public void processRecord(final BusinessLogRecord<DeploymentRecord> record) {
+  public void processRecordNew(final BusinessLogRecord<DeploymentRecord> record) {
     LOG.debug("Received DeploymentDeleteProcessor request {}", record.getRequestId());
+    deleteProcessDefinitions(false, record);
     writer.adResponse(
         CommandApiDeploymentValueLifeCycle.DELETE_RESPONSE,
         record.getRequestId(),
@@ -52,13 +58,24 @@ public class DeploymentDeleteProcessor extends LogEventDistributeProcessor<Deplo
   }
 
   @Override
-  public void processRecordNew(final BusinessLogRecord<DeploymentRecord> record) {}
-
-  @Override
-  public void processRecordDistribute(final BusinessLogRecord<DeploymentRecord> record) {}
+  public void processRecordDistribute(final BusinessLogRecord<DeploymentRecord> record) {
+    deleteProcessDefinitions(true, record);
+  }
 
   @Override
   public void processRecordDistributeAfter(final BusinessLogRecord<DeploymentRecord> record) {}
+
+  private void deleteProcessDefinitions(
+      final boolean distribute, final BusinessLogRecord<DeploymentRecord> record) {
+    for (final ProcessDefinitionRecord processDefinition : record.getValue().processDefinitions()) {
+      writer.addEvent(
+          processDefinition.getProcessDefinitionId(),
+          ProcessDefinitionLifeCycle.DELETED,
+          record.getRequestId(),
+          processDefinition);
+      processDefinitionBehavior.cancelRegisterStartEvent(distribute, processDefinition, true);
+    }
+  }
 
   @Override
   public ValueType valueType() {

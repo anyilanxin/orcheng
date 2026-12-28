@@ -25,7 +25,7 @@ import com.anyilanxin.orcheng.protocol.business.ValueType;
 public enum MessageDistributeCorrelateLifeCycle implements ValueLifeCycle {
   NULL_VAL((short) -1, NOT_PROCESS_INDEX),
 
-  CREATE((short) 2, PROCESS_INDEX_209),
+  CREATE((short) 1, PROCESS_INDEX_209),
 
   CREATED((short) 2, PROCESS_INDEX_210),
 
@@ -35,11 +35,11 @@ public enum MessageDistributeCorrelateLifeCycle implements ValueLifeCycle {
 
   CORRELATE_COMPLETE_CONFIRM((short) 5, PROCESS_INDEX_213),
 
-  CORRELATE_CONFIRMED((short) 4, PROCESS_INDEX_214),
+  CORRELATE_CONFIRMED((short) 6, PROCESS_INDEX_214),
 
-  CORRELATED((short) 6, PROCESS_INDEX_215),
+  CORRELATED((short) 7, PROCESS_INDEX_215),
 
-  FAILED((short) 7, PROCESS_INDEX_216),
+  FAILED((short) 8, PROCESS_INDEX_216),
   ;
 
   private final short value;
@@ -52,24 +52,28 @@ public enum MessageDistributeCorrelateLifeCycle implements ValueLifeCycle {
 
   public static ValueLifeCycle from(final short value) {
     return switch (value) {
-      case 2 -> CREATE;
+      case 1 -> CREATE;
+      case 2 -> CREATED;
       case 3 -> CORRELATE_DISTRIBUTE;
       case 4 -> CORRELATE_CONFIRM;
       case 5 -> CORRELATE_COMPLETE_CONFIRM;
-      case 6 -> CORRELATED;
-      case 7 -> FAILED;
+      case 6 -> CORRELATE_CONFIRMED;
+      case 7 -> CORRELATED;
+      case 8 -> FAILED;
       default -> UNKNOWN;
     };
   }
 
   public static MessageDistributeCorrelateLifeCycle fromValue(final short value) {
     return switch (value) {
-      case 2 -> CREATE;
+      case 1 -> CREATE;
+      case 2 -> CREATED;
       case 3 -> CORRELATE_DISTRIBUTE;
       case 4 -> CORRELATE_CONFIRM;
       case 5 -> CORRELATE_COMPLETE_CONFIRM;
-      case 6 -> CORRELATED;
-      case 7 -> FAILED;
+      case 6 -> CORRELATE_CONFIRMED;
+      case 7 -> CORRELATED;
+      case 8 -> FAILED;
       default -> NULL_VAL;
     };
   }

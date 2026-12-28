@@ -59,18 +59,20 @@ public class MessageDistributeCorrelateEntity extends UnpackedObject implements 
           LIFE_CYCLE,
           MessageDistributeCorrelateLifeCycle.class,
           MessageDistributeCorrelateLifeCycle.NULL_VAL);
+  private final LongProperty processInstanceIdProp = new LongProperty(8, PROCESS_INSTANCE_ID, -1);
 
   private final PackerReader commandValueReader = new PackerReader();
 
   public MessageDistributeCorrelateEntity() {
-    super(7);
+    super(8);
     declareProperty(distributeMessageSubscriptionIdProp)
         .declareProperty(messageNameProp)
         .declareProperty(correlationKeyProp)
         .declareProperty(subscriptionRecordProp)
         .declareProperty(tenantIdProp)
         .declareProperty(variablesProperty)
-        .declareProperty(lifeCycleProp);
+        .declareProperty(lifeCycleProp)
+        .declareProperty(processInstanceIdProp);
   }
 
   public void wrap(final MessageDistributeCorrelateRecord record) {
@@ -84,7 +86,8 @@ public class MessageDistributeCorrelateEntity extends UnpackedObject implements 
                 : (MessageSubscriptionRecord) record.getSubscriptionRecord())
         .setTenantId(record.getTenantIdBuffer())
         .setVariables(record.getVariablesBuffer())
-        .setLifeCycle(record.getLifeCycle());
+        .setLifeCycle(record.getLifeCycle())
+        .setProcessInstanceId(record.getProcessInstanceId());
   }
 
   public MessageDistributeCorrelateRecord unwrap(
@@ -97,7 +100,8 @@ public class MessageDistributeCorrelateEntity extends UnpackedObject implements 
         .setSubscriptionRecord(getSubscriptionRecord())
         .setTenantId(getTenantIdBuffer())
         .setVariables(getVariablesBuffer())
-        .setLifeCycle(getLifeCycle());
+        .setLifeCycle(getLifeCycle())
+        .setProcessInstanceId(getProcessInstanceId());
   }
 
   public long getDistributeMessageSubscriptionId() {
@@ -206,6 +210,15 @@ public class MessageDistributeCorrelateEntity extends UnpackedObject implements 
   public MessageDistributeCorrelateEntity setLifeCycle(
       final MessageDistributeCorrelateLifeCycle lifeCycle) {
     lifeCycleProp.setValue(lifeCycle);
+    return this;
+  }
+
+  public long getProcessInstanceId() {
+    return processInstanceIdProp.getValue();
+  }
+
+  public MessageDistributeCorrelateEntity setProcessInstanceId(final long processInstanceId) {
+    processInstanceIdProp.setValue(processInstanceId);
     return this;
   }
 }

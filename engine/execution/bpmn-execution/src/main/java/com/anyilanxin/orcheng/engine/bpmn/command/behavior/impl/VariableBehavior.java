@@ -214,6 +214,27 @@ public class VariableBehavior {
         decoded);
   }
 
+  public void variableUpdate(
+      final long requestId,
+      final ActivityInstanceRecord instanceRecord,
+      final DirectBuffer variables) {
+    if (variables == null) {
+      return;
+    }
+    final Map<String, Object> decoded = convertToMap(variables);
+    if (decoded.isEmpty()) {
+      return;
+    }
+    assertClientVariables(decoded);
+    updateScopeVariables(
+        instanceRecord.getActivityInstanceId(),
+        instanceRecord.getParentActivityInstanceId(),
+        instanceRecord.getProcessDefinitionId(),
+        instanceRecord.getProcessInstanceId(),
+        requestId,
+        decoded);
+  }
+
   /** 变量更新统一路径：合并（旧值 ← 新值）后落事件，写后回填缓存。 事件写入会经失效钩子摘除旧快照，随后以合并结果重建。 */
   private void updateScopeVariables(
       final long scopeId,

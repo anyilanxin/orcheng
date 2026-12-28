@@ -48,15 +48,18 @@ public class MessageCorrelationResponseRecord
       new LongProperty(5, PROCESS_DEFINITION_ID, -1);
   private final StringProperty tenantIdProp =
       new StringProperty(6, TENANT_ID, TenantOwned.DEFAULT_TENANT_IDENTIFIER);
+  private final LongProperty messageCorrelationIdProp =
+      new LongProperty(7, "MESSAGE_CORRELATION_ID", -1);
 
   public MessageCorrelationResponseRecord() {
-    super(6);
+    super(7);
     declareProperty(messageNameProp)
         .declareProperty(correlationKeyProp)
         .declareProperty(messageSubscriptionIdProp)
         .declareProperty(processInstanceIdProp)
         .declareProperty(processDefinitionIdProp)
-        .declareProperty(tenantIdProp);
+        .declareProperty(tenantIdProp)
+        .declareProperty(messageCorrelationIdProp);
   }
 
   public String getMessageName() {
@@ -141,6 +144,15 @@ public class MessageCorrelationResponseRecord
 
   public MessageCorrelationResponseRecord setTenantId(final DirectBuffer tenantId) {
     tenantIdProp.setValue(tenantId);
+    return this;
+  }
+
+  public long getMessageCorrelationId() {
+    return messageCorrelationIdProp.getValue();
+  }
+
+  public MessageCorrelationResponseRecord setMessageCorrelationId(final long messageCorrelationId) {
+    messageCorrelationIdProp.setValue(messageCorrelationId);
     return this;
   }
 }

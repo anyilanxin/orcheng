@@ -69,23 +69,27 @@ public class MessageValidator implements ModelElementValidator<Message> {
 
   private void validateIfReferredByStartEvent(
       final Message element, final ValidationResultCollector validationResultCollector) {
-    final Collection<StartEvent> startEvents =
-        element.getParentElement().getChildElementsByType(Process.class).stream()
-            .flatMap(p -> p.getChildElementsByType(StartEvent.class).stream())
-            .collect(Collectors.toList());
-    final long numReferredStartEvents =
-        startEvents.stream()
-            .flatMap(i -> i.getEventDefinitions().stream())
-            .filter(
-                e ->
-                    e instanceof MessageEventDefinition
-                        && ((MessageEventDefinition) e).getMessage() == element)
-            .count();
-
-    if (numReferredStartEvents > 1) {
-      validationResultCollector.addError(
-          0, "A message cannot be referred by more than one start event");
-    } else if (numReferredStartEvents == 1) {
+    final Collection<Process> processes =
+        element.getParentElement().getChildElementsByType(Process.class);
+    boolean referredByAnyProcess = false;
+    for (final Process process : processes) {
+      final long numReferredStartEvents =
+          process.getChildElementsByType(StartEvent.class).stream()
+              .flatMap(i -> i.getEventDefinitions().stream())
+              .filter(
+                  e ->
+                      e instanceof MessageEventDefinition
+                          && ((MessageEventDefinition) e).getMessage() == element)
+              .count();
+      if (numReferredStartEvents > 1) {
+        validationResultCollector.addError(
+            0, "A message cannot be referred by more than one start event");
+        return;
+      } else if (numReferredStartEvents == 1) {
+        referredByAnyProcess = true;
+      }
+    }
+    if (referredByAnyProcess) {
       validateName(element, validationResultCollector);
     }
   }
@@ -130,20 +134,15 @@ public class MessageValidator implements ModelElementValidator<Message> {
   }
 
   private boolean isReferredByEventSubProcessStartEvent(final Message element) {
-    final Collection<StartEvent> startEvents =
-        element.getParentElement().getChildElementsByType(Process.class).stream()
-            .flatMap(p -> p.getChildElementsByType(SubProcess.class).stream())
-            .flatMap(p -> p.getChildElementsByType(StartEvent.class).stream())
-            .collect(Collectors.toList());
-    final long numReferredSubProcessStartEvents =
-        startEvents.stream()
-            .flatMap(i -> i.getEventDefinitions().stream())
-            .filter(
-                e ->
-                    e instanceof MessageEventDefinition
-                        && ((MessageEventDefinition) e).getMessage() == element)
-            .count();
-    return numReferredSubProcessStartEvents == 1;
+    final Collection<SubProcess> subProcesses = getAllElementsByType(element, SubProcess.class);
+    return subProcesses.stream()
+        .filter(SubProcess::triggeredByEvent)
+        .flatMap(p -> p.getChildElementsByType(StartEvent.class).stream())
+        .flatMap(i -> i.getEventDefinitions().stream())
+        .anyMatch(
+            e ->
+                e instanceof MessageEventDefinition
+                    && ((MessageEventDefinition) e).getMessage() == element);
   }
 
   private <T extends ModelElementInstance> Collection<T> getAllElementsByType(

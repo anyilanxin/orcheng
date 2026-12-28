@@ -30,7 +30,6 @@ public interface OrchengConstants {
   String ATTRIBUTE_TARGET = "target";
 
   String ATTRIBUTE_CORRELATION_KEY = "correlationKey";
-  String ATTRIBUTE_MESSAGE_TIME_TO_LIVE = "timeToLive";
 
   String ATTRIBUTE_COLLECTION = "collection";
   String ATTRIBUTE_ELEMENT_VARIABLE = "elementVariable";

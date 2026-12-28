@@ -16,11 +16,16 @@
  */
 package com.anyilanxin.orcheng.engine.bpmn.command.signal.processor;
 
+import com.anyilanxin.orcheng.bpm.common.BpmnElementType;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnCatchEventElement;
+import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnContainer;
+import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnStartEvent;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.command.LogEventDistributeSerialProcessor;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.Behavior;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.CatchEventBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.DistributeSerialBehavior;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.ProcessDefinitionBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.VariableBehavior;
 import com.anyilanxin.orcheng.protocol.business.ValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.ValueType;
@@ -29,19 +34,20 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinst
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.processinstance.ProcessInstanceRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.signal.SignalDistributeCorrelateRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.signal.SignalSubscriptionRecord;
-import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.message.correlation.MessageCorrelationResponseRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceState;
 import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.ProcessInstanceLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.ProcessInstanceState;
 import com.anyilanxin.orcheng.protocol.business.record.command.signal.SignalDistributeCorrelateLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.signal.SignalSubscriptionLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.signal.SignalSubscriptionType;
 import com.anyilanxin.orcheng.store.business.ImmutableBusinessRepository;
 import com.anyilanxin.orcheng.store.business.modules.activityinstance.ImmutableActivityInstanceRepository;
-import com.anyilanxin.orcheng.store.business.modules.async.ImmutableAsyncRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.ImmutableBpmnResourceRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.record.ProcessDefinitionRuntime;
 import com.anyilanxin.orcheng.store.business.modules.processinstance.ImmutableProcessInstanceRepository;
 import com.anyilanxin.orcheng.store.business.modules.signal.ImmutableSignalEventRepository;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -53,11 +59,14 @@ import java.util.Optional;
  */
 public class SignalSubscriptionCorrelateProcessor
     extends LogEventDistributeSerialProcessor<SignalDistributeCorrelateRecord> {
+  /** 单条 Raft 事务内联展开的信号订阅上限；超过部分经续批命令分块推进，遵守集合展开批驱动铁律。 */
+  static final int MAX_INLINE_FANOUT = 100;
+
   private final LogEventWriter writer;
   private final ImmutableBpmnResourceRepository bpmnResource;
-  private final ImmutableAsyncRepository async;
-  private final MessageCorrelationResponseRecord response = new MessageCorrelationResponseRecord();
   private final VariableBehavior variableBehavior;
+  private final CatchEventBehavior catchEventBehavior;
+  private final ProcessDefinitionBehavior processDefinitionBehavior;
   protected final ImmutableSignalEventRepository subscriptionSignal;
   protected final ImmutableActivityInstanceRepository activityInstance;
   protected final ImmutableProcessInstanceRepository processInstance;
@@ -69,8 +78,9 @@ public class SignalSubscriptionCorrelateProcessor
     final ImmutableBusinessRepository repository = writer.getRepository();
     final Behavior behavior = writer.behavior();
     variableBehavior = behavior.variableBehavior();
+    catchEventBehavior = behavior.catchEvent();
+    processDefinitionBehavior = behavior.processDefinitionBehavior();
     bpmnResource = repository.bpmnResourceRepository();
-    async = repository.asyncRepository();
     subscriptionSignal = repository.signalEventRepository();
     activityInstance = repository.instanceRepository();
     processInstance = repository.processInstanceRepository();
@@ -106,31 +116,46 @@ public class SignalSubscriptionCorrelateProcessor
         record.getRequestId(),
         value);
 
-    // 关联开始启动事件
-    subscriptionSignal.visitorStartSignal(
-        value.getSignalName(),
-        value.getTenantId(),
-        subscriptionRecord -> {
-          subscriptionRecord.setVariables(value.getVariablesBuffer());
-          processSignal(subscriptionRecord, record.getRequestId());
-          // 收集关联信息
-          final SignalSubscriptionRecord add = value.subscriptionRecord().add();
-          add.cloneFrom(subscriptionRecord);
-          return true;
-        });
+    final long filterProcessInstanceId = value.getProcessInstanceId();
+    // 先收集拷贝再逐条处理，避免在 whileEqualPrefix 迭代期间因 CORRELATED/CANCELED 同步删列族并覆写复用 buffer
+    final List<SignalSubscriptionRecord> matched = new ArrayList<>();
+    // 关联开始启动事件（指定了 processInstanceId 或非 1 分区冷启动追赶期未开闸时跳过全局启动订阅）
+    if (filterProcessInstanceId <= 0 && writer.timerChecker().isStartTimerGateOpen()) {
+      final List<SignalSubscriptionRecord> startMatched = new ArrayList<>();
+      subscriptionSignal.visitorStartSignal(
+          value.getSignalName(),
+          value.getTenantId(),
+          subscriptionRecord -> {
+            final SignalSubscriptionRecord copy = new SignalSubscriptionRecord();
+            copy.cloneFrom(subscriptionRecord);
+            startMatched.add(copy);
+            return true;
+          });
+      for (final SignalSubscriptionRecord sub : startMatched) {
+        sub.setVariables(value.getVariablesBuffer());
+        if (processSignal(sub, record.getRequestId())) {
+          value.subscriptionRecord().add().cloneFrom(sub);
+        }
+      }
+    }
 
-    // 关联开始活动事件
-    subscriptionSignal.visitorSignal(
-        value.getSignalName(),
-        value.getTenantId(),
-        subscriptionRecord -> {
-          subscriptionRecord.setVariables(value.getVariablesBuffer());
-          processSignal(subscriptionRecord, record.getRequestId());
-          // 收集关联信息
-          final SignalSubscriptionRecord add = value.subscriptionRecord().add();
-          add.cloneFrom(subscriptionRecord);
-          return true;
-        });
+    // 关联活动/边界事件：按 (tenantId, signalName, signalSubscriptionId) 游标分块，每批最多扫描并处理 MAX_INLINE_FANOUT 条
+    final long nextCursor = processActivitySignalBatch(value, 0L, record.getRequestId(), -1L);
+    if (nextCursor > 0) {
+      enqueueContinuation(value, nextCursor, record.getRequestId(), -1L);
+    }
+
+    // 指定 processInstanceId 且本分区持有该实例时直接收口，不再触发全分区广播
+    if (filterProcessInstanceId > 0 && processInstance.getRecord(filterProcessInstanceId) != null) {
+      final SignalDistributeCorrelateLifeCycle endLifeCycle =
+          value.subscriptionRecord().isEmpty()
+              ? SignalDistributeCorrelateLifeCycle.FAILED
+              : SignalDistributeCorrelateLifeCycle.CORRELATED;
+      value.setLifeCycle(endLifeCycle);
+      writer.addEvent(
+          value.getDistributeSignalSubscriptionId(), endLifeCycle, record.getRequestId(), value);
+      return;
+    }
 
     // 记录关联信息
     if (!value.subscriptionRecord().isEmpty()) {
@@ -142,7 +167,7 @@ public class SignalSubscriptionCorrelateProcessor
           value);
     }
 
-    // 分发关联其他活动
+    // 分发关联其他活动（由 DistributeSerialDistributeStartProcessor 对信号并行扇出）
     value.subscriptionRecord().reset();
 
     distributeSerialBehavior.addDistributeSerial(
@@ -153,25 +178,156 @@ public class SignalSubscriptionCorrelateProcessor
   public void processRecordDistribute(
       final BusinessLogRecord<SignalDistributeCorrelateRecord> record) {
     final SignalDistributeCorrelateRecord value = record.getValue();
-    // 关联开始活动事件
-    subscriptionSignal.visitorSignal(
-        value.getSignalName(),
-        value.getTenantId(),
-        subscriptionRecord -> {
-          subscriptionRecord.setVariables(value.getVariablesBuffer());
-          processSignal(subscriptionRecord, record.getRequestId());
-          // 记录关联信息
-          final SignalSubscriptionRecord add = value.subscriptionRecord().add();
-          add.cloneFrom(subscriptionRecord);
-          return true;
-        });
+    final long operationReference = record.getOperationReferenceKey();
+    final long cursor = record.getBatchOperationReferenceKey();
+    final boolean isContinuation = cursor > 0;
+    if (isContinuation) {
+      // 清空续批命令中携带的 1 条游标哨兵，避免混入 CORRELATE_CONFIRMED 明细或 ACK 载荷
+      value.subscriptionRecord().reset();
+    }
 
-    // ack响应关联信息
-    if (!value.subscriptionRecord().isEmpty()) {
+    // 跨分区首块重试幂等防重：按 distributeId(D) 查已处理记录，重复到达直接回放 ACK，严禁重复触发非中断事件
+    if (!isContinuation && operationReference > 0) {
+      final Optional<SignalDistributeCorrelateRecord> existing =
+          subscriptionSignal.queryCorrelate(operationReference);
+      if (existing.isPresent()) {
+        final SignalDistributeCorrelateRecord prev = existing.get();
+        if (prev.getLifeCycle() == SignalDistributeCorrelateLifeCycle.CORRELATED
+            || prev.getLifeCycle() == SignalDistributeCorrelateLifeCycle.CORRELATE_CONFIRMED) {
+          prev.subscriptionRecord().reset();
+          for (final SignalSubscriptionRecord detail :
+              subscriptionSignal.queryCorrelateDetail(operationReference)) {
+            prev.subscriptionRecord().add().cloneFrom(detail);
+          }
+          distributeSerialBehavior.distributeSerialOkAck(this, record, prev);
+        } else {
+          distributeSerialBehavior.distributeSerialFailAck(this, record);
+        }
+        return;
+      }
+    }
+
+    final long startAfterId = isContinuation ? cursor : 0L;
+    final long nextCursor =
+        processActivitySignalBatch(value, startAfterId, record.getRequestId(), operationReference);
+    final boolean chunkHasMatches = !value.subscriptionRecord().isEmpty();
+
+    if (nextCursor > 0) {
+      if (operationReference > 0 && chunkHasMatches) {
+        // 远端中间分块命中时先按 D 持久化明细（保留 value 内源分区原键 M），待最终块统一收口回 ACK
+        value.setLifeCycle(SignalDistributeCorrelateLifeCycle.CORRELATE_CONFIRMED);
+        writer.addEvent(
+            operationReference,
+            SignalDistributeCorrelateLifeCycle.CORRELATE_CONFIRMED,
+            record.getRequestId(),
+            value);
+      }
+      enqueueContinuation(value, nextCursor, record.getRequestId(), operationReference);
+      return;
+    }
+
+    // 分区内本地续批最后一块完成，无需回跨分区 ACK
+    if (operationReference <= 0) {
+      return;
+    }
+
+    final List<SignalSubscriptionRecord> prevDetails =
+        isContinuation ? subscriptionSignal.queryCorrelateDetail(operationReference) : List.of();
+    final boolean hasAnyMatch = chunkHasMatches || !prevDetails.isEmpty();
+
+    // 幂等标记按 distributeId(D) 落盘，严禁覆写 value 内源分区原键 M
+    value.setLifeCycle(
+        hasAnyMatch
+            ? SignalDistributeCorrelateLifeCycle.CORRELATED
+            : SignalDistributeCorrelateLifeCycle.FAILED);
+    writer.addEvent(
+        operationReference,
+        SignalDistributeCorrelateLifeCycle.CREATED,
+        record.getRequestId(),
+        value);
+    if (chunkHasMatches) {
+      writer.addEvent(
+          operationReference,
+          SignalDistributeCorrelateLifeCycle.CORRELATE_CONFIRMED,
+          record.getRequestId(),
+          value);
+    }
+
+    if (hasAnyMatch) {
+      for (final SignalSubscriptionRecord prevDetail : prevDetails) {
+        value.subscriptionRecord().add().cloneFrom(prevDetail);
+      }
       distributeSerialBehavior.distributeSerialOkAck(this, record, value);
     } else {
       distributeSerialBehavior.distributeSerialFailAck(this, record);
     }
+  }
+
+  /**
+   * 游标分块扫描并处理最多 {@link #MAX_INLINE_FANOUT} 条活动信号订阅（避免在迭代期间同步删列族并覆写复用 buffer）。
+   *
+   * @return 仍有后续订阅时返回本批最后一个 {@code signalSubscriptionId} 作为排他游标；已扫完返回 {@code -1L}
+   */
+  private long processActivitySignalBatch(
+      final SignalDistributeCorrelateRecord target,
+      final long afterSubscriptionId,
+      final long requestId,
+      final long operationReference) {
+    final long filterProcessInstanceId = target.getProcessInstanceId();
+    final List<SignalSubscriptionRecord> batch = new ArrayList<>(MAX_INLINE_FANOUT + 1);
+    final boolean[] hasMore = {false};
+    subscriptionSignal.visitorSignalAfter(
+        target.getSignalName(),
+        target.getTenantId(),
+        afterSubscriptionId,
+        subscriptionRecord -> {
+          if (filterProcessInstanceId > 0
+              && subscriptionRecord.getProcessInstanceId() != filterProcessInstanceId) {
+            return true;
+          }
+          if (batch.size() >= MAX_INLINE_FANOUT) {
+            hasMore[0] = true;
+            return false;
+          }
+          final SignalSubscriptionRecord copy = new SignalSubscriptionRecord();
+          copy.cloneFrom(subscriptionRecord);
+          batch.add(copy);
+          return true;
+        });
+
+    for (final SignalSubscriptionRecord sub : batch) {
+      sub.setVariables(target.getVariablesBuffer());
+      if (processSignal(sub, requestId)) {
+        target.subscriptionRecord().add().cloneFrom(sub);
+      }
+    }
+    return hasMore[0] ? batch.getLast().getSignalSubscriptionId() : -1L;
+  }
+
+  /** 排入 O(1) 恒定大小的游标续批命令：仅携带 1 条哨兵记录存游标 ID，并写入 {@code batchOperationReference}。 */
+  private void enqueueContinuation(
+      final SignalDistributeCorrelateRecord source,
+      final long cursorSubscriptionId,
+      final long requestId,
+      final long operationReference) {
+    final SignalDistributeCorrelateRecord continuation =
+        new SignalDistributeCorrelateRecord()
+            .setDistributeSignalSubscriptionId(source.getDistributeSignalSubscriptionId())
+            .setSignalName(source.getSignalNameBuffer())
+            .setProcessInstanceId(source.getProcessInstanceId())
+            .setTenantId(source.getTenantIdBuffer())
+            .setVariables(source.getVariablesBuffer())
+            .setLifeCycle(SignalDistributeCorrelateLifeCycle.CORRELATE_CONFIRMED);
+    continuation.subscriptionRecord().add().setSignalSubscriptionId(cursorSubscriptionId);
+    final long continuationKey =
+        operationReference > 0 ? source.getDistributeSignalSubscriptionId() : writer.nextShardKey();
+    writer.addCommand(
+        continuationKey,
+        SignalDistributeCorrelateLifeCycle.CORRELATE_DISTRIBUTE,
+        requestId,
+        operationReference,
+        cursorSubscriptionId,
+        continuation);
   }
 
   @Override
@@ -181,13 +337,20 @@ public class SignalSubscriptionCorrelateProcessor
     value.setLifeCycle(SignalDistributeCorrelateLifeCycle.CORRELATE_CONFIRMED);
 
     writer.addEvent(
-        value.getDistributeSignalSubscriptionId(),
+        record.getKey(),
         SignalDistributeCorrelateLifeCycle.CORRELATE_CONFIRMED,
         record.getRequestId(),
         value);
 
     value.subscriptionRecord().reset();
-    ackConfirmToContinue(record);
+    if (writer
+        .getRepository()
+        .distributeSerialRepository()
+        .haveDistributeAck(record.getOperationReferenceKey())) {
+      // 信号并行扇出仍有其他目标分区在途：等待其余 ACK 或超时 checker 重投，避免 O(P²) 重复广播
+      return;
+    }
+    ackConfirmToDistributeComplete(record);
   }
 
   @Override
@@ -223,9 +386,18 @@ public class SignalSubscriptionCorrelateProcessor
         value);
   }
 
-  private void processSignal(final SignalSubscriptionRecord value, final long requestId) {
+  private boolean processSignal(final SignalSubscriptionRecord value, final long requestId) {
     final SignalSubscriptionType signalType = value.getSignalType();
     if (signalType == SignalSubscriptionType.PROCESS_START_EVENT) {
+      if (!processDefinitionBehavior.isStartEventDefinitionActive(
+          value.getProcessDefinitionId(), value.getProcessDefinitionKey(), value.getTenantId())) {
+        writer.addEvent(
+            value.getSignalSubscriptionId(),
+            SignalSubscriptionLifeCycle.CANCELED,
+            requestId,
+            value);
+        return false;
+      }
       final long processInstanceId = writer.nextShardKey();
       final ProcessInstanceRecord instanceRecord =
           new ProcessInstanceRecord()
@@ -245,23 +417,119 @@ public class SignalSubscriptionCorrelateProcessor
           ProcessInstanceLifeCycle.ACTIVATING,
           requestId,
           instanceRecord);
+    } else if (signalType == SignalSubscriptionType.EVENT_SUB_PROCESS) {
+      // 防止同批信号广播内中断型事件子流程先触发卸载兄弟订阅后，滞后拷贝再次触发
+      if (subscriptionSignal.query(value.getSignalSubscriptionId()).isEmpty()) {
+        return false;
+      }
+      final long processInstanceId = value.getProcessInstanceId();
+      final long parentId = value.getActivityInstanceId();
+      final ActivityInstanceRecord espRecord;
+      if (parentId == processInstanceId) {
+        final ProcessInstanceRecord piRecord = processInstance.getRecord(parentId);
+        if (isProcessUnavailable(piRecord)) {
+          writer.addEvent(
+              value.getSignalSubscriptionId(),
+              SignalSubscriptionLifeCycle.CANCELED,
+              requestId,
+              value);
+          return false;
+        }
+        espRecord =
+            new ActivityInstanceRecord()
+                .setProcessInstanceId(processInstanceId)
+                .setRootProcessInstanceId(piRecord.getRootProcessInstanceId())
+                .setProcessDefinitionId(piRecord.getProcessDefinitionId())
+                .setProcessDefinitionKey(piRecord.getProcessDefinitionKeyBuffer())
+                .setTenantId(piRecord.getTenantIdBuffer());
+      } else {
+        final ActivityInstanceRecord parentActivity = activityInstance.getRecord(parentId);
+        if (isActivityUnavailable(parentActivity)) {
+          writer.addEvent(
+              value.getSignalSubscriptionId(),
+              SignalSubscriptionLifeCycle.CANCELED,
+              requestId,
+              value);
+          return false;
+        }
+        espRecord = parentActivity.copyBase();
+      }
+      final ProcessDefinitionRuntime processDefinition =
+          bpmnResource.getRuntime(value.getProcessDefinitionId());
+      final BpmnStartEvent startEvent =
+          processDefinition
+              .executableProcess()
+              .getElementById(value.getActivityDefinitionKey(), BpmnStartEvent.class);
+      final BpmnContainer eventSubProcess =
+          processDefinition
+              .executableProcess()
+              .getElementById(startEvent.getEventSubProcessId(), BpmnContainer.class);
+      espRecord
+          .setActivityInstanceId(writer.nextShardKey(processInstanceId))
+          .setParentActivityInstanceId(parentId)
+          .setStartActivityInstanceId(parentId)
+          .setStartActivityDefinitionKey(startEvent.getId())
+          .setActivityDefinitionKey(eventSubProcess.getId())
+          .setActivityDefinitionName(eventSubProcess.getName())
+          .setActivityDefinitionType(BpmnElementType.EVENT_SUB_PROCESS)
+          .setSequenceCounter(processInstance.getSequenceCounter(processInstanceId));
+      // 严格 BPMN 2.0.2 §10.4.2：事件载荷写入事件子流程自身隔离作用域
+      variableBehavior.variableUpdate(requestId, espRecord, value.getVariablesBuffer());
+      writer.addCommand(
+          espRecord.getActivityInstanceId(),
+          ActivityInstanceLifeCycle.ACTIVATING,
+          requestId,
+          espRecord);
+      if (value.isInterrupting()) {
+        // 先同步删除胜出订阅并立即卸载同父容器下全部兄弟事件子流程订阅，阻断同批广播重复触发/互杀
+        writer.addEvent(
+            value.getSignalSubscriptionId(),
+            SignalSubscriptionLifeCycle.CORRELATED,
+            requestId,
+            value);
+        catchEventBehavior.unsubscribeEventSubProcesses(parentId, requestId);
+      }
+      // 非中断型事件子流程保留订阅，支持并发多次触发
+      return true;
     } else {
-      // 处理流程变量
       final ActivityInstanceRecord instanceRecord =
           activityInstance.getRecord(value.getActivityInstanceId());
-      if (!value.getVariables().isEmpty()) {
-        // 处理变量
-        variableBehavior.variableCreate(requestId, instanceRecord, value.getVariablesBuffer());
+      if (isActivityUnavailable(instanceRecord)) {
+        writer.addEvent(
+            value.getSignalSubscriptionId(),
+            SignalSubscriptionLifeCycle.CANCELED,
+            requestId,
+            value);
+        return false;
       }
 
       if (signalType == SignalSubscriptionType.ACTIVITY) {
+        if (instanceRecord.getActivityDefinitionType() == BpmnElementType.EVENT_BASED_GATEWAY) {
+          // 防止同批信号广播内多个兄弟分支先后命中同一网关
+          if (subscriptionSignal.query(value.getSignalSubscriptionId()).isEmpty()) {
+            return false;
+          }
+          writer.addEvent(
+              value.getSignalSubscriptionId(),
+              SignalSubscriptionLifeCycle.CORRELATED,
+              requestId,
+              value);
+          catchEventBehavior.completeEventBasedGatewayBranch(
+              instanceRecord,
+              value.getActivityDefinitionKey(),
+              value.getVariablesBuffer(),
+              requestId);
+          return true;
+        }
+        // 严格 BPMN 2.0.2 §10.4.2：载荷仅写入事件自身局部作用域（合并更新并校验保留前缀）
+        variableBehavior.variableUpdate(requestId, instanceRecord, value.getVariablesBuffer());
         writer.addCommand(
             instanceRecord.getActivityInstanceId(),
             ActivityInstanceLifeCycle.COMPLETING,
             requestId,
             instanceRecord);
-      } else {
-        // 如果是中断，则需要先结束引用流程实例。否则直接发起时间触发(由边界事件创建批处理中断)
+      } else if (signalType == SignalSubscriptionType.BOUNDARY_EVENT) {
+        // 如果是中断，则需要先结束引用活动实例；否则直接发起边界事件（由边界事件创建批处理中断）
         final ProcessDefinitionRuntime processDefinition =
             bpmnResource.getRuntime(value.getProcessDefinitionId());
         final BpmnCatchEventElement catchEvent =
@@ -283,15 +551,56 @@ public class SignalSubscriptionCorrelateProcessor
         newActivityInstanceRecord.setSequenceCounter(
             processInstance.getSequenceCounter(newActivityInstanceRecord.getProcessInstanceId()));
 
+        // 严格 BPMN 2.0.2 §10.4.2：载荷写入边界事件自身局部作用域，严禁覆盖宿主活动变量
+        variableBehavior.variableUpdate(
+            requestId, newActivityInstanceRecord, value.getVariablesBuffer());
+
         writer.addCommand(
             newActivityInstanceRecord.getActivityInstanceId(),
             ActivityInstanceLifeCycle.ACTIVATING,
             requestId,
             newActivityInstanceRecord);
+      } else {
+        throw new IllegalStateException("Unsupported signal subscription type: " + signalType);
       }
     }
     writer.addEvent(
         value.getSignalSubscriptionId(), SignalSubscriptionLifeCycle.CORRELATED, requestId, value);
+    return true;
+  }
+
+  private static boolean isProcessUnavailable(final ProcessInstanceRecord record) {
+    if (record == null) {
+      return true;
+    }
+    final ProcessInstanceState state = record.getState();
+    if (state == ProcessInstanceState.COMPLETED
+        || state == ProcessInstanceState.TERMINATING
+        || state == ProcessInstanceState.TERMINATED) {
+      return true;
+    }
+    final ProcessInstanceLifeCycle lifeCycle = record.getLifeCycle();
+    return lifeCycle == ProcessInstanceLifeCycle.COMPLETING
+        || lifeCycle == ProcessInstanceLifeCycle.COMPLETED
+        || lifeCycle == ProcessInstanceLifeCycle.TERMINATING
+        || lifeCycle == ProcessInstanceLifeCycle.TERMINATED;
+  }
+
+  private static boolean isActivityUnavailable(final ActivityInstanceRecord record) {
+    if (record == null) {
+      return true;
+    }
+    final ActivityInstanceState state = record.getState();
+    if (state == ActivityInstanceState.COMPLETED || state == ActivityInstanceState.TERMINATED) {
+      return true;
+    }
+    final ActivityInstanceLifeCycle lifeCycle = record.getLifeCycle();
+    return lifeCycle == ActivityInstanceLifeCycle.COMPLETING
+        || lifeCycle == ActivityInstanceLifeCycle.COMPLETING_AFTER
+        || lifeCycle == ActivityInstanceLifeCycle.COMPLETED
+        || lifeCycle == ActivityInstanceLifeCycle.TERMINATING
+        || lifeCycle == ActivityInstanceLifeCycle.TERMINATING_AFTER
+        || lifeCycle == ActivityInstanceLifeCycle.TERMINATED;
   }
 
   @Override

@@ -46,7 +46,8 @@ public class MessageSubscriptionEntity extends UnpackedObject implements StoreVa
       new LongProperty(1, "MESSAGE_SUBSCRIPTION_ID");
   private final StringProperty messageNameProp = new StringProperty(2, "MESSAGE_NAME");
   private final EnumProperty<MessageSubscriptionType> messageTypeProp =
-      new EnumProperty<>(3, "MESSAGE_TYPE", MessageSubscriptionType.class);
+      new EnumProperty<>(
+          3, "MESSAGE_TYPE", MessageSubscriptionType.class, MessageSubscriptionType.NULL);
   private final StringProperty correlationKeyProp =
       new StringProperty(4, "CORRELATION_KEY", DEFAULT_COLLECTOR_KEY);
   private final BooleanProperty interruptingProp = new BooleanProperty(5, "INTERRUPTING", false);
@@ -77,6 +78,7 @@ public class MessageSubscriptionEntity extends UnpackedObject implements StoreVa
   }
 
   public void wrap(final MessageSubscriptionRecord record) {
+    reset();
     setMessageSubscriptionId(record.getMessageSubscriptionId())
         .setMessageName(record.getMessageNameBuffer())
         .setMessageType(record.getMessageType())

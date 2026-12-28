@@ -59,16 +59,18 @@ public final class SignalDistributeCorrelateRecord
           LIFE_CYCLE,
           SignalDistributeCorrelateLifeCycle.class,
           SignalDistributeCorrelateLifeCycle.NULL_VAL);
+  private final LongProperty processInstanceIdProp = new LongProperty(7, PROCESS_INSTANCE_ID, -1);
 
   public SignalDistributeCorrelateRecord() {
-    super(6);
+    super(7);
     // formatting:off
       declareProperty(distributeSignalSubscriptionIdProp)
           .declareProperty(signalNameProp)
           .declareProperty(subscriptionRecordProp)
           .declareProperty(tenantIdProp)
           .declareProperty(variablesProp)
-          .declareProperty(lifeCycleProp);
+          .declareProperty(lifeCycleProp)
+          .declareProperty(processInstanceIdProp);
       // formatting:on
   }
 
@@ -163,6 +165,16 @@ public final class SignalDistributeCorrelateRecord
   public SignalDistributeCorrelateRecord setLifeCycle(
       final SignalDistributeCorrelateLifeCycle lifeCycle) {
     lifeCycleProp.setValue(lifeCycle);
+    return this;
+  }
+
+  @Override
+  public long getProcessInstanceId() {
+    return processInstanceIdProp.getValue();
+  }
+
+  public SignalDistributeCorrelateRecord setProcessInstanceId(final long processInstanceId) {
+    processInstanceIdProp.setValue(processInstanceId);
     return this;
   }
 

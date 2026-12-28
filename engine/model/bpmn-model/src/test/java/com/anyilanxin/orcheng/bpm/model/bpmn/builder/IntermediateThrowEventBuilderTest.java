@@ -26,7 +26,6 @@ import com.anyilanxin.orcheng.bpm.model.bpmn.instance.orcheng.OrchengPublishMess
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.tuple;
 
 public class IntermediateThrowEventBuilderTest {
 
@@ -74,81 +73,6 @@ public class IntermediateThrowEventBuilderTest {
                 .hasSize(1)
                 .extracting(OrchengPublishMessage::getCorrelationKey)
                 .containsExactly("=correlationKeyExpr");
-    }
-
-    @Test
-    void shouldSetTimeToLive() {
-        // when
-        final BpmnModelInstance instance =
-                Bpmn.createExecutableProcess("process")
-                        .startEvent()
-                        .intermediateThrowEvent("throw")
-                        .message(b -> b.name("message").orchengTimeToLive("PT10S"))
-                        .done();
-
-        // then
-        final IntermediateThrowEvent event = instance.getModelElementById("throw");
-        final MessageEventDefinition messageEventDefinition = getEventDefinition(event);
-        final ExtensionElements extensionElements =
-                (ExtensionElements)
-                        messageEventDefinition.getUniqueChildElementByType(ExtensionElements.class);
-
-        assertThat(extensionElements.getChildElementsByType(OrchengPublishMessage.class))
-                .hasSize(1)
-                .extracting(OrchengPublishMessage::getTimeToLive)
-                .containsExactly("PT10S");
-    }
-
-    @Test
-    void shouldSetTimeToLiveExpression() {
-        // when
-        final BpmnModelInstance instance =
-                Bpmn.createExecutableProcess("process")
-                        .startEvent()
-                        .intermediateThrowEvent("throw")
-                        .message(b -> b.name("message").orchengTimeToLiveExpression("timeToLiveExpr"))
-                        .done();
-
-        // then
-        final IntermediateThrowEvent event = instance.getModelElementById("throw");
-        final MessageEventDefinition messageEventDefinition = getEventDefinition(event);
-        final ExtensionElements extensionElements =
-                (ExtensionElements)
-                        messageEventDefinition.getUniqueChildElementByType(ExtensionElements.class);
-
-        assertThat(extensionElements.getChildElementsByType(OrchengPublishMessage.class))
-                .hasSize(1)
-                .extracting(OrchengPublishMessage::getTimeToLive)
-                .containsExactly("=timeToLiveExpr");
-    }
-
-    @Test
-    void shouldSetCorrelationKeyAndTimeToLive() {
-        // when
-        final BpmnModelInstance instance =
-                Bpmn.createExecutableProcess("process")
-                        .startEvent()
-                        .intermediateThrowEvent("throw")
-                        .message(
-                                b ->
-                                        b.name("message")
-                                                .orchengCorrelationKey("correlation-key")
-                                                .orchengTimeToLive("PT10S"))
-                        .done();
-
-        // then
-        final IntermediateThrowEvent event = instance.getModelElementById("throw");
-        final MessageEventDefinition messageEventDefinition = getEventDefinition(event);
-        final ExtensionElements extensionElements =
-                (ExtensionElements)
-                        messageEventDefinition.getUniqueChildElementByType(ExtensionElements.class);
-
-        assertThat(extensionElements.getChildElementsByType(OrchengPublishMessage.class))
-                .hasSize(1)
-                .extracting(
-                        OrchengPublishMessage::getCorrelationKey,
-                        OrchengPublishMessage::getTimeToLive)
-                .containsExactly(tuple("correlation-key", "PT10S"));
     }
 
     private MessageEventDefinition getEventDefinition(final IntermediateThrowEvent event) {

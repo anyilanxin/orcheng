@@ -153,6 +153,28 @@ public final class AuthorizationHandler {
     requireAdmin("修改流程发起人");
   }
 
+  /** 关联消息：启用鉴权时须携带已认证操作人身份，未启用放行。 */
+  public void checkCorrelateMessage(final String messageName) {
+    requireAuthenticatedOperator("关联消息(" + messageName + ")");
+  }
+
+  /** 广播信号：启用鉴权时须携带已认证操作人身份，未启用放行。 */
+  public void checkBroadcastSignal(final String signalName) {
+    requireAuthenticatedOperator("广播信号(" + signalName + ")");
+  }
+
+  private void requireAuthenticatedOperator(final String action) {
+    final AuthorizationCfg cfg = cfg();
+    if (!enabled(cfg)) {
+      return;
+    }
+    final Authorization operator = currentOperator();
+    if (isAdmin(cfg, operator) || !operator.userId().isEmpty()) {
+      return;
+    }
+    throw new AuthorizationDeniedException("缺少已认证操作人身份，无权" + action);
+  }
+
   /**
    * 设置代办人：审批人本人（给自己找代办）或管理员的动作；未启用放行，与改派同形态。
    *

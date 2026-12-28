@@ -17,6 +17,7 @@
 package com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.gateway;
 
 import com.anyilanxin.orcheng.bpm.common.BpmnElementType;
+import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnCatchEventElement;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnEventBasedGateway;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.Behavior;
@@ -24,9 +25,11 @@ import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.*;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.ActivityContent;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.BpmnActivityElementProcessor;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinstance.ActivityInstanceRecord;
+import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceLifeCycle;
+import com.anyilanxin.orcheng.utils.Either;
 
 /**
- * 事件网关元素处理器。
+ * 事件网关元素处理器（BPMN 2.0.2 §10.6.6 / §13.5.1）。
  *
  * @author zxuanhong
  * @since 2026.9.0
@@ -36,7 +39,8 @@ public class EventBasedGatewayElementProcessor
   private final LogEventWriter writer;
   private final Behavior behavior;
   private final BatchBehavior batchBehavior;
-  private final SequenceFlowBehavior sequenceFlowBehavior;
+  private final CatchEventBehavior catchEventBehavior;
+  private final IncidentBehavior incidentBehavior;
   private final ActivityInstanceBehavior activityInstanceBehavior;
   private final VariableBehavior variableBehavior;
   private final InputOutputBehavior inputOutputBehavior;
@@ -44,7 +48,8 @@ public class EventBasedGatewayElementProcessor
   public EventBasedGatewayElementProcessor(final LogEventWriter writer) {
     this.writer = writer;
     behavior = writer.behavior();
-    sequenceFlowBehavior = behavior.sequenceFlowBehavior();
+    catchEventBehavior = behavior.catchEvent();
+    incidentBehavior = behavior.incidentBehavior();
     activityInstanceBehavior = behavior.activityInstanceBehavior();
     variableBehavior = behavior.variableBehavior();
     batchBehavior = behavior.batchBehavior();
@@ -75,11 +80,29 @@ public class EventBasedGatewayElementProcessor
 
   @Override
   public void onActivated(
-      final BpmnEventBasedGateway element, final ActivityContent activityContext) {}
+      final BpmnEventBasedGateway element, final ActivityContent activityContext) {
+    for (final BpmnCatchEventElement candidate : element.getEvents()) {
+      final Either<String, Boolean> subscribed =
+          catchEventBehavior.subscribeCatchEvent(candidate, activityContext, candidate.getId());
+      if (subscribed.isLeft()) {
+        // 任一分支订阅表达式失败时回滚已建立的兄弟分支订阅并挂 incident
+        catchEventBehavior.unsubscribeEvent(activityContext);
+        incidentBehavior.createActivityIncident(
+            activityContext, ActivityInstanceLifeCycle.ACTIVATED, subscribed.getLeft());
+        return;
+      }
+    }
+    activityInstanceBehavior.onActivated(element, activityContext);
+  }
 
   @Override
   public void onCompleting(
-      final BpmnEventBasedGateway element, final ActivityContent activityContext) {}
+      final BpmnEventBasedGateway element, final ActivityContent activityContext) {
+    final ActivityInstanceRecord value = activityContext.getValue();
+    value.setEndTime(writer.millis());
+    catchEventBehavior.unsubscribeEvent(activityContext);
+    activityInstanceBehavior.onCompleting(element, activityContext);
+  }
 
   @Override
   public void onCompleted(
@@ -88,11 +111,17 @@ public class EventBasedGatewayElementProcessor
     if (activityOutput.isLeft()) {
       return;
     }
+    // 胜出分支捕获事件已由触发器独立推进，此处仅完成网关本身而不扇出所有出边；
+    // 若网关因 end 监听器或 outputMapping 暂停导致胜出分支先跑完，此处补发流程实例 COMPLETING
+    activityInstanceBehavior.onCompleted(activityContext);
+    activityInstanceBehavior.tryCompleteProcessInstanceIfNoChildren(activityContext);
+    variableBehavior.variableHistory(activityContext);
   }
 
   @Override
   public void onTerminating(
       final BpmnEventBasedGateway element, final ActivityContent activityContext) {
+    catchEventBehavior.unsubscribeEvent(activityContext);
     activityInstanceBehavior.onTerminating(activityContext);
     activityInstanceBehavior.toTerminated(activityContext);
   }

@@ -25,7 +25,9 @@ import com.anyilanxin.orcheng.gateway.grpc.GrpcErrorHandle;
 import com.anyilanxin.orcheng.gateway.grpc.service.GrpcService;
 import com.anyilanxin.orcheng.gateway.grpc.service.SignalServiceGrpc;
 import com.anyilanxin.orcheng.gateway.grpc.service.SignalServiceOuterClass;
+import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.signal.correlation.SignalCorrelationResponseRecord;
 import com.anyilanxin.orcheng.protocol.gateway.GatewayLoggers;
+import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import org.slf4j.Logger;
 
@@ -55,8 +57,13 @@ public class GrpcSignalServiceImpl extends SignalServiceGrpc.SignalServiceImplBa
   public void signalCorrelation(
       final SignalServiceOuterClass.SignalCorrelationRequest request,
       final StreamObserver<SignalServiceOuterClass.SignalCorrelationResponse> responseObserver) {
-    final SignalCorrelationRequest requestCorrelation =
-        new SignalCorrelationRequest(request.getSignalName());
+    final String signalName = request.getSignalName();
+    if (signalName == null || signalName.isBlank()) {
+      responseObserver.onError(
+          Status.INVALID_ARGUMENT.withDescription("signalName must not be blank").asException());
+      return;
+    }
+    final SignalCorrelationRequest requestCorrelation = new SignalCorrelationRequest(signalName);
     requestCorrelation
         .setTenantId(request.getTenantId())
         .setProcessInstanceId(request.getProcessInstanceId())
@@ -72,9 +79,17 @@ public class GrpcSignalServiceImpl extends SignalServiceGrpc.SignalServiceImplBa
                 responseObserver.onError(handle.error(responseObserver, messageThrowable));
               } else {
                 if (correlationResponse.isSuccess()) {
-                  final SignalServiceOuterClass.SignalCorrelationResponse response =
-                      SignalServiceOuterClass.SignalCorrelationResponse.newBuilder().build();
-                  responseObserver.onNext(response);
+                  final SignalServiceOuterClass.SignalCorrelationResponse.Builder builder =
+                      SignalServiceOuterClass.SignalCorrelationResponse.newBuilder();
+                  final SignalCorrelationResponseRecord resp = correlationResponse.getValue();
+                  if (resp != null) {
+                    builder
+                        .setSignalBroadcastId(resp.getSignalBroadcastId())
+                        .setSignalName(resp.getSignalName())
+                        .setProcessInstanceId(resp.getProcessInstanceId())
+                        .setTenantId(resp.getTenantId());
+                  }
+                  responseObserver.onNext(builder.build());
                   responseObserver.onCompleted();
                 } else {
                   responseObserver.onError(handle.error(responseObserver, correlationResponse));

@@ -18,6 +18,7 @@ package com.anyilanxin.orcheng.engine.bpmn.command.processdefinition.processor;
 
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.command.LogEventDistributeProcessor;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.ProcessDefinitionBehavior;
 import com.anyilanxin.orcheng.protocol.business.ValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.ValueType;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
@@ -33,17 +34,37 @@ import com.anyilanxin.orcheng.protocol.business.record.command.deployment.Proces
 public class ActivateProcessDefinitionDistributeProcessor
     extends LogEventDistributeProcessor<ProcessDefinitionRecord> {
   final LogEventWriter writer;
+  private final ProcessDefinitionBehavior processDefinitionBehavior;
 
   public ActivateProcessDefinitionDistributeProcessor(final LogEventWriter writer) {
     super(writer);
     this.writer = writer;
+    processDefinitionBehavior = writer.behavior().processDefinitionBehavior();
   }
 
   @Override
-  public void processRecordNew(final BusinessLogRecord<ProcessDefinitionRecord> record) {}
+  public void processRecordNew(final BusinessLogRecord<ProcessDefinitionRecord> record) {
+    final ProcessDefinitionRecord value = record.getValue();
+    value.setSuspension(false);
+    writer.addEvent(
+        value.getProcessDefinitionId(),
+        ProcessDefinitionLifeCycle.ACTIVATED,
+        record.getRequestId(),
+        value);
+    processDefinitionBehavior.restoreStartEventsIfLatest(false, value);
+  }
 
   @Override
-  public void processRecordDistribute(final BusinessLogRecord<ProcessDefinitionRecord> record) {}
+  public void processRecordDistribute(final BusinessLogRecord<ProcessDefinitionRecord> record) {
+    final ProcessDefinitionRecord value = record.getValue();
+    value.setSuspension(false);
+    writer.addEvent(
+        value.getProcessDefinitionId(),
+        ProcessDefinitionLifeCycle.ACTIVATED_DISTRIBUTE,
+        record.getRequestId(),
+        value);
+    processDefinitionBehavior.restoreStartEventsIfLatest(true, value);
+  }
 
   @Override
   public void processRecordDistributeAfter(

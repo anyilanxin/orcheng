@@ -20,6 +20,7 @@ import com.anyilanxin.orcheng.bpm.model.bpmn.instance.orcheng.OrchengExecutionLi
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnProcess;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.Behavior;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.CatchEventBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.JobBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.process.BpmnProcessElementAbstractProcessor;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
@@ -36,12 +37,14 @@ import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.P
 public class BpmnProcessElementCompletingProcessor extends BpmnProcessElementAbstractProcessor {
   private final LogEventWriter writer;
   private final JobBehavior jobBehavior;
+  private final CatchEventBehavior catchEventBehavior;
 
   public BpmnProcessElementCompletingProcessor(final LogEventWriter writer) {
     super(writer);
     this.writer = writer;
     final Behavior behavior = writer.behavior();
     jobBehavior = behavior.jobBehavior();
+    catchEventBehavior = behavior.catchEvent();
   }
 
   @Override
@@ -53,6 +56,8 @@ public class BpmnProcessElementCompletingProcessor extends BpmnProcessElementAbs
   public void process(
       final BpmnProcess element, final BusinessLogRecord<ProcessInstanceRecord> logRecord) {
     final ProcessInstanceRecord record = logRecord.getValue();
+    catchEventBehavior.unsubscribeEventSubProcesses(
+        record.getProcessInstanceId(), logRecord.getRequestId());
     // 激活流程实例
     writer.addEvent(
         record.getProcessInstanceId(),

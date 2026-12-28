@@ -29,5 +29,7 @@ public interface SignalDistributeCorrelateRecordValue
 
   String getSignalName();
 
+  long getProcessInstanceId();
+
   List<SignalSubscriptionRecordValue> getSubscriptionRecord();
 }

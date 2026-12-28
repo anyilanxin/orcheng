@@ -134,8 +134,11 @@ public class OrchengMessageValidationTest extends AbstractOrchengValidationTest 
                 },
                 {
                         getProcessWithMultipleStartEventsWithSameMessage(),
-                        singletonList(
-                                expect("start-message", "A message cannot be referred by more than one start event"))
+                        Arrays.asList(
+                                expect("start-message", "A message cannot be referred by more than one start event"),
+                                expect(
+                                        com.anyilanxin.orcheng.bpm.model.bpmn.instance.Process.class,
+                                        "Multiple message event definitions with the same name 'messageName' are not allowed."))
                 },
                 {
                         Bpmn.createExecutableProcess("process")

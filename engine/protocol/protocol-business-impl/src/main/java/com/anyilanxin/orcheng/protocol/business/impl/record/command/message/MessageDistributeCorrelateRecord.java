@@ -60,10 +60,11 @@ public final class MessageDistributeCorrelateRecord
           LIFE_CYCLE,
           MessageDistributeCorrelateLifeCycle.class,
           MessageDistributeCorrelateLifeCycle.NULL_VAL);
+  private final LongProperty processInstanceIdProp = new LongProperty(8, PROCESS_INSTANCE_ID, -1);
   private final PackerReader commandValueReader = new PackerReader();
 
   public MessageDistributeCorrelateRecord() {
-    super(7);
+    super(8);
     // formatting:off
     declareProperty(distributeMessageSubscriptionIdProp)
       .declareProperty(messageNameProp)
@@ -71,7 +72,8 @@ public final class MessageDistributeCorrelateRecord
       .declareProperty(subscriptionRecordProp)
       .declareProperty(tenantIdProp)
       .declareProperty(variablesProperty)
-      .declareProperty(lifeCycleProp);
+      .declareProperty(lifeCycleProp)
+      .declareProperty(processInstanceIdProp);
     // formatting:on
   }
 
@@ -195,6 +197,16 @@ public final class MessageDistributeCorrelateRecord
   public MessageDistributeCorrelateRecord setLifeCycle(
       final MessageDistributeCorrelateLifeCycle lifeCycle) {
     lifeCycleProp.setValue(lifeCycle);
+    return this;
+  }
+
+  @Override
+  public long getProcessInstanceId() {
+    return processInstanceIdProp.getValue();
+  }
+
+  public MessageDistributeCorrelateRecord setProcessInstanceId(final long processInstanceId) {
+    processInstanceIdProp.setValue(processInstanceId);
     return this;
   }
 }

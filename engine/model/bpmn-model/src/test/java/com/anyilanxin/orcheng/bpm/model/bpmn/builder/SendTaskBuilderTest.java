@@ -24,7 +24,6 @@ import com.anyilanxin.orcheng.bpm.model.xml.instance.ModelElementInstance;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.tuple;
 
 public class SendTaskBuilderTest {
 
@@ -68,74 +67,5 @@ public class SendTaskBuilderTest {
                 .hasSize(1)
                 .extracting(OrchengPublishMessage::getCorrelationKey)
                 .containsExactly("=correlationKeyExpr");
-    }
-
-    @Test
-    void shouldSetTimeToLive() {
-        // when
-        final BpmnModelInstance instance =
-                Bpmn.createExecutableProcess("process")
-                        .startEvent()
-                        .sendTask("task")
-                        .message(b -> b.name("message").orchengTimeToLive("PT10S"))
-                        .done();
-
-        // then
-        final ModelElementInstance sendTask = instance.getModelElementById("task");
-        final ExtensionElements extensionElements =
-                (ExtensionElements) sendTask.getUniqueChildElementByType(ExtensionElements.class);
-
-        assertThat(extensionElements.getChildElementsByType(OrchengPublishMessage.class))
-                .hasSize(1)
-                .extracting(OrchengPublishMessage::getTimeToLive)
-                .containsExactly("PT10S");
-    }
-
-    @Test
-    void shouldSetTimeToLiveExpression() {
-        // when
-        final BpmnModelInstance instance =
-                Bpmn.createExecutableProcess("process")
-                        .startEvent()
-                        .sendTask("task")
-                        .message(b -> b.name("message").orchengTimeToLiveExpression("timeToLiveExpr"))
-                        .done();
-
-        // then
-        final ModelElementInstance sendTask = instance.getModelElementById("task");
-        final ExtensionElements extensionElements =
-                (ExtensionElements) sendTask.getUniqueChildElementByType(ExtensionElements.class);
-
-        assertThat(extensionElements.getChildElementsByType(OrchengPublishMessage.class))
-                .hasSize(1)
-                .extracting(OrchengPublishMessage::getTimeToLive)
-                .containsExactly("=timeToLiveExpr");
-    }
-
-    @Test
-    void shouldSetMessageNameAndCorrelationKeyAndTimeToLive() {
-        // when
-        final BpmnModelInstance instance =
-                Bpmn.createExecutableProcess("process")
-                        .startEvent()
-                        .sendTask("task")
-                        .message(
-                                b ->
-                                        b.name("message")
-                                                .orchengCorrelationKey("correlation-key")
-                                                .orchengTimeToLive("PT10S"))
-                        .done();
-
-        // then
-        final ModelElementInstance sendTask = instance.getModelElementById("task");
-        final ExtensionElements extensionElements =
-                (ExtensionElements) sendTask.getUniqueChildElementByType(ExtensionElements.class);
-
-        assertThat(extensionElements.getChildElementsByType(OrchengPublishMessage.class))
-                .hasSize(1)
-                .extracting(
-                        OrchengPublishMessage::getCorrelationKey,
-                        OrchengPublishMessage::getTimeToLive)
-                .containsExactly(tuple("correlation-key", "PT10S"));
     }
 }

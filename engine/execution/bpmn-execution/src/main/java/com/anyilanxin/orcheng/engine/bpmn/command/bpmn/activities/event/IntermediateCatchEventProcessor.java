@@ -88,6 +88,12 @@ public class IntermediateCatchEventProcessor
   @Override
   public void onActivated(
       final BpmnCatchEventElement element, final ActivityContent activityContext) {
+    if (element.isConnectedToEventBasedGateway()) {
+      // 事件网关胜出分支：事件已在网关激活期触发消费，不再重复订阅，直接完成推进出边
+      activityInstanceBehavior.onActivated(element, activityContext);
+      activityInstanceBehavior.toCompleting(activityContext);
+      return;
+    }
     final Either<String, Boolean> either =
         catchEventBehavior.subscribeCatchEvent(element, activityContext);
     if (either.isLeft()) {

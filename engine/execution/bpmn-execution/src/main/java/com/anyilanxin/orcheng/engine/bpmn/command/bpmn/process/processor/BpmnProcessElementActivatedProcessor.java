@@ -22,7 +22,10 @@ import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnProcess;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.Behavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.ActivityInstanceBehavior;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.CatchEventBehavior;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.IncidentBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.SequenceFlowBehavior;
+import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.ActivityContent;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.process.BpmnProcessElementAbstractProcessor;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinstance.ActivityInstanceRecord;
@@ -31,6 +34,7 @@ import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.
 import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceState;
 import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.ProcessInstanceLifeCycle;
 import com.anyilanxin.orcheng.store.business.modules.processinstance.ImmutableProcessInstanceRepository;
+import com.anyilanxin.orcheng.utils.Either;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -45,6 +49,8 @@ public class BpmnProcessElementActivatedProcessor extends BpmnProcessElementAbst
   private final LogEventWriter writer;
   private final ActivityInstanceBehavior activityInstanceBehavior;
   private final SequenceFlowBehavior sequenceFlowBehavior;
+  private final CatchEventBehavior catchEventBehavior;
+  private final IncidentBehavior incidentBehavior;
   private final ImmutableProcessInstanceRepository processInstance;
 
   public BpmnProcessElementActivatedProcessor(final LogEventWriter writer) {
@@ -53,6 +59,8 @@ public class BpmnProcessElementActivatedProcessor extends BpmnProcessElementAbst
     final Behavior behavior = writer.behavior();
     activityInstanceBehavior = behavior.activityInstanceBehavior();
     sequenceFlowBehavior = behavior.sequenceFlowBehavior();
+    catchEventBehavior = behavior.catchEvent();
+    incidentBehavior = behavior.incidentBehavior();
     processInstance = writer.getRepository().processInstanceRepository();
   }
 
@@ -66,6 +74,25 @@ public class BpmnProcessElementActivatedProcessor extends BpmnProcessElementAbst
       final BpmnProcess element, final BusinessLogRecord<ProcessInstanceRecord> logRecord) {
     final ProcessInstanceRecord record = logRecord.getValue();
     final long requestId = logRecord.getRequestId();
+    if (!element.getEventSubprocesses().isEmpty()) {
+      final ActivityInstanceRecord processScope =
+          new ActivityInstanceRecord()
+              .setActivityInstanceId(record.getProcessInstanceId())
+              .setProcessInstanceId(record.getProcessInstanceId())
+              .setRootProcessInstanceId(record.getRootProcessInstanceId())
+              .setProcessDefinitionId(record.getProcessDefinitionId())
+              .setProcessDefinitionKey(record.getProcessDefinitionKeyBuffer())
+              .setActivityDefinitionKey(element.getId())
+              .setTenantId(record.getTenantIdBuffer());
+      final Either<String, Boolean> subscribed =
+          catchEventBehavior.subscribeEventSubProcesses(
+              element, new ActivityContent(processScope, requestId));
+      if (subscribed.isLeft()) {
+        incidentBehavior.createProcessInstanceIncident(
+            record, ProcessInstanceLifeCycle.ACTIVATED, subscribed.getLeft(), requestId);
+        return;
+      }
+    }
     final Set<String> targetElementIds = record.getStartActivityDefinitionKeys();
     final List<ActivityInstanceRecord> records = new ArrayList<>();
     for (final String targetElementId : targetElementIds) {

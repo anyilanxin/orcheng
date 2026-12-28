@@ -65,6 +65,7 @@ import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnJobWorkerTask;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnProcess;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnReceiveTask;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnScriptTask;
+import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnSendTask;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnSequenceFlow;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnStartEvent;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnUserTask;
@@ -113,7 +114,7 @@ public final class FlowElementCreationTransformer implements ElementTransformer<
     factories.put(ParallelGateway.class, BpmnFlowNode::new);
     factories.put(ReceiveTask.class, BpmnReceiveTask::new);
     factories.put(ScriptTask.class, BpmnScriptTask::new);
-    factories.put(SendTask.class, BpmnJobWorkerTask::new);
+    factories.put(SendTask.class, BpmnSendTask::new);
     factories.put(SequenceFlow.class, BpmnSequenceFlow::new);
     factories.put(ServiceTask.class, BpmnJobWorkerTask::new);
     factories.put(StartEvent.class, BpmnStartEvent::new);

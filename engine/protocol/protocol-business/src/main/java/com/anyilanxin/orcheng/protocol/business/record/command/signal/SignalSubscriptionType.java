@@ -20,4 +20,8 @@ public enum SignalSubscriptionType {
   PROCESS_START_EVENT,
   ACTIVITY,
   BOUNDARY_EVENT,
+  /** 尾部追加默认值，保持既有 ordinal 不变。 */
+  NULL,
+  /** 尾部追加，保持既有 ordinal 不变。 */
+  EVENT_SUB_PROCESS,
 }

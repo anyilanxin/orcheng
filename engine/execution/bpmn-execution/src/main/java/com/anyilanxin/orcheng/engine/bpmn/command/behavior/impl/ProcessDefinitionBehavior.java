@@ -32,14 +32,17 @@ import com.anyilanxin.orcheng.protocol.business.record.command.signal.SignalSubs
 import com.anyilanxin.orcheng.protocol.business.record.command.signal.SignalSubscriptionType;
 import com.anyilanxin.orcheng.protocol.business.record.command.timer.TimerElementType;
 import com.anyilanxin.orcheng.protocol.business.record.command.timer.TimerLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.timer.TimerState;
 import com.anyilanxin.orcheng.store.business.ImmutableBusinessRepository;
 import com.anyilanxin.orcheng.store.business.modules.activityinstance.ImmutableActivityInstanceRepository;
 import com.anyilanxin.orcheng.store.business.modules.batch.ImmutableBatchRepository;
+import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.ImmutableBpmnResourceRepository;
 import com.anyilanxin.orcheng.store.business.modules.message.ImmutableMessageEventRepository;
 import com.anyilanxin.orcheng.store.business.modules.processinstance.ImmutableProcessInstanceRepository;
 import com.anyilanxin.orcheng.store.business.modules.signal.ImmutableSignalEventRepository;
 import com.anyilanxin.orcheng.store.business.modules.timer.ImmutableTimerEventRepository;
 import com.anyilanxin.orcheng.utils.Either;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -62,6 +65,7 @@ public class ProcessDefinitionBehavior {
   private final CatchEventBehavior catchEventBehavior;
   private final ImmutableMessageEventRepository subscriptionMessage;
   private final ImmutableSignalEventRepository signalSubscription;
+  private final ImmutableBpmnResourceRepository bpmnResource;
 
   public ProcessDefinitionBehavior(
       final LogEventWriter writer, final CatchEventBehavior catchEventBehavior) {
@@ -71,6 +75,7 @@ public class ProcessDefinitionBehavior {
     activityInstance = repository.instanceRepository();
     subscriptionMessage = repository.messageEventRepository();
     signalSubscription = repository.signalEventRepository();
+    bpmnResource = repository.bpmnResourceRepository();
     batch = repository.batchRepository();
     timer = repository.timerEventRepository();
     this.catchEventBehavior = catchEventBehavior;
@@ -89,20 +94,78 @@ public class ProcessDefinitionBehavior {
   }
 
   public void registerStartEvent(final ProcessDefinitionRecord processDefinition) {
+    registerStartEvent(true, processDefinition);
+  }
+
+  /** 按已部署 {@code starterEvents()} 重新注册消息/信号启动订阅。 */
+  public void registerStartEvent(
+      final boolean distribute, final ProcessDefinitionRecord processDefinition) {
     for (final StarterEventRecord starterEvent : processDefinition.starterEvents()) {
       if (starterEvent.getType() == StartEventType.MESSAGE) {
-        registerStartMessageEvent(processDefinition, starterEvent);
+        registerStartMessageEvent(distribute, processDefinition, starterEvent);
       } else if (starterEvent.getType() == StartEventType.SIGNAL) {
-        registerStartSignalEvent(processDefinition, starterEvent);
+        registerStartSignalEvent(distribute, processDefinition, starterEvent);
       }
     }
   }
 
+  /** 仅当目标流程定义仍为最新版本且处于激活态时恢复其开始订阅（Message/Signal/Timer）。 */
+  public void restoreStartEventsIfLatest(
+      final boolean distribute, final ProcessDefinitionRecord processDefinition) {
+    if (!isStartEventDefinitionActive(
+        processDefinition.getProcessDefinitionId(),
+        processDefinition.getProcessDefinitionKey(),
+        processDefinition.getTenantId())) {
+      return;
+    }
+    cancelRegisterStartEvent(distribute, processDefinition, false);
+    final var runtime = bpmnResource.getRuntime(processDefinition.getProcessDefinitionId());
+    if (processDefinition.starterEvents().isEmpty() && !distribute && runtime != null) {
+      // 兼容初始挂起部署从未填充 starterEvents() 的场景：源分区首次激活时从模型回填并回写 ACTIVATED
+      registerStartEvent(processDefinition, runtime.executableProcess().getStartEvents());
+      writer.addEvent(
+          processDefinition.getProcessDefinitionId(),
+          com.anyilanxin.orcheng.protocol.business.record.command.deployment
+              .ProcessDefinitionLifeCycle.ACTIVATED,
+          -1,
+          processDefinition);
+    } else {
+      registerStartEvent(distribute, processDefinition);
+    }
+    if (runtime != null) {
+      registerStartTimerEvent(processDefinition, runtime.executableProcess().getStartEvents());
+    }
+  }
+
+  /** 校验目标流程定义存在、未挂起、未删除且为当前最新版本。 */
+  public boolean isStartEventDefinitionActive(
+      final long processDefinitionId, final String processDefinitionKey, final String tenantId) {
+    final ProcessDefinitionRecord latest = bpmnResource.get(processDefinitionKey, tenantId);
+    return latest != null
+        && latest.getProcessDefinitionId() == processDefinitionId
+        && !latest.isSuspension();
+  }
+
   public void cancelRegisterStartEvent(
       final boolean distribute, final ProcessDefinitionRecord processDefinition) {
-    cancelRegisterStartTimerEvent(processDefinition);
-    cancelRegisterStartMessageEvent(distribute, processDefinition);
-    cancelRegisterStartSignalEvent(distribute, processDefinition);
+    cancelRegisterStartEvent(distribute, processDefinition, false);
+  }
+
+  /**
+   * 取消流程定义关联的开始订阅。
+   *
+   * @param onlyTargetDefinition {@code true} 时仅取消 {@code processDefinitionId}
+   *     匹配的订阅（挂起/删除旧版本不误删活跃新版本）
+   */
+  public void cancelRegisterStartEvent(
+      final boolean distribute,
+      final ProcessDefinitionRecord processDefinition,
+      final boolean onlyTargetDefinition) {
+    final long targetDefId =
+        onlyTargetDefinition ? processDefinition.getProcessDefinitionId() : -1L;
+    cancelRegisterStartTimerEvent(processDefinition, targetDefId);
+    cancelRegisterStartMessageEvent(distribute, processDefinition, targetDefId);
+    cancelRegisterStartSignalEvent(distribute, processDefinition, targetDefId);
   }
 
   // --------------定时开始相关
@@ -133,20 +196,48 @@ public class ProcessDefinitionBehavior {
         });
   }
 
-  private void cancelRegisterStartTimerEvent(final ProcessDefinitionRecord processDefinition) {
+  private void cancelRegisterStartTimerEvent(
+      final ProcessDefinitionRecord processDefinition, final long targetDefinitionId) {
+    final List<com.anyilanxin.orcheng.protocol.business.impl.record.command.timer.TimerEventRecord>
+        toCancel = new ArrayList<>();
     timer.visitorStartTimerByTenantAndProcessDefinitionKey(
         processDefinition.getTenantId(),
         processDefinition.getProcessDefinitionKey(),
         record -> {
-          final long timerId = record.getTimerId();
-          writer.addSideEffect(
-              () -> {
-                writer.timerChecker().onTimerCanceled(timerId);
-                return true;
-              });
-          writer.addEvent(timerId, TimerLifeCycle.CANCELED, -1, record);
+          if (targetDefinitionId > 0 && record.getProcessDefinitionId() != targetDefinitionId) {
+            return true;
+          }
+          final var copy =
+              new com.anyilanxin.orcheng.protocol.business.impl.record.command.timer
+                  .TimerEventRecord();
+          copy.setTimerId(record.getTimerId())
+              .setProcessDefinitionId(record.getProcessDefinitionId())
+              .setProcessDefinitionKey(record.getProcessDefinitionKeyBuffer())
+              .setProcessInstanceId(record.getProcessInstanceId())
+              .setActivityInstanceId(record.getActivityInstanceId())
+              .setActivityDefinitionKey(record.getActivityDefinitionKeyBuffer())
+              .setTimerType(record.getTimerTypeBuffer())
+              .setTimerContent(record.getTimerContentBuffer())
+              .setTimerElementType(record.getTimerElementType())
+              .setInterrupting(record.isInterrupting())
+              .setDueDate(record.getDueDate())
+              .setRepetitions(record.getRepetitions())
+              .setStartTime(record.getStartTime())
+              .setEndTime(writer.millis())
+              .setState(TimerState.CANCELED)
+              .setTenantId(record.getTenantIdBuffer());
+          toCancel.add(copy);
           return true;
         });
+    for (final var record : toCancel) {
+      final long timerId = record.getTimerId();
+      writer.addSideEffect(
+          () -> {
+            writer.timerChecker().onTimerCanceled(timerId);
+            return true;
+          });
+      writer.addEvent(timerId, TimerLifeCycle.CANCELED, -1, record);
+    }
   }
 
   // --------------消息开始相关
@@ -186,6 +277,13 @@ public class ProcessDefinitionBehavior {
   public void registerStartMessageEvent(
       final ProcessDefinitionRecord processDefinition,
       final StarterEventRecord starterEventRecord) {
+    registerStartMessageEvent(true, processDefinition, starterEventRecord);
+  }
+
+  private void registerStartMessageEvent(
+      final boolean distribute,
+      final ProcessDefinitionRecord processDefinition,
+      final StarterEventRecord starterEventRecord) {
     final MessageSubscriptionRecord messageSubscriptionRecord = new MessageSubscriptionRecord();
     messageSubscriptionRecord
         .setMessageName(starterEventRecord.getStartEventName())
@@ -197,26 +295,50 @@ public class ProcessDefinitionBehavior {
         .setMessageSubscriptionId(starterEventRecord.getStartEventId());
     writer.addEvent(
         starterEventRecord.getStartEventId(),
-        MessageSubscriptionLifeCycle.DISTRIBUTE_CREATED,
+        distribute
+            ? MessageSubscriptionLifeCycle.DISTRIBUTE_CREATED
+            : MessageSubscriptionLifeCycle.CREATED,
         -1,
         messageSubscriptionRecord);
   }
 
   private void cancelRegisterStartMessageEvent(
-      final boolean distribute, final ProcessDefinitionRecord processDefinition) {
+      final boolean distribute,
+      final ProcessDefinitionRecord processDefinition,
+      final long targetDefinitionId) {
+    // 先收集拷贝再逐条取消，避免 whileEqualPrefix 迭代期间同步删列族并覆写复用 buffer
+    final List<MessageSubscriptionRecord> toCancel = new ArrayList<>();
     subscriptionMessage.visitorStartMessageByTenantAndProcessDefinitionKey(
         processDefinition.getTenantId(),
         processDefinition.getProcessDefinitionKey(),
         record -> {
-          writer.addEvent(
-              record.getMessageSubscriptionId(),
-              distribute
-                  ? MessageSubscriptionLifeCycle.DISTRIBUTE_CANCELED
-                  : MessageSubscriptionLifeCycle.CANCELED,
-              -1,
-              record);
+          if (targetDefinitionId > 0 && record.getProcessDefinitionId() != targetDefinitionId) {
+            return true;
+          }
+          toCancel.add(
+              new MessageSubscriptionRecord()
+                  .setMessageSubscriptionId(record.getMessageSubscriptionId())
+                  .setMessageName(record.getMessageNameBuffer())
+                  .setMessageType(record.getMessageType())
+                  .setCorrelationKey(record.getCorrelationKeyBuffer())
+                  .setInterrupting(record.isInterrupting())
+                  .setProcessDefinitionId(record.getProcessDefinitionId())
+                  .setProcessDefinitionKey(record.getProcessDefinitionKeyBuffer())
+                  .setProcessInstanceId(record.getProcessInstanceId())
+                  .setActivityDefinitionKey(record.getActivityDefinitionKeyBuffer())
+                  .setActivityInstanceId(record.getActivityInstanceId())
+                  .setTenantId(record.getTenantIdBuffer()));
           return true;
         });
+    for (final MessageSubscriptionRecord record : toCancel) {
+      writer.addEvent(
+          record.getMessageSubscriptionId(),
+          distribute
+              ? MessageSubscriptionLifeCycle.DISTRIBUTE_CANCELED
+              : MessageSubscriptionLifeCycle.CANCELED,
+          -1,
+          record);
+    }
   }
 
   // --------------信号开始相关
@@ -254,6 +376,13 @@ public class ProcessDefinitionBehavior {
   public void registerStartSignalEvent(
       final ProcessDefinitionRecord processDefinition,
       final StarterEventRecord starterEventRecord) {
+    registerStartSignalEvent(true, processDefinition, starterEventRecord);
+  }
+
+  private void registerStartSignalEvent(
+      final boolean distribute,
+      final ProcessDefinitionRecord processDefinition,
+      final StarterEventRecord starterEventRecord) {
     final SignalSubscriptionRecord signalSubscriptionRecord = new SignalSubscriptionRecord();
     signalSubscriptionRecord
         .setSignalName(starterEventRecord.getStartEventName())
@@ -265,25 +394,39 @@ public class ProcessDefinitionBehavior {
         .setSignalSubscriptionId(starterEventRecord.getStartEventId());
     writer.addEvent(
         starterEventRecord.getStartEventId(),
-        SignalSubscriptionLifeCycle.DISTRIBUTE_CREATED,
+        distribute
+            ? SignalSubscriptionLifeCycle.DISTRIBUTE_CREATED
+            : SignalSubscriptionLifeCycle.CREATED,
         -1,
         signalSubscriptionRecord);
   }
 
   private void cancelRegisterStartSignalEvent(
-      final boolean distribute, final ProcessDefinitionRecord processDefinition) {
+      final boolean distribute,
+      final ProcessDefinitionRecord processDefinition,
+      final long targetDefinitionId) {
+    // 先收集拷贝再逐条取消，避免 whileEqualPrefix 迭代期间同步删列族并覆写复用 buffer
+    final List<SignalSubscriptionRecord> toCancel = new ArrayList<>();
     signalSubscription.visitorStartSignalByTenantAndProcessDefinitionKey(
         processDefinition.getTenantId(),
         processDefinition.getProcessDefinitionKey(),
         record -> {
-          writer.addEvent(
-              record.getSignalSubscriptionId(),
-              distribute
-                  ? SignalSubscriptionLifeCycle.DISTRIBUTE_CANCELED
-                  : SignalSubscriptionLifeCycle.CANCELED,
-              -1,
-              record);
+          if (targetDefinitionId > 0 && record.getProcessDefinitionId() != targetDefinitionId) {
+            return true;
+          }
+          final SignalSubscriptionRecord copy = new SignalSubscriptionRecord();
+          copy.cloneFrom(record);
+          toCancel.add(copy);
           return true;
         });
+    for (final SignalSubscriptionRecord record : toCancel) {
+      writer.addEvent(
+          record.getSignalSubscriptionId(),
+          distribute
+              ? SignalSubscriptionLifeCycle.DISTRIBUTE_CANCELED
+              : SignalSubscriptionLifeCycle.CANCELED,
+          -1,
+          record);
+    }
   }
 }

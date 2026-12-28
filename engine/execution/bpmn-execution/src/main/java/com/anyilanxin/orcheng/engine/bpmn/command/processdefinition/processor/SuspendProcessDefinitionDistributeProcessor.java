@@ -18,6 +18,7 @@ package com.anyilanxin.orcheng.engine.bpmn.command.processdefinition.processor;
 
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.command.LogEventDistributeProcessor;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.ProcessDefinitionBehavior;
 import com.anyilanxin.orcheng.protocol.business.ValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.ValueType;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
@@ -34,17 +35,37 @@ public class SuspendProcessDefinitionDistributeProcessor
     extends LogEventDistributeProcessor<ProcessDefinitionRecord> {
 
   final LogEventWriter writer;
+  private final ProcessDefinitionBehavior processDefinitionBehavior;
 
   public SuspendProcessDefinitionDistributeProcessor(final LogEventWriter writer) {
     super(writer);
     this.writer = writer;
+    processDefinitionBehavior = writer.behavior().processDefinitionBehavior();
   }
 
   @Override
-  public void processRecordNew(final BusinessLogRecord<ProcessDefinitionRecord> record) {}
+  public void processRecordNew(final BusinessLogRecord<ProcessDefinitionRecord> record) {
+    final ProcessDefinitionRecord value = record.getValue();
+    value.setSuspension(true);
+    writer.addEvent(
+        value.getProcessDefinitionId(),
+        ProcessDefinitionLifeCycle.SUSPENDED,
+        record.getRequestId(),
+        value);
+    processDefinitionBehavior.cancelRegisterStartEvent(false, value, true);
+  }
 
   @Override
-  public void processRecordDistribute(final BusinessLogRecord<ProcessDefinitionRecord> record) {}
+  public void processRecordDistribute(final BusinessLogRecord<ProcessDefinitionRecord> record) {
+    final ProcessDefinitionRecord value = record.getValue();
+    value.setSuspension(true);
+    writer.addEvent(
+        value.getProcessDefinitionId(),
+        ProcessDefinitionLifeCycle.SUSPENDED,
+        record.getRequestId(),
+        value);
+    processDefinitionBehavior.cancelRegisterStartEvent(true, value, true);
+  }
 
   @Override
   public void processRecordDistributeAfter(

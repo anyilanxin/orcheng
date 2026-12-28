@@ -340,6 +340,38 @@ public class SignalEventRepository implements MutableSignalEventRepository, Rock
     signalSubscriptionCorrelationColumnFamily.whileEqualPrefix(
         activitySignalNamePrefixQueryKey,
         (_, _) -> {
+          entityDbValue.reset();
+          if (signColumnFamily.get(signalIdDbKey) != null) {
+            return visitor.visit(entityDbValue.unwrap(recordBuffer));
+          }
+          return true;
+        });
+  }
+
+  @Override
+  public void visitorSignalAfter(
+      final String signalName,
+      final String tenantId,
+      final long afterSubscriptionId,
+      final SignalVisitor visitor) {
+    if (afterSubscriptionId <= 0) {
+      visitorSignal(signalName, tenantId, visitor);
+      return;
+    }
+    if (afterSubscriptionId == Long.MAX_VALUE) {
+      return;
+    }
+    tenantIdDbKey.wrapString(tenantId);
+    signalNameDbKey.wrapString(signalName);
+    signalIdDbKey.wrapLong(afterSubscriptionId + 1);
+    signalSubscriptionCorrelationColumnFamily.whileEqualPrefix(
+        activitySignalNamePrefixQueryKey,
+        signalNameSignalSubscriptionIdDbTenantAwareKey,
+        (_, _) -> {
+          if (signalIdDbKey.getValue() <= afterSubscriptionId) {
+            return true;
+          }
+          entityDbValue.reset();
           if (signColumnFamily.get(signalIdDbKey) != null) {
             return visitor.visit(entityDbValue.unwrap(recordBuffer));
           }
@@ -353,8 +385,9 @@ public class SignalEventRepository implements MutableSignalEventRepository, Rock
     tenantIdDbKey.wrapString(tenantId);
     signalNameDbKey.wrapString(signalName);
     startEventSignalSubscriptionCorrelationColumnFamily.whileEqualPrefix(
-        activitySignalNamePrefixQueryKey,
+        signalNamePrefixQueryKey,
         (_, _) -> {
+          entityDbValue.reset();
           if (startEventSignColumnFamily.get(signalIdDbKey) != null) {
             return visitor.visit(entityDbValue.unwrap(recordBuffer));
           }
@@ -432,10 +465,7 @@ public class SignalEventRepository implements MutableSignalEventRepository, Rock
   @Override
   public void updateCorrelate(final long key, final SignalDistributeCorrelateRecord record) {
     saveCorrelate(key, record);
-    final Optional<SignalSubscriptionRecord> first =
-        record.subscriptionRecord().stream().findFirst();
-    if (first.isPresent()) {
-      final SignalSubscriptionRecord currentRecord = first.get();
+    for (final SignalSubscriptionRecord currentRecord : record.subscriptionRecord()) {
       entityDbValue.wrap(currentRecord);
       signalIdDbKey.wrapLong(currentRecord.getSignalSubscriptionId());
       signalDistributeCorrelateDetailColumnFamily.put(
@@ -458,6 +488,7 @@ public class SignalEventRepository implements MutableSignalEventRepository, Rock
   @Override
   public Optional<SignalDistributeCorrelateRecord> queryCorrelate(final long key) {
     distributeSignalSubscriptionIdDbKey.wrapLong(key);
+    distributeCorrelateDbValue.reset();
     return Optional.ofNullable(
             signalDistributeCorrelateColumnFamily.get(distributeSignalSubscriptionIdDbKey))
         .map(v -> v.unwrap(correlateRecordBuffer));

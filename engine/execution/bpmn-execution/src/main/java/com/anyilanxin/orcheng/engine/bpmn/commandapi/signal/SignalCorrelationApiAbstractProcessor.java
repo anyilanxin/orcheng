@@ -49,7 +49,7 @@ public abstract class SignalCorrelationApiAbstractProcessor<T extends UnifiedRec
 
   @Override
   public ValueType valueType() {
-    return ValueType.MESSAGE_SUBSCRIPTION_API;
+    return ValueType.SIGNAL_SUBSCRIPTION_API;
   }
 
   @Override

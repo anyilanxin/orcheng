@@ -245,18 +245,31 @@ public class ActivityInstanceBehavior {
         final boolean haveChild =
             activityInstance.getProcessInstanceChildCount(activityContext.getProcessInstanceId());
         if (!haveChild) {
-          final ProcessInstanceRecord record =
-              processInstanceState.getRecord(activityContext.getProcessInstanceId());
-          record.setEndActivityInstanceId(activityContext.getActivityInstanceId());
-          record.setEndActivityDefinitionKey(activityContext.getActivityDefinitionKey());
-          writer.addCommand(
-              parentExecutionInstanceId,
-              ProcessInstanceLifeCycle.COMPLETING,
-              activityContext.getRequestId(),
-              record);
+          completeProcessInstance(activityContext);
         }
       }
     }
+  }
+
+  /** 若当前活动直属流程实例且流程实例已无活跃子节点，则触发流程实例 {@code COMPLETING}。 */
+  public void tryCompleteProcessInstanceIfNoChildren(final ActivityContent activityContext) {
+    final long processInstanceId = activityContext.getProcessInstanceId();
+    if (activityContext.getParentActivityInstanceId() == processInstanceId
+        && !activityInstance.getProcessInstanceChildCount(processInstanceId)) {
+      completeProcessInstance(activityContext);
+    }
+  }
+
+  private void completeProcessInstance(final ActivityContent activityContext) {
+    final long processInstanceId = activityContext.getProcessInstanceId();
+    final ProcessInstanceRecord record = processInstanceState.getRecord(processInstanceId);
+    record.setEndActivityInstanceId(activityContext.getActivityInstanceId());
+    record.setEndActivityDefinitionKey(activityContext.getActivityDefinitionKey());
+    writer.addCommand(
+        processInstanceId,
+        ProcessInstanceLifeCycle.COMPLETING,
+        activityContext.getRequestId(),
+        record);
   }
 
   public void tryParentTerminating(final ActivityContent activityContext) {

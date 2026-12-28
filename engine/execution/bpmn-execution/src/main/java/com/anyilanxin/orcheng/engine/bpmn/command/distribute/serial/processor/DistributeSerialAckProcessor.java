@@ -20,6 +20,7 @@ import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.Behavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.DistributeSerialBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.distribute.serial.AbstractDistributeSerialProcessor;
+import com.anyilanxin.orcheng.protocol.business.ValueType;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.distribute.serial.DistributeSerialRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.distribute.serial.DistributeSerialLifeCycle;
@@ -71,6 +72,11 @@ public class DistributeSerialAckProcessor extends AbstractDistributeSerialProces
           value.getDistributeId(),
           -1,
           value.getDistributeAckRecord());
+    } else if (distributeRecord.getDistributeRecordValueType()
+            == ValueType.SIGNAL_DISTRIBUTE_CORRELATE
+        && distribute.haveDistributeAck(value.getDistributeId())) {
+      // 信号并行扇出仍有其他目标分区在途：等待其余 ACK 或超时 checker 重投，不重复扇出
+      return;
     } else {
       writer.addCommand(
           value.getDistributeId(),

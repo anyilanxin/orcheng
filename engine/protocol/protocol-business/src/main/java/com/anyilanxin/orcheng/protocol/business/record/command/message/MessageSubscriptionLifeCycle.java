@@ -31,14 +31,15 @@ public enum MessageSubscriptionLifeCycle implements ValueLifeCycle {
 
   CORRELATE((short) 4, PROCESS_INDEX_158),
 
-  CORRELATE_DISTRIBUTE((short) 4, PROCESS_INDEX_196),
-
-  CORRELATE_DISTRIBUTE_AFTER((short) 4, PROCESS_INDEX_197),
-
   CORRELATED((short) 5, PROCESS_INDEX_159),
   CANCEL((short) 6, PROCESS_INDEX_160),
   CANCELED((short) 7, PROCESS_INDEX_161),
   DISTRIBUTE_CANCELED((short) 8, PROCESS_INDEX_162),
+
+  // 保留 PROCESS_INDEX_196/197 槽位避免在池内留洞（涉及 Signal/Timer/Delay 等无关枚举）
+  CORRELATE_DISTRIBUTE((short) 9, PROCESS_INDEX_196),
+
+  CORRELATE_DISTRIBUTE_AFTER((short) 10, PROCESS_INDEX_197),
   ;
 
   private final short value;
@@ -59,6 +60,8 @@ public enum MessageSubscriptionLifeCycle implements ValueLifeCycle {
       case 6 -> CANCEL;
       case 7 -> CANCELED;
       case 8 -> DISTRIBUTE_CANCELED;
+      case 9 -> CORRELATE_DISTRIBUTE;
+      case 10 -> CORRELATE_DISTRIBUTE_AFTER;
       default -> UNKNOWN;
     };
   }
@@ -73,6 +76,8 @@ public enum MessageSubscriptionLifeCycle implements ValueLifeCycle {
       case 6 -> CANCEL;
       case 7 -> CANCELED;
       case 8 -> DISTRIBUTE_CANCELED;
+      case 9 -> CORRELATE_DISTRIBUTE;
+      case 10 -> CORRELATE_DISTRIBUTE_AFTER;
       default -> NULL_VAL;
     };
   }

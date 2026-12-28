@@ -16,17 +16,48 @@ import com.anyilanxin.orcheng.gateway.grpc.service.MessageServiceOuterClass;
 
 public final class MessageCorrelationCommandResponseImpl
     implements MessageCorrelationCommandResponse {
+  private final long messageCorrelationId;
+  private final String messageName;
+  private final String correlationKey;
+  private final long processInstanceId;
+  private final String tenantId;
 
   public MessageCorrelationCommandResponseImpl(
-      final MessageServiceOuterClass.MessageCorrelationResponse response) {}
+      final MessageServiceOuterClass.MessageCorrelationResponse response) {
+    this.messageCorrelationId = response.getMessageCorrelationId();
+    this.messageName = response.getMessageName();
+    this.correlationKey = response.getCorrelationKey();
+    this.processInstanceId = response.getProcessInstanceId();
+    this.tenantId = response.getTenantId();
+  }
 
   @Override
   public long getMessageKey() {
-    return 0;
+    return messageCorrelationId;
+  }
+
+  @Override
+  public long getMessageCorrelationId() {
+    return messageCorrelationId;
+  }
+
+  @Override
+  public String getMessageName() {
+    return messageName;
+  }
+
+  @Override
+  public String getCorrelationKey() {
+    return correlationKey;
+  }
+
+  @Override
+  public long getProcessInstanceId() {
+    return processInstanceId;
   }
 
   @Override
   public String getTenantId() {
-    return "";
+    return tenantId;
   }
 }

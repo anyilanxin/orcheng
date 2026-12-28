@@ -16,12 +16,36 @@ import com.anyilanxin.orcheng.gateway.grpc.service.SignalServiceOuterClass;
 
 public final class SignalCorrelationCommandResponseImpl
     implements SignalCorrelationCommandResponse {
+  private final long signalBroadcastId;
+  private final String signalName;
+  private final long processInstanceId;
+  private final String tenantId;
 
   public SignalCorrelationCommandResponseImpl(
-      final SignalServiceOuterClass.SignalCorrelationResponse response) {}
+      final SignalServiceOuterClass.SignalCorrelationResponse response) {
+    this.signalBroadcastId = response.getSignalBroadcastId();
+    this.signalName = response.getSignalName();
+    this.processInstanceId = response.getProcessInstanceId();
+    this.tenantId = response.getTenantId();
+  }
+
+  @Override
+  public long getSignalBroadcastId() {
+    return signalBroadcastId;
+  }
+
+  @Override
+  public String getSignalName() {
+    return signalName;
+  }
+
+  @Override
+  public long getProcessInstanceId() {
+    return processInstanceId;
+  }
 
   @Override
   public String getTenantId() {
-    return "";
+    return tenantId;
   }
 }

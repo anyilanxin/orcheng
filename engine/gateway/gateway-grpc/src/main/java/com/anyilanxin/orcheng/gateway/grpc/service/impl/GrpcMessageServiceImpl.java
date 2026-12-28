@@ -25,7 +25,9 @@ import com.anyilanxin.orcheng.gateway.grpc.GrpcErrorHandle;
 import com.anyilanxin.orcheng.gateway.grpc.service.GrpcService;
 import com.anyilanxin.orcheng.gateway.grpc.service.MessageServiceGrpc;
 import com.anyilanxin.orcheng.gateway.grpc.service.MessageServiceOuterClass;
+import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.message.correlation.MessageCorrelationResponseRecord;
 import com.anyilanxin.orcheng.protocol.gateway.GatewayLoggers;
+import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import org.slf4j.Logger;
 
@@ -55,8 +57,13 @@ public class GrpcMessageServiceImpl extends MessageServiceGrpc.MessageServiceImp
   public void messageCorrelation(
       final MessageServiceOuterClass.MessageCorrelationRequest request,
       final StreamObserver<MessageServiceOuterClass.MessageCorrelationResponse> responseObserver) {
-    final MessageCorrelationRequest requestCorrelation =
-        new MessageCorrelationRequest(request.getMessageName());
+    final String messageName = request.getMessageName();
+    if (messageName == null || messageName.isBlank()) {
+      responseObserver.onError(
+          Status.INVALID_ARGUMENT.withDescription("messageName must not be blank").asException());
+      return;
+    }
+    final MessageCorrelationRequest requestCorrelation = new MessageCorrelationRequest(messageName);
     requestCorrelation
         .setTenantId(request.getTenantId())
         .setCorrelationKey(request.getCorrelationKey())
@@ -73,9 +80,18 @@ public class GrpcMessageServiceImpl extends MessageServiceGrpc.MessageServiceImp
                 responseObserver.onError(handle.error(responseObserver, messageThrowable));
               } else {
                 if (correlationResponse.isSuccess()) {
-                  final MessageServiceOuterClass.MessageCorrelationResponse response =
-                      MessageServiceOuterClass.MessageCorrelationResponse.newBuilder().build();
-                  responseObserver.onNext(response);
+                  final MessageServiceOuterClass.MessageCorrelationResponse.Builder builder =
+                      MessageServiceOuterClass.MessageCorrelationResponse.newBuilder();
+                  final MessageCorrelationResponseRecord resp = correlationResponse.getValue();
+                  if (resp != null) {
+                    builder
+                        .setMessageCorrelationId(resp.getMessageCorrelationId())
+                        .setMessageName(resp.getMessageName())
+                        .setCorrelationKey(resp.getCorrelationKey())
+                        .setProcessInstanceId(resp.getProcessInstanceId())
+                        .setTenantId(resp.getTenantId());
+                  }
+                  responseObserver.onNext(builder.build());
                   responseObserver.onCompleted();
                 } else {
                   responseObserver.onError(handle.error(responseObserver, correlationResponse));

@@ -313,6 +313,7 @@ public class MessageEventRepository implements MutableMessageEventRepository, Ro
 
   @Override
   public void update(final long key, final MessageSubscriptionRecord record) {
+    delete(key);
     save(key, record);
   }
 
@@ -358,6 +359,15 @@ public class MessageEventRepository implements MutableMessageEventRepository, Ro
   @Override
   public MessageSubscriptionRecord correlationMessage(
       final String messageName, final String correlationKey, final String tenantId) {
+    return correlationMessage(messageName, correlationKey, tenantId, -1L);
+  }
+
+  @Override
+  public MessageSubscriptionRecord correlationMessage(
+      final String messageName,
+      final String correlationKey,
+      final String tenantId,
+      final long processInstanceId) {
     tenantIdDbKey.wrapString(tenantId);
     messageNameDbKey.wrapString(messageName);
     messageCorrelationKeyDbKey.wrapString(correlationKey);
@@ -367,6 +377,10 @@ public class MessageEventRepository implements MutableMessageEventRepository, Ro
         (_, _) -> {
           entityDbValue.reset();
           if (messageSubscriptionColumnFamily.get(messageSubscriptionIdDbKey) != null) {
+            if (processInstanceId > 0
+                && entityDbValue.getProcessInstanceId() != processInstanceId) {
+              return true;
+            }
             correlationSubscriptionRecord.set(entityDbValue.unwrap(recordBuffer));
             return false;
           }
@@ -392,6 +406,22 @@ public class MessageEventRepository implements MutableMessageEventRepository, Ro
           return true;
         });
     return correlationSubscriptionRecord.get();
+  }
+
+  @Override
+  public void visitorStartMessage(
+      final String messageName, final String tenantId, final MessageVisitor visitor) {
+    tenantIdDbKey.wrapString(tenantId);
+    messageNameDbKey.wrapString(messageName);
+    startEventSessageSubscriptionCorrelationColumnFamily.whileEqualPrefix(
+        messageNamePrefixQueryKey,
+        (_, _) -> {
+          entityDbValue.reset();
+          if (startEventSessageSubscriptionColumnFamily.get(messageSubscriptionIdDbKey) != null) {
+            return visitor.visit(entityDbValue.unwrap(recordBuffer));
+          }
+          return true;
+        });
   }
 
   @Override

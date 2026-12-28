@@ -90,6 +90,7 @@ public interface ValueLifeCycle {
           CommandApiMessageValueLifeCycle.class,
           MessageSubscriptionLifeCycle.class,
           MessageDistributeCorrelateLifeCycle.class,
+          CommandApiSignalValueLifeCycle.class,
           SignalSubscriptionLifeCycle.class,
           SignalDistributeCorrelateLifeCycle.class,
           DelayLifeCycle.class,

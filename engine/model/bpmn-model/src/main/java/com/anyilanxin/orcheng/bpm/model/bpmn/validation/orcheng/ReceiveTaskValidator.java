@@ -36,6 +36,12 @@ public class ReceiveTaskValidator implements ModelElementValidator<ReceiveTask> 
     final Message message = element.getMessage();
     if (message == null) {
       validationResultCollector.addError(0, "Must reference a message");
+      return;
+    }
+
+    final String receiveMessageName = message.getName();
+    if (receiveMessageName == null || receiveMessageName.isEmpty()) {
+      return;
     }
 
     final List<EventDefinition> eventDefinitions =
@@ -44,11 +50,10 @@ public class ReceiveTaskValidator implements ModelElementValidator<ReceiveTask> 
     final Stream<String> messageNames =
         ModelUtil.getEventDefinition(eventDefinitions, MessageEventDefinition.class)
             .map(MessageEventDefinition::getMessage)
-            .filter(m -> m.getName() != null && !m.getName().isEmpty())
+            .filter(m -> m != null && m.getName() != null && !m.getName().isEmpty())
             .map(Message::getName);
 
-    final boolean hasDuplicateMessageName =
-        messageNames.anyMatch(name -> name.equals(message.getName()));
+    final boolean hasDuplicateMessageName = messageNames.anyMatch(receiveMessageName::equals);
 
     if (hasDuplicateMessageName) {
       validationResultCollector.addError(

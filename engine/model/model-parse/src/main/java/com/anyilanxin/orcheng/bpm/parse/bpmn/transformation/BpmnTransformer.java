@@ -18,7 +18,6 @@ package com.anyilanxin.orcheng.bpm.parse.bpmn.transformation;
 
 import com.anyilanxin.orcheng.bpm.model.bpmn.Bpmn;
 import com.anyilanxin.orcheng.bpm.model.bpmn.BpmnModelInstance;
-import com.anyilanxin.orcheng.bpm.model.bpmn.instance.SendTask;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.ServiceTask;
 import com.anyilanxin.orcheng.bpm.model.bpmn.traversal.ModelWalker;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnCallActivity;
@@ -33,6 +32,7 @@ import com.anyilanxin.orcheng.bpm.parse.bpmn.transformer.CurrentProcessSwitcher;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.transformer.EndEventTransformer;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.transformer.ErrorTransformer;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.transformer.EscalationTransformer;
+import com.anyilanxin.orcheng.bpm.parse.bpmn.transformer.EventBasedGatewayTransformer;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.transformer.ExclusiveGatewayTransformer;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.transformer.FlowElementCreationTransformer;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.transformer.FlowNodeTransformer;
@@ -42,7 +42,9 @@ import com.anyilanxin.orcheng.bpm.parse.bpmn.transformer.JobWorkerTaskTransforme
 import com.anyilanxin.orcheng.bpm.parse.bpmn.transformer.MessageTransformer;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.transformer.MultiInstanceActivityTransformer;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.transformer.ProcessTransformer;
+import com.anyilanxin.orcheng.bpm.parse.bpmn.transformer.ReceiveTaskTransformer;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.transformer.ScriptTaskTransformer;
+import com.anyilanxin.orcheng.bpm.parse.bpmn.transformer.SendTaskTransformer;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.transformer.SequenceFlowTransformer;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.transformer.SignalTransformer;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.transformer.StartEventTransformer;
@@ -110,7 +112,8 @@ public final class BpmnTransformer {
     step2Visitor.registerHandler(new EndEventTransformer());
     step2Visitor.registerHandler(new FlowNodeTransformer());
     step2Visitor.registerHandler(new JobWorkerTaskTransformer<>(ServiceTask.class));
-    step2Visitor.registerHandler(new JobWorkerTaskTransformer<>(SendTask.class));
+    step2Visitor.registerHandler(new ReceiveTaskTransformer());
+    step2Visitor.registerHandler(new SendTaskTransformer());
     step2Visitor.registerHandler(new SequenceFlowTransformer());
     step2Visitor.registerHandler(new StartEventTransformer());
     step2Visitor.registerHandler(new UserTaskTransformer());
@@ -119,6 +122,7 @@ public final class BpmnTransformer {
     step3Visitor = new ElementTransformVisitor();
     step3Visitor.registerHandler(new CurrentProcessSwitcher());
     step3Visitor.registerHandler(new AdHocSubProcessTransformer());
+    step3Visitor.registerHandler(new EventBasedGatewayTransformer());
     step3Visitor.registerHandler(new ExclusiveGatewayTransformer());
     step3Visitor.registerHandler(new IntermediateCatchEventTransformer());
     step3Visitor.registerHandler(new SubProcessTransformer());

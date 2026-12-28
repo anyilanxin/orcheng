@@ -36,8 +36,10 @@ public final class MessageSubscriptionRecordHandler implements RecordModelHandle
   private static final Set<ValueLifeCycle> EXPORTABLE =
       Set.of(
           MessageSubscriptionLifeCycle.CREATED,
+          MessageSubscriptionLifeCycle.DISTRIBUTE_CREATED,
           MessageSubscriptionLifeCycle.CORRELATED,
-          MessageSubscriptionLifeCycle.CANCELED);
+          MessageSubscriptionLifeCycle.CANCELED,
+          MessageSubscriptionLifeCycle.DISTRIBUTE_CANCELED);
 
   @Override
   public ValueType valueType() {
@@ -52,7 +54,9 @@ public final class MessageSubscriptionRecordHandler implements RecordModelHandle
   @Override
   public void transition(final BusinessEventRecord<?> record, final ChangeBuffer buffer) {
     final MessageSubscriptionRecordValue value = (MessageSubscriptionRecordValue) record.getValue();
-    if (record.getValueState() == MessageSubscriptionLifeCycle.CREATED) {
+    final ValueLifeCycle state = record.getValueState();
+    if (state == MessageSubscriptionLifeCycle.CREATED
+        || state == MessageSubscriptionLifeCycle.DISTRIBUTE_CREATED) {
       final var model = new MessageSubscriptionDbModel();
       model.setMessageSubscriptionId(value.getMessageSubscriptionId());
       model.setMessageName(value.getMessageName());
@@ -71,7 +75,7 @@ public final class MessageSubscriptionRecordHandler implements RecordModelHandle
       model.setProcessDefinitionId(value.getProcessDefinitionId());
       model.setDefinitionKey(value.getProcessDefinitionKey());
       model.setActivityKey(value.getActivityDefinitionKey());
-      model.setState(record.getValueState().name());
+      model.setState(state.name());
       model.setShardId(record.getShardId());
       buffer.offer(
           RowChange.insert(MESSAGE_SUBSCRIPTION, List.of(value.getMessageSubscriptionId()), model));
@@ -79,7 +83,13 @@ public final class MessageSubscriptionRecordHandler implements RecordModelHandle
     }
     final var model = new MessageSubscriptionDbModel();
     model.setMessageSubscriptionId(value.getMessageSubscriptionId());
-    model.setState(record.getValueState().name());
+    model.setState(state.name());
+    if (value.getCorrelationActivityInstanceId() > 0) {
+      model.setCorrelationActivityInstanceId(value.getCorrelationActivityInstanceId());
+    }
+    if (value.getCorrelationProcessInstanceId() > 0) {
+      model.setCorrelationProcessInstanceId(value.getCorrelationProcessInstanceId());
+    }
     buffer.offer(
         RowChange.update(MESSAGE_SUBSCRIPTION, List.of(value.getMessageSubscriptionId()), model));
   }

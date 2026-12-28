@@ -31,22 +31,24 @@ message MessageCorrelationRequest {
 
 
 message MessageCorrelationResponse {
+  int64 messageCorrelationId = 1;
+  string messageName = 2;
+  string correlationKey = 3;
+  int64 processInstanceId = 4;
+  string tenantId = 5;
 }
 
 
 
 service MessageService {
   /*
-   Iterates through all known partitions round-robin and activates up to the requested
-   maximum and streams them back to the client as they are activated.
+   Accepts a BPMN 2.0.2 message correlation command asynchronously and returns
+   an acceptance receipt.
 
    Errors:
     INVALID_ARGUMENT:
-     - type is blank (empty string, null)
-     - worker is blank (empty string, null)
-     - timeout less than 1
-     - maxJobsToActivate is less than 1
+     - messageName is blank (empty string, whitespace, null)
   */
-  rpc MessageCorrelation (MessageCorrelationRequest) returns (stream MessageCorrelationResponse) {
+  rpc MessageCorrelation (MessageCorrelationRequest) returns (MessageCorrelationResponse) {
   }
 }

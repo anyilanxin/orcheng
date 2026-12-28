@@ -130,6 +130,12 @@ final class RowChangeMerger {
       final var t = (MessageSubscriptionDbModel) targetInsert;
       final var s = (MessageSubscriptionDbModel) incoming;
       t.setState(s.getState());
+      if (s.getCorrelationActivityInstanceId() != null) {
+        t.setCorrelationActivityInstanceId(s.getCorrelationActivityInstanceId());
+      }
+      if (s.getCorrelationProcessInstanceId() != null) {
+        t.setCorrelationProcessInstanceId(s.getCorrelationProcessInstanceId());
+      }
       return true;
     }
     if (table == Tables.SIGNAL_SUBSCRIPTION) {

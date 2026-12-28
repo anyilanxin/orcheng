@@ -62,7 +62,7 @@
       <bpmn:outgoing>Flow_throw_call</bpmn:outgoing>
       <bpmn:messageEventDefinition messageRef="Message_ship">
         <bpmn:extensionElements>
-          <orcheng:publishMessage correlationKey="=orderId" timeToLive="PT1H" />
+          <orcheng:publishMessage correlationKey="=orderId" />
         </bpmn:extensionElements>
       </bpmn:messageEventDefinition>
     </bpmn:intermediateThrowEvent>

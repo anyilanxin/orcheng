@@ -13,5 +13,11 @@
 package com.anyilanxin.orcheng.client.command.signal.correlation;
 
 public interface SignalCorrelationCommandResponse {
+  long getSignalBroadcastId();
+
+  String getSignalName();
+
+  long getProcessInstanceId();
+
   String getTenantId();
 }

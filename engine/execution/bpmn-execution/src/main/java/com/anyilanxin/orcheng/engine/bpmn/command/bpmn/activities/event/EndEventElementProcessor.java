@@ -23,11 +23,16 @@ import com.anyilanxin.orcheng.engine.bpmn.Loggers;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.Behavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.ActivityInstanceBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.BatchBehavior;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.CatchEventBehavior;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.IncidentBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.InputOutputBehavior;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.JobBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.VariableBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.ActivityContent;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.BpmnActivityElementProcessor;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinstance.ActivityInstanceRecord;
+import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceLifeCycle;
+import com.anyilanxin.orcheng.utils.Either;
 import org.slf4j.Logger;
 
 /**
@@ -44,6 +49,9 @@ public class EndEventElementProcessor implements BpmnActivityElementProcessor<Bp
   private final InputOutputBehavior inputOutputBehavior;
   private final BatchBehavior batchBehavior;
   private final VariableBehavior variableBehavior;
+  private final CatchEventBehavior catchEventBehavior;
+  private final JobBehavior jobBehavior;
+  private final IncidentBehavior incidentBehavior;
 
   public EndEventElementProcessor(final LogEventWriter writer) {
     this.writer = writer;
@@ -52,6 +60,9 @@ public class EndEventElementProcessor implements BpmnActivityElementProcessor<Bp
     inputOutputBehavior = behavior.inputOutputBehavior();
     batchBehavior = behavior.batchBehavior();
     variableBehavior = behavior.variableBehavior();
+    catchEventBehavior = behavior.catchEvent();
+    jobBehavior = behavior.jobBehavior();
+    incidentBehavior = behavior.incidentBehavior();
   }
 
   @Override
@@ -78,6 +89,34 @@ public class EndEventElementProcessor implements BpmnActivityElementProcessor<Bp
 
   @Override
   public void onActivated(final BpmnEndEvent element, final ActivityContent activityContext) {
+    if (element.isMessageEndEvent()) {
+      if (element.getJobProperties() != null) {
+        final Either<String, Boolean> job =
+            jobBehavior.createActivityJob(element.getJobProperties(), activityContext);
+        if (job.isLeft()) {
+          incidentBehavior.createActivityIncident(
+              activityContext, ActivityInstanceLifeCycle.ACTIVATED, job.getLeft());
+          return;
+        }
+        activityInstanceBehavior.onActivated(element, activityContext);
+        return;
+      }
+      final Either<String, Boolean> published =
+          catchEventBehavior.publishMessage(element.getMessagePublishProperties(), activityContext);
+      if (published.isLeft()) {
+        incidentBehavior.createActivityIncident(
+            activityContext, ActivityInstanceLifeCycle.ACTIVATED, published.getLeft());
+        return;
+      }
+    } else if (element.isSignalEndEvent()) {
+      final Either<String, Boolean> thrown =
+          catchEventBehavior.throwSignal(element.getSignal(), activityContext);
+      if (thrown.isLeft()) {
+        incidentBehavior.createActivityIncident(
+            activityContext, ActivityInstanceLifeCycle.ACTIVATED, thrown.getLeft());
+        return;
+      }
+    }
     activityInstanceBehavior.onActivated(element, activityContext);
     activityInstanceBehavior.toCompleting(activityContext);
   }
@@ -96,6 +135,7 @@ public class EndEventElementProcessor implements BpmnActivityElementProcessor<Bp
       return;
     }
     activityInstanceBehavior.onCompletedAndTryToParentCompleting(element, activityContext);
+    variableBehavior.variableHistory(activityContext);
   }
 
   @Override

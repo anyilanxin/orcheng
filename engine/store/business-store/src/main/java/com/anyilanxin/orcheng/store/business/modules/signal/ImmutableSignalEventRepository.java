@@ -38,6 +38,13 @@ public interface ImmutableSignalEventRepository extends ShardDataSplit {
 
   void visitorSignal(String signalName, String tenantId, SignalVisitor visitor);
 
+  /**
+   * 按 {@code (tenantId, signalName, signalSubscriptionId)} 升序从 {@code afterSubscriptionId}
+   * 之后游标遍历活动信号订阅（严格排他；{@code afterSubscriptionId <= 0} 时从头遍历）。回调返回 {@code false} 提前终止。
+   */
+  void visitorSignalAfter(
+      String signalName, String tenantId, long afterSubscriptionId, SignalVisitor visitor);
+
   void visitorStartSignal(String signalName, String tenantId, SignalVisitor visitor);
 
   void visitorStartSignalByTenantAndProcessDefinitionKey(

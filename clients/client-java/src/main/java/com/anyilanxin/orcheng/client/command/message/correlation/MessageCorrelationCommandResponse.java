@@ -15,5 +15,13 @@ package com.anyilanxin.orcheng.client.command.message.correlation;
 public interface MessageCorrelationCommandResponse {
   long getMessageKey();
 
+  long getMessageCorrelationId();
+
+  String getMessageName();
+
+  String getCorrelationKey();
+
+  long getProcessInstanceId();
+
   String getTenantId();
 }

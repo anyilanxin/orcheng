@@ -62,6 +62,10 @@ public final class SignalCorrelationCommandImpl
 
   @Override
   public OrchengFuture<SignalCorrelationCommandResponse> send() {
+    final String signalName = requestBuilder.getSignalName();
+    if (signalName == null || signalName.isBlank()) {
+      throw new IllegalArgumentException("signalName must not be blank");
+    }
     return sendGrpcRequest();
   }
 

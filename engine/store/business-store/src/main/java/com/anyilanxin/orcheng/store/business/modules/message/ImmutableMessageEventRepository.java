@@ -36,7 +36,12 @@ public interface ImmutableMessageEventRepository extends ShardDataSplit {
   MessageSubscriptionRecord correlationMessage(
       String messageName, String correlationKey, String tenantId);
 
+  MessageSubscriptionRecord correlationMessage(
+      String messageName, String correlationKey, String tenantId, long processInstanceId);
+
   MessageSubscriptionRecord correlationStartMessage(String messageName, String tenantId);
+
+  void visitorStartMessage(String messageName, String tenantId, MessageVisitor visitor);
 
   void visitorStartMessageByTenantAndProcessDefinitionKey(
       String tenantId, String processDefinitionKey, MessageVisitor visitor);

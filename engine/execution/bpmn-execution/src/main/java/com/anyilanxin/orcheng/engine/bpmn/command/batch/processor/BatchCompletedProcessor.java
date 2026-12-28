@@ -59,7 +59,7 @@ public class BatchCompletedProcessor extends AbstractBatchProcessor {
   @SuppressWarnings("rawtypes")
   public void processRecord(final BusinessLogRecord<ProcessInstanceBatchRecord> record) {
     final ProcessInstanceBatchRecord value = record.getValue();
-    if (!activityInstance.haveChildRecord(value.getBatchBusinessId())) {
+    if (!BatchBehavior.hasRemainingChildren(activityInstance, value)) {
       final Optional<ProcessInstanceBatchRecord> query = batch.query(record.getKey());
       if (query.isPresent()) {
         writer.addEvent(
