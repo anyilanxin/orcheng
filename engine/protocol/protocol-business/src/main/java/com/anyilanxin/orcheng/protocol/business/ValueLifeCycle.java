@@ -16,6 +16,9 @@ import static com.anyilanxin.orcheng.protocol.business.RecordProcessIndex.NOT_PR
 
 import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.async.AsyncRequestLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.conditional.ConditionalEvaluateLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.conditional.ConditionalStartEvaluateLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.conditional.ConditionalSubscriptionLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.delay.DelayLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.deployment.*;
 import com.anyilanxin.orcheng.protocol.business.record.command.distribute.parallel.DistributeParallelLifeCycle;
@@ -35,6 +38,7 @@ import com.anyilanxin.orcheng.protocol.business.record.command.signal.SignalSubs
 import com.anyilanxin.orcheng.protocol.business.record.command.timer.TimerLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.usertask.UserTaskLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.variable.VariableLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.conditional.CommandApiConditionalValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.deployment.CommandApiDeploymentValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.empty.CommandApiEmptyValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.expression.CommandApiExpressionValueLifeCycle;
@@ -100,7 +104,11 @@ public interface ValueLifeCycle {
           CommandApiExpressionValueLifeCycle.class,
           CommandApiSecretValueLifeCycle.class,
           SecretLifeCycle.class,
-          PartitionLifecycleLifeCycle.class);
+          PartitionLifecycleLifeCycle.class,
+          ConditionalSubscriptionLifeCycle.class,
+          ConditionalEvaluateLifeCycle.class,
+          CommandApiConditionalValueLifeCycle.class,
+          ConditionalStartEvaluateLifeCycle.class);
   short NULL_VAL = 255;
   ValueLifeCycle UNKNOWN = UnknownState.UNKNOWN;
 
@@ -165,6 +173,10 @@ public interface ValueLifeCycle {
       case SECRET_API -> CommandApiSecretValueLifeCycle.from(state);
       case SECRET -> SecretLifeCycle.from(state);
       case PARTITION_LIFECYCLE -> PartitionLifecycleLifeCycle.from(state);
+      case CONDITIONAL_SUBSCRIPTION -> ConditionalSubscriptionLifeCycle.from(state);
+      case CONDITIONAL_EVALUATE -> ConditionalEvaluateLifeCycle.from(state);
+      case CONDITIONAL_API -> CommandApiConditionalValueLifeCycle.from(state);
+      case CONDITIONAL_START_EVALUATE -> ConditionalStartEvaluateLifeCycle.from(state);
       default -> throw new IllegalStateException("Illegal valueType: " + valueType);
     };
   }

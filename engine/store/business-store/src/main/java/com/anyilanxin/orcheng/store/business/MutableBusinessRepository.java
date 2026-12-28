@@ -19,6 +19,7 @@ package com.anyilanxin.orcheng.store.business;
 import com.anyilanxin.orcheng.store.business.modules.activityinstance.MutableActivityInstanceRepository;
 import com.anyilanxin.orcheng.store.business.modules.async.MutableAsyncRepository;
 import com.anyilanxin.orcheng.store.business.modules.batch.MutableBatchRepository;
+import com.anyilanxin.orcheng.store.business.modules.conditional.MutableConditionalEventRepository;
 import com.anyilanxin.orcheng.store.business.modules.delay.MutableDelayRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.MutableBpmnResourceRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.bytearray.MutableByteArrayResourceRepository;
@@ -93,6 +94,8 @@ public interface MutableBusinessRepository {
   MutableProcessInstanceRepository processInstanceRepository();
 
   MutableSignalEventRepository signalEventRepository();
+
+  MutableConditionalEventRepository conditionalEventRepository();
 
   MutableTimerEventRepository timerEventRepository();
 

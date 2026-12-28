@@ -76,6 +76,11 @@ public interface ScriptExpression {
 
   Either<String, Boolean> evaluateBoolean();
 
+  /** 条件事件专用布尔求值：缺失变量按 {@code null}/视为 {@code false} 继续等待；语法错误、非布尔返回值与非法类型运算仍返回 {@code Left}。 */
+  default Either<String, Boolean> evaluateConditionBoolean(final ScriptContext scriptContext) {
+    return evaluateBoolean(scriptContext);
+  }
+
   Either<String, Number> evaluateNumber(ScriptContext scriptContext);
 
   Either<String, Number> evaluateNumber();

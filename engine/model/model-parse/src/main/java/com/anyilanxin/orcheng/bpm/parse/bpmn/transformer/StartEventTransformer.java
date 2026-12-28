@@ -68,6 +68,8 @@ public final class StartEventTransformer implements ElementTransformer<StartEven
       startEvent.setEventType(BpmnEventType.ESCALATION);
     } else if (startEvent.isCompensation()) {
       startEvent.setEventType(BpmnEventType.COMPENSATION);
+    } else if (startEvent.isConditional()) {
+      startEvent.setEventType(BpmnEventType.CONDITIONAL);
     } else if (startEvent.getEventType() == null
         || startEvent.getEventType() == BpmnEventType.UNSPECIFIED) {
       startEvent.setEventType(BpmnEventType.NONE);

@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  ~ Copyright © 2026 anyilanxin zxh(anyilanxin@aliyun.com)
+  ~
+  ~ This program is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU Affero General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU Affero General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU Affero General Public License
+  ~ along with this program.  If not, see <http://www.gnu.org/licenses/>.
+  -->
+<mapper namespace="com.anyilanxin.orcheng.sink.rdbms.mapper.ConditionalSubscriptionMapper">
+
+  <insert id="insert" databaseId="mysql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.ConditionalSubscriptionDbModel">
+    INSERT INTO ${table.conditional_subscription} (
+      conditional_subscription_id, subscription_type, interrupting, last_evaluated,
+      condition_expression, process_instance_id, activity_instance_id, process_definition_id,
+      process_definition_key, activity_definition_key, tenant_id, state, shard_id
+    ) VALUES (
+      #{conditionalSubscriptionId}, #{subscriptionType}, #{interrupting}, #{lastEvaluated},
+      #{conditionExpression}, #{processInstanceId}, #{activityInstanceId}, #{processDefinitionId},
+      #{definitionKey}, #{activityKey}, #{tenantId}, #{state}, #{shardId}
+    )
+    ON DUPLICATE KEY UPDATE
+      last_evaluated = COALESCE(VALUES(last_evaluated), last_evaluated),
+      state = VALUES(state)
+  </insert>
+
+  <insert id="insert" databaseId="postgresql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.ConditionalSubscriptionDbModel">
+    INSERT INTO ${table.conditional_subscription} (
+      conditional_subscription_id, subscription_type, interrupting, last_evaluated,
+      condition_expression, process_instance_id, activity_instance_id, process_definition_id,
+      process_definition_key, activity_definition_key, tenant_id, state, shard_id
+    ) VALUES (
+      #{conditionalSubscriptionId}, #{subscriptionType}, #{interrupting}, #{lastEvaluated},
+      #{conditionExpression}, #{processInstanceId}, #{activityInstanceId}, #{processDefinitionId},
+      #{definitionKey}, #{activityKey}, #{tenantId}, #{state}, #{shardId}
+    )
+    ON CONFLICT (conditional_subscription_id) DO UPDATE SET
+      last_evaluated = COALESCE(EXCLUDED.last_evaluated, ${table.conditional_subscription}.last_evaluated),
+      state = EXCLUDED.state
+  </insert>
+
+  <insert id="insert" databaseId="h2" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.ConditionalSubscriptionDbModel">
+    MERGE INTO ${table.conditional_subscription} AS t
+    USING (VALUES (
+      #{conditionalSubscriptionId}, #{subscriptionType}, #{interrupting}, #{lastEvaluated},
+      #{conditionExpression}, #{processInstanceId}, #{activityInstanceId}, #{processDefinitionId},
+      #{definitionKey}, #{activityKey}, #{tenantId}, #{state}, #{shardId}
+    )) AS s (
+      conditional_subscription_id, subscription_type, interrupting, last_evaluated,
+      condition_expression, process_instance_id, activity_instance_id, process_definition_id,
+      process_definition_key, activity_definition_key, tenant_id, state, shard_id
+    )
+    ON t.conditional_subscription_id = s.conditional_subscription_id
+    WHEN MATCHED THEN UPDATE SET
+      t.last_evaluated = COALESCE(s.last_evaluated, t.last_evaluated),
+      t.state = s.state
+    WHEN NOT MATCHED THEN INSERT (
+      conditional_subscription_id, subscription_type, interrupting, last_evaluated,
+      condition_expression, process_instance_id, activity_instance_id, process_definition_id,
+      process_definition_key, activity_definition_key, tenant_id, state, shard_id
+    ) VALUES (
+      s.conditional_subscription_id, s.subscription_type, s.interrupting, s.last_evaluated,
+      s.condition_expression, s.process_instance_id, s.activity_instance_id, s.process_definition_id,
+      s.process_definition_key, s.activity_definition_key, s.tenant_id, s.state, s.shard_id
+    )
+  </insert>
+
+  <update id="update" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.ConditionalSubscriptionDbModel">
+    UPDATE ${table.conditional_subscription}
+    <set>
+      <if test="lastEvaluated != null">last_evaluated = #{lastEvaluated},</if>
+      state = #{state}
+    </set>
+    WHERE conditional_subscription_id = #{conditionalSubscriptionId}
+  </update>
+
+  <delete id="cleanupHistory">
+    DELETE FROM ${table.conditional_subscription} WHERE process_instance_id = #{processInstanceId}
+  </delete>
+
+  <delete id="removePartition">
+    DELETE FROM ${table.conditional_subscription} WHERE shard_id = #{shardId}
+  </delete>
+
+  <delete id="clearAll">DELETE FROM ${table.conditional_subscription}</delete>
+
+</mapper>

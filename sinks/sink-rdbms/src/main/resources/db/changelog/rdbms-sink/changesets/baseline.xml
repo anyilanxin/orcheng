@@ -380,6 +380,33 @@
     </createIndex>
   </changeSet>
 
+  <changeSet id="create-conditional-subscription" author="anyilanxin">
+    <createTable tableName="${table.conditional_subscription}" remarks="条件事件订阅">
+      <column name="conditional_subscription_id" type="BIGINT">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="subscription_type" type="VARCHAR(64)"/>
+      <column name="interrupting" type="BOOLEAN"/>
+      <column name="last_evaluated" type="BOOLEAN"/>
+      <column name="condition_expression" type="${text.type}"/>
+      <column name="process_instance_id" type="BIGINT"/>
+      <column name="activity_instance_id" type="BIGINT"/>
+      <column name="process_definition_id" type="BIGINT"/>
+      <column name="process_definition_key" type="VARCHAR(255)"/>
+      <column name="activity_definition_key" type="VARCHAR(255)"/>
+      <column name="tenant_id" type="VARCHAR(255)"/>
+      <column name="state" type="VARCHAR(32)"/>
+      <column name="shard_id" type="INT"/>
+    </createTable>
+    <createIndex tableName="${table.conditional_subscription}" indexName="${table.idx_cs_instance}">
+      <column name="process_instance_id"/>
+    </createIndex>
+    <createIndex tableName="${table.conditional_subscription}" indexName="${table.idx_cs_def}">
+      <column name="tenant_id"/>
+      <column name="process_definition_key"/>
+    </createIndex>
+  </changeSet>
+
   <changeSet id="create-user-task-candidate" author="anyilanxin">
     <createTable tableName="${table.user_task_candidate}" remarks="任务候选链接(一行一个候选)">
       <column name="task_id" type="BIGINT">

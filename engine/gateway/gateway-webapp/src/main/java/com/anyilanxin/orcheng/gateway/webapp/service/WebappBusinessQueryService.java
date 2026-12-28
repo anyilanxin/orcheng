@@ -30,6 +30,8 @@ import com.anyilanxin.orcheng.engine.query.EngineQueryRequest;
 import com.anyilanxin.orcheng.engine.query.EngineQueryResponse;
 import com.anyilanxin.orcheng.engine.query.EngineQueryService;
 import com.anyilanxin.orcheng.engine.query.QueryTypes;
+import com.anyilanxin.orcheng.engine.query.business.conditional.ConditionalSubscriptionPageVo;
+import com.anyilanxin.orcheng.engine.query.business.conditional.ConditionalSubscriptionQueryVo;
 import com.anyilanxin.orcheng.engine.query.business.definition.ProcessDefinitionDetailQueryVo;
 import com.anyilanxin.orcheng.engine.query.business.definition.ProcessDefinitionDetailVo;
 import com.anyilanxin.orcheng.engine.query.business.definition.ProcessDefinitionPageVo;
@@ -266,6 +268,24 @@ public class WebappBusinessQueryService {
         targetPartition,
         query,
         SignalSubscriptionPageVo.class,
+        language);
+  }
+
+  /**
+   * 条件订阅分页查询（startEvent=true 固定路由部署分区 1；false 路由显式业务分区）。
+   *
+   * @param query 查询请求
+   * @return 当页行与下一页 cursor
+   */
+  public ConditionalSubscriptionPageVo conditionalSubscriptions(
+      final ConditionalSubscriptionQueryVo query, final LanguageType language) {
+    final int targetPartition =
+        query.startEvent() ? Protocol.DEPLOYMENT_PARTITION : query.partitionId();
+    return query(
+        QueryTypes.CONDITIONAL_SUBSCRIPTION_PAGE,
+        targetPartition,
+        query,
+        ConditionalSubscriptionPageVo.class,
         language);
   }
 

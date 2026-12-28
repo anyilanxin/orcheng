@@ -20,6 +20,7 @@ import com.anyilanxin.orcheng.engine.bpmn.LogEventProcessors;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.command.batch.BatchProcessorRegister;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.BpmnElementProcessorRegister;
+import com.anyilanxin.orcheng.engine.bpmn.command.conditional.ConditionalProcessorRegister;
 import com.anyilanxin.orcheng.engine.bpmn.command.deployment.DeploymentProcessorRegister;
 import com.anyilanxin.orcheng.engine.bpmn.command.distribute.DistributeProcessorRegister;
 import com.anyilanxin.orcheng.engine.bpmn.command.historycleanup.HistoryCleanupProcessorRegister;
@@ -52,6 +53,7 @@ public final class CommandProcessorRegister {
     IncidentProcessorRegister.registerRepository(processors, writer);
     MessageProcessorRegister.registerRepository(processors, writer);
     SignalProcessorRegister.registerRepository(processors, writer);
+    ConditionalProcessorRegister.registerRepository(processors, writer);
     TimerProcessorRegister.registerRepository(processors, writer);
     HistoryCleanupProcessorRegister.registerRepository(processors, writer);
     DeploymentProcessorRegister.registerRepository(processors, writer);

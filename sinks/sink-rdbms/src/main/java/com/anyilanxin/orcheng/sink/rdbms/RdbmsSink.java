@@ -19,6 +19,7 @@ import com.anyilanxin.orcheng.sink.api.context.CancellableTask;
 import com.anyilanxin.orcheng.sink.api.context.SinkContext;
 import com.anyilanxin.orcheng.sink.api.context.SinkController;
 import com.anyilanxin.orcheng.sink.rdbms.handler.ActivityInstanceRecordHandler;
+import com.anyilanxin.orcheng.sink.rdbms.handler.ConditionalSubscriptionRecordHandler;
 import com.anyilanxin.orcheng.sink.rdbms.handler.HistoryCleanupRecordHandler;
 import com.anyilanxin.orcheng.sink.rdbms.handler.IncidentRecordHandler;
 import com.anyilanxin.orcheng.sink.rdbms.handler.JobRecordHandler;
@@ -452,6 +453,7 @@ public final class RdbmsSink implements RecordSink {
     routes.put(ValueType.TIMER, new TimerRecordHandler());
     routes.put(ValueType.MESSAGE_SUBSCRIPTION, new MessageSubscriptionRecordHandler());
     routes.put(ValueType.SIGNAL_SUBSCRIPTION, new SignalSubscriptionRecordHandler());
+    routes.put(ValueType.CONDITIONAL_SUBSCRIPTION, new ConditionalSubscriptionRecordHandler());
     routes.put(ValueType.HISTORY_CLEANUP, new HistoryCleanupRecordHandler());
     return routes;
   }

@@ -24,6 +24,7 @@ import com.anyilanxin.orcheng.broker.query.BusinessPartitionQueryExecutor;
 import com.anyilanxin.orcheng.engine.query.DefaultEngineQueryService;
 import com.anyilanxin.orcheng.engine.query.EngineQueryService;
 import com.anyilanxin.orcheng.engine.query.business.activityinstance.ActivityInstancePageProcessor;
+import com.anyilanxin.orcheng.engine.query.business.conditional.ConditionalSubscriptionPageProcessor;
 import com.anyilanxin.orcheng.engine.query.business.definition.ProcessDefinitionDetailProcessor;
 import com.anyilanxin.orcheng.engine.query.business.definition.ProcessDefinitionPageProcessor;
 import com.anyilanxin.orcheng.engine.query.business.definition.ProcessElementPageProcessor;
@@ -89,6 +90,7 @@ public final class BusinessQueryServiceStep extends AbstractBrokerStartupStep {
                             new TemplateDetailProcessor(),
                             new MessageSubscriptionPageProcessor(),
                             new SignalSubscriptionPageProcessor(),
+                            new ConditionalSubscriptionPageProcessor(),
                             new TimerPageProcessor(),
                             new DistributionWatermarkProcessor()),
                         new BusinessPartitionQueryExecutor(

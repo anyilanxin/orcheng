@@ -137,6 +137,11 @@ public class EventSubProcessElementProcessor
           activityContext, ActivityInstanceLifeCycle.ACTIVATED, nested.getLeft());
       return;
     }
+    if (Boolean.FALSE.equals(nested.get())) {
+      // 嵌套中断型条件事件子流程激活期即刻触发：标记外层事件子流程 ACTIVE 并跳过内部 startEvent
+      activityInstanceBehavior.onActivated(element, activityContext);
+      return;
+    }
     final ActivityInstanceRecord newInstanceRecord = activityContext.copyBase();
     newInstanceRecord.setParentActivityInstanceId(activityContext.getActivityInstanceId());
     newInstanceRecord.setActivityInstanceId(

@@ -18,6 +18,7 @@ package com.anyilanxin.orcheng.bpm.parse.bpmn.element;
 
 import com.anyilanxin.orcheng.bpm.model.bpmn.util.time.Timer;
 import com.anyilanxin.orcheng.engine.script.ScriptContext;
+import com.anyilanxin.orcheng.engine.script.ScriptExpression;
 import com.anyilanxin.orcheng.utils.Either;
 import java.util.function.Function;
 
@@ -47,6 +48,9 @@ public class BpmnCatchEventElement extends BpmnFlowNode {
 
   /** 补偿载荷，非补偿事件为 null */
   private BpmnCompensation compensation;
+
+  /** 条件表达式载荷，非条件事件为 null */
+  private ScriptExpression condition;
 
   /** 是否为链接事件 */
   private boolean link;
@@ -101,6 +105,11 @@ public class BpmnCatchEventElement extends BpmnFlowNode {
     return compensation != null;
   }
 
+  /** 是否为条件事件。 */
+  public boolean isConditional() {
+    return condition != null;
+  }
+
   /** 是否为无事件定义的普通事件。 */
   public boolean isNone() {
     return !isTimer()
@@ -109,7 +118,8 @@ public class BpmnCatchEventElement extends BpmnFlowNode {
         && !isLink()
         && !isEscalation()
         && !isSignal()
-        && !isCompensation();
+        && !isCompensation()
+        && !isConditional();
   }
 
   /** 获取消息载荷，非消息事件返回 null。 */
@@ -194,6 +204,20 @@ public class BpmnCatchEventElement extends BpmnFlowNode {
    */
   public void setCompensation(final BpmnCompensation compensation) {
     this.compensation = compensation;
+  }
+
+  /** 获取条件表达式载荷，非条件事件返回 null。 */
+  public ScriptExpression getCondition() {
+    return condition;
+  }
+
+  /**
+   * 设置条件表达式载荷。
+   *
+   * @param condition 条件表达式载荷
+   */
+  public void setCondition(final ScriptExpression condition) {
+    this.condition = condition;
   }
 
   /** 是否中断其所在范围。 */

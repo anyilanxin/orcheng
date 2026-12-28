@@ -79,25 +79,25 @@ public final class BoundaryEventProcessor
   @Override
   public void onActivating(final BpmnBoundaryEvent element, final ActivityContent activityContext) {
     LOG.debug("boundary event onActivating {}", activityContext.getActivityInstanceId());
+    final ActivityInstanceRecord value = activityContext.getValue();
+    final long startActivityInstanceId = value.getStartActivityInstanceId();
+    final ActivityInstanceRecord hostRecord = activityInstance.getRecord(startActivityInstanceId);
+    if (hostRecord == null || hostRecord.getState() != ActivityInstanceState.ACTIVE) {
+      // 宿主活动已非 ACTIVE（可能已被另一中断边界或终止路径抢先处理），幂等跳过，严禁先落库活动实例造成孤儿记录
+      return;
+    }
     final var activityInput = inputOutputBehavior.createActivityInput(element, activityContext);
     if (activityInput.isLeft()) {
       return;
     }
     activityInstanceBehavior.onActivatingNoListener(element, activityContext);
-    final ActivityInstanceRecord value = activityContext.getValue();
     value.setListenerType(ActivityInstanceListenerType.START);
     value.setListenerIndex(0);
     if (element.isInterrupting()) {
-      final long startActivityInstanceId = value.getStartActivityInstanceId();
-      final ActivityInstanceRecord record = activityInstance.getRecord(startActivityInstanceId);
-      if (record == null) {
-        triggerStartListenerOrActivate(element, activityContext);
-        return;
-      }
       // 转向批处理
       batchBehavior.createActivityDirectTerminatedBatch(
           activityContext.getRequestId(),
-          record,
+          hostRecord,
           ActivityInstanceLifeCycle.TERMINATING,
           value,
           ActivityInstanceLifeCycle.ACTIVATING_AFTER);

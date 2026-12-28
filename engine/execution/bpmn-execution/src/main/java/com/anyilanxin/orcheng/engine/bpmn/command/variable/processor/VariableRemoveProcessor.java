@@ -43,19 +43,24 @@ public class VariableRemoveProcessor extends VariableAbstractProcessor {
     if (variableRecordOptional.isPresent()) {
       final VariableRecord variableRecord = variableRecordOptional.get();
       final Map<String, Object> variables = variableRecord.getVariables();
-      if (value.getVariables().isEmpty()) {
+      final Map<String, Object> removeRequest = value.getVariables();
+      if (removeRequest.isEmpty()) {
         writer.addEvent(
             variableRecord.getScopId(),
             VariableLifeCycle.REMOVED,
             record.getRequestId(),
             variableRecord);
+        writer.enqueueConditionalEvaluateIfNeeded(
+            variableRecord.getProcessInstanceId(),
+            variableRecord.getScopId(),
+            java.util.List.of(),
+            true,
+            variableRecord.getTenantIdBuffer(),
+            record.getRequestId());
       } else {
-        value
-            .getVariables()
-            .forEach(
-                (key, _) -> {
-                  variables.remove(key);
-                });
+        final java.util.List<String> removedKeys =
+            new java.util.ArrayList<>(removeRequest.keySet());
+        removedKeys.forEach(variables::remove);
         if (variables.isEmpty()) {
           writer.addEvent(
               variableRecord.getScopId(),
@@ -70,6 +75,13 @@ public class VariableRemoveProcessor extends VariableAbstractProcessor {
               record.getRequestId(),
               variableRecord);
         }
+        writer.enqueueConditionalEvaluateIfNeeded(
+            variableRecord.getProcessInstanceId(),
+            variableRecord.getScopId(),
+            removedKeys,
+            false,
+            variableRecord.getTenantIdBuffer(),
+            record.getRequestId());
       }
     }
   }

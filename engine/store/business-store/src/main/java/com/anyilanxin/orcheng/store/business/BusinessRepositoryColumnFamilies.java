@@ -73,6 +73,15 @@ public enum BusinessRepositoryColumnFamilies implements ColumnFamilies {
   TEMPLATE_DEFINITION_KEY_LASTER_VERSION(GLOBAL_COLUMN_FAMILY, 56),
   /** 全局分发已应用水位（全部分区存在，随 GLOBAL_COLUMN_FAMILY 引导快照自动携带，key=0L -> lastAppliedDistSeq） */
   GLOBAL_DIST_WATERMARK(GLOBAL_COLUMN_FAMILY, 57),
+  /**
+   * 全局条件开始事件订阅主表（随 GLOBAL_COLUMN_FAMILY 跨分区复制）：key = conditionalSubscriptionId ->
+   * ConditionalSubscriptionEntity
+   */
+  START_EVENT_CONDITIONAL_SUBSCRIPTION(GLOBAL_COLUMN_FAMILY, 58),
+  /** 全局条件开始事件租户索引：key = (tenantId, conditionalSubscriptionId) -> 空（按 id 升序支持 O(1) 游标分批） */
+  START_EVENT_CONDITIONAL_SUBSCRIPTION_TENANT_INDEX(GLOBAL_COLUMN_FAMILY, 59),
+  /** 全局条件开始事件定义索引：key = (tenantId, processDefinitionKey, conditionalSubscriptionId) -> 空 */
+  START_EVENT_CONDITIONAL_SUBSCRIPTION_PROCESS_DEFINITION_KEY_INDEX(GLOBAL_COLUMN_FAMILY, 60),
 
   // 本地业务数据，需要进行迁移，如果集群变更(跟随 分区分片 id 变动)
   KEY(LOCAL_COLUMN_FAMILY, 80),
@@ -138,6 +147,13 @@ public enum BusinessRepositoryColumnFamilies implements ColumnFamilies {
   HISTORY_ARCHIVE_ACTIVITY_INSTANCE(HISTORY_COLUMN_FAMILY, 136),
   /** 历史归档变量列族：key = ~作用域 id，value = VariableRecord 透传帧（与活跃 VARIABLE 同构，支持按任意 scopeId 点查） */
   HISTORY_ARCHIVE_VARIABLE(HISTORY_COLUMN_FAMILY, 137),
+
+  /** 本地条件订阅主表：key = conditionalSubscriptionId -> ConditionalSubscriptionEntity */
+  CONDITIONAL_SUBSCRIPTION(LOCAL_COLUMN_FAMILY, 138),
+  /** 本地条件订阅流程实例索引：key = (processInstanceId, conditionalSubscriptionId) -> 空 */
+  CONDITIONAL_SUBSCRIPTION_PROCESS_INSTANCE_INDEX(LOCAL_COLUMN_FAMILY, 139),
+  /** 本地条件订阅活动实例索引：key = (activityInstanceId, conditionalSubscriptionId) -> 空 */
+  CONDITIONAL_SUBSCRIPTION_ACTIVITY_INSTANCE_INDEX(LOCAL_COLUMN_FAMILY, 140),
   ;
   private final PredefinedColumnFamily family;
   private final int virtualFamily;

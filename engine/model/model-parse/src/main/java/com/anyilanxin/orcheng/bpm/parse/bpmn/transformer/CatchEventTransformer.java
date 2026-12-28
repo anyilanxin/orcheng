@@ -20,6 +20,8 @@ import com.anyilanxin.orcheng.bpm.common.BpmnEventType;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.Association;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.CatchEvent;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.CompensateEventDefinition;
+import com.anyilanxin.orcheng.bpm.model.bpmn.instance.Condition;
+import com.anyilanxin.orcheng.bpm.model.bpmn.instance.ConditionalEventDefinition;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.ErrorEventDefinition;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.EscalationEventDefinition;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.EventDefinition;
@@ -85,6 +87,8 @@ public final class CatchEventTransformer implements ElementTransformer<CatchEven
       applySignalDefinition(context, executableElement, signalDefinition);
     } else if (eventDefinition instanceof final CompensateEventDefinition compensateDefinition) {
       applyCompensationDefinition(context, element, executableElement, compensateDefinition);
+    } else if (eventDefinition instanceof final ConditionalEventDefinition conditionalDefinition) {
+      applyConditionalDefinition(context, executableElement, conditionalDefinition);
     }
   }
 
@@ -199,5 +203,17 @@ public final class CatchEventTransformer implements ElementTransformer<CatchEven
       executableElement.setCompensation(compensation);
     }
     executableElement.setEventType(BpmnEventType.COMPENSATION);
+  }
+
+  /** 装配条件表达式载荷。 */
+  private void applyConditionalDefinition(
+      final BpmnTransformContext context,
+      final BpmnCatchEventElement executableElement,
+      final ConditionalEventDefinition eventDefinition) {
+    final Condition condition = eventDefinition.getCondition();
+    if (condition != null && condition.getTextContent() != null) {
+      executableElement.setCondition(context.parseExpression(condition.getTextContent()));
+    }
+    executableElement.setEventType(BpmnEventType.CONDITIONAL);
   }
 }

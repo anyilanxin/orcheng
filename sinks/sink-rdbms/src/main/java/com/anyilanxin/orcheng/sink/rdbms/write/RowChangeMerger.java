@@ -15,6 +15,7 @@ package com.anyilanxin.orcheng.sink.rdbms.write;
 import com.anyilanxin.orcheng.sink.rdbms.mapper.TableSpec;
 import com.anyilanxin.orcheng.sink.rdbms.mapper.Tables;
 import com.anyilanxin.orcheng.sink.rdbms.model.ActivityInstanceDbModel;
+import com.anyilanxin.orcheng.sink.rdbms.model.ConditionalSubscriptionDbModel;
 import com.anyilanxin.orcheng.sink.rdbms.model.IncidentDbModel;
 import com.anyilanxin.orcheng.sink.rdbms.model.JobDbModel;
 import com.anyilanxin.orcheng.sink.rdbms.model.MessageSubscriptionDbModel;
@@ -142,6 +143,15 @@ final class RowChangeMerger {
       final var t = (SignalSubscriptionDbModel) targetInsert;
       final var s = (SignalSubscriptionDbModel) incoming;
       t.setState(s.getState());
+      return true;
+    }
+    if (table == Tables.CONDITIONAL_SUBSCRIPTION) {
+      final var t = (ConditionalSubscriptionDbModel) targetInsert;
+      final var s = (ConditionalSubscriptionDbModel) incoming;
+      t.setState(s.getState());
+      if (s.getLastEvaluated() != null) {
+        t.setLastEvaluated(s.getLastEvaluated());
+      }
       return true;
     }
     return false;

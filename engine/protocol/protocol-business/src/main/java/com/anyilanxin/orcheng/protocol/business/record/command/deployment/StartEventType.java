@@ -19,5 +19,6 @@ package com.anyilanxin.orcheng.protocol.business.record.command.deployment;
 public enum StartEventType {
   NULL_VAL,
   MESSAGE,
-  SIGNAL
+  SIGNAL,
+  CONDITIONAL
 }

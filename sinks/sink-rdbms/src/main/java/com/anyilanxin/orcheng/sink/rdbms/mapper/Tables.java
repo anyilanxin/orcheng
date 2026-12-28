@@ -263,6 +263,25 @@ public final class Tables {
               "shard_id"),
           List.of("signal_subscription_id"));
 
+  public static final TableSpec CONDITIONAL_SUBSCRIPTION =
+      new TableSpec(
+          "conditional_subscription",
+          List.of(
+              "conditional_subscription_id",
+              "subscription_type",
+              "interrupting",
+              "last_evaluated",
+              "condition_expression",
+              "process_instance_id",
+              "activity_instance_id",
+              "process_definition_id",
+              "process_definition_key",
+              "activity_definition_key",
+              "tenant_id",
+              "state",
+              "shard_id"),
+          List.of("conditional_subscription_id"));
+
   /** 连接器模版等资源部署（.template 后缀统一资源）：只增不改，删除事件保留历史。 */
   public static final TableSpec TEMPLATE =
       new TableSpec(
@@ -297,6 +316,7 @@ public final class Tables {
         INCIDENT,
         TIMER,
         MESSAGE_SUBSCRIPTION,
-        SIGNAL_SUBSCRIPTION);
+        SIGNAL_SUBSCRIPTION,
+        CONDITIONAL_SUBSCRIPTION);
   }
 }

@@ -31,6 +31,7 @@ import com.anyilanxin.orcheng.bpm.parse.dmn.transformation.DmnTransformer;
 import com.anyilanxin.orcheng.cluster.raft.partition.RaftPartitionShards;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.Behavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.BehaviorImpl;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.VariableBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.distribute.parallel.DispatchPartitionRegistryClient;
 import com.anyilanxin.orcheng.engine.bpmn.command.distribute.parallel.DistributeParallelChecker;
 import com.anyilanxin.orcheng.engine.bpmn.command.distribute.parallel.PartitionRegistryReconciler;
@@ -48,9 +49,11 @@ import com.anyilanxin.orcheng.protocol.business.ValueType;
 import com.anyilanxin.orcheng.protocol.business.impl.RecordMetadata;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.DefaultRecordValueMapper;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.conditional.ConditionalEvaluateRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.empty.EmptyResponseRecord;
 import com.anyilanxin.orcheng.protocol.business.record.RecordType;
 import com.anyilanxin.orcheng.protocol.business.record.RecordValueMapper;
+import com.anyilanxin.orcheng.protocol.business.record.command.conditional.ConditionalEvaluateLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.CommandApiValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.empty.CommandApiEmptyValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.common.LanguageType;
@@ -65,6 +68,7 @@ import com.anyilanxin.orcheng.utils.VersionUtil;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import org.agrona.DirectBuffer;
 import org.agrona.collections.IntHashSet;
@@ -482,6 +486,48 @@ public class LogEventWriter {
     if (lifeCycle.getValueType() == ValueType.VARIABLE) {
       behavior.variableBehavior().invalidateScope(key);
     }
+  }
+
+  /**
+   * 仅在流程实例存在活跃条件订阅时入队一条轻量 {@code ConditionalEvaluate} 命令（携带真实变量 delta 键）。
+   *
+   * @param evaluateAll 为 {@code true} 时忽略 {@code deltaVarKeys}，强制跳过相关性剪枝（用于整 scope 清空）
+   */
+  public void enqueueConditionalEvaluateIfNeeded(
+      final long processInstanceId,
+      final long changedScopeId,
+      final Collection<String> deltaVarKeys,
+      final boolean evaluateAll,
+      final DirectBuffer tenantIdBuffer,
+      final long requestId) {
+    if (processInstanceId <= 0
+        || !repository
+            .conditionalEventRepository()
+            .hasProcessInstanceSubscriptions(processInstanceId)) {
+      return;
+    }
+    final List<String> filteredKeys = new ArrayList<>();
+    if (!evaluateAll) {
+      if (deltaVarKeys != null) {
+        for (final String varName : deltaVarKeys) {
+          if (varName != null && !varName.isEmpty() && !VariableBehavior.isReservedName(varName)) {
+            filteredKeys.add(varName);
+          }
+        }
+      }
+      if (filteredKeys.isEmpty()) {
+        return;
+      }
+    }
+    final ConditionalEvaluateRecord evaluateRecord =
+        new ConditionalEvaluateRecord()
+            .setProcessInstanceId(processInstanceId)
+            .setChangedScopeId(changedScopeId)
+            .setChangedVarKeys(filteredKeys);
+    if (tenantIdBuffer != null) {
+      evaluateRecord.setTenantId(tenantIdBuffer);
+    }
+    addCommand(processInstanceId, ConditionalEvaluateLifeCycle.EVALUATE, requestId, evaluateRecord);
   }
 
   public void adResponse(

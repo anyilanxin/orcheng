@@ -17,6 +17,7 @@
 package com.anyilanxin.orcheng.broker.client.business.client.impl;
 
 import com.anyilanxin.orcheng.broker.client.business.client.BusinessCommandClient;
+import com.anyilanxin.orcheng.broker.client.business.client.ConditionalClient;
 import com.anyilanxin.orcheng.broker.client.business.client.DeploymentClient;
 import com.anyilanxin.orcheng.broker.client.business.client.ExpressionClient;
 import com.anyilanxin.orcheng.broker.client.business.client.IncidentClient;
@@ -45,6 +46,7 @@ public class DefaultBusinessCommandClient implements BusinessCommandClient {
   private final IncidentClient incident;
   private final MessageClient message;
   private final SignalClient signal;
+  private final ConditionalClient conditional;
   private final VariableClient variable;
   private final ExpressionClient expression;
   private final SecretClient secret;
@@ -58,6 +60,7 @@ public class DefaultBusinessCommandClient implements BusinessCommandClient {
     this.incident = new DefaultIncidentClient(brokerClient);
     this.message = new DefaultMessageClient(brokerClient);
     this.signal = new DefaultSignalClient(brokerClient);
+    this.conditional = new DefaultConditionalClient(brokerClient);
     this.variable = new DefaultVariableClient(brokerClient);
     this.expression = new DefaultExpressionClient(brokerClient);
     this.secret = new DefaultSecretClient(brokerClient);
@@ -101,6 +104,11 @@ public class DefaultBusinessCommandClient implements BusinessCommandClient {
   @Override
   public SignalClient signal() {
     return signal;
+  }
+
+  @Override
+  public ConditionalClient conditional() {
+    return conditional;
   }
 
   @Override

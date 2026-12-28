@@ -12,6 +12,7 @@
  */
 package com.anyilanxin.orcheng.client;
 
+import com.anyilanxin.orcheng.client.command.conditional.evaluate.EvaluateConditionalCommand;
 import com.anyilanxin.orcheng.client.command.deployment.DeleteResourceCommand;
 import com.anyilanxin.orcheng.client.command.deployment.DeployResourceCommand;
 import com.anyilanxin.orcheng.client.command.deployment.ListTemplatesCommand;
@@ -414,6 +415,13 @@ public interface OrchengClient extends AutoCloseable, JobClient, GatewayServiceD
    * @return {@link SignalCorrelationCommand }
    */
   SignalCorrelationCommand newSignalCorrelationCommand();
+
+  /**
+   * 评估条件开始事件（无状态独立求值，异步受理回执）
+   *
+   * @return {@link EvaluateConditionalCommand }
+   */
+  EvaluateConditionalCommand newEvaluateConditionalCommand();
 
   /**
    * 解决事故

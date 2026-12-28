@@ -29,7 +29,8 @@ public class EventDefinitionValidator implements ModelElementValidator<EventDefi
           SignalEventDefinition.class,
           LinkEventDefinition.class,
           EscalationEventDefinition.class,
-          CompensateEventDefinition.class);
+          CompensateEventDefinition.class,
+          ConditionalEventDefinition.class);
 
   @Override
   public Class<EventDefinition> getElementType() {

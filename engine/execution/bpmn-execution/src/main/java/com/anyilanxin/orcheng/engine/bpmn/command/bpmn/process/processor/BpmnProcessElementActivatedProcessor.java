@@ -92,6 +92,12 @@ public class BpmnProcessElementActivatedProcessor extends BpmnProcessElementAbst
             record, ProcessInstanceLifeCycle.ACTIVATED, subscribed.getLeft(), requestId);
         return;
       }
+      if (Boolean.FALSE.equals(subscribed.get())) {
+        // 中断型条件事件子流程激活期即刻触发：先标记流程 ACTIVE 再跳过常规起始节点
+        writer.addEvent(
+            record.getProcessInstanceId(), ProcessInstanceLifeCycle.ACTIVATED, requestId, record);
+        return;
+      }
     }
     final Set<String> targetElementIds = record.getStartActivityDefinitionKeys();
     final List<ActivityInstanceRecord> records = new ArrayList<>();

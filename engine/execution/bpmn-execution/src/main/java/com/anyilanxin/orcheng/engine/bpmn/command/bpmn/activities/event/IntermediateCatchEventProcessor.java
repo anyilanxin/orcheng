@@ -103,6 +103,10 @@ public class IntermediateCatchEventProcessor
       return;
     }
     activityInstanceBehavior.onActivated(element, activityContext);
+    if (Boolean.FALSE.equals(either.get())) {
+      // 条件到达即刻为 true：先完成 ACTIVATED 落盘（state=ACTIVE），再推进 COMPLETING
+      activityInstanceBehavior.toCompleting(activityContext);
+    }
   }
 
   @Override

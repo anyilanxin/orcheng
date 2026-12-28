@@ -23,6 +23,7 @@ import com.anyilanxin.orcheng.protocol.common.RecordValue;
 import com.anyilanxin.orcheng.store.business.modules.activityinstance.applier.RepositoryActivityInstanceApplierRegister;
 import com.anyilanxin.orcheng.store.business.modules.async.applier.RepositoryAsyncApplierRegister;
 import com.anyilanxin.orcheng.store.business.modules.batch.applier.RepositoryBatchApplierRegister;
+import com.anyilanxin.orcheng.store.business.modules.conditional.applier.RepositoryConditionalApplierRegister;
 import com.anyilanxin.orcheng.store.business.modules.delay.applier.RepositoryDelayApplierRegister;
 import com.anyilanxin.orcheng.store.business.modules.deployment.deployment.applier.RepositoryDeploymentApplierRegister;
 import com.anyilanxin.orcheng.store.business.modules.distribute.parallel.applier.RepositoryDistributeParallelApplierRegister;
@@ -61,6 +62,7 @@ final class RocksdbBusinessRepositoryApplier implements EnableRegisterRepository
     RepositoryJobApplierRegister.register(this, repository);
     RepositoryTimerApplierRegister.register(this, repository);
     RepositorySignalApplierRegister.register(this, repository);
+    RepositoryConditionalApplierRegister.register(this, repository);
     RepositoryMessageApplierRegister.register(this, repository);
     RepositoryAsyncApplierRegister.register(this, repository);
     RepositoryDelayApplierRegister.register(this, repository);

@@ -74,6 +74,12 @@ public enum ValueType {
 
   // 分区生命周期独立控制面命令域（注册/扩容追平/同步检查/就绪/缩容移除）
   PARTITION_LIFECYCLE((short) 57),
+
+  // 条件事件订阅与求值命令域（BPMN 2.0.2 Conditional Events）
+  CONDITIONAL_SUBSCRIPTION((short) 58),
+  CONDITIONAL_EVALUATE((short) 59),
+  CONDITIONAL_API((short) 60),
+  CONDITIONAL_START_EVALUATE((short) 61),
   ;
 
   private final short value;

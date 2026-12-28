@@ -27,6 +27,8 @@ import com.anyilanxin.orcheng.store.business.modules.async.AsyncRepository;
 import com.anyilanxin.orcheng.store.business.modules.async.MutableAsyncRepository;
 import com.anyilanxin.orcheng.store.business.modules.batch.BatchRepository;
 import com.anyilanxin.orcheng.store.business.modules.batch.MutableBatchRepository;
+import com.anyilanxin.orcheng.store.business.modules.conditional.ConditionalEventRepository;
+import com.anyilanxin.orcheng.store.business.modules.conditional.MutableConditionalEventRepository;
 import com.anyilanxin.orcheng.store.business.modules.delay.DelayRepository;
 import com.anyilanxin.orcheng.store.business.modules.delay.MutableDelayRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.BpmnResourceRepository;
@@ -109,6 +111,7 @@ final class RocksdbBusinessRepository implements BusinessRepository {
   private final ProcessedPositionRepository processedPositionRepository;
   private final ProcessInstanceRepository processInstanceRepository;
   private final SignalEventRepository signalEventRepository;
+  private final ConditionalEventRepository conditionalEventRepository;
   private final TimerEventRepository timerEventRepository;
   private final UserTaskRepository userTaskRepository;
   private final VariableRepository variableRepository;
@@ -159,6 +162,7 @@ final class RocksdbBusinessRepository implements BusinessRepository {
     processedPositionRepository = new ProcessedPositionRepository(db, transaction, splitRegister);
     processInstanceRepository = new ProcessInstanceRepository(db, transaction, splitRegister);
     signalEventRepository = new SignalEventRepository(db, transaction, splitRegister);
+    conditionalEventRepository = new ConditionalEventRepository(db, transaction, splitRegister);
     timerEventRepository = new TimerEventRepository(db, transaction, splitRegister);
     userTaskRepository = new UserTaskRepository(db, transaction, splitRegister);
     variableRepository = new VariableRepository(db, transaction, splitRegister);
@@ -318,6 +322,11 @@ final class RocksdbBusinessRepository implements BusinessRepository {
   @Override
   public MutableSignalEventRepository signalEventRepository() {
     return signalEventRepository;
+  }
+
+  @Override
+  public MutableConditionalEventRepository conditionalEventRepository() {
+    return conditionalEventRepository;
   }
 
   @Override

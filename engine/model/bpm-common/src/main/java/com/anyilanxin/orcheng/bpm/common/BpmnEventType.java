@@ -36,5 +36,7 @@ public enum BpmnEventType {
   /** 链接事件 */
   LINK,
   /** 补偿事件 */
-  COMPENSATION
+  COMPENSATION,
+  /** 条件事件 */
+  CONDITIONAL
 }

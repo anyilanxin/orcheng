@@ -74,7 +74,7 @@ public abstract class Jsr223Expression extends ScriptAbstractExpression {
 
   @Override
   public Set<String> outVarNames() {
-    throw new RuntimeException("not implemented");
+    return Set.of();
   }
 
   @Override

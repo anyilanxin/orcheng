@@ -129,8 +129,14 @@ public interface RecordMappingIndex {
   short RECORD_INDEX_106 = 106;
   // 分区生命周期独立命令域（2026-12-27 申号）
   short RECORD_INDEX_107 = 107;
+  // 条件事件域（BPMN 2.0.2 Conditional Events 申号：订阅 108，重评 109，API 对 110–111，开始评估 112）
+  short RECORD_INDEX_108 = 108;
+  short RECORD_INDEX_109 = 109;
+  short RECORD_INDEX_110 = 110;
+  short RECORD_INDEX_111 = 111;
+  short RECORD_INDEX_112 = 112;
 
   static short size() {
-    return RECORD_INDEX_107 + 1;
+    return RECORD_INDEX_112 + 1;
   }
 }

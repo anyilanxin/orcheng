@@ -39,14 +39,29 @@ public class QLSpringContext implements ExpressContext {
 
   private final BeanFactory beanFactory;
   private final Set<String> outVarNames;
+  private final boolean missingVarAsNull;
+  private boolean missingVarEncountered;
 
   public QLSpringContext(
       final Set<String> outVarNames,
       final Map<String, Object> context,
       final BeanFactory beanFactory) {
+    this(outVarNames, context, beanFactory, false);
+  }
+
+  public QLSpringContext(
+      final Set<String> outVarNames,
+      final Map<String, Object> context,
+      final BeanFactory beanFactory,
+      final boolean missingVarAsNull) {
     this.context = Objects.requireNonNullElseGet(context, HashMap::new);
     this.beanFactory = beanFactory;
     this.outVarNames = outVarNames;
+    this.missingVarAsNull = missingVarAsNull;
+  }
+
+  public boolean isMissingVarEncountered() {
+    return missingVarEncountered;
   }
 
   @Override
@@ -61,6 +76,10 @@ public class QLSpringContext implements ExpressContext {
       return new DataValue(context);
     }
     if (outVarNames.contains(variableName)) {
+      if (missingVarAsNull) {
+        missingVarEncountered = true;
+        return new DataValue(null);
+      }
       throw new CustomBusinessException("'" + variableName + "' not found");
     }
     return new MapItemValue(context, variableName);

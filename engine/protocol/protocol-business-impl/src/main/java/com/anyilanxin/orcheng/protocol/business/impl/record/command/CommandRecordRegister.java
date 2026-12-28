@@ -18,6 +18,9 @@ package com.anyilanxin.orcheng.protocol.business.impl.record.command;
 
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinstance.ActivityInstanceRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.async.AsyncRequestRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.conditional.ConditionalEvaluateRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.conditional.ConditionalStartEvaluateRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.conditional.ConditionalSubscriptionRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.delay.DelayEventCommandRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.*;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.distribute.parallel.DistributeParallelRecord;
@@ -40,6 +43,9 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.command.variable.Var
 import com.anyilanxin.orcheng.protocol.business.record.RecordValueMapperRegister;
 import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.async.AsyncRequestLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.conditional.ConditionalEvaluateLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.conditional.ConditionalStartEvaluateLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.conditional.ConditionalSubscriptionLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.delay.DelayLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.deployment.*;
 import com.anyilanxin.orcheng.protocol.business.record.command.distribute.parallel.DistributeParallelLifeCycle;
@@ -100,6 +106,9 @@ public class CommandRecordRegister {
         .register(SignalDistributeCorrelateLifeCycle.NULL_VAL, SignalDistributeCorrelateRecord::new)
         .register(TimerLifeCycle.NULL_VAL, TimerEventRecord::new)
         .register(AsyncRequestLifeCycle.NULL_VAL, AsyncRequestRecord::new)
-        .register(PartitionLifecycleLifeCycle.NULL_VAL, PartitionLifecycleRecord::new);
+        .register(PartitionLifecycleLifeCycle.NULL_VAL, PartitionLifecycleRecord::new)
+        .register(ConditionalSubscriptionLifeCycle.NULL_VAL, ConditionalSubscriptionRecord::new)
+        .register(ConditionalEvaluateLifeCycle.NULL_VAL, ConditionalEvaluateRecord::new)
+        .register(ConditionalStartEvaluateLifeCycle.NULL_VAL, ConditionalStartEvaluateRecord::new);
   }
 }

@@ -15,6 +15,8 @@ package com.anyilanxin.orcheng.client;
 import com.anyilanxin.orcheng.client.command.CredentialsProvider;
 import com.anyilanxin.orcheng.client.command.JsonMapper;
 import com.anyilanxin.orcheng.client.command.NoopCredentialsProvider;
+import com.anyilanxin.orcheng.client.command.conditional.evaluate.EvaluateConditionalCommand;
+import com.anyilanxin.orcheng.client.command.conditional.evaluate.EvaluateConditionalCommandImpl;
 import com.anyilanxin.orcheng.client.command.deployment.DeleteResourceCommand;
 import com.anyilanxin.orcheng.client.command.deployment.DeleteResourceCommandImpl;
 import com.anyilanxin.orcheng.client.command.deployment.DeployResourceCommand;
@@ -106,6 +108,7 @@ public class OrchengClientImpl implements OrchengClient {
   private final JobServiceGrpc.JobServiceStub jobService;
   private final MessageServiceGrpc.MessageServiceStub messageService;
   private final SignalServiceGrpc.SignalServiceStub signalService;
+  private final ConditionalServiceGrpc.ConditionalServiceStub conditionalService;
   private final IncidentServiceGrpc.IncidentServiceStub incidentService;
   private final ClusterManageServiceGrpc.ClusterManageServiceStub clusterManageService;
   private final VariableServiceGrpc.VariableServiceStub variableService;
@@ -144,6 +147,7 @@ public class OrchengClientImpl implements OrchengClient {
     jobService = buildJobServiceStub(channel, configuration);
     messageService = buildMessageServiceStub(channel, configuration);
     signalService = buildSignalServiceStub(channel, configuration);
+    conditionalService = buildConditionalServiceStub(channel, configuration);
     incidentService = buildIncidentServiceStub(channel, configuration);
     clusterManageService = buildClusterManageServiceStub(channel, configuration);
     variableService = buildVariableService(channel, configuration);
@@ -281,6 +285,18 @@ public class OrchengClientImpl implements OrchengClient {
     final CallCredentials credentials = buildCallCredentials(config);
     final SignalServiceGrpc.SignalServiceStub gatewayStub =
         SignalServiceGrpc.newStub(channel).withCallCredentials(credentials);
+    if (!config.getInterceptors().isEmpty()) {
+      return gatewayStub.withInterceptors(
+          config.getInterceptors().toArray(new ClientInterceptor[] {}));
+    }
+    return gatewayStub;
+  }
+
+  public static ConditionalServiceGrpc.ConditionalServiceStub buildConditionalServiceStub(
+      final ManagedChannel channel, final OrchengClientConfiguration config) {
+    final CallCredentials credentials = buildCallCredentials(config);
+    final ConditionalServiceGrpc.ConditionalServiceStub gatewayStub =
+        ConditionalServiceGrpc.newStub(channel).withCallCredentials(credentials);
     if (!config.getInterceptors().isEmpty()) {
       return gatewayStub.withInterceptors(
           config.getInterceptors().toArray(new ClientInterceptor[] {}));
@@ -669,6 +685,12 @@ public class OrchengClientImpl implements OrchengClient {
   public SignalCorrelationCommand newSignalCorrelationCommand() {
     return new SignalCorrelationCommandImpl(
         signalService, configuration, jsonMapper, retryPredicate);
+  }
+
+  @Override
+  public EvaluateConditionalCommand newEvaluateConditionalCommand() {
+    return new EvaluateConditionalCommandImpl(
+        conditionalService, configuration, jsonMapper, retryPredicate);
   }
 
   @Override

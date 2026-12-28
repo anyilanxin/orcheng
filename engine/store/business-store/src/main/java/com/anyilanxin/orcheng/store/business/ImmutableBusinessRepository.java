@@ -19,6 +19,7 @@ package com.anyilanxin.orcheng.store.business;
 import com.anyilanxin.orcheng.store.business.modules.activityinstance.ImmutableActivityInstanceRepository;
 import com.anyilanxin.orcheng.store.business.modules.async.ImmutableAsyncRepository;
 import com.anyilanxin.orcheng.store.business.modules.batch.ImmutableBatchRepository;
+import com.anyilanxin.orcheng.store.business.modules.conditional.ImmutableConditionalEventRepository;
 import com.anyilanxin.orcheng.store.business.modules.delay.ImmutableDelayRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.ImmutableBpmnResourceRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.bytearray.ImmutableByteArrayResourceRepository;
@@ -93,6 +94,8 @@ public interface ImmutableBusinessRepository {
   ImmutableProcessInstanceRepository processInstanceRepository();
 
   ImmutableSignalEventRepository signalEventRepository();
+
+  ImmutableConditionalEventRepository conditionalEventRepository();
 
   ImmutableTimerEventRepository timerEventRepository();
 

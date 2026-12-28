@@ -135,6 +135,7 @@ public final class OrchengDesignTimeValidators {
     validators.add(new IntermediateThrowEventValidator());
     validators.add(new CompensationTaskValidator());
     validators.add(new CompensationEventDefinitionValidator());
+    validators.add(new ConditionalEventDefinitionValidator());
     validators.add(new OrchengBindingTypeValidator<>(OrchengCalledDecision.class));
     validators.add(new OrchengBindingTypeValidator<>(OrchengCalledElement.class));
     validators.add(new OrchengBindingTypeValidator<>(OrchengFormDefinition.class));

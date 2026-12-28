@@ -143,6 +143,7 @@ public final class Database implements AutoCloseable {
       mappers.timer().clearAll();
       mappers.messageSubscription().clearAll();
       mappers.signalSubscription().clearAll();
+      mappers.conditionalSubscription().clearAll();
       mappers.sinkPosition().clearAll();
       session.commit();
     }
@@ -162,6 +163,7 @@ public final class Database implements AutoCloseable {
       mappers.timer().removePartition(shardId);
       mappers.messageSubscription().removePartition(shardId);
       mappers.signalSubscription().removePartition(shardId);
+      mappers.conditionalSubscription().removePartition(shardId);
       mappers.sinkPosition().removePartition(shardId);
       session.commit();
     }

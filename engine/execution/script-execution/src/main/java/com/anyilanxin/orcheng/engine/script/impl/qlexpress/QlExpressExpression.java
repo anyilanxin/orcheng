@@ -27,6 +27,7 @@ import com.anyilanxin.orcheng.engine.script.ScriptAbstractExpression;
 import com.anyilanxin.orcheng.engine.script.ScriptContext;
 import com.anyilanxin.orcheng.engine.script.exception.CustomBusinessException;
 import com.anyilanxin.orcheng.engine.script.impl.EvaluationResultImpl;
+import com.anyilanxin.orcheng.utils.Either;
 import java.util.HashSet;
 import java.util.Set;
 import org.springframework.beans.factory.BeanFactory;
@@ -98,6 +99,60 @@ public final class QlExpressExpression extends ScriptAbstractExpression {
   @Override
   public Language getLanguage() {
     return Language.QL_EXPRESS;
+  }
+
+  @Override
+  public Either<String, Boolean> evaluateConditionBoolean(final ScriptContext scriptContext) {
+    if (!isValid()) {
+      return Either.left(getFailureMessage());
+    }
+    final QLSpringContext context =
+        new QLSpringContext(outVarNames, scriptContext.getVariable(), beanFactory, true);
+    try {
+      final QLResult execute =
+          express4Runner.execute(parsedText, context, QLOptions.DEFAULT_OPTIONS);
+      final Object result = execute.getResult();
+      if (result == null && context.isMissingVarEncountered()) {
+        return Either.right(false);
+      }
+      final EvaluationResultImpl evaluationResult = new EvaluationResultImpl(getSourceText());
+      evaluationResult.setFailure(false);
+      evaluationResult.setResult(result);
+      final Boolean booleanValue = evaluationResult.getBoolean();
+      if (evaluationResult.isFailure()) {
+        return Either.left(evaluationResult.getFailureMessage());
+      }
+      return Either.right(booleanValue);
+    } catch (final Exception e) {
+      if (context.isMissingVarEncountered() && isNullOperandFailure(e)) {
+        return Either.right(false);
+      }
+      if (e.getCause() instanceof final CustomBusinessException businessException) {
+        return Either.left(businessException.getMessage());
+      }
+      if (e instanceof final QLRuntimeException qlRuntimeException) {
+        final Diagnostic diagnostic = qlRuntimeException.getDiagnostic();
+        final String message =
+            diagnostic.getMessage().replace("com.alibaba.qlexpress4.runtime.", "");
+        return Either.left("[" + diagnostic.getSnippet() + "]:" + message);
+      }
+      return Either.left(e.getMessage());
+    }
+  }
+
+  private static boolean isNullOperandFailure(final Throwable throwable) {
+    Throwable cur = throwable;
+    while (cur != null) {
+      if (cur instanceof NullPointerException) {
+        return true;
+      }
+      final String msg = cur.getMessage();
+      if (msg != null && (msg.contains("null") || msg.contains("NULL"))) {
+        return true;
+      }
+      cur = cur.getCause();
+    }
+    return false;
   }
 
   @Override

@@ -289,8 +289,18 @@ public interface RecordProcessIndex {
   // 调度中心权威受管分区预登记（feat/dispatch-authoritative-partition-registry 申号）
   short PROCESS_INDEX_264 = 264;
   short PROCESS_INDEX_265 = 265;
+  // 条件事件域（BPMN 2.0.2 Conditional Events 申号：订阅 266–271，重评 272，API 请求 273，开始评估 274）
+  short PROCESS_INDEX_266 = 266;
+  short PROCESS_INDEX_267 = 267;
+  short PROCESS_INDEX_268 = 268;
+  short PROCESS_INDEX_269 = 269;
+  short PROCESS_INDEX_270 = 270;
+  short PROCESS_INDEX_271 = 271;
+  short PROCESS_INDEX_272 = 272;
+  short PROCESS_INDEX_273 = 273;
+  short PROCESS_INDEX_274 = 274;
 
   static short size() {
-    return PROCESS_INDEX_265 + 1;
+    return PROCESS_INDEX_274 + 1;
   }
 }

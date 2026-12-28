@@ -163,6 +163,13 @@ public final class AuthorizationHandler {
     requireAuthenticatedOperator("广播信号(" + signalName + ")");
   }
 
+  /** 评估条件开始事件：启用鉴权时须携带已认证操作人身份，未启用放行。 */
+  public void checkEvaluateConditional(final String processDefinitionKey) {
+    final String scope =
+        processDefinitionKey == null || processDefinitionKey.isBlank() ? "*" : processDefinitionKey;
+    requireAuthenticatedOperator("评估条件开始事件(" + scope + ")");
+  }
+
   private void requireAuthenticatedOperator(final String action) {
     final AuthorizationCfg cfg = cfg();
     if (!enabled(cfg)) {

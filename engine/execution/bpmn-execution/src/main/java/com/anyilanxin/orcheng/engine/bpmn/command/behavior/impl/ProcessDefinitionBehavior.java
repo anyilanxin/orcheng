@@ -21,10 +21,13 @@ import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnCatchEventElement;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnStartEvent;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.script.ScriptContext;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.conditional.ConditionalSubscriptionRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.ProcessDefinitionRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.StarterEventRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.message.MessageSubscriptionRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.signal.SignalSubscriptionRecord;
+import com.anyilanxin.orcheng.protocol.business.record.command.conditional.ConditionalSubscriptionLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.conditional.ConditionalSubscriptionType;
 import com.anyilanxin.orcheng.protocol.business.record.command.deployment.StartEventType;
 import com.anyilanxin.orcheng.protocol.business.record.command.message.MessageSubscriptionLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.message.MessageSubscriptionType;
@@ -36,6 +39,7 @@ import com.anyilanxin.orcheng.protocol.business.record.command.timer.TimerState;
 import com.anyilanxin.orcheng.store.business.ImmutableBusinessRepository;
 import com.anyilanxin.orcheng.store.business.modules.activityinstance.ImmutableActivityInstanceRepository;
 import com.anyilanxin.orcheng.store.business.modules.batch.ImmutableBatchRepository;
+import com.anyilanxin.orcheng.store.business.modules.conditional.ImmutableConditionalEventRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.ImmutableBpmnResourceRepository;
 import com.anyilanxin.orcheng.store.business.modules.message.ImmutableMessageEventRepository;
 import com.anyilanxin.orcheng.store.business.modules.processinstance.ImmutableProcessInstanceRepository;
@@ -65,6 +69,7 @@ public class ProcessDefinitionBehavior {
   private final CatchEventBehavior catchEventBehavior;
   private final ImmutableMessageEventRepository subscriptionMessage;
   private final ImmutableSignalEventRepository signalSubscription;
+  private final ImmutableConditionalEventRepository conditionalSubscription;
   private final ImmutableBpmnResourceRepository bpmnResource;
 
   public ProcessDefinitionBehavior(
@@ -75,6 +80,7 @@ public class ProcessDefinitionBehavior {
     activityInstance = repository.instanceRepository();
     subscriptionMessage = repository.messageEventRepository();
     signalSubscription = repository.signalEventRepository();
+    conditionalSubscription = repository.conditionalEventRepository();
     bpmnResource = repository.bpmnResourceRepository();
     batch = repository.batchRepository();
     timer = repository.timerEventRepository();
@@ -89,6 +95,8 @@ public class ProcessDefinitionBehavior {
             registerStartMessageEvent(processDefinition, v);
           } else if (v.isSignal()) {
             registerStartSignalEvent(processDefinition, v);
+          } else if (v.isConditional()) {
+            registerStartConditionalEvent(processDefinition, v);
           }
         });
   }
@@ -97,7 +105,7 @@ public class ProcessDefinitionBehavior {
     registerStartEvent(true, processDefinition);
   }
 
-  /** 按已部署 {@code starterEvents()} 重新注册消息/信号启动订阅。 */
+  /** 按已部署 {@code starterEvents()} 重新注册消息/信号/条件启动订阅。 */
   public void registerStartEvent(
       final boolean distribute, final ProcessDefinitionRecord processDefinition) {
     for (final StarterEventRecord starterEvent : processDefinition.starterEvents()) {
@@ -105,6 +113,8 @@ public class ProcessDefinitionBehavior {
         registerStartMessageEvent(distribute, processDefinition, starterEvent);
       } else if (starterEvent.getType() == StartEventType.SIGNAL) {
         registerStartSignalEvent(distribute, processDefinition, starterEvent);
+      } else if (starterEvent.getType() == StartEventType.CONDITIONAL) {
+        registerStartConditionalEvent(distribute, processDefinition, starterEvent);
       }
     }
   }
@@ -166,6 +176,7 @@ public class ProcessDefinitionBehavior {
     cancelRegisterStartTimerEvent(processDefinition, targetDefId);
     cancelRegisterStartMessageEvent(distribute, processDefinition, targetDefId);
     cancelRegisterStartSignalEvent(distribute, processDefinition, targetDefId);
+    cancelRegisterStartConditionalEvent(distribute, processDefinition, targetDefId);
   }
 
   // --------------定时开始相关
@@ -425,6 +436,91 @@ public class ProcessDefinitionBehavior {
           distribute
               ? SignalSubscriptionLifeCycle.DISTRIBUTE_CANCELED
               : SignalSubscriptionLifeCycle.CANCELED,
+          -1,
+          record);
+    }
+  }
+
+  // --------------条件开始相关
+  public void registerStartConditionalEvent(
+      final ProcessDefinitionRecord processDefinition, final BpmnStartEvent startEvent) {
+    final var condition = startEvent.getCondition();
+    if (condition == null || condition.getSourceText() == null) {
+      return;
+    }
+    final String expression = condition.getSourceText();
+    final long conditionalSubscriptionId = writer.nextGlobalKey();
+    final ConditionalSubscriptionRecord record =
+        new ConditionalSubscriptionRecord()
+            .setConditionalSubscriptionId(conditionalSubscriptionId)
+            .setSubscriptionType(ConditionalSubscriptionType.PROCESS_START_EVENT)
+            .setInterrupting(true)
+            .setLastEvaluated(false)
+            .setProcessDefinitionId(processDefinition.getProcessDefinitionId())
+            .setProcessDefinitionKey(processDefinition.getProcessDefinitionKeyBuffer())
+            .setActivityDefinitionKey(startEvent.getId())
+            .setConditionExpression(expression)
+            .setTenantId(processDefinition.getTenantIdBuffer());
+
+    processDefinition
+        .starterEvents()
+        .add()
+        .setActivityDefinitionKey(startEvent.getId())
+        .setStartEventId(conditionalSubscriptionId)
+        .setType(StartEventType.CONDITIONAL)
+        .setStartEventName(expression);
+
+    writer.addEvent(
+        conditionalSubscriptionId, ConditionalSubscriptionLifeCycle.CREATED, -1, record);
+  }
+
+  private void registerStartConditionalEvent(
+      final boolean distribute,
+      final ProcessDefinitionRecord processDefinition,
+      final StarterEventRecord starterEventRecord) {
+    final ConditionalSubscriptionRecord record =
+        new ConditionalSubscriptionRecord()
+            .setConditionalSubscriptionId(starterEventRecord.getStartEventId())
+            .setSubscriptionType(ConditionalSubscriptionType.PROCESS_START_EVENT)
+            .setInterrupting(true)
+            .setLastEvaluated(false)
+            .setProcessDefinitionId(processDefinition.getProcessDefinitionId())
+            .setProcessDefinitionKey(processDefinition.getProcessDefinitionKeyBuffer())
+            .setActivityDefinitionKey(starterEventRecord.getActivityDefinitionKeyBuffer())
+            .setConditionExpression(starterEventRecord.getStartEventNameBuffer())
+            .setTenantId(processDefinition.getTenantIdBuffer());
+    writer.addEvent(
+        starterEventRecord.getStartEventId(),
+        distribute
+            ? ConditionalSubscriptionLifeCycle.DISTRIBUTE_CREATED
+            : ConditionalSubscriptionLifeCycle.CREATED,
+        -1,
+        record);
+  }
+
+  private void cancelRegisterStartConditionalEvent(
+      final boolean distribute,
+      final ProcessDefinitionRecord processDefinition,
+      final long targetDefinitionId) {
+    final List<ConditionalSubscriptionRecord> toCancel = new ArrayList<>();
+    conditionalSubscription.visitorStartConditionalByTenantAndProcessDefinitionKey(
+        processDefinition.getTenantId(),
+        processDefinition.getProcessDefinitionKey(),
+        record -> {
+          if (targetDefinitionId > 0 && record.getProcessDefinitionId() != targetDefinitionId) {
+            return true;
+          }
+          final ConditionalSubscriptionRecord copy = new ConditionalSubscriptionRecord();
+          copy.cloneFrom(record);
+          toCancel.add(copy);
+          return true;
+        });
+    for (final ConditionalSubscriptionRecord record : toCancel) {
+      writer.addEvent(
+          record.getConditionalSubscriptionId(),
+          distribute
+              ? ConditionalSubscriptionLifeCycle.DISTRIBUTE_CANCELED
+              : ConditionalSubscriptionLifeCycle.CANCELED,
           -1,
           record);
     }

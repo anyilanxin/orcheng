@@ -44,6 +44,7 @@ public class VariableUpdateProcessor extends VariableAbstractProcessor {
   @Override
   public void processRecord(final BusinessLogRecord<VariableRecord> record) {
     final VariableRecord value = record.getValue();
+    final java.util.Set<String> deltaKeys = value.getVariables().keySet();
     final Optional<VariableRecord> variableRecordOptional = variable.getRecord(record.getKey());
     if (variableRecordOptional.isPresent()) {
       final VariableRecord variableRecord = variableRecordOptional.get();
@@ -55,6 +56,13 @@ public class VariableUpdateProcessor extends VariableAbstractProcessor {
           VariableLifeCycle.UPDATED,
           record.getRequestId(),
           variableRecord);
+      writer.enqueueConditionalEvaluateIfNeeded(
+          variableRecord.getProcessInstanceId(),
+          variableRecord.getScopId(),
+          deltaKeys,
+          false,
+          variableRecord.getTenantIdBuffer(),
+          record.getRequestId());
     } else {
       final ActivityInstanceRecord activityInstanceRecord =
           activityInstance.getRecord(record.getKey());
@@ -64,6 +72,13 @@ public class VariableUpdateProcessor extends VariableAbstractProcessor {
         value.setProcessDefinitionId(activityInstanceRecord.getProcessDefinitionId());
         value.setTenantId(activityInstanceRecord.getTenantIdBuffer());
         writer.addEvent(value.getScopId(), VariableLifeCycle.CREATED, record.getRequestId(), value);
+        writer.enqueueConditionalEvaluateIfNeeded(
+            value.getProcessInstanceId(),
+            value.getScopId(),
+            deltaKeys,
+            false,
+            value.getTenantIdBuffer(),
+            record.getRequestId());
         return;
       }
       final ProcessInstanceRecord processInstanceRecord =
@@ -74,6 +89,13 @@ public class VariableUpdateProcessor extends VariableAbstractProcessor {
         value.setProcessDefinitionId(processInstanceRecord.getProcessDefinitionId());
         value.setTenantId(processInstanceRecord.getTenantIdBuffer());
         writer.addEvent(value.getScopId(), VariableLifeCycle.CREATED, record.getRequestId(), value);
+        writer.enqueueConditionalEvaluateIfNeeded(
+            value.getProcessInstanceId(),
+            value.getScopId(),
+            deltaKeys,
+            false,
+            value.getTenantIdBuffer(),
+            record.getRequestId());
         return;
       }
       LOG.warn("Variable update skipped, scope not found [scopeId: {}]", record.getKey());

@@ -70,18 +70,19 @@ public class FlowElementValidator implements ModelElementValidator<FlowElement> 
       return;
     }
 
-    // 边界事件引擎侧仅实现 timer/message/signal 三类，其余类型部署期即拒绝（运行期抛未实现属于隐性故障）
+    // 边界事件引擎侧仅实现 timer/message/signal/conditional 四类，其余类型部署期即拒绝（运行期抛未实现属于隐性故障）
     if (element instanceof BoundaryEvent boundaryEvent) {
       for (final EventDefinition definition : boundaryEvent.getEventDefinitions()) {
         final Class<?> definitionType = definition.getElementType().getInstanceType();
         if (!definitionType.equals(TimerEventDefinition.class)
             && !definitionType.equals(MessageEventDefinition.class)
-            && !definitionType.equals(SignalEventDefinition.class)) {
+            && !definitionType.equals(SignalEventDefinition.class)
+            && !definitionType.equals(ConditionalEventDefinition.class)) {
           validationResultCollector.addError(
               0,
               String.format(
                   "Boundary events of type '%s' are currently not supported. Supported boundary"
-                      + " event definitions: timer, message, signal",
+                      + " event definitions: timer, message, signal, conditional",
                   definitionType.getSimpleName()));
         }
       }

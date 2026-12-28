@@ -66,6 +66,9 @@ public final class QueryTypes {
   /** 信号订阅分页（startEvent=true 走部署分区全局列族；false 走显式业务分区活动列族；id 降序 cursor 续扫） */
   public static final String SIGNAL_SUBSCRIPTION_PAGE = "signal-subscription-page";
 
+  /** 条件订阅分页（startEvent=true 走部署分区全局列族；false 走显式业务分区活动列族；id 降序 cursor 续扫） */
+  public static final String CONDITIONAL_SUBSCRIPTION_PAGE = "conditional-subscription-page";
+
   /** 定时器分页（显式业务分区；startEvent=true 读 START_EVENT_TIMER、false 读 TIMER；id 降序 cursor 续扫） */
   public static final String TIMER_PAGE = "timer-page";
 

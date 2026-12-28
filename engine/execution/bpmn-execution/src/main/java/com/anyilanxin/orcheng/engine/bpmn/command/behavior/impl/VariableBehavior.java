@@ -261,6 +261,8 @@ public class VariableBehavior {
         requestId,
         variableRecord);
     batchVariableCache.put(scopeId, merged);
+    writer.enqueueConditionalEvaluateIfNeeded(
+        processInstanceId, scopeId, variables.keySet(), false, null, requestId);
   }
 
   public void variableCreate(
@@ -328,6 +330,8 @@ public class VariableBehavior {
     writer.addEvent(
         variableRecord.getScopId(), VariableLifeCycle.CREATED, requestId, variableRecord);
     batchVariableCache.put(scopeId, new HashMap<>(variables));
+    writer.enqueueConditionalEvaluateIfNeeded(
+        processInstanceId, scopeId, variables.keySet(), false, null, requestId);
   }
 
   public void variableHistory(final long requestId, final ProcessInstanceRecord instanceRecord) {

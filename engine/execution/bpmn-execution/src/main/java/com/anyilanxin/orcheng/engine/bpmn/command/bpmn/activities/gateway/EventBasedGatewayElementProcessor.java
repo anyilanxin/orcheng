@@ -91,6 +91,13 @@ public class EventBasedGatewayElementProcessor
             activityContext, ActivityInstanceLifeCycle.ACTIVATED, subscribed.getLeft());
         return;
       }
+      if (Boolean.FALSE.equals(subscribed.get())) {
+        // 条件分支激活期即满足 true：按声明顺序首个满足者确定性胜出，清理已建兄弟订阅并直接推进
+        activityInstanceBehavior.onActivated(element, activityContext);
+        catchEventBehavior.completeEventBasedGatewayBranch(
+            activityContext.getValue(), candidate.getId(), null, activityContext.getRequestId());
+        return;
+      }
     }
     activityInstanceBehavior.onActivated(element, activityContext);
   }

@@ -19,6 +19,7 @@ package com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl;
 import static com.anyilanxin.orcheng.structpack.util.BufferUtil.wrapArray;
 import static com.anyilanxin.orcheng.structpack.util.DocumentUtil.convertToMsgPack;
 
+import com.anyilanxin.orcheng.bpm.common.BpmnElementType;
 import com.anyilanxin.orcheng.bpm.model.bpmn.util.time.Timer;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.*;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
@@ -27,12 +28,15 @@ import com.anyilanxin.orcheng.engine.bpmn.command.timer.TimerDueDateChecker;
 import com.anyilanxin.orcheng.engine.script.ScriptContext;
 import com.anyilanxin.orcheng.engine.script.ScriptExpression;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinstance.ActivityInstanceRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.conditional.ConditionalSubscriptionRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.message.MessageDistributeCorrelateRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.message.MessageSubscriptionRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.signal.SignalDistributeCorrelateRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.signal.SignalSubscriptionRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.timer.TimerEventRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.conditional.ConditionalSubscriptionLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.conditional.ConditionalSubscriptionType;
 import com.anyilanxin.orcheng.protocol.business.record.command.message.MessageDistributeCorrelateLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.message.MessageSubscriptionLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.message.MessageSubscriptionRecordValue;
@@ -44,6 +48,7 @@ import com.anyilanxin.orcheng.protocol.business.record.command.timer.TimerElemen
 import com.anyilanxin.orcheng.protocol.business.record.command.timer.TimerLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.timer.TimerState;
 import com.anyilanxin.orcheng.store.business.ImmutableBusinessRepository;
+import com.anyilanxin.orcheng.store.business.modules.conditional.ImmutableConditionalEventRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.ImmutableBpmnResourceRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.record.ProcessDefinitionRuntime;
 import com.anyilanxin.orcheng.store.business.modules.message.ImmutableMessageEventRepository;
@@ -75,6 +80,7 @@ public class CatchEventBehavior {
   private final JobBehavior jobBehavior;
   private final ImmutableMessageEventRepository subscriptionMessage;
   private final ImmutableSignalEventRepository signalSubscription;
+  private final ImmutableConditionalEventRepository conditionalSubscription;
   private final ImmutableBpmnResourceRepository bpmnResource;
   private final ImmutableProcessInstanceRepository processInstance;
   private final SignalDistributeCorrelateRecord correlateSignalRecord;
@@ -96,6 +102,7 @@ public class CatchEventBehavior {
     correlateMessageRecord = new MessageDistributeCorrelateRecord();
     subscriptionMessage = repository.messageEventRepository();
     signalSubscription = repository.signalEventRepository();
+    conditionalSubscription = repository.conditionalEventRepository();
     bpmnResource = repository.bpmnResourceRepository();
     processInstance = repository.processInstanceRepository();
   }
@@ -276,8 +283,76 @@ public class CatchEventBehavior {
     } else if (element.isSignal()) {
       return subscribeSignalEvent(
           element.getSignal(), activityContext, subscriptionActivityDefinitionKey);
+    } else if (element.isConditional()) {
+      return subscribeConditionalCatchEvent(
+          element.getCondition(), activityContext, subscriptionActivityDefinitionKey);
     }
     return Either.right(true);
+  }
+
+  /**
+   * 订阅条件中间捕获事件：到达即刻求值——已为 {@code true} 返回 {@code Right(false)} 由调用方先落 {@code ACTIVATED} 再推进 {@code
+   * COMPLETING}；为 {@code false} 建立一次性等待订阅并返回 {@code Right(true)}； 语法/类型/非布尔错误返回 {@code Left} 由调用方挂
+   * Incident。
+   */
+  public Either<String, Boolean> subscribeConditionalCatchEvent(
+      final ScriptExpression condition,
+      final ActivityContent activityContext,
+      final String subscriptionActivityDefinitionKey) {
+    if (condition == null) {
+      return Either.left("Catch event condition expression must not be null");
+    }
+    final Either<String, Boolean> evaluated =
+        condition.evaluateConditionBoolean(variableBehavior.scriptContext(activityContext));
+    if (evaluated.isLeft()) {
+      return Either.left("Catch event condition expression failed: " + evaluated.getLeft());
+    }
+    if (Boolean.TRUE.equals(evaluated.get())) {
+      return Either.right(false);
+    }
+    final ConditionalSubscriptionRecord record =
+        new ConditionalSubscriptionRecord()
+            .setConditionalSubscriptionId(
+                writer.nextShardKey(activityContext.getProcessInstanceId()))
+            .setSubscriptionType(ConditionalSubscriptionType.ACTIVITY)
+            .setInterrupting(true)
+            .setLastEvaluated(false)
+            .setProcessDefinitionId(activityContext.getProcessDefinitionId())
+            .setProcessDefinitionKey(activityContext.getProcessDefinitionKeyBuffer())
+            .setProcessInstanceId(activityContext.getProcessInstanceId())
+            .setActivityInstanceId(activityContext.getActivityInstanceId())
+            .setActivityDefinitionKey(subscriptionActivityDefinitionKey)
+            .setConditionExpression(condition.getSourceText())
+            .setTenantId(activityContext.getTenantIdBuffer());
+    writer.addEvent(
+        record.getConditionalSubscriptionId(),
+        ConditionalSubscriptionLifeCycle.CREATED,
+        activityContext.getRequestId(),
+        record);
+    return Either.right(true);
+  }
+
+  /** 触发条件边界事件活动实例（中断与非中断共享；中断取消逻辑在 {@code BoundaryEventProcessor} 执行）。 */
+  public void triggerBoundaryEvent(
+      final ActivityInstanceRecord hostRecord,
+      final BpmnCatchEventElement boundaryEvent,
+      final long requestId) {
+    final ActivityInstanceRecord newActivityInstanceRecord = hostRecord.copyBase();
+    newActivityInstanceRecord.setStartActivityDefinitionKey(hostRecord.getActivityDefinitionKey());
+    newActivityInstanceRecord.setStartActivityInstanceId(hostRecord.getActivityInstanceId());
+    newActivityInstanceRecord.setActivityInstanceId(
+        writer.nextShardKey(hostRecord.getProcessInstanceId()));
+    newActivityInstanceRecord.setActivityDefinitionKey(boundaryEvent.getId());
+    newActivityInstanceRecord.setActivityDefinitionName(boundaryEvent.getName());
+    newActivityInstanceRecord.setActivityDefinitionType(boundaryEvent.getElementType());
+    newActivityInstanceRecord.setParentActivityInstanceId(hostRecord.getParentActivityInstanceId());
+    newActivityInstanceRecord.setSequenceCounter(
+        processInstance.getSequenceCounter(newActivityInstanceRecord.getProcessInstanceId()));
+    writer.addCommand(
+        newActivityInstanceRecord.getActivityInstanceId(),
+        ActivityInstanceLifeCycle.ACTIVATING,
+        requestId,
+        newActivityInstanceRecord);
   }
 
   /** 订阅消息（IntermediateCatchEvent / ReceiveTask 共享）。 */
@@ -478,6 +553,25 @@ public class CatchEventBehavior {
       writer.addEvent(
           record.getSignalSubscriptionId(), SignalSubscriptionLifeCycle.CANCELED, -1, record);
     }
+
+    if (conditionalSubscription != null) {
+      final List<ConditionalSubscriptionRecord> conditionals = new ArrayList<>();
+      conditionalSubscription.visitorByActivityInstanceId(
+          activityContext.getActivityInstanceId(),
+          record -> {
+            final ConditionalSubscriptionRecord copy = new ConditionalSubscriptionRecord();
+            copy.cloneFrom(record);
+            conditionals.add(copy);
+            return true;
+          });
+      for (final ConditionalSubscriptionRecord record : conditionals) {
+        writer.addEvent(
+            record.getConditionalSubscriptionId(),
+            ConditionalSubscriptionLifeCycle.CANCELED,
+            activityContext.getRequestId(),
+            record);
+      }
+    }
   }
 
   private static TimerEventRecord copyTimer(final TimerEventRecord src) {
@@ -661,6 +755,53 @@ public class CatchEventBehavior {
                   activityContext.getRequestId(),
                   signalSubscriptionRecord);
             });
+      } else if (boundaryEvent.isConditional()) {
+        final ScriptExpression condition = boundaryEvent.getCondition();
+        if (condition == null) {
+          return Either.left("Boundary event condition expression must not be null");
+        }
+        final Either<String, Boolean> evaluated = condition.evaluateConditionBoolean(scriptContext);
+        if (evaluated.isLeft()) {
+          LOG.error(
+              "Boundary event condition expression failed for activity {}: {}",
+              activityContext.getActivityInstanceId(),
+              evaluated.getLeft());
+          return Either.left(evaluated.getLeft());
+        }
+        final boolean matched = Boolean.TRUE.equals(evaluated.get());
+        if (boundaryEvent.isInterrupting() && matched) {
+          // 宿主激活期中断条件即刻命中：仅触发首个命中中断边界，不再为即将终止的宿主创建其余订阅
+          triggerBoundaryEvent(
+              activityContext.getValue(), boundaryEvent, activityContext.getRequestId());
+          return Either.right(true);
+        }
+        emitters.add(
+            () -> {
+              final ConditionalSubscriptionRecord record =
+                  new ConditionalSubscriptionRecord()
+                      .setConditionalSubscriptionId(
+                          writer.nextShardKey(activityContext.getProcessInstanceId()))
+                      .setSubscriptionType(ConditionalSubscriptionType.BOUNDARY_EVENT)
+                      .setInterrupting(boundaryEvent.isInterrupting())
+                      .setLastEvaluated(matched)
+                      .setProcessDefinitionId(activityContext.getProcessDefinitionId())
+                      .setProcessDefinitionKey(activityContext.getProcessDefinitionKeyBuffer())
+                      .setProcessInstanceId(activityContext.getProcessInstanceId())
+                      .setActivityInstanceId(activityContext.getActivityInstanceId())
+                      .setActivityDefinitionKey(boundaryEvent.getId())
+                      .setConditionExpression(condition.getSourceText())
+                      .setTenantId(activityContext.getTenantIdBuffer());
+              writer.addEvent(
+                  record.getConditionalSubscriptionId(),
+                  ConditionalSubscriptionLifeCycle.CREATED,
+                  activityContext.getRequestId(),
+                  record);
+              if (!boundaryEvent.isInterrupting() && matched) {
+                // 非中断条件激活期即刻命中：触发 1 次分支，宿主继续运行且保留订阅（lastEvaluated=true）
+                triggerBoundaryEvent(
+                    activityContext.getValue(), boundaryEvent, activityContext.getRequestId());
+              }
+            });
       }
     }
     for (final Runnable emitter : emitters) {
@@ -670,10 +811,11 @@ public class CatchEventBehavior {
   }
 
   /**
-   * 订阅容器（流程或嵌入子流程或外层事件子流程）挂载的全部 Message / Signal 事件子流程启动事件。
+   * 订阅容器（流程或嵌入子流程或外层事件子流程）挂载的全部 Message / Signal / Conditional 事件子流程启动事件。
    *
-   * <p>全部动态表达式先求值校验，任一失败返回 {@code Left} 且不发射任何订阅；订阅的 {@code activityInstanceId} 归属父容器作用域，{@code
-   * activityDefinitionKey} 为事件子流程开始事件 id。
+   * <p>全部动态表达式先求值校验，任一失败返回 {@code Left} 且不发射任何订阅；若存在中断型条件事件子流程在激活期即刻满足 {@code true}（按中断优先顺序），
+   * 不再建立任何兄弟事件子流程订阅并立即触发该事件子流程，返回 {@code Right(false)} 提示调用方跳过常规子节点启动；非中断型条件激活期即刻满足 {@code true}
+   * 时建立 {@code lastEvaluated=true} 订阅并触发 1 次，仍返回 {@code Right(true)}。
    */
   public Either<String, Boolean> subscribeEventSubProcesses(
       final BpmnContainer container, final ActivityContent parentContext) {
@@ -683,6 +825,7 @@ public class CatchEventBehavior {
     }
     final ScriptContext scriptContext = variableBehavior.scriptContext(parentContext);
     final List<Runnable> emitters = new ArrayList<>(eventSubprocesses.size());
+    final List<BpmnStartEvent> matchedInterruptingConditionals = new ArrayList<>();
     for (final BpmnContainer eventSubProcess : eventSubprocesses) {
       final List<BpmnStartEvent> startEvents = eventSubProcess.getStartEvents();
       if (startEvents == null || startEvents.isEmpty()) {
@@ -788,7 +931,55 @@ public class CatchEventBehavior {
                   parentContext.getRequestId(),
                   record);
             });
+      } else if (startEvent.isConditional()) {
+        final ScriptExpression condition = startEvent.getCondition();
+        if (condition == null) {
+          return Either.left("Event subprocess condition expression must not be null");
+        }
+        final Either<String, Boolean> evaluated = condition.evaluateConditionBoolean(scriptContext);
+        if (evaluated.isLeft()) {
+          LOG.error(
+              "Event subprocess condition expression failed for container {}: {}",
+              parentContext.getActivityInstanceId(),
+              evaluated.getLeft());
+          return Either.left(evaluated.getLeft());
+        }
+        final boolean matched = Boolean.TRUE.equals(evaluated.get());
+        if (startEvent.isInterrupting() && matched) {
+          matchedInterruptingConditionals.add(startEvent);
+          continue;
+        }
+        emitters.add(
+            () -> {
+              final ConditionalSubscriptionRecord record =
+                  new ConditionalSubscriptionRecord()
+                      .setConditionalSubscriptionId(
+                          writer.nextShardKey(parentContext.getProcessInstanceId()))
+                      .setSubscriptionType(ConditionalSubscriptionType.EVENT_SUB_PROCESS)
+                      .setInterrupting(startEvent.isInterrupting())
+                      .setLastEvaluated(matched)
+                      .setProcessDefinitionId(parentContext.getProcessDefinitionId())
+                      .setProcessDefinitionKey(parentContext.getProcessDefinitionKeyBuffer())
+                      .setProcessInstanceId(parentContext.getProcessInstanceId())
+                      .setActivityInstanceId(parentContext.getActivityInstanceId())
+                      .setActivityDefinitionKey(startEvent.getId())
+                      .setConditionExpression(condition.getSourceText())
+                      .setTenantId(parentContext.getTenantIdBuffer());
+              writer.addEvent(
+                  record.getConditionalSubscriptionId(),
+                  ConditionalSubscriptionLifeCycle.CREATED,
+                  parentContext.getRequestId(),
+                  record);
+              if (!startEvent.isInterrupting() && matched) {
+                triggerEventSubProcess(parentContext, startEvent);
+              }
+            });
       }
+    }
+    if (!matchedInterruptingConditionals.isEmpty()) {
+      // 中断优先于非中断：首个命中的中断型条件事件子流程立即触发，不建立任何兄弟订阅
+      triggerEventSubProcess(parentContext, matchedInterruptingConditionals.getFirst());
+      return Either.right(false);
     }
     for (final Runnable emitter : emitters) {
       emitter.run();
@@ -796,8 +987,36 @@ public class CatchEventBehavior {
     return Either.right(true);
   }
 
+  /** 触发事件子流程实例（流程级与嵌套子流程级共享）。 */
+  public void triggerEventSubProcess(
+      final ActivityContent parentContext, final BpmnStartEvent startEvent) {
+    final ProcessDefinitionRuntime processDefinition =
+        bpmnResource.getRuntime(parentContext.getProcessDefinitionId());
+    final BpmnContainer eventSubProcess =
+        processDefinition
+            .executableProcess()
+            .getElementById(startEvent.getEventSubProcessId(), BpmnContainer.class);
+    final long processInstanceId = parentContext.getProcessInstanceId();
+    final long parentId = parentContext.getActivityInstanceId();
+    final ActivityInstanceRecord espRecord = parentContext.copyBase();
+    espRecord
+        .setActivityInstanceId(writer.nextShardKey(processInstanceId))
+        .setParentActivityInstanceId(parentId)
+        .setStartActivityInstanceId(parentId)
+        .setStartActivityDefinitionKey(startEvent.getId())
+        .setActivityDefinitionKey(eventSubProcess.getId())
+        .setActivityDefinitionName(eventSubProcess.getName())
+        .setActivityDefinitionType(BpmnElementType.EVENT_SUB_PROCESS)
+        .setSequenceCounter(processInstance.getSequenceCounter(processInstanceId));
+    writer.addCommand(
+        espRecord.getActivityInstanceId(),
+        ActivityInstanceLifeCycle.ACTIVATING,
+        parentContext.getRequestId(),
+        espRecord);
+  }
+
   /**
-   * 仅卸载指定父容器下全部 {@code EVENT_SUB_PROCESS} 类型的 Message / Signal 订阅（保留同父容器上的边界事件订阅）。
+   * 仅卸载指定父容器下全部 {@code EVENT_SUB_PROCESS} 类型的 Message / Signal / Conditional 订阅（保留同父容器上的边界事件订阅）。
    *
    * <p>用于中断型事件子流程触发或流程实例完成/终止收口。
    */
@@ -837,6 +1056,27 @@ public class CatchEventBehavior {
           SignalSubscriptionLifeCycle.CANCELED,
           requestId,
           record);
+    }
+
+    if (conditionalSubscription != null) {
+      final List<ConditionalSubscriptionRecord> conditionals = new ArrayList<>();
+      conditionalSubscription.visitorByActivityInstanceId(
+          parentActivityInstanceId,
+          record -> {
+            if (record.getSubscriptionType() == ConditionalSubscriptionType.EVENT_SUB_PROCESS) {
+              final ConditionalSubscriptionRecord copy = new ConditionalSubscriptionRecord();
+              copy.cloneFrom(record);
+              conditionals.add(copy);
+            }
+            return true;
+          });
+      for (final ConditionalSubscriptionRecord record : conditionals) {
+        writer.addEvent(
+            record.getConditionalSubscriptionId(),
+            ConditionalSubscriptionLifeCycle.CANCELED,
+            requestId,
+            record);
+      }
     }
   }
 

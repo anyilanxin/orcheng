@@ -145,6 +145,7 @@ public class GatewayGrpcService extends Actor {
         new GrpcIncidentServiceImpl(commands.incident(), errorHandle),
         new GrpcMessageServiceImpl(commands.message(), errorHandle),
         new GrpcSignalServiceImpl(commands.signal(), errorHandle),
+        new GrpcConditionalServiceImpl(commands.conditional(), errorHandle),
         new GrpcJobServiceImpl(commands.job(), errorHandle, jobHub),
         new GrpcProcessInstanceServiceImpl(commands.processInstance(), errorHandle),
         new GrpcUserTaskServiceImpl(commands.userTask(), errorHandle),

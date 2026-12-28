@@ -48,6 +48,9 @@ public interface BusinessCommandClient {
   /** 信号域 */
   SignalClient signal();
 
+  /** 条件事件域 */
+  ConditionalClient conditional();
+
   /** 变量域 */
   VariableClient variable();
 
