@@ -62,9 +62,11 @@ public class TimerEntity extends UnpackedObject implements StoreValue {
   private final LongProperty durationProp = new LongProperty(16, DURATION, -1);
   private final StringProperty tenantIdProp =
       new StringProperty(17, TENANT_ID, TenantOwned.DEFAULT_TENANT_IDENTIFIER);
+  private final IntegerProperty eventDefinitionIndexProp =
+      new IntegerProperty(18, "EVENT_DEFINITION_INDEX", 0);
 
   public TimerEntity() {
-    super(17);
+    super(18);
     // formatting:off
       declareProperty(timerIdProp)
           .declareProperty(dueDateProp)
@@ -82,7 +84,8 @@ public class TimerEntity extends UnpackedObject implements StoreValue {
           .declareProperty(startTimeProp)
           .declareProperty(endTimeProp)
           .declareProperty(durationProp)
-          .declareProperty(tenantIdProp);
+          .declareProperty(tenantIdProp)
+          .declareProperty(eventDefinitionIndexProp);
       // formatting:on
   }
 
@@ -103,7 +106,8 @@ public class TimerEntity extends UnpackedObject implements StoreValue {
         .setStartTime(record.getStartTime())
         .setEndTime(record.getEndTime())
         .setDuration(record.getDuration())
-        .setTenantId(record.getTenantIdBuffer());
+        .setTenantId(record.getTenantIdBuffer())
+        .setEventDefinitionIndex(record.getEventDefinitionIndex());
   }
 
   public TimerEventRecord unwrap(final TimerEventRecord record) {
@@ -125,7 +129,8 @@ public class TimerEntity extends UnpackedObject implements StoreValue {
         .setStartTime(getStartTime())
         .setEndTime(getEndTime())
         .setDuration(getDuration())
-        .setTenantId(getTenantIdBuffer());
+        .setTenantId(getTenantIdBuffer())
+        .setEventDefinitionIndex(getEventDefinitionIndex());
   }
 
   public long getTimerId() {
@@ -332,6 +337,15 @@ public class TimerEntity extends UnpackedObject implements StoreValue {
 
   public TimerEntity setState(final TimerState state) {
     stateProp.setValue(state);
+    return this;
+  }
+
+  public int getEventDefinitionIndex() {
+    return eventDefinitionIndexProp.getValue();
+  }
+
+  public TimerEntity setEventDefinitionIndex(final int eventDefinitionIndex) {
+    eventDefinitionIndexProp.setValue(eventDefinitionIndex);
     return this;
   }
 }

@@ -489,6 +489,10 @@ public class MessageSubscriptionCorrelateProcessor
             ActivityInstanceLifeCycle.ACTIVATING,
             requestId,
             newActivityInstanceRecord);
+        if (!value.isInterrupting()) {
+          // 非中断边界事件保留订阅，支持宿主存活期间多次触发
+          return processInstanceId;
+        }
       } else {
         throw new IllegalStateException("Unsupported message subscription type: " + messageType);
       }
@@ -556,7 +560,8 @@ public class MessageSubscriptionCorrelateProcessor
         .setCorrelationActivityInstanceId(src.getCorrelationActivityInstanceId())
         .setCorrelationProcessInstanceId(src.getCorrelationProcessInstanceId())
         .setVariables(src.getVariablesBuffer())
-        .setTenantId(src.getTenantIdBuffer());
+        .setTenantId(src.getTenantIdBuffer())
+        .setEventDefinitionIndex(src.getEventDefinitionIndex());
   }
 
   @Override

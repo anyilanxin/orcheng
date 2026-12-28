@@ -28,6 +28,7 @@ import com.anyilanxin.orcheng.structpack.AutoDeclareProperties;
 import com.anyilanxin.orcheng.structpack.UnpackedObject;
 import com.anyilanxin.orcheng.structpack.property.BooleanProperty;
 import com.anyilanxin.orcheng.structpack.property.EnumProperty;
+import com.anyilanxin.orcheng.structpack.property.IntegerProperty;
 import com.anyilanxin.orcheng.structpack.property.LongProperty;
 import com.anyilanxin.orcheng.structpack.property.StringProperty;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -58,9 +59,11 @@ public class SignalSubscriptionEntity extends UnpackedObject implements StoreVal
   private final LongProperty activityInstanceIdProp = new LongProperty(9, ACTIVITY_INSTANCE_ID, -1);
   private final StringProperty tenantIdProp =
       new StringProperty(10, TENANT_ID, TenantOwned.DEFAULT_TENANT_IDENTIFIER);
+  private final IntegerProperty eventDefinitionIndexProp =
+      new IntegerProperty(11, "EVENT_DEFINITION_INDEX", 0);
 
   public SignalSubscriptionEntity() {
-    super(10);
+    super(11);
     declareProperty(signalSubscriptionIdProp)
         .declareProperty(signalNameProp)
         .declareProperty(signalTypeProp)
@@ -70,7 +73,8 @@ public class SignalSubscriptionEntity extends UnpackedObject implements StoreVal
         .declareProperty(processInstanceIdProp)
         .declareProperty(activityDefinitionKeyProp)
         .declareProperty(activityInstanceIdProp)
-        .declareProperty(tenantIdProp);
+        .declareProperty(tenantIdProp)
+        .declareProperty(eventDefinitionIndexProp);
   }
 
   public void wrap(final SignalSubscriptionRecord record) {
@@ -84,7 +88,8 @@ public class SignalSubscriptionEntity extends UnpackedObject implements StoreVal
         .setProcessInstanceId(record.getProcessInstanceId())
         .setActivityDefinitionKey(record.getActivityDefinitionKeyBuffer())
         .setActivityInstanceId(record.getActivityInstanceId())
-        .setTenantId(record.getTenantIdBuffer());
+        .setTenantId(record.getTenantIdBuffer())
+        .setEventDefinitionIndex(record.getEventDefinitionIndex());
   }
 
   public SignalSubscriptionRecord unwrap(final SignalSubscriptionRecord signalSubscriptionRecord) {
@@ -99,7 +104,8 @@ public class SignalSubscriptionEntity extends UnpackedObject implements StoreVal
         .setProcessInstanceId(getProcessInstanceId())
         .setActivityDefinitionKey(getActivityDefinitionKeyBuffer())
         .setActivityInstanceId(getActivityInstanceId())
-        .setTenantId(getTenantIdBuffer());
+        .setTenantId(getTenantIdBuffer())
+        .setEventDefinitionIndex(getEventDefinitionIndex());
   }
 
   public long getSignalSubscriptionId() {
@@ -235,6 +241,15 @@ public class SignalSubscriptionEntity extends UnpackedObject implements StoreVal
 
   public SignalSubscriptionEntity setTenantId(final DirectBuffer tenantId) {
     tenantIdProp.setValue(tenantId);
+    return this;
+  }
+
+  public int getEventDefinitionIndex() {
+    return eventDefinitionIndexProp.getValue();
+  }
+
+  public SignalSubscriptionEntity setEventDefinitionIndex(final int eventDefinitionIndex) {
+    eventDefinitionIndexProp.setValue(eventDefinitionIndex);
     return this;
   }
 }

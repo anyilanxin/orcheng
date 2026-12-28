@@ -46,7 +46,7 @@ public class OrchengBoundaryEventValidationTest extends AbstractOrchengValidatio
                                 .cancelActivity(true)
                                 .endEvent("end")
                                 .done(),
-                        singletonList(expect("boundary", "Must have exactly one event definition"))
+                        singletonList(expect("boundary", "Must have at least one event definition"))
                 },
                 {
                         Bpmn.createExecutableProcess("process")
@@ -58,7 +58,7 @@ public class OrchengBoundaryEventValidationTest extends AbstractOrchengValidatio
                                 .timerWithDuration("PT0.5S")
                                 .endEvent("end")
                                 .done(),
-                        singletonList(expect("boundary", "Must have exactly one event definition"))
+                        valid()
                 },
                 {
                         Bpmn.createExecutableProcess("process")

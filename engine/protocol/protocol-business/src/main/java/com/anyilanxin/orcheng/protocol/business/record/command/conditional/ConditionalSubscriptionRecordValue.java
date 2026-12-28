@@ -36,4 +36,8 @@ public interface ConditionalSubscriptionRecordValue extends RecordValue, TenantO
   long getActivityInstanceId();
 
   String getConditionExpression();
+
+  default int getEventDefinitionIndex() {
+    return 0;
+  }
 }

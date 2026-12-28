@@ -18,6 +18,9 @@ package com.anyilanxin.orcheng.bpm.parse.bpmn.element;
 
 import com.anyilanxin.orcheng.bpm.common.BpmnEventType;
 import com.anyilanxin.orcheng.engine.script.ScriptExpression;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 /**
  * 中间抛出事件的运行时模型：支持无操作、消息抛出（任务型或发布型）、链接、升级、信号与补偿抛出。
@@ -44,6 +47,9 @@ public class BpmnIntermediateThrowEvent extends BpmnFlowNode {
   /** 补偿载荷，非补偿抛出为 null */
   private BpmnCompensation compensation;
 
+  /** 节点下全部抛出事件定义（按 XML 声明顺序保留） */
+  private List<BpmnThrowEventDefinition> throwDefinitions;
+
   /**
    * 以元素 id 构造中间抛出事件。
    *
@@ -55,11 +61,32 @@ public class BpmnIntermediateThrowEvent extends BpmnFlowNode {
 
   /** 是否为无操作抛出事件。 */
   public boolean isNoneThrowEvent() {
-    return !isMessageThrowEvent()
+    return !isMultipleThrowEvent()
+        && !isMessageThrowEvent()
         && !isLinkThrowEvent()
         && !isEscalationThrowEvent()
         && !isSignalThrowEvent()
         && !isCompensationEvent();
+  }
+
+  /** 是否为多重抛出事件（包含 ≥2 个事件定义）。 */
+  public boolean isMultipleThrowEvent() {
+    return throwDefinitions != null && throwDefinitions.size() > 1;
+  }
+
+  /** 获取节点下全部抛出事件定义（按声明顺序；无定义返回空列表）。 */
+  public List<BpmnThrowEventDefinition> getThrowDefinitions() {
+    return throwDefinitions == null
+        ? Collections.emptyList()
+        : Collections.unmodifiableList(throwDefinitions);
+  }
+
+  /** 追加一条抛出事件定义。 */
+  public void addThrowDefinition(final BpmnThrowEventDefinition throwDefinition) {
+    if (throwDefinitions == null) {
+      throwDefinitions = new ArrayList<>(2);
+    }
+    throwDefinitions.add(throwDefinition);
   }
 
   /** 是否为消息抛出事件（任务型或发布型）。 */

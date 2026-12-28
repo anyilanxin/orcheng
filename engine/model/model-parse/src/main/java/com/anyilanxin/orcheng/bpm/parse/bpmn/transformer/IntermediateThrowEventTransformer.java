@@ -32,12 +32,13 @@ import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnCompensation;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnIntermediateThrowEvent;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnJobProperties;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnMessage;
+import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnThrowEventDefinition;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.transformation.BpmnTransformContext;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.transformation.ElementTransformer;
 import java.util.Collection;
 
 /**
- * 中间抛出事件转换器：按第一个事件定义装配抛出语义——无操作、消息（任务型或发布型）、链接、升级、信号与补偿。
+ * 中间抛出事件转换器：按声明顺序遍历全部事件定义（向后兼容单定义便捷字段，多定义节点标记 {@link BpmnEventType#MULTIPLE}）。
  *
  * @author zxuanhong
  * @since 2026.9.0
@@ -45,18 +46,11 @@ import java.util.Collection;
 public final class IntermediateThrowEventTransformer
     implements ElementTransformer<IntermediateThrowEvent> {
 
-  /** 返回本转换器处理的模型元素类型。 */
   @Override
   public Class<IntermediateThrowEvent> getType() {
     return IntermediateThrowEvent.class;
   }
 
-  /**
-   * 装配中间抛出事件：默认无操作语义，存在事件定义时按定义覆写。
-   *
-   * @param element 中间抛出事件模型元素
-   * @param context 转换上下文
-   */
   @Override
   public void transform(final IntermediateThrowEvent element, final BpmnTransformContext context) {
     final BpmnIntermediateThrowEvent throwEvent =
@@ -69,56 +63,85 @@ public final class IntermediateThrowEventTransformer
     if (eventDefinitions == null || eventDefinitions.isEmpty()) {
       return;
     }
-    final EventDefinition eventDefinition = eventDefinitions.iterator().next();
-    if (eventDefinition instanceof final MessageEventDefinition messageDefinition) {
-      applyMessageThrowDefinition(element, context, throwEvent, messageDefinition);
-    } else if (eventDefinition instanceof final LinkEventDefinition linkDefinition) {
-      throwEvent.setLink(context.getLink(linkDefinition.getName()));
-      throwEvent.setEventType(BpmnEventType.LINK);
-    } else if (eventDefinition instanceof final EscalationEventDefinition escalationDefinition) {
-      throwEvent.setEscalation(context.getEscalation(escalationDefinition.getEscalation().getId()));
-      throwEvent.setEventType(BpmnEventType.ESCALATION);
-    } else if (eventDefinition instanceof final SignalEventDefinition signalDefinition) {
-      throwEvent.setSignal(context.getSignal(signalDefinition.getSignal().getId()));
-      throwEvent.setEventType(BpmnEventType.SIGNAL);
-    } else if (eventDefinition instanceof final CompensateEventDefinition compensateDefinition) {
-      applyCompensationDefinition(context, throwEvent, compensateDefinition);
+    final boolean isMultiple = eventDefinitions.size() > 1;
+    int index = 0;
+    for (final EventDefinition eventDefinition : eventDefinitions) {
+      final BpmnThrowEventDefinition def =
+          new BpmnThrowEventDefinition(index, eventDefinition.getId());
+      final boolean isPrimary = index == 0;
+      if (eventDefinition instanceof final MessageEventDefinition messageDefinition) {
+        applyMessageThrowDefinition(
+            element, context, throwEvent, def, messageDefinition, isPrimary, isMultiple);
+      } else if (eventDefinition instanceof final LinkEventDefinition linkDefinition) {
+        final var link = context.getLink(linkDefinition.getName());
+        def.setLink(link);
+        def.setEventType(BpmnEventType.LINK);
+        if (isPrimary) {
+          throwEvent.setLink(link);
+          throwEvent.setEventType(BpmnEventType.LINK);
+        }
+      } else if (eventDefinition instanceof final EscalationEventDefinition escalationDefinition) {
+        final var escalation = context.getEscalation(escalationDefinition.getEscalation().getId());
+        def.setEscalation(escalation);
+        def.setEventType(BpmnEventType.ESCALATION);
+        if (isPrimary) {
+          throwEvent.setEscalation(escalation);
+          throwEvent.setEventType(BpmnEventType.ESCALATION);
+        }
+      } else if (eventDefinition instanceof final SignalEventDefinition signalDefinition) {
+        final var signal = context.getSignal(signalDefinition.getSignal().getId());
+        def.setSignal(signal);
+        def.setEventType(BpmnEventType.SIGNAL);
+        if (isPrimary) {
+          throwEvent.setSignal(signal);
+          throwEvent.setEventType(BpmnEventType.SIGNAL);
+        }
+      } else if (eventDefinition instanceof final CompensateEventDefinition compensateDefinition) {
+        applyCompensationDefinition(context, throwEvent, def, compensateDefinition, isPrimary);
+      }
+      throwEvent.addThrowDefinition(def);
+      index++;
+    }
+    if (isMultiple) {
+      throwEvent.setEventType(BpmnEventType.MULTIPLE);
     }
   }
 
-  /** 装配消息抛出：声明任务定义时走任务型，否则装配发布型属性（消息名、关联键）。 */
   private void applyMessageThrowDefinition(
       final IntermediateThrowEvent element,
       final BpmnTransformContext context,
       final BpmnIntermediateThrowEvent executableElement,
-      final MessageEventDefinition messageEventDefinition) {
-    executableElement.setEventType(BpmnEventType.MESSAGE);
-    final OrchengTaskDefinition taskDefinition =
-        element.getSingleExtensionElement(OrchengTaskDefinition.class);
-    if (taskDefinition != null) {
-      BpmnJobProperties jobProperties = executableElement.getJobProperties();
-      if (jobProperties == null) {
-        jobProperties = new BpmnJobProperties();
-        executableElement.setJobProperties(jobProperties);
+      final BpmnThrowEventDefinition def,
+      final MessageEventDefinition messageEventDefinition,
+      final boolean isPrimary,
+      final boolean isMultiple) {
+    def.setEventType(BpmnEventType.MESSAGE);
+    if (isPrimary) {
+      executableElement.setEventType(BpmnEventType.MESSAGE);
+    }
+    if (!isMultiple) {
+      final OrchengTaskDefinition taskDefinition =
+          element.getSingleExtensionElement(OrchengTaskDefinition.class);
+      if (taskDefinition != null) {
+        BpmnJobProperties jobProperties = executableElement.getJobProperties();
+        if (jobProperties == null) {
+          jobProperties = new BpmnJobProperties();
+          executableElement.setJobProperties(jobProperties);
+        }
+        JobWorkerTaskTransformer.applyTaskDefinition(jobProperties, taskDefinition, context);
+        return;
       }
-      JobWorkerTaskTransformer.applyTaskDefinition(jobProperties, taskDefinition, context);
-      return;
     }
     final BpmnMessage message = context.getMessage(messageEventDefinition.getMessage().getId());
     final OrchengPublishMessage publishMessage =
         messageEventDefinition.getSingleExtensionElement(OrchengPublishMessage.class);
-    executableElement.setMessagePublishProperties(
-        applyPublishMessage(message, publishMessage, context));
+    final var publishProps = applyPublishMessage(message, publishMessage, context);
+    def.setMessagePublishProperties(publishProps);
+    if (isPrimary) {
+      executableElement.setMessagePublishProperties(publishProps);
+    }
   }
 
-  /**
-   * 解析发布型消息抛出属性（供中间抛出事件、结束事件与发送任务共享）。
-   *
-   * @param message 消息运行时模型
-   * @param publishMessage publishMessage 扩展元素
-   * @param context 转换上下文
-   * @return 消息发布属性
-   */
   static BpmnIntermediateThrowEvent.MessagePublishProperties applyPublishMessage(
       final BpmnMessage message,
       final OrchengPublishMessage publishMessage,
@@ -132,18 +155,23 @@ public final class IntermediateThrowEventTransformer
     return publishProperties;
   }
 
-  /** 装配补偿抛出：activityRef 引用的活动作为补偿处理器。 */
   private void applyCompensationDefinition(
       final BpmnTransformContext context,
       final BpmnIntermediateThrowEvent executableElement,
-      final CompensateEventDefinition eventDefinition) {
+      final BpmnThrowEventDefinition def,
+      final CompensateEventDefinition eventDefinition,
+      final boolean isPrimary) {
     final BpmnCompensation compensation = new BpmnCompensation(eventDefinition.getId());
     final Activity activityRef = eventDefinition.getActivity();
     if (activityRef != null) {
       compensation.setReferencedCompensationActivity(
           context.getCurrentProcess().getElementById(activityRef.getId(), BpmnActivity.class));
     }
-    executableElement.setCompensation(compensation);
-    executableElement.setEventType(BpmnEventType.COMPENSATION);
+    def.setCompensation(compensation);
+    def.setEventType(BpmnEventType.COMPENSATION);
+    if (isPrimary) {
+      executableElement.setCompensation(compensation);
+      executableElement.setEventType(BpmnEventType.COMPENSATION);
+    }
   }
 }

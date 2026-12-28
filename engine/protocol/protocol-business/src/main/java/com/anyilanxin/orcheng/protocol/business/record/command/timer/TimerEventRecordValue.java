@@ -47,4 +47,8 @@ public interface TimerEventRecordValue extends TenantOwned, DurationValue, Recor
   String getTimerContent();
 
   TimerState getState();
+
+  default int getEventDefinitionIndex() {
+    return 0;
+  }
 }

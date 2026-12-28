@@ -26,4 +26,8 @@ public interface StarterEventRecordValue extends JsonSerializable {
   String getActivityDefinitionKey();
 
   StartEventType getType();
+
+  default int getEventDefinitionIndex() {
+    return 0;
+  }
 }

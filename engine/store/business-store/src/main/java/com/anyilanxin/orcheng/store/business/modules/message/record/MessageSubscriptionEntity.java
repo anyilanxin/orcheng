@@ -29,6 +29,7 @@ import com.anyilanxin.orcheng.structpack.AutoDeclareProperties;
 import com.anyilanxin.orcheng.structpack.UnpackedObject;
 import com.anyilanxin.orcheng.structpack.property.BooleanProperty;
 import com.anyilanxin.orcheng.structpack.property.EnumProperty;
+import com.anyilanxin.orcheng.structpack.property.IntegerProperty;
 import com.anyilanxin.orcheng.structpack.property.LongProperty;
 import com.anyilanxin.orcheng.structpack.property.StringProperty;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -61,9 +62,11 @@ public class MessageSubscriptionEntity extends UnpackedObject implements StoreVa
       new LongProperty(10, ACTIVITY_INSTANCE_ID, -1);
   private final StringProperty tenantIdProp =
       new StringProperty(11, TENANT_ID, TenantOwned.DEFAULT_TENANT_IDENTIFIER);
+  private final IntegerProperty eventDefinitionIndexProp =
+      new IntegerProperty(12, "EVENT_DEFINITION_INDEX", 0);
 
   public MessageSubscriptionEntity() {
-    super(11);
+    super(12);
     declareProperty(messageSubscriptionIdProp)
         .declareProperty(messageNameProp)
         .declareProperty(messageTypeProp)
@@ -74,7 +77,8 @@ public class MessageSubscriptionEntity extends UnpackedObject implements StoreVa
         .declareProperty(processInstanceIdProp)
         .declareProperty(activityDefinitionKeyProp)
         .declareProperty(activityInstanceIdProp)
-        .declareProperty(tenantIdProp);
+        .declareProperty(tenantIdProp)
+        .declareProperty(eventDefinitionIndexProp);
   }
 
   public void wrap(final MessageSubscriptionRecord record) {
@@ -89,7 +93,8 @@ public class MessageSubscriptionEntity extends UnpackedObject implements StoreVa
         .setProcessInstanceId(record.getProcessInstanceId())
         .setActivityDefinitionKey(record.getActivityDefinitionKeyBuffer())
         .setActivityInstanceId(record.getActivityInstanceId())
-        .setTenantId(record.getTenantIdBuffer());
+        .setTenantId(record.getTenantIdBuffer())
+        .setEventDefinitionIndex(record.getEventDefinitionIndex());
   }
 
   public MessageSubscriptionRecord unwrap(final MessageSubscriptionRecord subscriptionRecord) {
@@ -105,7 +110,8 @@ public class MessageSubscriptionEntity extends UnpackedObject implements StoreVa
         .setProcessInstanceId(getProcessInstanceId())
         .setActivityDefinitionKey(getActivityDefinitionKeyBuffer())
         .setActivityInstanceId(getActivityInstanceId())
-        .setTenantId(getTenantIdBuffer());
+        .setTenantId(getTenantIdBuffer())
+        .setEventDefinitionIndex(getEventDefinitionIndex());
   }
 
   public long getMessageSubscriptionId() {
@@ -259,6 +265,15 @@ public class MessageSubscriptionEntity extends UnpackedObject implements StoreVa
 
   public MessageSubscriptionEntity setTenantId(final DirectBuffer tenantId) {
     tenantIdProp.setValue(tenantId);
+    return this;
+  }
+
+  public int getEventDefinitionIndex() {
+    return eventDefinitionIndexProp.getValue();
+  }
+
+  public MessageSubscriptionEntity setEventDefinitionIndex(final int eventDefinitionIndex) {
+    eventDefinitionIndexProp.setValue(eventDefinitionIndex);
     return this;
   }
 }

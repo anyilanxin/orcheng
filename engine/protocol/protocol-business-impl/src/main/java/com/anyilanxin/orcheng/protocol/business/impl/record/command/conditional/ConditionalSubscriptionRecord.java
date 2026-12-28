@@ -32,6 +32,7 @@ import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
 import com.anyilanxin.orcheng.structpack.AutoDeclareProperties;
 import com.anyilanxin.orcheng.structpack.property.BooleanProperty;
 import com.anyilanxin.orcheng.structpack.property.EnumProperty;
+import com.anyilanxin.orcheng.structpack.property.IntegerProperty;
 import com.anyilanxin.orcheng.structpack.property.LongProperty;
 import com.anyilanxin.orcheng.structpack.property.StringProperty;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -64,9 +65,11 @@ public final class ConditionalSubscriptionRecord
       new StringProperty(10, "CONDITION_EXPRESSION", "");
   private final StringProperty tenantIdProp =
       new StringProperty(11, TENANT_ID, TenantOwned.DEFAULT_TENANT_IDENTIFIER);
+  private final IntegerProperty eventDefinitionIndexProp =
+      new IntegerProperty(12, "EVENT_DEFINITION_INDEX", 0);
 
   public ConditionalSubscriptionRecord() {
-    super(11);
+    super(12);
     declareProperty(conditionalSubscriptionIdProp)
         .declareProperty(subscriptionTypeProp)
         .declareProperty(interruptingProp)
@@ -77,7 +80,8 @@ public final class ConditionalSubscriptionRecord
         .declareProperty(activityDefinitionKeyProp)
         .declareProperty(activityInstanceIdProp)
         .declareProperty(conditionExpressionProp)
-        .declareProperty(tenantIdProp);
+        .declareProperty(tenantIdProp)
+        .declareProperty(eventDefinitionIndexProp);
   }
 
   public void cloneFrom(final ConditionalSubscriptionRecord src) {
@@ -91,7 +95,8 @@ public final class ConditionalSubscriptionRecord
         .setActivityDefinitionKey(src.getActivityDefinitionKeyBuffer())
         .setActivityInstanceId(src.getActivityInstanceId())
         .setConditionExpression(src.getConditionExpressionBuffer())
-        .setTenantId(src.getTenantIdBuffer());
+        .setTenantId(src.getTenantIdBuffer())
+        .setEventDefinitionIndex(src.getEventDefinitionIndex());
   }
 
   @Override
@@ -249,6 +254,16 @@ public final class ConditionalSubscriptionRecord
 
   public ConditionalSubscriptionRecord setTenantId(final DirectBuffer tenantId) {
     tenantIdProp.setValue(tenantId);
+    return this;
+  }
+
+  @Override
+  public int getEventDefinitionIndex() {
+    return eventDefinitionIndexProp.getValue();
+  }
+
+  public ConditionalSubscriptionRecord setEventDefinitionIndex(final int eventDefinitionIndex) {
+    eventDefinitionIndexProp.setValue(eventDefinitionIndex);
     return this;
   }
 

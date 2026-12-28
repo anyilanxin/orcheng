@@ -58,9 +58,11 @@ public final class SignalSubscriptionRecord extends UnifiedRecordValue<SignalSub
   private final DocumentProperty variablesProp = new DocumentProperty(10, VARIABLES);
   private final StringProperty tenantIdProp =
       new StringProperty(11, TENANT_ID, TenantOwned.DEFAULT_TENANT_IDENTIFIER);
+  private final IntegerProperty eventDefinitionIndexProp =
+      new IntegerProperty(12, "EVENT_DEFINITION_INDEX", 0);
 
   public SignalSubscriptionRecord() {
-    super(11);
+    super(12);
     declareProperty(signalSubscriptionIdProp)
         .declareProperty(signalNameProp)
         .declareProperty(signalTypeProp)
@@ -71,7 +73,8 @@ public final class SignalSubscriptionRecord extends UnifiedRecordValue<SignalSub
         .declareProperty(activityDefinitionKeyProp)
         .declareProperty(activityInstanceIdProp)
         .declareProperty(variablesProp)
-        .declareProperty(tenantIdProp);
+        .declareProperty(tenantIdProp)
+        .declareProperty(eventDefinitionIndexProp);
   }
 
   public void cloneFrom(final SignalSubscriptionRecord subscriptionRecord) {
@@ -86,6 +89,7 @@ public final class SignalSubscriptionRecord extends UnifiedRecordValue<SignalSub
     setActivityInstanceId(subscriptionRecord.getActivityInstanceId());
     setVariables(subscriptionRecord.getVariablesBuffer());
     setTenantId(subscriptionRecord.getTenantIdBuffer());
+    setEventDefinitionIndex(subscriptionRecord.getEventDefinitionIndex());
   }
 
   @Override
@@ -249,6 +253,16 @@ public final class SignalSubscriptionRecord extends UnifiedRecordValue<SignalSub
 
   public SignalSubscriptionRecord setTenantId(final DirectBuffer tenantId) {
     tenantIdProp.setValue(tenantId);
+    return this;
+  }
+
+  @Override
+  public int getEventDefinitionIndex() {
+    return eventDefinitionIndexProp.getValue();
+  }
+
+  public SignalSubscriptionRecord setEventDefinitionIndex(final int eventDefinitionIndex) {
+    eventDefinitionIndexProp.setValue(eventDefinitionIndex);
     return this;
   }
 

@@ -113,13 +113,14 @@ public class ConditionalStartEvaluateProcessor
           runtime
               .executableProcess()
               .getElementById(sub.getActivityDefinitionKey(), BpmnStartEvent.class);
-      if (startEvent == null || startEvent.getCondition() == null) {
+      final var condition =
+          startEvent == null ? null : startEvent.resolveCondition(sub.getEventDefinitionIndex());
+      if (condition == null) {
         continue;
       }
 
       // 单定义求值错误隔离：语法/类型错误记日志并跳过，不拖垮其他有效流程定义
-      final Either<String, Boolean> evaluated =
-          startEvent.getCondition().evaluateConditionBoolean(scriptContext);
+      final Either<String, Boolean> evaluated = condition.evaluateConditionBoolean(scriptContext);
       if (evaluated.isLeft()) {
         LOG.warn(
             "Conditional start event evaluation failed for processDefinitionKey={} startEventId={}: {}",

@@ -45,7 +45,17 @@ public abstract class AbstractCatchEventBuilder<
    * @return the builder object
    */
   public B parallelMultiple() {
-    element.isParallelMultiple();
+    return parallelMultiple(true);
+  }
+
+  /**
+   * Sets whether the event is parallel multiple.
+   *
+   * @param parallelMultiple true for parallel multiple (AND), false for multiple (OR)
+   * @return the builder object
+   */
+  public B parallelMultiple(final boolean parallelMultiple) {
+    element.setParallelMultiple(parallelMultiple);
     return myself;
   }
 

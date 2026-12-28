@@ -560,6 +560,10 @@ public class SignalSubscriptionCorrelateProcessor
             ActivityInstanceLifeCycle.ACTIVATING,
             requestId,
             newActivityInstanceRecord);
+        if (!value.isInterrupting()) {
+          // 非中断边界事件保留订阅，支持宿主存活期间多次触发
+          return true;
+        }
       } else {
         throw new IllegalStateException("Unsupported signal subscription type: " + signalType);
       }

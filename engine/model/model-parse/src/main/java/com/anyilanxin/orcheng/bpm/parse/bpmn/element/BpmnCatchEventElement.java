@@ -20,6 +20,9 @@ import com.anyilanxin.orcheng.bpm.model.bpmn.util.time.Timer;
 import com.anyilanxin.orcheng.engine.script.ScriptContext;
 import com.anyilanxin.orcheng.engine.script.ScriptExpression;
 import com.anyilanxin.orcheng.utils.Either;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.function.Function;
 
 /**
@@ -60,6 +63,12 @@ public class BpmnCatchEventElement extends BpmnFlowNode {
 
   /** 是否与事件网关直接相连（事件网关后继事件在网关分支激活后才可触发） */
   private boolean connectedToEventBasedGateway;
+
+  /** 是否为并行多重事件（供校验/诊断识别；非并行多重为 false） */
+  private boolean parallelMultiple;
+
+  /** 节点下全部事件定义列表（按 XML 声明顺序保留；单定义节点含 1 条） */
+  private List<BpmnCatchEventDefinition> eventDefinitions;
 
   /**
    * 以元素 id 构造捕获事件元素。
@@ -112,7 +121,8 @@ public class BpmnCatchEventElement extends BpmnFlowNode {
 
   /** 是否为无事件定义的普通事件。 */
   public boolean isNone() {
-    return !isTimer()
+    return !isMultiple()
+        && !isTimer()
         && !isMessage()
         && !isError()
         && !isLink()
@@ -120,6 +130,67 @@ public class BpmnCatchEventElement extends BpmnFlowNode {
         && !isSignal()
         && !isCompensation()
         && !isConditional();
+  }
+
+  /** 是否为多重捕获事件（包含 ≥2 个事件定义）。 */
+  public boolean isMultiple() {
+    return eventDefinitions != null && eventDefinitions.size() > 1;
+  }
+
+  /** 获取节点下全部事件定义（按声明顺序；无定义返回空列表）。 */
+  public List<BpmnCatchEventDefinition> getEventDefinitions() {
+    return eventDefinitions == null
+        ? Collections.emptyList()
+        : Collections.unmodifiableList(eventDefinitions);
+  }
+
+  /** 追加一条事件定义。 */
+  public void addEventDefinition(final BpmnCatchEventDefinition eventDefinition) {
+    if (eventDefinitions == null) {
+      eventDefinitions = new ArrayList<>(2);
+    }
+    eventDefinitions.add(eventDefinition);
+  }
+
+  /** 按声明索引精确查找事件定义（未命中返回 null，不做首项兜底）。 */
+  public BpmnCatchEventDefinition getEventDefinition(final int index) {
+    if (eventDefinitions == null) {
+      return null;
+    }
+    for (final BpmnCatchEventDefinition def : eventDefinitions) {
+      if (def.getIndex() == index) {
+        return def;
+      }
+    }
+    return null;
+  }
+
+  /** 按索引解析定时载荷（多定义节点严格按 index 取值，单定义节点返回主字段）。 */
+  public TimerProperties resolveTimerProperties(final int index) {
+    if (isMultiple()) {
+      final BpmnCatchEventDefinition def = getEventDefinition(index);
+      return def == null ? null : def.getTimerProperties();
+    }
+    return timerProperties;
+  }
+
+  /** 按索引解析条件表达式（多定义节点严格按 index 取值，单定义节点返回主字段）。 */
+  public ScriptExpression resolveCondition(final int index) {
+    if (isMultiple()) {
+      final BpmnCatchEventDefinition def = getEventDefinition(index);
+      return def == null ? null : def.getCondition();
+    }
+    return condition;
+  }
+
+  /** 是否标记 parallelMultiple=true。 */
+  public boolean isParallelMultiple() {
+    return parallelMultiple;
+  }
+
+  /** 设置 parallelMultiple 标记。 */
+  public void setParallelMultiple(final boolean parallelMultiple) {
+    this.parallelMultiple = parallelMultiple;
   }
 
   /** 获取消息载荷，非消息事件返回 null。 */

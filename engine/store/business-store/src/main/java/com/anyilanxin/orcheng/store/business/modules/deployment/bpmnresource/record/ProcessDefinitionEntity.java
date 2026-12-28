@@ -118,7 +118,8 @@ public class ProcessDefinitionEntity extends UnpackedObject implements StoreValu
           .setStartEventId(event.getStartEventId())
           .setStartEventName(event.getStartEventNameBuffer())
           .setActivityDefinitionKey(event.getActivityDefinitionKeyBuffer())
-          .setType(event.getType());
+          .setType(event.getType())
+          .setEventDefinitionIndex(event.getEventDefinitionIndex());
     }
   }
 
@@ -132,7 +133,8 @@ public class ProcessDefinitionEntity extends UnpackedObject implements StoreValu
           .setStartEventId(event.getStartEventId())
           .setStartEventName(event.getStartEventNameBuffer())
           .setActivityDefinitionKey(event.getActivityDefinitionKeyBuffer())
-          .setType(event.getType());
+          .setType(event.getType())
+          .setEventDefinitionIndex(event.getEventDefinitionIndex());
     }
     return definitionRecord
         .setProcessDefinitionId(getProcessDefinitionId())
@@ -378,7 +380,8 @@ public class ProcessDefinitionEntity extends UnpackedObject implements StoreValu
           .setStartEventId(event.getStartEventId())
           .setStartEventName(event.getStartEventNameBuffer())
           .setActivityDefinitionKey(event.getActivityDefinitionKeyBuffer())
-          .setType(event.getType());
+          .setType(event.getType())
+          .setEventDefinitionIndex(event.getEventDefinitionIndex());
     }
     return this;
   }

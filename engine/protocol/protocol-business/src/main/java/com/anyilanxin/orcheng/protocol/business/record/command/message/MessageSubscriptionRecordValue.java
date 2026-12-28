@@ -48,4 +48,8 @@ public interface MessageSubscriptionRecordValue
   long getCorrelationActivityInstanceId();
 
   long getCorrelationProcessInstanceId();
+
+  default int getEventDefinitionIndex() {
+    return 0;
+  }
 }

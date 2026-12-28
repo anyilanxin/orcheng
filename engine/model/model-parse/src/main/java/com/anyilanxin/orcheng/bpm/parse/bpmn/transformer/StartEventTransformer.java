@@ -20,6 +20,7 @@ import com.anyilanxin.orcheng.bpm.common.BpmnEventType;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.FlowNode;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.Process;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.StartEvent;
+import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnCatchEventDefinition;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnContainer;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnMessage;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnProcess;
@@ -56,7 +57,9 @@ public final class StartEventTransformer implements ElementTransformer<StartEven
     final BpmnStartEvent startEvent = process.getElementById(element.getId(), BpmnStartEvent.class);
 
     startEvent.setInterrupting(element.isInterrupting());
-    if (startEvent.isMessage()) {
+    if (startEvent.isMultiple()) {
+      startEvent.setEventType(BpmnEventType.MULTIPLE);
+    } else if (startEvent.isMessage()) {
       startEvent.setEventType(BpmnEventType.MESSAGE);
     } else if (startEvent.isTimer()) {
       startEvent.setEventType(BpmnEventType.TIMER);
@@ -84,17 +87,28 @@ public final class StartEventTransformer implements ElementTransformer<StartEven
       process.addStartEvent(startEvent);
     }
 
-    if (startEvent.isMessage() && element.getScope() instanceof Process) {
-      evaluateMessageName(startEvent);
-    }
-    if (startEvent.isSignal() && element.getScope() instanceof Process) {
-      evaluateSignalName(startEvent);
+    if (element.getScope() instanceof Process) {
+      if (startEvent.isMultiple()) {
+        for (final BpmnCatchEventDefinition def : startEvent.getEventDefinitions()) {
+          if (def.isMessage()) {
+            evaluateMessageName(def.getMessage());
+          } else if (def.isSignal()) {
+            evaluateSignalName(def.getSignal());
+          }
+        }
+      } else {
+        if (startEvent.isMessage()) {
+          evaluateMessageName(startEvent.getMessage());
+        }
+        if (startEvent.isSignal()) {
+          evaluateSignalName(startEvent.getSignal());
+        }
+      }
     }
   }
 
   /** 流程级消息开始事件要求消息名在部署期可静态解析。 */
-  private void evaluateMessageName(final BpmnStartEvent startEvent) {
-    final BpmnMessage message = startEvent.getMessage();
+  private void evaluateMessageName(final BpmnMessage message) {
     if (message.getMessageName() == null) {
       final Either<String, String> result = message.getMessageNameExpression().evaluateString();
       if (result.isLeft()) {
@@ -108,8 +122,7 @@ public final class StartEventTransformer implements ElementTransformer<StartEven
   }
 
   /** 流程级信号开始事件要求信号名在部署期可静态解析。 */
-  private void evaluateSignalName(final BpmnStartEvent startEvent) {
-    final BpmnSignal signal = startEvent.getSignal();
+  private void evaluateSignalName(final BpmnSignal signal) {
     if (signal.getSignalName() == null) {
       final Either<String, String> result = signal.getSignalNameExpression().evaluateString();
       if (result.isLeft()) {

@@ -14,15 +14,29 @@ package com.anyilanxin.orcheng.bpm.model.bpmn.validation.orcheng;
 
 import static com.anyilanxin.orcheng.bpm.model.bpmn.util.ModelUtil.validateExecutionListenersDefinitionForElement;
 
+import com.anyilanxin.orcheng.bpm.model.bpmn.instance.ConditionalEventDefinition;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.EventDefinition;
+import com.anyilanxin.orcheng.bpm.model.bpmn.instance.MessageEventDefinition;
+import com.anyilanxin.orcheng.bpm.model.bpmn.instance.SignalEventDefinition;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.StartEvent;
+import com.anyilanxin.orcheng.bpm.model.bpmn.instance.SubProcess;
+import com.anyilanxin.orcheng.bpm.model.bpmn.instance.TimerEventDefinition;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.orcheng.OrchengExecutionListener;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.orcheng.OrchengExecutionListenerEventType;
+import com.anyilanxin.orcheng.bpm.model.bpmn.util.ModelUtil;
 import com.anyilanxin.orcheng.bpm.model.xml.validation.ModelElementValidator;
 import com.anyilanxin.orcheng.bpm.model.xml.validation.ValidationResultCollector;
 import java.util.Collection;
+import java.util.List;
 
 public class StartEventValidator implements ModelElementValidator<StartEvent> {
+  private static final List<Class<? extends EventDefinition>> MULTIPLE_ALLOWED_DEFINITIONS =
+      List.of(
+          MessageEventDefinition.class,
+          TimerEventDefinition.class,
+          ConditionalEventDefinition.class,
+          SignalEventDefinition.class);
+
   @Override
   public Class<StartEvent> getElementType() {
     return StartEvent.class;
@@ -32,9 +46,25 @@ public class StartEventValidator implements ModelElementValidator<StartEvent> {
   public void validate(
       final StartEvent element, final ValidationResultCollector validationResultCollector) {
     IdentifiableBpmnElementValidator.validate(element, validationResultCollector);
+    if (element.isParallelMultiple()) {
+      validationResultCollector.addError(
+          0, "Parallel multiple start events (parallelMultiple=true) are not supported");
+    }
     final Collection<EventDefinition> eventDefinitions = element.getEventDefinitions();
-    if (eventDefinitions.size() > 1) {
-      validationResultCollector.addError(0, "Start event can't have more than one type");
+    if (eventDefinitions.size() > 1 && !element.isParallelMultiple()) {
+      for (final EventDefinition def : eventDefinitions) {
+        if (MULTIPLE_ALLOWED_DEFINITIONS.stream().noneMatch(type -> type.isInstance(def))) {
+          validationResultCollector.addError(
+              0,
+              String.format(
+                  "Multiple start event only supports message, timer, conditional, and signal event definitions, found '%s'",
+                  def.getElementType().getInstanceType().getSimpleName()));
+        }
+      }
+      if (element.getParentElement() instanceof final SubProcess sub && sub.triggeredByEvent()) {
+        ModelUtil.verifyEventDefinition(
+            element, error -> validationResultCollector.addError(0, error));
+      }
     }
 
     validateExecutionListenersDefinitionForElement(

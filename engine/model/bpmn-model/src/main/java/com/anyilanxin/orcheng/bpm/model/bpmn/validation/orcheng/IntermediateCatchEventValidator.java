@@ -39,6 +39,11 @@ public class IntermediateCatchEventValidator
       final IntermediateCatchEvent element,
       final ValidationResultCollector validationResultCollector) {
     IdentifiableBpmnElementValidator.validate(element, validationResultCollector);
+    if (element.isParallelMultiple()) {
+      validationResultCollector.addError(
+          0,
+          "Parallel multiple intermediate catch events (parallelMultiple=true) are not supported");
+    }
     final Collection<EventDefinition> eventDefinitions = element.getEventDefinitions();
 
     if (eventDefinitions.size() != 1) {

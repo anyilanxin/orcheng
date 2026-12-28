@@ -17,10 +17,14 @@
 package com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl;
 
 import com.anyilanxin.orcheng.bpm.model.bpmn.util.time.Timer;
+import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnCatchEventDefinition;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnCatchEventElement;
+import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnMessage;
+import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnSignal;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnStartEvent;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.script.ScriptContext;
+import com.anyilanxin.orcheng.engine.script.ScriptExpression;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.conditional.ConditionalSubscriptionRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.ProcessDefinitionRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.StarterEventRecord;
@@ -91,7 +95,18 @@ public class ProcessDefinitionBehavior {
       final ProcessDefinitionRecord processDefinition, final List<BpmnStartEvent> startEvents) {
     startEvents.forEach(
         v -> {
-          if (v.isMessage()) {
+          if (v.isMultiple()) {
+            for (final BpmnCatchEventDefinition def : v.getEventDefinitions()) {
+              if (def.isMessage()) {
+                registerStartMessageEvent(processDefinition, v, def.getMessage(), def.getIndex());
+              } else if (def.isSignal()) {
+                registerStartSignalEvent(processDefinition, v, def.getSignal(), def.getIndex());
+              } else if (def.isConditional()) {
+                registerStartConditionalEvent(
+                    processDefinition, v, def.getCondition(), def.getIndex());
+              }
+            }
+          } else if (v.isMessage()) {
             registerStartMessageEvent(processDefinition, v);
           } else if (v.isSignal()) {
             registerStartSignalEvent(processDefinition, v);
@@ -184,27 +199,42 @@ public class ProcessDefinitionBehavior {
       final ProcessDefinitionRecord processDefinition, final List<BpmnStartEvent> startEvents) {
     startEvents.forEach(
         v -> {
-          if (v.isTimer()) {
-            final BpmnCatchEventElement.TimerProperties timerProperties = v.getTimerProperties();
-            final Function<ScriptContext, Either<String, Timer>> timerFactory =
-                timerProperties.getTimerFactory();
-            final Either<String, Timer> apply = timerFactory.apply(Map::of);
-            if (apply.isRight()) {
-              final Timer timer = apply.get();
-              catchEventBehavior.subscribeToTimerEvent(
-                  timerProperties,
-                  false,
-                  -1,
-                  -1,
-                  processDefinition.getProcessDefinitionId(),
-                  processDefinition.getProcessDefinitionKeyBuffer(),
-                  v.getId(),
-                  processDefinition.getTenantIdBuffer(),
-                  timer,
-                  TimerElementType.PROCESS_START_EVENT);
+          if (v.isMultiple()) {
+            for (final BpmnCatchEventDefinition def : v.getEventDefinitions()) {
+              if (def.isTimer()) {
+                registerStartTimerDefinition(
+                    processDefinition, v, def.getTimerProperties(), def.getIndex());
+              }
             }
+          } else if (v.isTimer()) {
+            registerStartTimerDefinition(processDefinition, v, v.getTimerProperties(), 0);
           }
         });
+  }
+
+  private void registerStartTimerDefinition(
+      final ProcessDefinitionRecord processDefinition,
+      final BpmnStartEvent startEvent,
+      final BpmnCatchEventElement.TimerProperties timerProperties,
+      final int eventDefinitionIndex) {
+    final Function<ScriptContext, Either<String, Timer>> timerFactory =
+        timerProperties.getTimerFactory();
+    final Either<String, Timer> apply = timerFactory.apply(Map::of);
+    if (apply.isRight()) {
+      final Timer timer = apply.get();
+      catchEventBehavior.subscribeToTimerEvent(
+          timerProperties,
+          false,
+          -1,
+          -1,
+          processDefinition.getProcessDefinitionId(),
+          processDefinition.getProcessDefinitionKeyBuffer(),
+          startEvent.getId(),
+          processDefinition.getTenantIdBuffer(),
+          timer,
+          TimerElementType.PROCESS_START_EVENT,
+          eventDefinitionIndex);
+    }
   }
 
   private void cancelRegisterStartTimerEvent(
@@ -236,7 +266,8 @@ public class ProcessDefinitionBehavior {
               .setStartTime(record.getStartTime())
               .setEndTime(writer.millis())
               .setState(TimerState.CANCELED)
-              .setTenantId(record.getTenantIdBuffer());
+              .setTenantId(record.getTenantIdBuffer())
+              .setEventDefinitionIndex(record.getEventDefinitionIndex());
           toCancel.add(copy);
           return true;
         });
@@ -254,7 +285,14 @@ public class ProcessDefinitionBehavior {
   // --------------消息开始相关
   public void registerStartMessageEvent(
       final ProcessDefinitionRecord processDefinition, final BpmnStartEvent startEvent) {
-    final var message = startEvent.getMessage();
+    registerStartMessageEvent(processDefinition, startEvent, startEvent.getMessage(), 0);
+  }
+
+  private void registerStartMessageEvent(
+      final ProcessDefinitionRecord processDefinition,
+      final BpmnStartEvent startEvent,
+      final BpmnMessage message,
+      final int eventDefinitionIndex) {
     final String messageName = message == null ? null : message.getMessageName();
     if (messageName != null) {
       // 注册消息
@@ -267,6 +305,7 @@ public class ProcessDefinitionBehavior {
           .setActivityDefinitionKey(startEvent.getId())
           .setMessageType(MessageSubscriptionType.PROCESS_START_EVENT)
           .setTenantId(processDefinition.getTenantIdBuffer())
+          .setEventDefinitionIndex(eventDefinitionIndex)
           .setMessageSubscriptionId(messageSubscriptionId);
 
       processDefinition
@@ -275,7 +314,8 @@ public class ProcessDefinitionBehavior {
           .setActivityDefinitionKey(startEvent.getId())
           .setStartEventId(messageSubscriptionId)
           .setType(StartEventType.MESSAGE)
-          .setStartEventName(messageName);
+          .setStartEventName(messageName)
+          .setEventDefinitionIndex(eventDefinitionIndex);
 
       writer.addEvent(
           messageSubscriptionId,
@@ -303,6 +343,7 @@ public class ProcessDefinitionBehavior {
         .setActivityDefinitionKey(starterEventRecord.getActivityDefinitionKeyBuffer())
         .setMessageType(MessageSubscriptionType.PROCESS_START_EVENT)
         .setTenantId(processDefinition.getTenantIdBuffer())
+        .setEventDefinitionIndex(starterEventRecord.getEventDefinitionIndex())
         .setMessageSubscriptionId(starterEventRecord.getStartEventId());
     writer.addEvent(
         starterEventRecord.getStartEventId(),
@@ -338,7 +379,8 @@ public class ProcessDefinitionBehavior {
                   .setProcessInstanceId(record.getProcessInstanceId())
                   .setActivityDefinitionKey(record.getActivityDefinitionKeyBuffer())
                   .setActivityInstanceId(record.getActivityInstanceId())
-                  .setTenantId(record.getTenantIdBuffer()));
+                  .setTenantId(record.getTenantIdBuffer())
+                  .setEventDefinitionIndex(record.getEventDefinitionIndex()));
           return true;
         });
     for (final MessageSubscriptionRecord record : toCancel) {
@@ -356,7 +398,14 @@ public class ProcessDefinitionBehavior {
 
   public void registerStartSignalEvent(
       final ProcessDefinitionRecord processDefinition, final BpmnStartEvent startEvent) {
-    final var signal = startEvent.getSignal();
+    registerStartSignalEvent(processDefinition, startEvent, startEvent.getSignal(), 0);
+  }
+
+  private void registerStartSignalEvent(
+      final ProcessDefinitionRecord processDefinition,
+      final BpmnStartEvent startEvent,
+      final BpmnSignal signal,
+      final int eventDefinitionIndex) {
     final String signalName = signal == null ? null : signal.getSignalName();
     if (signalName != null) {
       // 注册消息
@@ -369,6 +418,7 @@ public class ProcessDefinitionBehavior {
           .setActivityDefinitionKey(startEvent.getId())
           .setSignalType(SignalSubscriptionType.PROCESS_START_EVENT)
           .setTenantId(processDefinition.getTenantIdBuffer())
+          .setEventDefinitionIndex(eventDefinitionIndex)
           .setSignalSubscriptionId(signalSubscriptionId);
 
       processDefinition
@@ -377,7 +427,8 @@ public class ProcessDefinitionBehavior {
           .setActivityDefinitionKey(startEvent.getId())
           .setStartEventId(signalSubscriptionId)
           .setType(StartEventType.SIGNAL)
-          .setStartEventName(signalName);
+          .setStartEventName(signalName)
+          .setEventDefinitionIndex(eventDefinitionIndex);
 
       writer.addEvent(
           signalSubscriptionId, SignalSubscriptionLifeCycle.CREATED, -1, signalSubscriptionRecord);
@@ -402,6 +453,7 @@ public class ProcessDefinitionBehavior {
         .setActivityDefinitionKey(starterEventRecord.getActivityDefinitionKeyBuffer())
         .setSignalType(SignalSubscriptionType.PROCESS_START_EVENT)
         .setTenantId(processDefinition.getTenantIdBuffer())
+        .setEventDefinitionIndex(starterEventRecord.getEventDefinitionIndex())
         .setSignalSubscriptionId(starterEventRecord.getStartEventId());
     writer.addEvent(
         starterEventRecord.getStartEventId(),
@@ -444,7 +496,14 @@ public class ProcessDefinitionBehavior {
   // --------------条件开始相关
   public void registerStartConditionalEvent(
       final ProcessDefinitionRecord processDefinition, final BpmnStartEvent startEvent) {
-    final var condition = startEvent.getCondition();
+    registerStartConditionalEvent(processDefinition, startEvent, startEvent.getCondition(), 0);
+  }
+
+  private void registerStartConditionalEvent(
+      final ProcessDefinitionRecord processDefinition,
+      final BpmnStartEvent startEvent,
+      final ScriptExpression condition,
+      final int eventDefinitionIndex) {
     if (condition == null || condition.getSourceText() == null) {
       return;
     }
@@ -460,7 +519,8 @@ public class ProcessDefinitionBehavior {
             .setProcessDefinitionKey(processDefinition.getProcessDefinitionKeyBuffer())
             .setActivityDefinitionKey(startEvent.getId())
             .setConditionExpression(expression)
-            .setTenantId(processDefinition.getTenantIdBuffer());
+            .setTenantId(processDefinition.getTenantIdBuffer())
+            .setEventDefinitionIndex(eventDefinitionIndex);
 
     processDefinition
         .starterEvents()
@@ -468,7 +528,8 @@ public class ProcessDefinitionBehavior {
         .setActivityDefinitionKey(startEvent.getId())
         .setStartEventId(conditionalSubscriptionId)
         .setType(StartEventType.CONDITIONAL)
-        .setStartEventName(expression);
+        .setStartEventName(expression)
+        .setEventDefinitionIndex(eventDefinitionIndex);
 
     writer.addEvent(
         conditionalSubscriptionId, ConditionalSubscriptionLifeCycle.CREATED, -1, record);
@@ -488,7 +549,8 @@ public class ProcessDefinitionBehavior {
             .setProcessDefinitionKey(processDefinition.getProcessDefinitionKeyBuffer())
             .setActivityDefinitionKey(starterEventRecord.getActivityDefinitionKeyBuffer())
             .setConditionExpression(starterEventRecord.getStartEventNameBuffer())
-            .setTenantId(processDefinition.getTenantIdBuffer());
+            .setTenantId(processDefinition.getTenantIdBuffer())
+            .setEventDefinitionIndex(starterEventRecord.getEventDefinitionIndex());
     writer.addEvent(
         starterEventRecord.getStartEventId(),
         distribute

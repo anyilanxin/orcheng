@@ -24,6 +24,7 @@ import com.anyilanxin.orcheng.protocol.business.record.command.deployment.StartE
 import com.anyilanxin.orcheng.structpack.AutoDeclareProperties;
 import com.anyilanxin.orcheng.structpack.UnpackedObject;
 import com.anyilanxin.orcheng.structpack.property.EnumProperty;
+import com.anyilanxin.orcheng.structpack.property.IntegerProperty;
 import com.anyilanxin.orcheng.structpack.property.LongProperty;
 import com.anyilanxin.orcheng.structpack.property.StringProperty;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -44,13 +45,16 @@ public class StarterEventEntity extends UnpackedObject {
   private final EnumProperty<StartEventType> typeProp =
       new EnumProperty<>(
           4, "START_EVENT_ID_MAPPING_TYPE", StartEventType.class, StartEventType.NULL_VAL);
+  private final IntegerProperty eventDefinitionIndexProp =
+      new IntegerProperty(5, "EVENT_DEFINITION_INDEX", 0);
 
   public StarterEventEntity() {
-    super(4);
+    super(5);
     declareProperty(startEventIdProp)
         .declareProperty(startEventNameProp)
         .declareProperty(activityDefinitionKeyProp)
-        .declareProperty(typeProp);
+        .declareProperty(typeProp)
+        .declareProperty(eventDefinitionIndexProp);
   }
 
   public long getStartEventId() {
@@ -106,6 +110,15 @@ public class StarterEventEntity extends UnpackedObject {
 
   public StarterEventEntity setType(final StartEventType type) {
     typeProp.setValue(type);
+    return this;
+  }
+
+  public int getEventDefinitionIndex() {
+    return eventDefinitionIndexProp.getValue();
+  }
+
+  public StarterEventEntity setEventDefinitionIndex(final int eventDefinitionIndex) {
+    eventDefinitionIndexProp.setValue(eventDefinitionIndex);
     return this;
   }
 

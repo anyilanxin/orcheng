@@ -156,9 +156,9 @@ public final class TimerTriggerProcessor extends TimerAbstractProcessor {
     } else if (timerElementType == TimerElementType.BOUNDARY_EVENT) {
       final ActivityInstanceRecord instanceRecord =
           activityInstance.getRecord(query.getActivityInstanceId());
-      if (instanceRecord == null) {
+      if (instanceRecord == null || instanceRecord.getState() != ActivityInstanceState.ACTIVE) {
         LOG.debug(
-            "Boundary timer {} triggered but activity instance {} no longer exists",
+            "Boundary timer {} triggered but activity instance {} is no longer ACTIVE",
             timerId,
             query.getActivityInstanceId());
         return;
@@ -199,7 +199,16 @@ public final class TimerTriggerProcessor extends TimerAbstractProcessor {
       final TimerElementType timerElementType,
       final long requestId) {
     final ScriptContext scriptContext = createScriptContext(record, timerElementType);
-    final BpmnCatchEventElement.TimerProperties timerProperties = catchEvent.getTimerProperties();
+    final BpmnCatchEventElement.TimerProperties timerProperties =
+        catchEvent.resolveTimerProperties(record.getEventDefinitionIndex());
+    if (timerProperties == null) {
+      LOG.error(
+          "Timer {} reschedule failed: missing timer definition at index {} on '{}'",
+          record.getTimerId(),
+          record.getEventDefinitionIndex(),
+          catchEvent.getId());
+      return;
+    }
     final Function<ScriptContext, Either<String, Timer>> timerFactory =
         timerProperties.getTimerFactory();
     final Either<String, Timer> apply = timerFactory.apply(scriptContext);
@@ -235,7 +244,8 @@ public final class TimerTriggerProcessor extends TimerAbstractProcessor {
         catchEvent.getId(),
         record.getTenantIdBuffer(),
         refreshedTimer,
-        timerElementType);
+        timerElementType,
+        record.getEventDefinitionIndex());
   }
 
   private ScriptContext createScriptContext(

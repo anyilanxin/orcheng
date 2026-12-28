@@ -717,6 +717,7 @@ class MessageAndSignalPhase0ProcessorTest {
         new SignalSubscriptionRecord()
             .setSignalSubscriptionId(12L)
             .setSignalType(SignalSubscriptionType.BOUNDARY_EVENT)
+            .setInterrupting(true)
             .setSignalName("go")
             .setProcessDefinitionId(10L)
             .setProcessInstanceId(102L)

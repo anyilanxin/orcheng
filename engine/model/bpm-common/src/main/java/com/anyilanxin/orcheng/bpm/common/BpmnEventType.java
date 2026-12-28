@@ -38,5 +38,7 @@ public enum BpmnEventType {
   /** 补偿事件 */
   COMPENSATION,
   /** 条件事件 */
-  CONDITIONAL
+  CONDITIONAL,
+  /** 多重事件（非并行，单节点含多个 EventDefinition） */
+  MULTIPLE
 }

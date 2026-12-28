@@ -109,6 +109,9 @@ public class CatchEventBehavior {
 
   public Either<String, Boolean> handleThrowEvent(
       final BpmnIntermediateThrowEvent element, final ActivityContent activityContext) {
+    if (element.isMultipleThrowEvent()) {
+      return handleMultipleThrowEvent(element, activityContext);
+    }
     if (element.isMessageThrowEvent()) {
       final BpmnJobProperties jobWorkerProperties = element.getJobProperties();
       if (jobWorkerProperties != null) {
@@ -120,6 +123,115 @@ public class CatchEventBehavior {
       }
     } else if (element.isSignalThrowEvent()) {
       return throwSignal(element.getSignal(), activityContext);
+    }
+    return Either.right(true);
+  }
+
+  /**
+   * 多重中间抛出事件（ALL 语义，纯同步扇出，两阶段原子执行）：
+   *
+   * <p>第一阶段预求值并校验全部子定义的动态表达式（Message 名称/关联键、Signal 名称），任一失败立即返回 {@code Left} 且零部分事件发出；
+   * 第二阶段共享节点局部输入变量（{@code getDirectVariable}），按声明顺序逐条发出全部消息/信号。
+   */
+  private Either<String, Boolean> handleMultipleThrowEvent(
+      final BpmnIntermediateThrowEvent element, final ActivityContent activityContext) {
+    final ScriptContext scriptContext = variableBehavior.scriptContext(activityContext);
+    final List<BpmnThrowEventDefinition> definitions = element.getThrowDefinitions();
+    final List<java.util.function.Consumer<DirectBuffer>> emitters =
+        new ArrayList<>(definitions.size());
+
+    for (final BpmnThrowEventDefinition definition : definitions) {
+      if (definition.isMessage()) {
+        final BpmnIntermediateThrowEvent.MessagePublishProperties props =
+            definition.getMessagePublishProperties();
+        final String messageName;
+        if (props.getMessageName() == null) {
+          final Either<String, String> nameResult =
+              props.getMessageNameExpression().evaluateString(scriptContext);
+          if (nameResult.isLeft()) {
+            return Either.left(nameResult.getLeft());
+          }
+          messageName = nameResult.get();
+        } else {
+          messageName = props.getMessageName();
+        }
+        if (messageName == null || messageName.isBlank()) {
+          return Either.left("Throw event message name must not be blank");
+        }
+        final Either<String, String> keyResult =
+            props.getCorrelationKeyExpression().evaluateString(scriptContext);
+        if (keyResult.isLeft()) {
+          return Either.left(keyResult.getLeft());
+        }
+        final String correlationKey = keyResult.get();
+        if (correlationKey == null || correlationKey.isBlank()) {
+          return Either.left("Throw event correlation key must not be blank");
+        }
+        emitters.add(
+            payloadBuffer -> {
+              correlateMessageRecord.reset();
+              correlateMessageRecord
+                  .setCorrelationKey(correlationKey)
+                  .setDistributeMessageSubscriptionId(
+                      writer.nextShardKey(activityContext.getProcessInstanceId()))
+                  .setMessageName(messageName)
+                  .setTenantId(activityContext.getTenantIdBuffer());
+              if (payloadBuffer != null) {
+                correlateMessageRecord.setVariables(payloadBuffer);
+              }
+              writer.addCommand(
+                  correlateMessageRecord.getDistributeMessageSubscriptionId(),
+                  MessageDistributeCorrelateLifeCycle.CREATE,
+                  activityContext.getRequestId(),
+                  correlateMessageRecord);
+            });
+      } else if (definition.isSignal()) {
+        final BpmnSignal signal = definition.getSignal();
+        final String signalName;
+        if (signal.getSignalName() == null) {
+          final Either<String, String> sigResult =
+              signal.getSignalNameExpression().evaluateString(scriptContext);
+          if (sigResult.isLeft()) {
+            return Either.left(sigResult.getLeft());
+          }
+          signalName = sigResult.get();
+        } else {
+          signalName = signal.getSignalName();
+        }
+        if (signalName == null || signalName.isBlank()) {
+          return Either.left("Throw event signal name must not be blank");
+        }
+        emitters.add(
+            payloadBuffer -> {
+              correlateSignalRecord.reset();
+              correlateSignalRecord
+                  .setSignalName(signalName)
+                  .setDistributeSignalSubscriptionId(
+                      writer.nextShardKey(activityContext.getProcessInstanceId()))
+                  .setTenantId(activityContext.getTenantIdBuffer());
+              if (payloadBuffer != null) {
+                correlateSignalRecord.setVariables(payloadBuffer);
+              }
+              writer.addCommand(
+                  correlateSignalRecord.getDistributeSignalSubscriptionId(),
+                  SignalDistributeCorrelateLifeCycle.CREATE,
+                  activityContext.getRequestId(),
+                  correlateSignalRecord);
+            });
+      } else {
+        return Either.left(
+            "Unsupported event definition in multiple intermediate throw event: "
+                + definition.getEventType());
+      }
+    }
+
+    final Map<String, Object> localVariables = variableBehavior.getDirectVariable(activityContext);
+    final DirectBuffer payloadBuffer =
+        localVariables != null && !localVariables.isEmpty()
+            ? wrapArray(convertToMsgPack(localVariables))
+            : null;
+    for (final java.util.function.Consumer<DirectBuffer> emitter : emitters) {
+      emitter.accept(payloadBuffer);
     }
     return Either.right(true);
   }
@@ -591,7 +703,8 @@ public class CatchEventBehavior {
         .setStartTime(src.getStartTime())
         .setEndTime(src.getEndTime())
         .setState(src.getState())
-        .setTenantId(src.getTenantIdBuffer());
+        .setTenantId(src.getTenantIdBuffer())
+        .setEventDefinitionIndex(src.getEventDefinitionIndex());
   }
 
   private static MessageSubscriptionRecord copyMessage(final MessageSubscriptionRecord src) {
@@ -609,7 +722,8 @@ public class CatchEventBehavior {
         .setCorrelationActivityInstanceId(src.getCorrelationActivityInstanceId())
         .setCorrelationProcessInstanceId(src.getCorrelationProcessInstanceId())
         .setVariables(src.getVariablesBuffer())
-        .setTenantId(src.getTenantIdBuffer());
+        .setTenantId(src.getTenantIdBuffer())
+        .setEventDefinitionIndex(src.getEventDefinitionIndex());
   }
 
   public Either<String, Boolean> subscribeBoundaryEvent(
@@ -619,195 +733,263 @@ public class CatchEventBehavior {
     }
     final ScriptContext scriptContext = variableBehavior.scriptContext(activityContext);
     final List<Runnable> emitters = new ArrayList<>(boundaryEvents.size());
+    BpmnBoundaryEvent firstMatchedInterrupting = null;
     for (final BpmnBoundaryEvent boundaryEvent : boundaryEvents) {
-      if (boundaryEvent.isTimer()) {
-        final BpmnCatchEventElement.TimerProperties timerProperties =
-            boundaryEvent.getTimerProperties();
-        final Either<String, Timer> apply = timerProperties.getTimerFactory().apply(scriptContext);
-        if (apply.isLeft()) {
-          LOG.error(
-              "Boundary event timer factory failed for activity {}: {}",
-              activityContext.getActivityInstanceId(),
-              apply.getLeft());
-          return Either.left(apply.getLeft());
-        }
-        final Timer evaluatedTimer = apply.get();
-        emitters.add(
-            () ->
-                subscribeToTimerEvent(
-                    timerProperties,
-                    boundaryEvent.isInterrupting(),
-                    activityContext.getActivityInstanceId(),
-                    activityContext.getProcessInstanceId(),
-                    activityContext.getProcessDefinitionId(),
-                    activityContext.getProcessDefinitionKeyBuffer(),
-                    boundaryEvent.getId(),
-                    activityContext.getTenantIdBuffer(),
-                    evaluatedTimer,
-                    TimerElementType.BOUNDARY_EVENT));
-      } else if (boundaryEvent.isMessage()) {
-        final BpmnMessage message = boundaryEvent.getMessage();
-        final String messageName;
-        if (message.getMessageName() == null) {
-          final Either<String, String> result =
-              message.getMessageNameExpression().evaluateString(scriptContext);
-          if (result.isLeft()) {
-            LOG.error(
-                "Boundary event message name expression failed for activity {}: {}",
-                activityContext.getActivityInstanceId(),
-                result.getLeft());
-            return Either.left(result.getLeft());
+      final List<BpmnCatchEventDefinition> definitions = boundaryEvent.getEventDefinitions();
+      if (boundaryEvent.isMultiple()) {
+        for (final BpmnCatchEventDefinition def : definitions) {
+          final Either<String, BpmnBoundaryEvent> prepared =
+              prepareBoundarySubDefinition(
+                  boundaryEvent,
+                  def.getIndex(),
+                  def.getTimerProperties(),
+                  def.getMessage(),
+                  def.getSignal(),
+                  def.getCondition(),
+                  def.isTimer(),
+                  def.isMessage(),
+                  def.isSignal(),
+                  def.isConditional(),
+                  scriptContext,
+                  activityContext,
+                  emitters);
+          if (prepared.isLeft()) {
+            return Either.left(prepared.getLeft());
           }
-          messageName = result.get();
-        } else {
-          messageName = message.getMessageName();
-        }
-        if (messageName == null || messageName.isBlank()) {
-          LOG.error(
-              "Boundary event message name is blank for activity {}",
-              activityContext.getActivityInstanceId());
-          return Either.left("Boundary event message name must not be blank");
-        }
-        final Either<String, String> result =
-            message.getCorrelationKeyExpression().evaluateString(scriptContext);
-        if (result.isLeft()) {
-          LOG.error(
-              "Boundary event correlation key expression failed for activity {}: {}",
-              activityContext.getActivityInstanceId(),
-              result.getLeft());
-          return Either.left(result.getLeft());
-        }
-        final String correlationKey = result.get();
-        if (correlationKey == null
-            || correlationKey.isBlank()
-            || MessageSubscriptionRecordValue.DEFAULT_COLLECTOR_KEY.equals(correlationKey)) {
-          LOG.error(
-              "Boundary event correlation key is blank/default for activity {}",
-              activityContext.getActivityInstanceId());
-          return Either.left(
-              "Boundary event correlation key must not be blank or default collector key");
-        }
-        emitters.add(
-            () -> {
-              final MessageSubscriptionRecord messageSubscriptionRecord =
-                  new MessageSubscriptionRecord();
-              messageSubscriptionRecord
-                  .setMessageName(messageName)
-                  .setProcessDefinitionId(activityContext.getProcessDefinitionId())
-                  .setProcessDefinitionKey(activityContext.getProcessDefinitionKeyBuffer())
-                  .setProcessInstanceId(activityContext.getProcessInstanceId())
-                  .setActivityInstanceId(activityContext.getActivityInstanceId())
-                  .setCorrelationKey(correlationKey)
-                  .setInterrupting(boundaryEvent.isInterrupting())
-                  .setActivityDefinitionKey(boundaryEvent.getId())
-                  .setMessageType(MessageSubscriptionType.BOUNDARY_EVENT)
-                  .setTenantId(activityContext.getTenantIdBuffer())
-                  .setMessageSubscriptionId(
-                      writer.nextShardKey(activityContext.getProcessInstanceId()));
-              writer.addEvent(
-                  messageSubscriptionRecord.getMessageSubscriptionId(),
-                  MessageSubscriptionLifeCycle.CREATED,
-                  activityContext.getRequestId(),
-                  messageSubscriptionRecord);
-            });
-      } else if (boundaryEvent.isSignal()) {
-        final BpmnSignal signal = boundaryEvent.getSignal();
-        final String signalName;
-        if (signal.getSignalName() == null) {
-          final Either<String, String> result =
-              signal.getSignalNameExpression().evaluateString(scriptContext);
-          if (result.isLeft()) {
-            LOG.error(
-                "Boundary event signal name expression failed for activity {}: {}",
-                activityContext.getActivityInstanceId(),
-                result.getLeft());
-            return Either.left(result.getLeft());
+          if (prepared.get() != null && firstMatchedInterrupting == null) {
+            firstMatchedInterrupting = prepared.get();
           }
-          signalName = result.get();
-        } else {
-          signalName = signal.getSignalName();
         }
-        if (signalName == null || signalName.isBlank()) {
-          LOG.error(
-              "Boundary event signal name is blank for activity {}",
-              activityContext.getActivityInstanceId());
-          return Either.left("Boundary event signal name must not be blank");
+      } else {
+        final Either<String, BpmnBoundaryEvent> prepared =
+            prepareBoundarySubDefinition(
+                boundaryEvent,
+                0,
+                boundaryEvent.getTimerProperties(),
+                boundaryEvent.getMessage(),
+                boundaryEvent.getSignal(),
+                boundaryEvent.getCondition(),
+                boundaryEvent.isTimer(),
+                boundaryEvent.isMessage(),
+                boundaryEvent.isSignal(),
+                boundaryEvent.isConditional(),
+                scriptContext,
+                activityContext,
+                emitters);
+        if (prepared.isLeft()) {
+          return Either.left(prepared.getLeft());
         }
-        emitters.add(
-            () -> {
-              final SignalSubscriptionRecord signalSubscriptionRecord =
-                  new SignalSubscriptionRecord();
-              signalSubscriptionRecord
-                  .setSignalName(signalName)
-                  .setInterrupting(boundaryEvent.isInterrupting())
-                  .setProcessDefinitionId(activityContext.getProcessDefinitionId())
-                  .setProcessDefinitionKey(activityContext.getProcessDefinitionKeyBuffer())
-                  .setProcessInstanceId(activityContext.getProcessInstanceId())
-                  .setActivityInstanceId(activityContext.getActivityInstanceId())
-                  .setActivityDefinitionKey(boundaryEvent.getId())
-                  .setSignalType(SignalSubscriptionType.BOUNDARY_EVENT)
-                  .setTenantId(activityContext.getTenantIdBuffer())
-                  .setSignalSubscriptionId(
-                      writer.nextShardKey(activityContext.getProcessInstanceId()));
-              writer.addEvent(
-                  signalSubscriptionRecord.getSignalSubscriptionId(),
-                  SignalSubscriptionLifeCycle.CREATED,
-                  activityContext.getRequestId(),
-                  signalSubscriptionRecord);
-            });
-      } else if (boundaryEvent.isConditional()) {
-        final ScriptExpression condition = boundaryEvent.getCondition();
-        if (condition == null) {
-          return Either.left("Boundary event condition expression must not be null");
+        if (prepared.get() != null && firstMatchedInterrupting == null) {
+          firstMatchedInterrupting = prepared.get();
         }
-        final Either<String, Boolean> evaluated = condition.evaluateConditionBoolean(scriptContext);
-        if (evaluated.isLeft()) {
-          LOG.error(
-              "Boundary event condition expression failed for activity {}: {}",
-              activityContext.getActivityInstanceId(),
-              evaluated.getLeft());
-          return Either.left(evaluated.getLeft());
-        }
-        final boolean matched = Boolean.TRUE.equals(evaluated.get());
-        if (boundaryEvent.isInterrupting() && matched) {
-          // 宿主激活期中断条件即刻命中：仅触发首个命中中断边界，不再为即将终止的宿主创建其余订阅
-          triggerBoundaryEvent(
-              activityContext.getValue(), boundaryEvent, activityContext.getRequestId());
-          return Either.right(true);
-        }
-        emitters.add(
-            () -> {
-              final ConditionalSubscriptionRecord record =
-                  new ConditionalSubscriptionRecord()
-                      .setConditionalSubscriptionId(
-                          writer.nextShardKey(activityContext.getProcessInstanceId()))
-                      .setSubscriptionType(ConditionalSubscriptionType.BOUNDARY_EVENT)
-                      .setInterrupting(boundaryEvent.isInterrupting())
-                      .setLastEvaluated(matched)
-                      .setProcessDefinitionId(activityContext.getProcessDefinitionId())
-                      .setProcessDefinitionKey(activityContext.getProcessDefinitionKeyBuffer())
-                      .setProcessInstanceId(activityContext.getProcessInstanceId())
-                      .setActivityInstanceId(activityContext.getActivityInstanceId())
-                      .setActivityDefinitionKey(boundaryEvent.getId())
-                      .setConditionExpression(condition.getSourceText())
-                      .setTenantId(activityContext.getTenantIdBuffer());
-              writer.addEvent(
-                  record.getConditionalSubscriptionId(),
-                  ConditionalSubscriptionLifeCycle.CREATED,
-                  activityContext.getRequestId(),
-                  record);
-              if (!boundaryEvent.isInterrupting() && matched) {
-                // 非中断条件激活期即刻命中：触发 1 次分支，宿主继续运行且保留订阅（lastEvaluated=true）
-                triggerBoundaryEvent(
-                    activityContext.getValue(), boundaryEvent, activityContext.getRequestId());
-              }
-            });
       }
+    }
+    if (firstMatchedInterrupting != null) {
+      // 宿主激活期存在中断条件即刻命中：仅触发声明序首个命中中断边界，不再为即将终止的宿主创建任何订阅
+      triggerBoundaryEvent(
+          activityContext.getValue(), firstMatchedInterrupting, activityContext.getRequestId());
+      return Either.right(true);
     }
     for (final Runnable emitter : emitters) {
       emitter.run();
     }
     return Either.right(true);
+  }
+
+  private Either<String, BpmnBoundaryEvent> prepareBoundarySubDefinition(
+      final BpmnBoundaryEvent boundaryEvent,
+      final int eventDefinitionIndex,
+      final BpmnCatchEventElement.TimerProperties timerProperties,
+      final BpmnMessage message,
+      final BpmnSignal signal,
+      final ScriptExpression condition,
+      final boolean isTimer,
+      final boolean isMessage,
+      final boolean isSignal,
+      final boolean isConditional,
+      final ScriptContext scriptContext,
+      final ActivityContent activityContext,
+      final List<Runnable> emitters) {
+    if (isTimer) {
+      final Either<String, Timer> apply = timerProperties.getTimerFactory().apply(scriptContext);
+      if (apply.isLeft()) {
+        LOG.error(
+            "Boundary event timer factory failed for activity {}: {}",
+            activityContext.getActivityInstanceId(),
+            apply.getLeft());
+        return Either.left(apply.getLeft());
+      }
+      final Timer evaluatedTimer = apply.get();
+      emitters.add(
+          () ->
+              subscribeToTimerEvent(
+                  timerProperties,
+                  boundaryEvent.isInterrupting(),
+                  activityContext.getActivityInstanceId(),
+                  activityContext.getProcessInstanceId(),
+                  activityContext.getProcessDefinitionId(),
+                  activityContext.getProcessDefinitionKeyBuffer(),
+                  boundaryEvent.getId(),
+                  activityContext.getTenantIdBuffer(),
+                  evaluatedTimer,
+                  TimerElementType.BOUNDARY_EVENT,
+                  eventDefinitionIndex));
+    } else if (isMessage) {
+      final String messageName;
+      if (message.getMessageName() == null) {
+        final Either<String, String> result =
+            message.getMessageNameExpression().evaluateString(scriptContext);
+        if (result.isLeft()) {
+          LOG.error(
+              "Boundary event message name expression failed for activity {}: {}",
+              activityContext.getActivityInstanceId(),
+              result.getLeft());
+          return Either.left(result.getLeft());
+        }
+        messageName = result.get();
+      } else {
+        messageName = message.getMessageName();
+      }
+      if (messageName == null || messageName.isBlank()) {
+        LOG.error(
+            "Boundary event message name is blank for activity {}",
+            activityContext.getActivityInstanceId());
+        return Either.left("Boundary event message name must not be blank");
+      }
+      final Either<String, String> result =
+          message.getCorrelationKeyExpression().evaluateString(scriptContext);
+      if (result.isLeft()) {
+        LOG.error(
+            "Boundary event correlation key expression failed for activity {}: {}",
+            activityContext.getActivityInstanceId(),
+            result.getLeft());
+        return Either.left(result.getLeft());
+      }
+      final String correlationKey = result.get();
+      if (correlationKey == null
+          || correlationKey.isBlank()
+          || MessageSubscriptionRecordValue.DEFAULT_COLLECTOR_KEY.equals(correlationKey)) {
+        LOG.error(
+            "Boundary event correlation key is blank/default for activity {}",
+            activityContext.getActivityInstanceId());
+        return Either.left(
+            "Boundary event correlation key must not be blank or default collector key");
+      }
+      emitters.add(
+          () -> {
+            final MessageSubscriptionRecord messageSubscriptionRecord =
+                new MessageSubscriptionRecord();
+            messageSubscriptionRecord
+                .setMessageName(messageName)
+                .setProcessDefinitionId(activityContext.getProcessDefinitionId())
+                .setProcessDefinitionKey(activityContext.getProcessDefinitionKeyBuffer())
+                .setProcessInstanceId(activityContext.getProcessInstanceId())
+                .setActivityInstanceId(activityContext.getActivityInstanceId())
+                .setCorrelationKey(correlationKey)
+                .setInterrupting(boundaryEvent.isInterrupting())
+                .setActivityDefinitionKey(boundaryEvent.getId())
+                .setMessageType(MessageSubscriptionType.BOUNDARY_EVENT)
+                .setTenantId(activityContext.getTenantIdBuffer())
+                .setEventDefinitionIndex(eventDefinitionIndex)
+                .setMessageSubscriptionId(
+                    writer.nextShardKey(activityContext.getProcessInstanceId()));
+            writer.addEvent(
+                messageSubscriptionRecord.getMessageSubscriptionId(),
+                MessageSubscriptionLifeCycle.CREATED,
+                activityContext.getRequestId(),
+                messageSubscriptionRecord);
+          });
+    } else if (isSignal) {
+      final String signalName;
+      if (signal.getSignalName() == null) {
+        final Either<String, String> result =
+            signal.getSignalNameExpression().evaluateString(scriptContext);
+        if (result.isLeft()) {
+          LOG.error(
+              "Boundary event signal name expression failed for activity {}: {}",
+              activityContext.getActivityInstanceId(),
+              result.getLeft());
+          return Either.left(result.getLeft());
+        }
+        signalName = result.get();
+      } else {
+        signalName = signal.getSignalName();
+      }
+      if (signalName == null || signalName.isBlank()) {
+        LOG.error(
+            "Boundary event signal name is blank for activity {}",
+            activityContext.getActivityInstanceId());
+        return Either.left("Boundary event signal name must not be blank");
+      }
+      emitters.add(
+          () -> {
+            final SignalSubscriptionRecord signalSubscriptionRecord =
+                new SignalSubscriptionRecord();
+            signalSubscriptionRecord
+                .setSignalName(signalName)
+                .setInterrupting(boundaryEvent.isInterrupting())
+                .setProcessDefinitionId(activityContext.getProcessDefinitionId())
+                .setProcessDefinitionKey(activityContext.getProcessDefinitionKeyBuffer())
+                .setProcessInstanceId(activityContext.getProcessInstanceId())
+                .setActivityInstanceId(activityContext.getActivityInstanceId())
+                .setActivityDefinitionKey(boundaryEvent.getId())
+                .setSignalType(SignalSubscriptionType.BOUNDARY_EVENT)
+                .setTenantId(activityContext.getTenantIdBuffer())
+                .setEventDefinitionIndex(eventDefinitionIndex)
+                .setSignalSubscriptionId(
+                    writer.nextShardKey(activityContext.getProcessInstanceId()));
+            writer.addEvent(
+                signalSubscriptionRecord.getSignalSubscriptionId(),
+                SignalSubscriptionLifeCycle.CREATED,
+                activityContext.getRequestId(),
+                signalSubscriptionRecord);
+          });
+    } else if (isConditional) {
+      if (condition == null) {
+        return Either.left("Boundary event condition expression must not be null");
+      }
+      final Either<String, Boolean> evaluated = condition.evaluateConditionBoolean(scriptContext);
+      if (evaluated.isLeft()) {
+        LOG.error(
+            "Boundary event condition expression failed for activity {}: {}",
+            activityContext.getActivityInstanceId(),
+            evaluated.getLeft());
+        return Either.left(evaluated.getLeft());
+      }
+      final boolean matched = Boolean.TRUE.equals(evaluated.get());
+      if (boundaryEvent.isInterrupting() && matched) {
+        return Either.right(boundaryEvent);
+      }
+      emitters.add(
+          () -> {
+            final ConditionalSubscriptionRecord record =
+                new ConditionalSubscriptionRecord()
+                    .setConditionalSubscriptionId(
+                        writer.nextShardKey(activityContext.getProcessInstanceId()))
+                    .setSubscriptionType(ConditionalSubscriptionType.BOUNDARY_EVENT)
+                    .setInterrupting(boundaryEvent.isInterrupting())
+                    .setLastEvaluated(matched)
+                    .setProcessDefinitionId(activityContext.getProcessDefinitionId())
+                    .setProcessDefinitionKey(activityContext.getProcessDefinitionKeyBuffer())
+                    .setProcessInstanceId(activityContext.getProcessInstanceId())
+                    .setActivityInstanceId(activityContext.getActivityInstanceId())
+                    .setActivityDefinitionKey(boundaryEvent.getId())
+                    .setConditionExpression(condition.getSourceText())
+                    .setTenantId(activityContext.getTenantIdBuffer())
+                    .setEventDefinitionIndex(eventDefinitionIndex);
+            writer.addEvent(
+                record.getConditionalSubscriptionId(),
+                ConditionalSubscriptionLifeCycle.CREATED,
+                activityContext.getRequestId(),
+                record);
+            if (!boundaryEvent.isInterrupting() && matched) {
+              // 非中断条件激活期即刻命中：触发 1 次分支，宿主继续运行且保留订阅（lastEvaluated=true）
+              triggerBoundaryEvent(
+                  activityContext.getValue(), boundaryEvent, activityContext.getRequestId());
+            }
+          });
+    }
+    return Either.right(null);
   }
 
   /**
@@ -1091,6 +1273,32 @@ public class CatchEventBehavior {
       final DirectBuffer tenantId,
       final Timer timer,
       final TimerElementType timerElementType) {
+    subscribeToTimerEvent(
+        timerProperties,
+        interrupting,
+        activityInstanceId,
+        processInstanceId,
+        processDefinitionId,
+        processDefinitionKey,
+        activityDefinitionKey,
+        tenantId,
+        timer,
+        timerElementType,
+        0);
+  }
+
+  public void subscribeToTimerEvent(
+      final BpmnCatchEventElement.TimerProperties timerProperties,
+      final boolean interrupting,
+      final long activityInstanceId,
+      final long processInstanceId,
+      final long processDefinitionId,
+      final DirectBuffer processDefinitionKey,
+      final String activityDefinitionKey,
+      final DirectBuffer tenantId,
+      final Timer timer,
+      final TimerElementType timerElementType,
+      final int eventDefinitionIndex) {
     final long dueDate = timer.getDueDate(writer.millis());
     timerRecord.reset();
     final long timerId =
@@ -1110,7 +1318,8 @@ public class CatchEventBehavior {
         .setTimerType(timerProperties.getTimerType().name())
         .setActivityDefinitionKey(activityDefinitionKey)
         .setTimerId(timerId)
-        .setTenantId(tenantId);
+        .setTenantId(tenantId)
+        .setEventDefinitionIndex(eventDefinitionIndex);
     writer.addSideEffect(
         () -> {
           // timerChecker 通过 onRecovered 实现重启恢复，因此 TimerCreatedApplier 中无需再入堆

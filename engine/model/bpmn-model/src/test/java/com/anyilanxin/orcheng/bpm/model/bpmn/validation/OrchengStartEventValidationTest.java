@@ -51,7 +51,7 @@ public class OrchengStartEventValidationTest extends AbstractOrchengValidationTe
                                 .signal("signal")
                                 .endEvent()
                                 .done(),
-                        singletonList(expect(StartEvent.class, "Start event can't have more than one type")),
+                        valid(),
                 },
                 {
                         "multiple-timer-start-event-sub-process.bpmn",

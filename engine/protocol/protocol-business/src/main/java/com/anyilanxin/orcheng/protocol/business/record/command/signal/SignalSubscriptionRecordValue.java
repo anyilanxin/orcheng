@@ -37,4 +37,8 @@ public interface SignalSubscriptionRecordValue
   String getActivityDefinitionKey();
 
   long getActivityInstanceId();
+
+  default int getEventDefinitionIndex() {
+    return 0;
+  }
 }

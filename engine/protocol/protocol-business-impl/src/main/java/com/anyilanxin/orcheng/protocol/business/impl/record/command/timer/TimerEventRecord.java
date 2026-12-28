@@ -65,9 +65,11 @@ public class TimerEventRecord extends UnifiedRecordValue<TimerEventRecord>
 
   private final StringProperty tenantIdProp =
       new StringProperty(17, TENANT_ID, TenantOwned.DEFAULT_TENANT_IDENTIFIER);
+  private final IntegerProperty eventDefinitionIndexProp =
+      new IntegerProperty(18, "EVENT_DEFINITION_INDEX", 0);
 
   public TimerEventRecord() {
-    super(17);
+    super(18);
     declareProperty(timerIdProp)
         .declareProperty(dueDateProp)
         .declareProperty(repetitionsProp)
@@ -84,7 +86,8 @@ public class TimerEventRecord extends UnifiedRecordValue<TimerEventRecord>
         .declareProperty(startTimeProp)
         .declareProperty(endTimeProp)
         .declareProperty(durationProp)
-        .declareProperty(tenantIdProp);
+        .declareProperty(tenantIdProp)
+        .declareProperty(eventDefinitionIndexProp);
   }
 
   @Override
@@ -316,6 +319,16 @@ public class TimerEventRecord extends UnifiedRecordValue<TimerEventRecord>
 
   public TimerEventRecord setState(final TimerState state) {
     stateProp.setValue(state);
+    return this;
+  }
+
+  @Override
+  public int getEventDefinitionIndex() {
+    return eventDefinitionIndexProp.getValue();
+  }
+
+  public TimerEventRecord setEventDefinitionIndex(final int eventDefinitionIndex) {
+    eventDefinitionIndexProp.setValue(eventDefinitionIndex);
     return this;
   }
 

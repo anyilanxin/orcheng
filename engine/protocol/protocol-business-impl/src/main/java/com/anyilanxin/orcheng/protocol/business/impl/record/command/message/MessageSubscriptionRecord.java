@@ -64,9 +64,11 @@ public final class MessageSubscriptionRecord extends UnifiedRecordValue<MessageS
   private final DocumentProperty variablesProperty = new DocumentProperty(13, VARIABLES);
   private final StringProperty tenantIdProp =
       new StringProperty(14, TENANT_ID, TenantOwned.DEFAULT_TENANT_IDENTIFIER);
+  private final IntegerProperty eventDefinitionIndexProp =
+      new IntegerProperty(15, "EVENT_DEFINITION_INDEX", 0);
 
   public MessageSubscriptionRecord() {
-    super(14);
+    super(15);
     // formatting:off
     declareProperty(messageSubscriptionIdProp)
       .declareProperty(messageNameProp)
@@ -81,7 +83,8 @@ public final class MessageSubscriptionRecord extends UnifiedRecordValue<MessageS
       .declareProperty(correlationActivityInstanceIdProp)
       .declareProperty(correlationProcessInstanceIdProp)
       .declareProperty(variablesProperty)
-      .declareProperty(tenantIdProp);
+      .declareProperty(tenantIdProp)
+      .declareProperty(eventDefinitionIndexProp);
     // formatting:on
   }
 
@@ -285,6 +288,16 @@ public final class MessageSubscriptionRecord extends UnifiedRecordValue<MessageS
 
   public MessageSubscriptionRecord setVariables(final DirectBuffer variables) {
     variablesProperty.setValue(variables);
+    return this;
+  }
+
+  @Override
+  public int getEventDefinitionIndex() {
+    return eventDefinitionIndexProp.getValue();
+  }
+
+  public MessageSubscriptionRecord setEventDefinitionIndex(final int eventDefinitionIndex) {
+    eventDefinitionIndexProp.setValue(eventDefinitionIndex);
     return this;
   }
 

@@ -177,10 +177,11 @@ public class ConditionalEvaluateProcessor implements LogEventProcessor<Condition
           runtime
               .executableProcess()
               .getElementById(sub.getActivityDefinitionKey(), BpmnCatchEventElement.class);
-      if (element == null || element.getCondition() == null) {
+      final ScriptExpression expr =
+          element == null ? null : element.resolveCondition(sub.getEventDefinitionIndex());
+      if (expr == null) {
         continue;
       }
-      final ScriptExpression expr = element.getCondition();
       if (canPruneByVarNames(expr, changedVarKeys)) {
         continue;
       }
@@ -280,10 +281,11 @@ public class ConditionalEvaluateProcessor implements LogEventProcessor<Condition
         runtime
             .executableProcess()
             .getElementById(sub.getActivityDefinitionKey(), BpmnStartEvent.class);
-    if (startEvent == null || startEvent.getCondition() == null) {
+    final ScriptExpression expr =
+        startEvent == null ? null : startEvent.resolveCondition(sub.getEventDefinitionIndex());
+    if (expr == null) {
       return;
     }
-    final ScriptExpression expr = startEvent.getCondition();
     if (canPruneByVarNames(expr, changedVarKeys)) {
       return;
     }

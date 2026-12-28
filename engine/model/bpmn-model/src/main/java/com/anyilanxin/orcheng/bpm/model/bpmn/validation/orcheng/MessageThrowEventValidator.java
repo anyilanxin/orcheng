@@ -15,6 +15,7 @@ package com.anyilanxin.orcheng.bpm.model.bpmn.validation.orcheng;
 import com.anyilanxin.orcheng.bpm.model.bpmn.impl.OrchengConstants;
 import com.anyilanxin.orcheng.bpm.model.bpmn.impl.QueryImpl;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.BpmnModelElementInstance;
+import com.anyilanxin.orcheng.bpm.model.bpmn.instance.EventDefinition;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.ExtensionElements;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.MessageEventDefinition;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.ThrowEvent;
@@ -38,13 +39,45 @@ public class MessageThrowEventValidator implements ModelElementValidator<ThrowEv
     IdentifiableBpmnElementValidator.validate(element, validationResultCollector);
 
     if (isMessageThrowEvent(element)) {
-      final MessageEventDefinition messageEventDefinition = getEventDefinition(element);
+      final Collection<EventDefinition> allDefs = element.getEventDefinitions();
+      final Collection<MessageEventDefinition> messageDefs =
+          new QueryImpl<>(allDefs).filterByType(MessageEventDefinition.class).list();
+      final Collection<OrchengTaskDefinition> taskDefinitionExtensions =
+          getExtensionElementsByType(element.getExtensionElements(), OrchengTaskDefinition.class);
+
+      if (allDefs.size() > 1) {
+        if (!taskDefinitionExtensions.isEmpty()) {
+          validationResultCollector.addError(
+              0,
+              String.format(
+                  "Multiple throw event must not declare node-level 'orcheng:%s'",
+                  OrchengConstants.ELEMENT_TASK_DEFINITION));
+        }
+        for (final MessageEventDefinition messageEventDefinition : messageDefs) {
+          final Collection<OrchengPublishMessage> publishMessageExtensions =
+              getExtensionElementsByType(
+                  messageEventDefinition.getExtensionElements(), OrchengPublishMessage.class);
+          if (publishMessageExtensions.size() != 1) {
+            validationResultCollector.addError(
+                0,
+                String.format(
+                    "Each message event definition in a multiple throw event must have exactly one 'orcheng:%s' extension element",
+                    OrchengConstants.ELEMENT_PUBLISH_MESSAGE));
+          }
+          if (messageEventDefinition.getMessage() == null) {
+            validationResultCollector.addError(0, "Must reference a message");
+          } else if (messageEventDefinition.getMessage().getName() == null
+              || messageEventDefinition.getMessage().getName().isBlank()) {
+            validationResultCollector.addError(0, "Referenced message must have a non-blank name");
+          }
+        }
+        return;
+      }
+
+      final MessageEventDefinition messageEventDefinition = messageDefs.iterator().next();
       final Collection<OrchengPublishMessage> publishMessageExtensions =
           getExtensionElementsByType(
               messageEventDefinition.getExtensionElements(), OrchengPublishMessage.class);
-
-      final Collection<OrchengTaskDefinition> taskDefinitionExtensions =
-          getExtensionElementsByType(element.getExtensionElements(), OrchengTaskDefinition.class);
 
       // a message throw event must have either one task definition or publish message
       if (!hasExactlyOneExtension(publishMessageExtensions, taskDefinitionExtensions)) {
@@ -65,12 +98,6 @@ public class MessageThrowEventValidator implements ModelElementValidator<ThrowEv
   private boolean isMessageThrowEvent(final ThrowEvent element) {
     return element.getEventDefinitions().stream()
         .anyMatch(MessageEventDefinition.class::isInstance);
-  }
-
-  private MessageEventDefinition getEventDefinition(final ThrowEvent event) {
-    return new QueryImpl<>(event.getEventDefinitions())
-        .filterByType(MessageEventDefinition.class)
-        .singleResult();
   }
 
   public <T extends BpmnModelElementInstance> Collection<T> getExtensionElementsByType(

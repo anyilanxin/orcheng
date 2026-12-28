@@ -37,6 +37,13 @@ public class BoundaryEventValidator implements ModelElementValidator<BoundaryEve
           CompensateEventDefinition.class,
           ConditionalEventDefinition.class);
 
+  private static final List<Class<? extends EventDefinition>> MULTIPLE_ALLOWED_DEFINITIONS =
+      List.of(
+          MessageEventDefinition.class,
+          TimerEventDefinition.class,
+          ConditionalEventDefinition.class,
+          SignalEventDefinition.class);
+
   @Override
   public Class<BoundaryEvent> getElementType() {
     return BoundaryEvent.class;
@@ -46,6 +53,11 @@ public class BoundaryEventValidator implements ModelElementValidator<BoundaryEve
   public void validate(
       final BoundaryEvent element, final ValidationResultCollector validationResultCollector) {
     IdentifiableBpmnElementValidator.validate(element, validationResultCollector);
+
+    if (element.isParallelMultiple()) {
+      validationResultCollector.addError(
+          0, "Parallel multiple boundary events (parallelMultiple=true) are not supported");
+    }
 
     if (element.getAttachedTo() == null) {
       validationResultCollector.addError(0, "Must be attached to an activity");
@@ -67,26 +79,25 @@ public class BoundaryEventValidator implements ModelElementValidator<BoundaryEve
         validationResultCollector,
         listeners -> {
           final Collection<EventDefinition> eventDefinitions = element.getEventDefinitions();
-          eventDefinitions.stream()
-              .findFirst()
-              .ifPresent(
-                  eventDefinition -> {
-                    if (eventDefinition instanceof CompensateEventDefinition) {
-                      validationResultCollector.addError(
-                          0,
-                          "Execution listeners of type 'start' and 'end' are not supported by [compensation] boundary events");
-                    } else {
-                      final boolean startExecutionListenersDefined =
-                          listeners.stream()
-                              .map(OrchengExecutionListener::getEventType)
-                              .anyMatch(OrchengExecutionListenerEventType.start::equals);
-                      if (startExecutionListenersDefined) {
-                        validationResultCollector.addError(
-                            0,
-                            "Execution listeners of type 'start' are not supported by boundary events");
-                      }
-                    }
-                  });
+          if (eventDefinitions.isEmpty()) {
+            return;
+          }
+          final boolean hasCompensation =
+              eventDefinitions.stream().anyMatch(CompensateEventDefinition.class::isInstance);
+          if (hasCompensation) {
+            validationResultCollector.addError(
+                0,
+                "Execution listeners of type 'start' and 'end' are not supported by [compensation] boundary events");
+          } else {
+            final boolean startExecutionListenersDefined =
+                listeners.stream()
+                    .map(OrchengExecutionListener::getEventType)
+                    .anyMatch(OrchengExecutionListenerEventType.start::equals);
+            if (startExecutionListenersDefined) {
+              validationResultCollector.addError(
+                  0, "Execution listeners of type 'start' are not supported by boundary events");
+            }
+          }
         });
   }
 
@@ -107,18 +118,29 @@ public class BoundaryEventValidator implements ModelElementValidator<BoundaryEve
       final BoundaryEvent element, final ValidationResultCollector validationResultCollector) {
     final Collection<EventDefinition> eventDefinitions = element.getEventDefinitions();
 
-    if (eventDefinitions.size() != 1) {
-      validationResultCollector.addError(0, "Must have exactly one event definition");
+    if (eventDefinitions.isEmpty()) {
+      validationResultCollector.addError(0, "Must have at least one event definition");
+    } else if (eventDefinitions.size() > 1 && !element.isParallelMultiple()) {
+      eventDefinitions.forEach(
+          def -> {
+            if (MULTIPLE_ALLOWED_DEFINITIONS.stream().noneMatch(type -> type.isInstance(def))) {
+              validationResultCollector.addError(
+                  0,
+                  String.format(
+                      "Multiple boundary event only supports message, timer, conditional, and signal event definitions, found '%s'",
+                      def.getElementType().getInstanceType().getSimpleName()));
+            }
+          });
+    } else {
+      eventDefinitions.forEach(
+          def -> {
+            if (SUPPORTED_EVENT_DEFINITIONS.stream().noneMatch(type -> type.isInstance(def))) {
+              validationResultCollector.addError(
+                  0,
+                  "Boundary events must be one of: timer, message, error, signal, escalation, conditional");
+            }
+          });
     }
-
-    eventDefinitions.forEach(
-        def -> {
-          if (SUPPORTED_EVENT_DEFINITIONS.stream().noneMatch(type -> type.isInstance(def))) {
-            validationResultCollector.addError(
-                0,
-                "Boundary events must be one of: timer, message, error, signal, escalation, conditional");
-          }
-        });
 
     ModelUtil.verifyEventDefinition(element, error -> validationResultCollector.addError(0, error));
   }

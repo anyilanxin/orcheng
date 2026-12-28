@@ -33,6 +33,7 @@ import com.anyilanxin.orcheng.structpack.AutoDeclareProperties;
 import com.anyilanxin.orcheng.structpack.UnpackedObject;
 import com.anyilanxin.orcheng.structpack.property.BooleanProperty;
 import com.anyilanxin.orcheng.structpack.property.EnumProperty;
+import com.anyilanxin.orcheng.structpack.property.IntegerProperty;
 import com.anyilanxin.orcheng.structpack.property.LongProperty;
 import com.anyilanxin.orcheng.structpack.property.StringProperty;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -63,9 +64,11 @@ public class ConditionalSubscriptionEntity extends UnpackedObject implements Sto
       new StringProperty(10, "CONDITION_EXPRESSION", "");
   private final StringProperty tenantIdProp =
       new StringProperty(11, TENANT_ID, TenantOwned.DEFAULT_TENANT_IDENTIFIER);
+  private final IntegerProperty eventDefinitionIndexProp =
+      new IntegerProperty(12, "EVENT_DEFINITION_INDEX", 0);
 
   public ConditionalSubscriptionEntity() {
-    super(11);
+    super(12);
     declareProperty(conditionalSubscriptionIdProp)
         .declareProperty(subscriptionTypeProp)
         .declareProperty(interruptingProp)
@@ -76,7 +79,8 @@ public class ConditionalSubscriptionEntity extends UnpackedObject implements Sto
         .declareProperty(activityDefinitionKeyProp)
         .declareProperty(activityInstanceIdProp)
         .declareProperty(conditionExpressionProp)
-        .declareProperty(tenantIdProp);
+        .declareProperty(tenantIdProp)
+        .declareProperty(eventDefinitionIndexProp);
   }
 
   public void wrap(final ConditionalSubscriptionRecord record) {
@@ -91,7 +95,8 @@ public class ConditionalSubscriptionEntity extends UnpackedObject implements Sto
         .setActivityDefinitionKey(record.getActivityDefinitionKeyBuffer())
         .setActivityInstanceId(record.getActivityInstanceId())
         .setConditionExpression(record.getConditionExpressionBuffer())
-        .setTenantId(record.getTenantIdBuffer());
+        .setTenantId(record.getTenantIdBuffer())
+        .setEventDefinitionIndex(record.getEventDefinitionIndex());
   }
 
   public ConditionalSubscriptionRecord unwrap(final ConditionalSubscriptionRecord record) {
@@ -107,7 +112,8 @@ public class ConditionalSubscriptionEntity extends UnpackedObject implements Sto
         .setActivityDefinitionKey(getActivityDefinitionKeyBuffer())
         .setActivityInstanceId(getActivityInstanceId())
         .setConditionExpression(getConditionExpressionBuffer())
-        .setTenantId(getTenantIdBuffer());
+        .setTenantId(getTenantIdBuffer())
+        .setEventDefinitionIndex(getEventDefinitionIndex());
   }
 
   public long getConditionalSubscriptionId() {
@@ -254,6 +260,15 @@ public class ConditionalSubscriptionEntity extends UnpackedObject implements Sto
 
   public ConditionalSubscriptionEntity setTenantId(final DirectBuffer tenantId) {
     tenantIdProp.setValue(tenantId);
+    return this;
+  }
+
+  public int getEventDefinitionIndex() {
+    return eventDefinitionIndexProp.getValue();
+  }
+
+  public ConditionalSubscriptionEntity setEventDefinitionIndex(final int eventDefinitionIndex) {
+    eventDefinitionIndexProp.setValue(eventDefinitionIndex);
     return this;
   }
 }

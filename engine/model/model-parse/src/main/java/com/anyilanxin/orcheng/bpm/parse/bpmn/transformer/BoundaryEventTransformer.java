@@ -50,7 +50,9 @@ public final class BoundaryEventTransformer implements ElementTransformer<Bounda
     final BpmnBoundaryEvent element =
         process.getElementById(event.getId(), BpmnBoundaryEvent.class);
 
-    if (element.isMessage()) {
+    if (element.isMultiple()) {
+      element.setEventType(BpmnEventType.MULTIPLE);
+    } else if (element.isMessage()) {
       element.setEventType(BpmnEventType.MESSAGE);
     } else if (element.isTimer()) {
       element.setEventType(BpmnEventType.TIMER);
