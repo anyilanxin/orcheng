@@ -44,6 +44,7 @@ public final class UserTaskRecordHandler implements RecordModelHandler {
           UserTaskLifeCycle.UPDATING,
           UserTaskLifeCycle.ASSIGNEE,
           UserTaskLifeCycle.CLAIM,
+          UserTaskLifeCycle.UNCLAIM,
           UserTaskLifeCycle.OWN,
           UserTaskLifeCycle.RESOLVE,
           UserTaskLifeCycle.DELEGATE,

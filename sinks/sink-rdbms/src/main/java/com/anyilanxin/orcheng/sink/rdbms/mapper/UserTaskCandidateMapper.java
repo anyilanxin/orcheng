@@ -26,5 +26,7 @@ public interface UserTaskCandidateMapper {
 
   int cleanupHistory(@Param("processInstanceId") long processInstanceId);
 
+  int removePartition(@Param("shardId") int shardId);
+
   int clearAll();
 }
