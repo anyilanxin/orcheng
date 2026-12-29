@@ -56,6 +56,7 @@ public final class OAuthCredentialsCache {
 
   private final File cacheFile;
   private final AtomicReference<Map<String, OAuthCachedCredentials>> credentialsByClientId;
+  private volatile boolean loaded;
 
   public OAuthCredentialsCache(final File cacheFile) {
     this.cacheFile = cacheFile;
@@ -63,14 +64,22 @@ public final class OAuthCredentialsCache {
   }
 
   public OAuthCredentialsCache readCache() throws IOException {
+    if (loaded) {
+      return this;
+    }
     READ_LOCK.lock();
     try {
+      if (loaded) {
+        return this;
+      }
       if (!cacheFile.exists() || cacheFile.length() == 0) {
+        loaded = true;
         return this;
       }
 
       final Map<String, OAuthCachedCredentials> cache = MAPPER.readValue(cacheFile, TYPE_REFERENCE);
       credentialsByClientId.set(cache);
+      loaded = true;
     } finally {
       READ_LOCK.unlock();
     }
@@ -90,6 +99,7 @@ public final class OAuthCredentialsCache {
     try {
       ensureCacheFileExists();
       MAPPER.writer().writeValue(cacheFile, cache);
+      loaded = true;
     } finally {
       WRITE_LOCK.unlock();
     }
@@ -123,7 +133,7 @@ public final class OAuthCredentialsCache {
     }
   }
 
-  public <T> Optional<T> withCache(
+  public synchronized <T> Optional<T> withCache(
       final String clientId, final FunctionWithIO<OrchengClientCredentials, T> function)
       throws IOException {
     final Optional<OrchengClientCredentials> optionalCredentials = readCache().get(clientId);

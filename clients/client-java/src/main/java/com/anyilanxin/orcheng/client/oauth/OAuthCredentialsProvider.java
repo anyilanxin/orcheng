@@ -147,6 +147,10 @@ public final class OAuthCredentialsProvider implements CredentialsProvider {
               .withCache(
                   clientId,
                   value -> {
+                    // 双检防 401 令牌风暴：若已有线程刷新出有效且不同的令牌，直接复用来重试而不再请求认证服务器（ENG-P1-76）
+                    if (value != null && value.isValid()) {
+                      return true;
+                    }
                     final OrchengClientCredentials fetchedCredentials = fetchCredentials();
                     credentialsCache.put(clientId, fetchedCredentials).writeCache();
                     return !fetchedCredentials.equals(value);
