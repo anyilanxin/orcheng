@@ -196,6 +196,29 @@ public class DeploymentCreateProcessor extends LogEventDistributeProcessor<Deplo
             latest == null ? "null" : latest.getProcessDefinitionId());
         continue;
       }
+      // 阶段二幂等护栏：防止重试 CREATE_DISTRIBUTE_AFTER 重复注册同一定时开始事件
+      final var existingStartTimers =
+          new java.util.concurrent.atomic.AtomicBoolean(false);
+      writer
+          .getRepository()
+          .timerEventRepository()
+          .visitorStartTimerByTenantAndProcessDefinitionKey(
+              definitionRecord.getTenantId(),
+              definitionRecord.getProcessDefinitionKey(),
+              t -> {
+                if (t.getProcessDefinitionId() == definitionRecord.getProcessDefinitionId()) {
+                  existingStartTimers.set(true);
+                  return false;
+                }
+                return true;
+              });
+      if (existingStartTimers.get()) {
+        LOG.debug(
+            "Start timer already registered for processDefinitionId={}; skipping duplicate"
+                + " CREATE_DISTRIBUTE_AFTER",
+            definitionRecord.getProcessDefinitionId());
+        continue;
+      }
       final ProcessDefinitionRuntime processDefinitionCache =
           bpmnResource.getRuntime(definitionRecord.getProcessDefinitionId());
       final BpmnProcess executableProcess = processDefinitionCache.executableProcess();
