@@ -42,6 +42,7 @@ import org.slf4j.Logger;
 public class GatewayServiceDiscoverAdapterImpl implements GatewayServiceDiscoverAdapter {
   private static final Logger LOG = ClientLoggers.GATEWAY_DISCOVER_LOGGER;
 
+  private final Object lock = new Object();
   private final URI seedServer;
   private final List<URI> discoverGrpcAddress = new ArrayList<>();
   private final OrchengClientConfiguration configuration;
@@ -51,6 +52,9 @@ public class GatewayServiceDiscoverAdapterImpl implements GatewayServiceDiscover
   private URI currentClientUri;
   private boolean hasSuccessfulDiscovery;
   private boolean seedServerFailed;
+  private boolean closed;
+
+  private record ClientHandle(URI uri, OrchengClientImpl client) {}
 
   public GatewayServiceDiscoverAdapterImpl(final OrchengClientConfiguration configuration) {
     seedServer = configuration.getGrpcAddress();
@@ -58,11 +62,16 @@ public class GatewayServiceDiscoverAdapterImpl implements GatewayServiceDiscover
     loadStoredGateways();
     final List<URI> initial = eagerDiscover();
     if (initial.isEmpty()) {
+      close();
+      final List<URI> storedSnapshot;
+      synchronized (lock) {
+        storedSnapshot = new ArrayList<>(discoverGrpcAddress);
+      }
       throw new IllegalStateException(
           "Unable to discover any reachable gateway. Configured address: "
               + seedServer
               + ", stored addresses: "
-              + discoverGrpcAddress);
+              + storedSnapshot);
     }
     LOG.debug("Startup discovery succeeded with {} gateway(s)", initial.size());
   }
@@ -97,19 +106,22 @@ public class GatewayServiceDiscoverAdapterImpl implements GatewayServiceDiscover
    */
   private List<URI> eagerDiscover() {
     final List<URI> candidates = new ArrayList<>();
-    if (seedServer != null) {
-      candidates.add(seedServer);
+    synchronized (lock) {
+      if (seedServer != null) {
+        candidates.add(seedServer);
+      }
+      candidates.addAll(discoverGrpcAddress);
     }
-    candidates.addAll(discoverGrpcAddress);
 
     final Set<URI> tried = new LinkedHashSet<>();
     for (final URI queryUri : candidates) {
       if (!tried.add(queryUri)) {
         continue;
       }
+      ClientHandle handle = null;
       try {
-        ensureDiscoveryClient(queryUri);
-        final Gateway gateway = discoveryClient.newQueryGatewayRequest().send().join();
+        handle = acquireClient(queryUri);
+        final Gateway gateway = handle.client().newQueryGatewayRequest().send().join();
         final List<GatewayInfo> gateways = gateway.getGateways();
         final Set<URI> discovered = parseGatewayAddresses(gateways);
         updateState(gateways, discovered);
@@ -119,11 +131,7 @@ public class GatewayServiceDiscoverAdapterImpl implements GatewayServiceDiscover
         LOG.warn("Gateway {} returned an empty discoverable gateway list", queryUri);
       } catch (final Exception e) {
         LOG.error("Failed to query gateway address from {} during startup", queryUri, e);
-        resetDiscoveryClient();
-        if (queryUri.equals(seedServer)) {
-          seedServerFailed = true;
-        }
-        discoverGrpcAddress.remove(queryUri);
+        handleFailure(queryUri, handle != null ? handle.client() : null);
       }
     }
     return List.of();
@@ -135,22 +143,21 @@ public class GatewayServiceDiscoverAdapterImpl implements GatewayServiceDiscover
     if (queryUri == null) {
       return List.of();
     }
+    ClientHandle handle = null;
     try {
-      ensureDiscoveryClient(queryUri);
-      final Gateway gateway = discoveryClient.newQueryGatewayRequest().send().join();
+      handle = acquireClient(queryUri);
+      final Gateway gateway = handle.client().newQueryGatewayRequest().send().join();
       final List<GatewayInfo> gateways = gateway.getGateways();
       final Set<URI> discovered = parseGatewayAddresses(gateways);
       updateState(gateways, discovered);
       return new ArrayList<>(discovered);
     } catch (final Exception e) {
       LOG.error("Failed to query gateway address from {}", queryUri, e);
-      resetDiscoveryClient();
-      if (queryUri.equals(seedServer)) {
-        seedServerFailed = true;
-      }
-      discoverGrpcAddress.remove(queryUri);
+      handleFailure(queryUri, handle != null ? handle.client() : null);
       // Fallback: remaining candidates so the LB still has somewhere to send traffic.
-      return new ArrayList<>(discoverGrpcAddress);
+      synchronized (lock) {
+        return new ArrayList<>(discoverGrpcAddress);
+      }
     }
   }
 
@@ -163,25 +170,32 @@ public class GatewayServiceDiscoverAdapterImpl implements GatewayServiceDiscover
     if (queryUri.getHost() == null || queryUri.getHost().isBlank()) {
       throw new IllegalStateException("Discovery URI has no host authority: " + queryUri);
     }
+    ClientHandle handle = null;
     try {
-      ensureDiscoveryClient(queryUri);
+      handle = acquireClient(queryUri);
       final GatewayConnectorInfo join =
-          discoveryClient.newQueryGatewayLoadRequest(gateway.toString()).send().join();
+          handle.client().newQueryGatewayLoadRequest(gateway.toString()).send().join();
       return join.getActiveConnections();
     } catch (final Exception e) {
       LOG.debug("Load query via {} for {} failed", queryUri, gateway, e);
-      resetDiscoveryClient();
-      if (queryUri.equals(seedServer)) {
-        seedServerFailed = true;
-      }
-      discoverGrpcAddress.remove(queryUri);
+      handleFailure(queryUri, handle != null ? handle.client() : null);
       throw e;
     }
   }
 
   @Override
   public void close() {
-    resetDiscoveryClient();
+    final OrchengClientImpl clientToClose;
+    final ExecutorResource executorToClose;
+    synchronized (lock) {
+      closed = true;
+      clientToClose = discoveryClient;
+      executorToClose = discoveryExecutor;
+      discoveryClient = null;
+      discoveryExecutor = null;
+      currentClientUri = null;
+    }
+    closeResources(clientToClose, executorToClose);
   }
 
   private Set<URI> parseGatewayAddresses(final List<GatewayInfo> gateways) {
@@ -209,46 +223,136 @@ public class GatewayServiceDiscoverAdapterImpl implements GatewayServiceDiscover
   }
 
   private void updateState(final List<GatewayInfo> gateways, final Set<URI> discovered) {
-    discoverGrpcAddress.clear();
-    discoverGrpcAddress.addAll(discovered);
-    persistGateways(gateways);
-    if (!discovered.isEmpty()) {
-      hasSuccessfulDiscovery = true;
+    synchronized (lock) {
+      discoverGrpcAddress.clear();
+      discoverGrpcAddress.addAll(discovered);
+      if (!discovered.isEmpty()) {
+        hasSuccessfulDiscovery = true;
+      }
     }
+    persistGateways(gateways);
   }
 
   private URI pickQueryUri() {
-    if (!hasSuccessfulDiscovery && !seedServerFailed && seedServer != null) {
+    synchronized (lock) {
+      if (!hasSuccessfulDiscovery && !seedServerFailed && seedServer != null) {
+        return seedServer;
+      }
+      // Sticky reuse: keep probing via the active discovery channel while its URI remains valid.
+      if (currentClientUri != null && discoverGrpcAddress.contains(currentClientUri)) {
+        return currentClientUri;
+      }
+      if (!discoverGrpcAddress.isEmpty()) {
+        return discoverGrpcAddress.getFirst();
+      }
       return seedServer;
     }
-    if (!discoverGrpcAddress.isEmpty()) {
-      Collections.shuffle(discoverGrpcAddress);
-      return discoverGrpcAddress.getFirst();
-    }
-    return seedServer;
   }
 
-  private void ensureDiscoveryClient(final URI queryUri) {
-    if (discoveryClient != null && currentClientUri != null && currentClientUri.equals(queryUri)) {
-      return;
+  private ClientHandle acquireClient(final URI queryUri) {
+    synchronized (lock) {
+      if (closed) {
+        throw new IllegalStateException("Gateway service discover adapter is closed");
+      }
+      if (discoveryClient != null && queryUri.equals(currentClientUri)) {
+        return new ClientHandle(currentClientUri, discoveryClient);
+      }
     }
-    resetDiscoveryClient();
-    discoveryExecutor = new ExecutorResource(Executors.newScheduledThreadPool(1), true);
-    final ManagedChannel managedChannel = OrchengClientImpl.buildChannel(configuration, queryUri);
-    discoveryClient = new OrchengClientImpl(configuration, managedChannel, discoveryExecutor);
-    currentClientUri = queryUri;
+
+    final ExecutorResource newExecutor =
+        new ExecutorResource(
+            Executors.newScheduledThreadPool(
+                1,
+                r -> {
+                  final Thread t = new Thread(r, "orcheng-gateway-discovery-worker");
+                  t.setDaemon(true);
+                  return t;
+                }),
+            true);
+    ManagedChannel managedChannel = null;
+    final OrchengClientImpl newClient;
+    try {
+      managedChannel = OrchengClientImpl.buildChannel(configuration, queryUri);
+      newClient = new OrchengClientImpl(configuration, managedChannel, newExecutor);
+    } catch (final RuntimeException | Error e) {
+      if (managedChannel != null) {
+        managedChannel.shutdownNow();
+      }
+      newExecutor.close();
+      throw e;
+    }
+
+    OrchengClientImpl clientToClose = null;
+    ExecutorResource executorToClose = null;
+    final ClientHandle result;
+    synchronized (lock) {
+      if (closed) {
+        clientToClose = newClient;
+        executorToClose = newExecutor;
+        result = null;
+      } else if (discoveryClient != null && queryUri.equals(currentClientUri)) {
+        // Another thread already created a client for the same URI; discard our duplicate.
+        clientToClose = newClient;
+        executorToClose = newExecutor;
+        result = new ClientHandle(currentClientUri, discoveryClient);
+      } else {
+        clientToClose = discoveryClient;
+        executorToClose = discoveryExecutor;
+        discoveryClient = newClient;
+        discoveryExecutor = newExecutor;
+        currentClientUri = queryUri;
+        result = new ClientHandle(queryUri, newClient);
+      }
+    }
+    closeResources(clientToClose, executorToClose);
+    if (result == null) {
+      throw new IllegalStateException("Gateway service discover adapter is closed");
+    }
+    return result;
   }
 
-  private void resetDiscoveryClient() {
-    if (discoveryClient != null) {
-      discoveryClient.close();
+  private void handleFailure(final URI failedUri, final OrchengClientImpl failedClient) {
+    OrchengClientImpl clientToClose = null;
+    ExecutorResource executorToClose = null;
+    synchronized (lock) {
+      // Only reset & evict when failedClient is still the active reference, avoiding stale
+      // in-flight threads tearing down a freshly established healthy channel.
+      if (failedClient != null && discoveryClient == failedClient) {
+        clientToClose = discoveryClient;
+        executorToClose = discoveryExecutor;
+        discoveryClient = null;
+        discoveryExecutor = null;
+        currentClientUri = null;
+        if (failedUri.equals(seedServer)) {
+          seedServerFailed = true;
+        }
+        discoverGrpcAddress.remove(failedUri);
+      } else if (failedClient == null && discoveryClient == null) {
+        if (failedUri.equals(seedServer)) {
+          seedServerFailed = true;
+        }
+        discoverGrpcAddress.remove(failedUri);
+      }
     }
-    if (discoveryExecutor != null) {
-      discoveryExecutor.close();
+    closeResources(clientToClose, executorToClose);
+  }
+
+  private static void closeResources(
+      final OrchengClientImpl client, final ExecutorResource executor) {
+    if (client != null) {
+      try {
+        client.close();
+      } catch (final Exception e) {
+        LOG.warn("Failed to close discovery client", e);
+      }
     }
-    discoveryExecutor = null;
-    discoveryClient = null;
-    currentClientUri = null;
+    if (executor != null) {
+      try {
+        executor.close();
+      } catch (final Exception e) {
+        LOG.warn("Failed to close discovery executor", e);
+      }
+    }
   }
 
   private void persistGateways(final List<GatewayInfo> gateways) {

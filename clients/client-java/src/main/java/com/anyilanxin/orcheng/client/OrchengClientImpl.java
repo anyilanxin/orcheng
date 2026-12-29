@@ -119,6 +119,7 @@ public class OrchengClientImpl implements OrchengClient {
   private final SecretServiceGrpc.SecretServiceStub secretService;
   private final OrchengClientConfiguration configuration;
   private final ManagedChannel channel;
+  private final GatewayServiceDiscoverAdapter addressAdapter;
   private final JobClient jobClient;
   private final ExecutorResource executorResource;
   private final List<Closeable> closeables = new CopyOnWriteArrayList<>();
@@ -127,12 +128,22 @@ public class OrchengClientImpl implements OrchengClient {
   private final Predicate<CredentialsProvider.StatusCode> retryPredicate;
 
   public OrchengClientImpl(final OrchengClientConfiguration configuration) {
-    this(configuration, buildChannel(configuration, createAddressAdapter(configuration)));
+    this(configuration, createAddressAdapter(configuration));
+  }
+
+  private OrchengClientImpl(
+      final OrchengClientConfiguration configuration,
+      final GatewayServiceDiscoverAdapter addressAdapter) {
+    this(
+        configuration,
+        buildChannelClosingAdapterOnFailure(configuration, addressAdapter),
+        buildExecutorService(configuration),
+        addressAdapter);
   }
 
   public OrchengClientImpl(
       final OrchengClientConfiguration configuration, final ManagedChannel channel) {
-    this(configuration, channel, buildExecutorService(configuration));
+    this(configuration, channel, buildExecutorService(configuration), null);
   }
 
   public static GatewayServiceDiscoverAdapter createAddressAdapter(
@@ -144,6 +155,14 @@ public class OrchengClientImpl implements OrchengClient {
       final OrchengClientConfiguration configuration,
       final ManagedChannel channel,
       final ExecutorResource executorResource) {
+    this(configuration, channel, executorResource, null);
+  }
+
+  private OrchengClientImpl(
+      final OrchengClientConfiguration configuration,
+      final ManagedChannel channel,
+      final ExecutorResource executorResource,
+      final GatewayServiceDiscoverAdapter addressAdapter) {
     deploymentService = buildDeploymentService(channel, configuration);
     userTaskService = buildUserTaskService(channel, configuration);
     processInstanceService = buildProcessInstanceService(channel, configuration);
@@ -168,6 +187,7 @@ public class OrchengClientImpl implements OrchengClient {
     retryPredicate = resolvedProvider::shouldRetryRequest;
     this.executorResource = executorResource;
     this.channel = channel;
+    this.addressAdapter = addressAdapter;
     jobClient = newJobClient();
   }
 
@@ -355,7 +375,22 @@ public class OrchengClientImpl implements OrchengClient {
   }
 
   public static ManagedChannel buildChannel(final OrchengClientConfiguration config) {
-    return buildChannel(config, createAddressAdapter(config));
+    final GatewayServiceDiscoverAdapter addressAdapter = createAddressAdapter(config);
+    return buildChannelClosingAdapterOnFailure(config, addressAdapter);
+  }
+
+  private static ManagedChannel buildChannelClosingAdapterOnFailure(
+      final OrchengClientConfiguration config, final GatewayServiceDiscoverAdapter addressAdapter) {
+    try {
+      return buildChannel(config, addressAdapter);
+    } catch (final RuntimeException | Error e) {
+      try {
+        addressAdapter.close();
+      } catch (final Exception closeEx) {
+        e.addSuppressed(closeEx);
+      }
+      throw e;
+    }
   }
 
   public static ManagedChannel buildChannel(
@@ -474,6 +509,13 @@ public class OrchengClientImpl implements OrchengClient {
     } catch (final InterruptedException e) {
       Thread.currentThread().interrupt();
       channel.shutdownNow();
+    }
+    if (addressAdapter != null) {
+      try {
+        addressAdapter.close();
+      } catch (final Exception e) {
+        LOGGER.warn("Failed to close gateway service discover adapter", e);
+      }
     }
   }
 
