@@ -174,7 +174,7 @@ class UnpackedObjectTest {
     withUndeclared[pos++] = (byte) keyBytes.length;
     System.arraycopy(keyBytes, 0, withUndeclared, pos, keyBytes.length);
     pos += keyBytes.length;
-    withUndeclared[pos] = (byte) 0xC0; // nil value
+    withUndeclared[pos] = (byte) PackerReader.TAG_NIL; // nil value
 
     final V1Record reader = new V1Record();
     reader.wrap(new UnsafeBuffer(withUndeclared));
