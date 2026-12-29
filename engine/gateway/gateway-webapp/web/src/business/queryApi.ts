@@ -20,7 +20,7 @@ import type { Broker } from '../types/cluster';
 /** 流程定义分页查询请求（字段名与引擎查询处理器请求体一致） */
 export interface DefinitionQuery {
   partitionId: number;
-  afterDefinitionId: number;
+  afterDefinitionId: string | number;
   limit: number;
   tenantId?: string;
   definitionKey?: string;
@@ -56,7 +56,7 @@ export interface DefinitionDetail {
 
 /** 已部署模版分页查询请求（模版为引擎全局资源，不指定分区；字段名与引擎查询处理器请求体一致） */
 export interface TemplateQuery {
-  afterResourceDefinitionId: number;
+  afterResourceDefinitionId: string | number;
   limit: number;
   tenantId?: string;
 }
@@ -224,7 +224,7 @@ export interface JobPage {
 export interface MessageSubscriptionQuery {
   partitionId?: number;
   startEvent: boolean;
-  afterId: number;
+  afterId: string | number;
   limit: number;
   messageName?: string;
   correlationKey?: string;
@@ -255,7 +255,7 @@ export interface MessageSubscriptionPage {
 export interface SignalSubscriptionQuery {
   partitionId?: number;
   startEvent: boolean;
-  afterId: number;
+  afterId: string | number;
   limit: number;
   signalName?: string;
   definitionKey?: string;
@@ -284,7 +284,7 @@ export interface SignalSubscriptionPage {
 export interface TimerQuery {
   partitionId: number;
   startEvent: boolean;
-  afterId: number;
+  afterId: string | number;
   limit: number;
   state?: string;
   timerType?: string;

@@ -50,7 +50,7 @@ export default function ProcessInstancesPage() {
   const [definitionKey, setDefinitionKey] = useState('');
   const [tenantId, setTenantId] = useState('');
   const [applied, setApplied] = useState({ state: '', definitionKey: '', tenantId: '' });
-  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const filterKey = `${effectivePartition ?? ''}|${completed}|${applied.state}|${applied.definitionKey}|${applied.tenantId}`;
   const pager = useCursorPage({
@@ -75,7 +75,7 @@ export default function ProcessInstancesPage() {
   }, [completed]);
 
   const handleDeleteHistory = useCallback(
-    async (instanceId: number) => {
+    async (instanceId: string) => {
       setDeletingId(instanceId);
       try {
         await deleteInstanceHistory(instanceId);

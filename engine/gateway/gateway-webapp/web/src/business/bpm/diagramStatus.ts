@@ -88,7 +88,7 @@ export interface NodeAnchorSpec {
   state: NodeState;
   node: DefinitionNode;
   visits: ActivityRow[];
-  variablesByScope: Map<number, Record<string, unknown>>;
+  variablesByScope: Map<string, Record<string, unknown>>;
 }
 
 export type NodeAnchorRenderer = (host: HTMLElement, spec: NodeAnchorSpec) => () => void;
