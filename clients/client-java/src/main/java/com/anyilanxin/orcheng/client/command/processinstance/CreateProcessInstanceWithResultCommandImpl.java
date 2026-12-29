@@ -54,6 +54,9 @@ public class CreateProcessInstanceWithResultCommandImpl
     requestBuilder =
         ProcessInstanceServiceOuterClass.CreateProcessInstanceWithResultRequest.newBuilder()
             .setRequest(createRequest);
+    if (createRequest.getTenantId().isBlank()) {
+      tenantId(CommandWithTenantStep.normalizeTenantId(config.getDefaultTenantId()));
+    }
     requestTimeout(config.getDefaultRequestTimeout());
     defaultTenantIds = new HashSet<>(config.getDefaultJobWorkerTenantIds());
     customTenantIds = new HashSet<>();

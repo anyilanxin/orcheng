@@ -25,6 +25,11 @@ public interface CommandWithTenantStep<T> {
    */
   String DEFAULT_TENANT_IDENTIFIER = "<default>";
 
+  /** 将 null 或空白租户标识归一为 {@link #DEFAULT_TENANT_IDENTIFIER}。 */
+  static String normalizeTenantId(final String tenantId) {
+    return tenantId == null || tenantId.isBlank() ? DEFAULT_TENANT_IDENTIFIER : tenantId;
+  }
+
   /**
    * Specifies the tenant that will own any entities (e.g. process definition, process instances,
    * etc.) resulting from this command, or that owns any entities (e.g. jobs) referred to from this

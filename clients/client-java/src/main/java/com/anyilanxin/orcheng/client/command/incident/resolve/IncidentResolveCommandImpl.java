@@ -42,6 +42,7 @@ public final class IncidentResolveCommandImpl implements IncidentResolveCommand 
     this.retryPredicate = retryPredicate;
     requestBuilder = IncidentServiceOuterClass.IncidentResolveRequest.newBuilder();
     requestBuilder.setIncidentId(incidentId);
+    tenantId(CommandWithTenantStep.normalizeTenantId(config.getDefaultTenantId()));
     requestTimeout(config.getDefaultRequestTimeout());
   }
 

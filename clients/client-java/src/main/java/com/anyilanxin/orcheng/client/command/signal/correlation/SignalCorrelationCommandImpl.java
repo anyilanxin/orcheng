@@ -49,6 +49,7 @@ public final class SignalCorrelationCommandImpl
     this.retryPredicate = retryPredicate;
 
     requestBuilder = SignalServiceOuterClass.SignalCorrelationRequest.newBuilder();
+    tenantId(CommandWithTenantStep.normalizeTenantId(config.getDefaultTenantId()));
     requestTimeout(config.getDefaultRequestTimeout());
     defaultTenantIds = new HashSet<>(config.getDefaultJobWorkerTenantIds());
     customTenantIds = new HashSet<>();

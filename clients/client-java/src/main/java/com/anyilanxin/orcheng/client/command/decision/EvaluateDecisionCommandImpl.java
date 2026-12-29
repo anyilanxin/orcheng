@@ -13,6 +13,7 @@
 package com.anyilanxin.orcheng.client.command.decision;
 
 import com.anyilanxin.orcheng.client.OrchengClientConfiguration;
+import com.anyilanxin.orcheng.client.command.CommandWithTenantStep;
 import com.anyilanxin.orcheng.client.command.CommandWithVariables2;
 import com.anyilanxin.orcheng.client.command.CredentialsProvider;
 import com.anyilanxin.orcheng.client.command.FinalCommandStep;
@@ -43,6 +44,7 @@ public final class EvaluateDecisionCommandImpl
     this.asyncStub = asyncStub;
     this.retryPredicate = retryPredicate;
     this.requestBuilder = DecisionServiceOuterClass.EvaluateDecisionRequest.newBuilder();
+    tenantId(CommandWithTenantStep.normalizeTenantId(config.getDefaultTenantId()));
     requestTimeout(config.getDefaultRequestTimeout());
   }
 

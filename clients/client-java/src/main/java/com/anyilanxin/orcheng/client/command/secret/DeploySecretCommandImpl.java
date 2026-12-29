@@ -13,6 +13,7 @@
 package com.anyilanxin.orcheng.client.command.secret;
 
 import com.anyilanxin.orcheng.client.OrchengClientConfiguration;
+import com.anyilanxin.orcheng.client.command.CommandWithTenantStep;
 import com.anyilanxin.orcheng.client.command.CredentialsProvider;
 import com.anyilanxin.orcheng.client.command.FinalCommandStep;
 import com.anyilanxin.orcheng.client.command.OrchengFuture;
@@ -42,6 +43,7 @@ public class DeploySecretCommandImpl implements DeploySecretCommand {
     this.asyncStub = asyncStub;
     this.retryPredicate = retryPredicate;
     requestBuilder.setSecretName(secretName).setSecretValue(secretValue);
+    tenantId(CommandWithTenantStep.normalizeTenantId(config.getDefaultTenantId()));
     requestTimeout = config.getDefaultRequestTimeout();
     requestTimeout(requestTimeout);
   }

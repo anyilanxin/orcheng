@@ -47,6 +47,7 @@ public final class CancelUserTaskCommandImpl implements CancelUserTaskCommand {
     this.retryPredicate = retryPredicate;
 
     requestBuilder = UserTaskServiceOuterClass.CancelUserTaskRequest.newBuilder();
+    tenantId(CommandWithTenantStep.normalizeTenantId(config.getDefaultTenantId()));
     requestTimeout(config.getDefaultRequestTimeout());
     defaultTenantIds = new HashSet<>(config.getDefaultJobWorkerTenantIds());
     customTenantIds = new HashSet<>();

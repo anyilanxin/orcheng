@@ -43,6 +43,7 @@ public final class SetUserTaskDelegateCommandImpl implements SetUserTaskDelegate
     this.asyncStub = asyncStub;
     this.retryPredicate = retryPredicate;
     requestBuilder = UserTaskServiceOuterClass.SetUserTaskDelegateRequest.newBuilder();
+    tenantId(CommandWithTenantStep.normalizeTenantId(config.getDefaultTenantId()));
     requestTimeout(config.getDefaultRequestTimeout());
   }
 

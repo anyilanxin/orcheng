@@ -49,6 +49,7 @@ public final class MessageCorrelationCommandImpl
     this.retryPredicate = retryPredicate;
 
     requestBuilder = MessageServiceOuterClass.MessageCorrelationRequest.newBuilder();
+    tenantId(CommandWithTenantStep.normalizeTenantId(config.getDefaultTenantId()));
     requestTimeout(config.getDefaultRequestTimeout());
     defaultTenantIds = new HashSet<>(config.getDefaultJobWorkerTenantIds());
     customTenantIds = new HashSet<>();

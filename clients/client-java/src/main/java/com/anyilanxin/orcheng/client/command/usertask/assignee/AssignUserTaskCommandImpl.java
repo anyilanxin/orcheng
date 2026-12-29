@@ -47,6 +47,7 @@ public final class AssignUserTaskCommandImpl implements AssignUserTaskCommand {
     this.asyncStub = asyncStub;
     this.retryPredicate = retryPredicate;
     requestBuilder = UserTaskServiceOuterClass.AssignUserTaskRequest.newBuilder();
+    tenantId(CommandWithTenantStep.normalizeTenantId(config.getDefaultTenantId()));
     requestTimeout(config.getDefaultRequestTimeout());
     defaultTenantIds = new HashSet<>(config.getDefaultJobWorkerTenantIds());
     customTenantIds = new HashSet<>();

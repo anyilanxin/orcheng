@@ -14,6 +14,7 @@ package com.anyilanxin.orcheng.client.command.expression;
 
 import com.anyilanxin.orcheng.client.OrchengClientConfiguration;
 import com.anyilanxin.orcheng.client.command.ArgumentUtil;
+import com.anyilanxin.orcheng.client.command.CommandWithTenantStep;
 import com.anyilanxin.orcheng.client.command.CommandWithVariables2;
 import com.anyilanxin.orcheng.client.command.CredentialsProvider;
 import com.anyilanxin.orcheng.client.command.FinalCommandStep;
@@ -46,6 +47,7 @@ public final class EvaluateExpressionCommandImpl
     this.retryPredicate = retryPredicate;
 
     requestBuilder = ExpressionServiceOuterClass.EvaluateExpressionRequest.newBuilder();
+    tenantId(CommandWithTenantStep.normalizeTenantId(config.getDefaultTenantId()));
     requestTimeout(config.getDefaultRequestTimeout());
   }
 
