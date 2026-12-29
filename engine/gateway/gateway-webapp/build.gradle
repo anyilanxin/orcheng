@@ -58,6 +58,7 @@ dependencies {
     implementation project(':engine:configuration')
     implementation project(':engine:protocol:protocol-admin')
     implementation project(':engine:protocol:protocol-admin-impl')
+    implementation project(':engine:protocol:protocol-business-impl')
     implementation project(':engine:protocol:protocol-common')
     implementation project(':engine:structpack')
     implementation project(':engine:utils')

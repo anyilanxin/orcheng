@@ -55,11 +55,20 @@ import com.anyilanxin.orcheng.engine.query.business.timer.TimerPageVo;
 import com.anyilanxin.orcheng.engine.query.business.timer.TimerQueryVo;
 import com.anyilanxin.orcheng.engine.query.business.usertask.UserTaskPageVo;
 import com.anyilanxin.orcheng.engine.query.business.usertask.UserTaskQueryVo;
+import com.anyilanxin.orcheng.gateway.grpc.AuthorizationMetadataContext;
 import com.anyilanxin.orcheng.protocol.common.LanguageType;
 import com.anyilanxin.orcheng.protocol.common.Protocol;
+import com.anyilanxin.orcheng.protocol.common.UserMetadataConstant;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.context.ReactiveSecurityContextHolder;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
 
@@ -193,7 +202,7 @@ public class WebappBusinessQueryService {
   }
 
   /**
-   * 手动清空指定已完结历史流程实例（走引擎命令链路，触发源标记为 USER）。
+   * 手动清空指定已完结历史流程实例（走引擎命令链路，触发源标记为 USER，透传当前登录 ADMIN 会话身份）。
    *
    * @param processInstanceId 已完结流程实例 id
    * @param language 请求语言
@@ -203,24 +212,50 @@ public class WebappBusinessQueryService {
     if (processInstanceId <= 0) {
       return Mono.error(new IllegalArgumentException("流程实例 id 必须大于 0: " + processInstanceId));
     }
-    final ProcessInstanceDeleteHistoryRequest request =
-        new ProcessInstanceDeleteHistoryRequest(processInstanceId);
-    if (language != null && language != LanguageType.UNSET) {
-      request.setLanguage(language);
-    }
-    return Mono.fromFuture(
-            () -> businessCommandClient.processInstance().deleteProcessInstanceHistory(request))
+    return ReactiveSecurityContextHolder.getContext()
+        .map(SecurityContext::getAuthentication)
+        .map(
+            auth -> {
+              final List<String> groups =
+                  auth.getAuthorities().stream()
+                      .map(GrantedAuthority::getAuthority)
+                      .map(
+                          role ->
+                              role.startsWith("ROLE_")
+                                  ? role.substring("ROLE_".length()).toLowerCase(Locale.ROOT)
+                                  : role.toLowerCase(Locale.ROOT))
+                      .toList();
+              final Map<String, Object> metadata = new LinkedHashMap<>();
+              metadata.put(UserMetadataConstant.USER_ID, auth.getName());
+              metadata.put(UserMetadataConstant.GROUPS, groups);
+              return metadata;
+            })
+        .defaultIfEmpty(Map.of())
         .flatMap(
-            (final BrokerResponse<?> response) -> {
-              if (!response.isSuccess()) {
-                final String msg = response.message();
-                return Mono.error(
-                    new IllegalStateException(
-                        msg != null && !msg.isBlank()
-                            ? msg
-                            : "清空历史流程实例失败(" + response.code() + ")"));
+            metadata -> {
+              final ProcessInstanceDeleteHistoryRequest request =
+                  new ProcessInstanceDeleteHistoryRequest(processInstanceId);
+              if (language != null && language != LanguageType.UNSET) {
+                request.setLanguage(language);
               }
-              return Mono.empty();
+              AuthorizationMetadataContext.attachMetadata(request, metadata);
+              return Mono.fromFuture(
+                      () ->
+                          businessCommandClient
+                              .processInstance()
+                              .deleteProcessInstanceHistory(request))
+                  .flatMap(
+                      (final BrokerResponse<?> response) -> {
+                        if (!response.isSuccess()) {
+                          final String msg = response.message();
+                          return Mono.error(
+                              new IllegalStateException(
+                                  msg != null && !msg.isBlank()
+                                      ? msg
+                                      : "清空历史流程实例失败(" + response.code() + ")"));
+                        }
+                        return Mono.empty();
+                      });
             });
   }
 
