@@ -77,6 +77,23 @@ public class UserTaskCancelProcessor
       return;
     }
 
+    // 取消主任务时同步取消其名下活跃的加签子任务，防止孤儿任务残留
+    final var addSignTasks =
+        writer
+            .getRepository()
+            .userTaskRepository()
+            .getAddSignTasks(userTask.getActivityInstanceId());
+    for (final UserTaskRecord childTask : addSignTasks) {
+      if (childTask.getTaskId() != userTask.getTaskId()
+          && childTask.getLifeCycle() == UserTaskLifeCycle.CREATED) {
+        writer.addCommand(
+            childTask.getTaskId(),
+            UserTaskLifeCycle.CANCEL,
+            record.getRequestId(),
+            childTask);
+      }
+    }
+
     final ActivityInstanceRecord instanceRecord =
         activityInstance.getRecord(userTask.getActivityInstanceId());
     if (instanceRecord != null) {

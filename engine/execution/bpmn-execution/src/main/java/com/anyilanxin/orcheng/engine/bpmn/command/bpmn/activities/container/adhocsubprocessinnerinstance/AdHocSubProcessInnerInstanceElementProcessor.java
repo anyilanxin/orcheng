@@ -122,6 +122,14 @@ public class AdHocSubProcessInnerInstanceElementProcessor
 
   @Override
   public void onCompleting(final BpmnContainer element, final ActivityContent activityContext) {
+    // 批激活尚未全部派发完时禁止提前收口，避免同步完成的首个子任务导致容器提前结束丢弃后续任务
+    final Object pendingActivation =
+        variableBehavior
+            .getDirectVariable(activityContext)
+            .get(EngineReservedVariables.ADHOC_ACTIVATION_SET);
+    if (pendingActivation instanceof final List<?> pendingList && !pendingList.isEmpty()) {
+      return;
+    }
     // 子活动完成（无出边）触发的容器完结评估；不满足则保持活跃
     if (!calculateComplete(element, activityContext)) {
       return;

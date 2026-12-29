@@ -396,27 +396,25 @@ public class MultiInstanceElementProcessor
     variable.nrOfActiveInstances = variable.nrOfActiveInstances - 1;
     variable.nrOfTerminatedInstances = variable.nrOfTerminatedInstances + 1;
     multiInstanceBehavior.saveOrUpdateVariable(activityContext, variable);
-    // 全部子实例已结束（计数代数，窗口期同样成立）则直接终止
-    if (variable.nrOfCompletedInstances + variable.nrOfTerminatedInstances
-        >= variable.nrOfInstances) {
-      // 如果所有都完成，则不管条件是否满足都转向完成
-      catchEventBehavior.unsubscribeEvent(activityContext);
-      activityInstanceBehavior.onTerminating(activityContext);
-      activityInstanceBehavior.toTerminated(activityContext);
-      return;
-    }
-    // 计算完成条件
+    // 先评估完成条件：例如 cardinality=2, completionCondition="nrOfCompletedInstances>=1" 完成 1 个终止 1 个时应正常完成而非终止
     if (calculateComplete(activityContext, element, ActivityInstanceLifeCycle.TERMINATING)) {
       variable.nrOfActiveInstances = 0;
       multiInstanceBehavior.saveOrUpdateVariable(activityContext, variable);
       catchEventBehavior.unsubscribeEvent(activityContext);
       if (activityInstance.haveChildRecord(activityContext.getActivityInstanceId())) {
-        // 转向批处理
         batchBehavior.createActivityTerminatedBatch(
             activityContext, ActivityInstanceLifeCycle.COMPLETING_AFTER);
       } else {
         activityInstanceBehavior.onCompleting(element, activityContext);
       }
+      return;
+    }
+    // 全部子实例已结束且完成条件未满足：按终止收口
+    if (variable.nrOfCompletedInstances + variable.nrOfTerminatedInstances
+        >= variable.nrOfInstances) {
+      catchEventBehavior.unsubscribeEvent(activityContext);
+      activityInstanceBehavior.onTerminating(activityContext);
+      activityInstanceBehavior.toTerminated(activityContext);
       return;
     }
     if (element.getLoopCharacteristics().isSequential()) {

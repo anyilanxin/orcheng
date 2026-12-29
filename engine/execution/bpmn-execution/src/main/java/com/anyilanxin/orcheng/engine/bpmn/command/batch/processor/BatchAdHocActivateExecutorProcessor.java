@@ -95,6 +95,10 @@ public class BatchAdHocActivateExecutorProcessor extends AbstractBatchProcessor 
           value);
       return;
     }
+    // 所有激活元素已派发完毕，清空名单标记，允许容器在全部子活动完成后正常收口
+    variableBehavior.variableUpdateInternal(
+        new ActivityContent(instance, record.getRequestId()),
+        java.util.Map.of(EngineReservedVariables.ADHOC_ACTIVATION_SET, List.of()));
     writer.addEvent(
         record.getKey(), ProcessInstanceBatchState.BATCH_COMPLETED, record.getRequestId(), value);
   }
