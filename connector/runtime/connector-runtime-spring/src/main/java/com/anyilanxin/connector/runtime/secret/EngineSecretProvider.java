@@ -42,8 +42,8 @@ import org.slf4j.LoggerFactory;
 public class EngineSecretProvider implements SecretProvider {
   private static final Logger LOG = LoggerFactory.getLogger(EngineSecretProvider.class);
 
-  /** Engine default tenant (unset tenant in the resolution context). */
-  private static final String DEFAULT_TENANT_ID = "";
+  /** Engine default tenant (unset or blank tenant in the resolution context). */
+  private static final String DEFAULT_TENANT_ID = "<default>";
 
   private final OrchengClient client;
   private final Cache<String, String> cache;
@@ -60,7 +60,9 @@ public class EngineSecretProvider implements SecretProvider {
   @Override
   public String getSecret(final String name, final SecretContext context) {
     final String tenantId =
-        context == null || context.tenantId() == null ? DEFAULT_TENANT_ID : context.tenantId();
+        context == null || context.tenantId() == null || context.tenantId().isBlank()
+            ? DEFAULT_TENANT_ID
+            : context.tenantId();
     if (cache != null) {
       final String cached = cache.getIfPresent(cacheKey(tenantId, name));
       if (cached != null) {
