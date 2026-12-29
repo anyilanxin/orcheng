@@ -284,30 +284,29 @@ public class CommandApiHandleImpl implements CommandApiHandle, CloseableSilently
     } else {
       appendEntry = RecordAppendEntryFactory.of(metadata, recordValue);
     }
-    if (logStreamWriter.canAppend(WriteContext.USER_COMMAND, 1, appendEntry.getLength())) {
-      final AppendResult result = logStreamWriter.tryAppend(WriteContext.USER_COMMAND, appendEntry);
-      if (result instanceof final AppendResult.Rejected rejected) {
-        if (rejected.reason() == RejectionReason.FROZEN) {
-          // 分区冻结（数据手术窗口；转移窗口的命令在入口就以 NOT_LEADER 回绝，不会走到这里）：解冻后自动恢复的暂时性失败
-          errorResponse(
-              BrokerResponseCodes.PARTITION_FROZEN,
-              "Partition is frozen; resend the command once the partition is resumed",
-              partitionShards,
-              requestId);
-        } else {
-          errorResponse(
-              BrokerResponseCodes.APPEND_REJECTED,
-              "Append of command to the event log was rejected by the log writer",
-              partitionShards,
-              requestId);
-        }
+    // 直接调用 tryAppend，避免冗余 canAppend 前置检查架空 RejectionReason.FROZEN 分支
+    final AppendResult result = logStreamWriter.tryAppend(WriteContext.USER_COMMAND, appendEntry);
+    if (result instanceof final AppendResult.Rejected rejected) {
+      switch (rejected.reason()) {
+        case FROZEN ->
+            errorResponse(
+                BrokerResponseCodes.PARTITION_FROZEN,
+                "Partition is frozen; resend the command once the partition is resumed",
+                partitionShards,
+                requestId);
+        case CLOSED ->
+            errorResponse(
+                BrokerResponseCodes.LEADER_STEPPED_DOWN,
+                "Event log is closed; resend the command to the new leader",
+                partitionShards,
+                requestId);
+        default ->
+            errorResponse(
+                BrokerResponseCodes.APPEND_REJECTED,
+                "Append of command to the event log was rejected: " + rejected.reason(),
+                partitionShards,
+                requestId);
       }
-    } else {
-      errorResponse(
-          BrokerResponseCodes.APPEND_REJECTED,
-          "Cannot append command to the event log: in-flight window is exhausted",
-          partitionShards,
-          requestId);
     }
   }
 
