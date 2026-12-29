@@ -26,6 +26,8 @@ import io.grpc.stub.StreamObserver;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -33,6 +35,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -41,6 +44,16 @@ import org.junit.jupiter.api.Test;
  */
 @DisplayName("GatewayServiceDiscoverAdapterImpl 并发与生命周期")
 class GatewayServiceDiscoverAdapterImplTest {
+
+  private static final boolean DATA_DIR_EXISTED = Files.exists(Path.of("data"));
+
+  @AfterAll
+  static void cleanUpTestDataDir() throws IOException {
+    if (!DATA_DIR_EXISTED) {
+      Files.deleteIfExists(Path.of("data/.client.meta"));
+      Files.deleteIfExists(Path.of("data"));
+    }
+  }
 
   private static Server startMockGateway(
       final List<URI> allGateways, final int load, final AtomicBoolean failLoad)
