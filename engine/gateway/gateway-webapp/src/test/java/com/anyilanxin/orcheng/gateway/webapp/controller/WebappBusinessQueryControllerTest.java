@@ -191,36 +191,39 @@ class WebappBusinessQueryControllerTest {
     }
 
     @Override
-    public MessageSubscriptionPageVo messageSubscriptions(
+    public reactor.core.publisher.Mono<MessageSubscriptionPageVo> messageSubscriptions(
         final MessageSubscriptionQueryVo query, final LanguageType language) {
       this.lastMessageQuery = query;
       this.lastLanguage = language;
-      return new MessageSubscriptionPageVo(List.of(), null);
+      return reactor.core.publisher.Mono.just(new MessageSubscriptionPageVo(List.of(), null));
     }
 
     @Override
-    public SignalSubscriptionPageVo signalSubscriptions(
+    public reactor.core.publisher.Mono<SignalSubscriptionPageVo> signalSubscriptions(
         final SignalSubscriptionQueryVo query, final LanguageType language) {
       this.lastSignalQuery = query;
       this.lastLanguage = language;
-      return new SignalSubscriptionPageVo(List.of(), null);
+      return reactor.core.publisher.Mono.just(new SignalSubscriptionPageVo(List.of(), null));
     }
 
     @Override
-    public TimerPageVo timers(final TimerQueryVo query, final LanguageType language) {
+    public reactor.core.publisher.Mono<TimerPageVo> timers(
+        final TimerQueryVo query, final LanguageType language) {
       this.lastTimerQuery = query;
       this.lastLanguage = language;
-      return new TimerPageVo(List.of(), null);
+      return reactor.core.publisher.Mono.just(new TimerPageVo(List.of(), null));
     }
 
     @Override
-    public DistributionWatermarkVo distributionWatermarks(final LanguageType language) {
+    public reactor.core.publisher.Mono<DistributionWatermarkVo> distributionWatermarks(
+        final LanguageType language) {
       this.lastLanguage = language;
-      return new DistributionWatermarkVo(
-          8L,
-          List.of(
-              new PartitionWatermarkRow(1, 8L, false, 0, -1L),
-              new PartitionWatermarkRow(2, 6L, false, 2, 7L)));
+      return reactor.core.publisher.Mono.just(
+          new DistributionWatermarkVo(
+              8L,
+              List.of(
+                  new PartitionWatermarkRow(1, 8L, false, 0, -1L),
+                  new PartitionWatermarkRow(2, 6L, false, 2, 7L))));
     }
   }
 }
