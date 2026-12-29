@@ -43,10 +43,22 @@ public class DateTransform implements ExpressTransformer {
    */
   @Override
   public String transformSimpleUnaryTests(final String simpleUnaryTests, final String inputName) {
-    final String expression = TransformUtil.rangeType(simpleUnaryTests);
+    final String trimmed = simpleUnaryTests == null ? "" : simpleUnaryTests.trim();
+    if (trimmed.isEmpty() || "-".equals(trimmed)) {
+      return "true";
+    }
+    final String expression = TransformUtil.rangeType(trimmed);
     if (expression != null) {
       return "%s between %s".formatted(inputName, expression);
     }
-    return "%s %s".formatted(inputName, simpleUnaryTests);
+    if (trimmed.startsWith("==")
+        || trimmed.startsWith("!=")
+        || trimmed.startsWith(">=")
+        || trimmed.startsWith("<=")
+        || trimmed.startsWith(">")
+        || trimmed.startsWith("<")) {
+      return "%s %s".formatted(inputName, trimmed);
+    }
+    return "%s == %s".formatted(inputName, trimmed);
   }
 }

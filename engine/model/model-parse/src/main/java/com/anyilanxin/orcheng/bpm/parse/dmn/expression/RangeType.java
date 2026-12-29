@@ -32,9 +32,9 @@ public enum RangeType {
   /** [start..end] — 闭-闭 */
   CLOSED_CLOSED(Pattern.compile("^\\[(.+)\\.\\.(.+)\\]$"), "rangeClosed(%s,%s)"),
   /** (start..end] — 开-闭 */
-  OPEN_CLOSED(Pattern.compile("^\\((.+)\\.\\.(.+)\\]$"), "rangeClosedOpen(%s,%s)"),
+  OPEN_CLOSED(Pattern.compile("^\\((.+)\\.\\.(.+)\\]$"), "rangeOpenClosed(%s,%s)"),
   /** [start..end) — 闭-开 */
-  CLOSED_OPEN(Pattern.compile("^\\[(.+)\\.\\.(.+)\\)$"), "rangeOpenClosed(%s,%s)"),
+  CLOSED_OPEN(Pattern.compile("^\\[(.+)\\.\\.(.+)\\)$"), "rangeClosedOpen(%s,%s)"),
   /** (start..end) — 开-开 */
   OPEN_OPEN(Pattern.compile("^\\((.+)\\.\\.(.+)\\)$"), "rangeOpen(%s,%s)");
 
