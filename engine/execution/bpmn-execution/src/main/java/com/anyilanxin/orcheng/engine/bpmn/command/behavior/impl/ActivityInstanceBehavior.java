@@ -247,8 +247,9 @@ public class ActivityInstanceBehavior {
     }
     final List<BpmnSequenceFlow> outgoing = flowNode.getOutgoing();
     if (outgoing.isEmpty()) {
-      // 尝试完结
       final long parentExecutionInstanceId = activityContext.getParentActivityInstanceId();
+      reevaluateWaitingInclusiveGateways(parentExecutionInstanceId, activityContext);
+      // 尝试完结
       if (parentExecutionInstanceId != activityContext.getProcessInstanceId()) {
         final ActivityInstanceRecord record = activityInstance.getRecord(parentExecutionInstanceId);
         if (record != null) {
@@ -288,6 +289,41 @@ public class ActivityInstanceBehavior {
         ProcessInstanceLifeCycle.COMPLETING,
         activityContext.getRequestId(),
         record);
+  }
+
+  private void reevaluateWaitingInclusiveGateways(
+      final long parentActivityInstanceId, final ActivityContent activityContext) {
+    final java.util.Map<String, java.util.List<ActivityInstanceRecord>> waitingGateways =
+        new java.util.LinkedHashMap<>();
+    activityInstance.getChildRecord(
+        parentActivityInstanceId,
+        -1,
+        child -> {
+          if (child.getActivityDefinitionType()
+                  == com.anyilanxin.orcheng.bpm.common.BpmnElementType.INCLUSIVE_GATEWAY
+              && child.getLifeCycle() == ActivityInstanceLifeCycle.ACTIVATED) {
+            waitingGateways
+                .computeIfAbsent(child.getActivityDefinitionKey(), _ -> new java.util.ArrayList<>())
+                .add(child.copy());
+          }
+          return true;
+        });
+    if (waitingGateways.isEmpty()) {
+      return;
+    }
+    final var bpmnResource = writer.getRepository().bpmnResourceRepository();
+    for (final var entry : waitingGateways.entrySet()) {
+      final var instances = entry.getValue();
+      final int waiting =
+          com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.gateway
+              .InclusiveGatewayElementProcessor.countWaitingToGateway(
+                  activityInstance, bpmnResource, instances.getFirst(), entry.getKey());
+      if (waiting == 0) {
+        for (final ActivityInstanceRecord gwRecord : instances) {
+          toCompleting(activityContext.updateValue(gwRecord));
+        }
+      }
+    }
   }
 
   public void tryParentTerminating(final ActivityContent activityContext) {

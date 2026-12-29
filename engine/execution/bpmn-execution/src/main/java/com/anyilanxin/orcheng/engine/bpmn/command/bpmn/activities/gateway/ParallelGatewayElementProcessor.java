@@ -24,15 +24,14 @@ import com.anyilanxin.orcheng.engine.bpmn.command.behavior.Behavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.*;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.ActivityContent;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.BpmnActivityElementProcessor;
-import com.anyilanxin.orcheng.engine.script.ScriptContext;
-import com.anyilanxin.orcheng.engine.script.ScriptExpression;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinstance.ActivityInstanceRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceLifeCycle;
 import com.anyilanxin.orcheng.store.business.ImmutableBusinessRepository;
 import com.anyilanxin.orcheng.store.business.modules.activityinstance.ImmutableActivityInstanceRepository;
-import com.anyilanxin.orcheng.utils.Either;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -100,17 +99,21 @@ public class ParallelGatewayElementProcessor
     final List<Long> activityIds =
         activityInstance.getActivityByProcessInstanceIdAndActivityDefinitionKey(
             activityContext.getProcessInstanceId(), activityContext.getActivityDefinitionKey());
-    final List<ActivityInstanceRecord> joined = new ArrayList<>();
+    // 汇聚按入边 flowId 去重计数（防止循环回流重入某条入边导致提前汇聚放行）
+    final Map<String, ActivityInstanceRecord> joinedByIncoming = new LinkedHashMap<>();
     for (final Long id : activityIds) {
       final ActivityInstanceRecord rec = activityInstance.getRecord(id);
       if (rec != null
           && rec.getParentActivityInstanceId() == parentActivityInstanceId
           && rec.getLifeCycle() == ActivityInstanceLifeCycle.ACTIVATED) {
-        joined.add(rec.copy());
+        final String incomingFlowId = rec.getStartActivityDefinitionKey();
+        joinedByIncoming.putIfAbsent(
+            incomingFlowId == null || incomingFlowId.isEmpty() ? String.valueOf(id) : incomingFlowId,
+            rec.copy());
       }
     }
-    if (joined.size() == incoming.size()) {
-      for (final ActivityInstanceRecord rec : joined) {
+    if (joinedByIncoming.size() >= incoming.size()) {
+      for (final ActivityInstanceRecord rec : joinedByIncoming.values()) {
         activityInstanceBehavior.toCompleting(activityContext.updateValue(rec));
       }
     }
@@ -146,34 +149,11 @@ public class ParallelGatewayElementProcessor
       }
       final List<BpmnSequenceFlow> outgoingSequenceFlow = element.getOutgoing();
       final List<ActivityInstanceRecord> allFlows = new ArrayList<>();
-      if (!outgoingSequenceFlow.isEmpty()) {
-        final ScriptContext scriptContext = variableBehavior.scriptContext(activityContext);
-        for (final BpmnSequenceFlow sequenceFlow : outgoingSequenceFlow) {
-          if (sequenceFlow.isConditional()) {
-            final ScriptExpression condition = sequenceFlow.getCondition();
-            final Either<String, Boolean> result = condition.evaluateBoolean(scriptContext);
-            if (result.isLeft()) {
-              LOG.error(
-                  "Parallel gateway {} condition evaluation failed: {}",
-                  element.getId(),
-                  result.getLeft());
-              incidentBehavior.createActivityIncident(
-                  activityContext, ActivityInstanceLifeCycle.COMPLETED, result.getLeft());
-              return;
-            } else {
-              final Boolean data = result.get();
-              if (data) {
-                final ActivityInstanceRecord taking =
-                    sequenceFlowBehavior.toTaking(sequenceFlow, activityContext);
-                allFlows.add(taking);
-              }
-            }
-          } else {
-            final ActivityInstanceRecord taking =
-                sequenceFlowBehavior.toTaking(sequenceFlow, activityContext);
-            allFlows.add(taking);
-          }
-        }
+      // 遵循 BPMN 2.0.2 §10.6.3：并行网关分叉无条件触发所有出边，忽略出边条件表达式
+      for (final BpmnSequenceFlow sequenceFlow : outgoingSequenceFlow) {
+        final ActivityInstanceRecord taking =
+            sequenceFlowBehavior.toTaking(sequenceFlow, activityContext);
+        allFlows.add(taking);
       }
       activityInstanceBehavior.onCompleted(activityContext);
       variableBehavior.variableHistory(activityContext);
