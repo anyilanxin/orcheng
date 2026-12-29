@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  ~ Copyright © 2026 anyilanxin zxh(anyilanxin@aliyun.com)
+  ~
+  ~ This program is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU Affero General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU Affero General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU Affero General Public License
+  ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+  -->
+<databaseChangeLog
+  xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+  <!-- 增量变更集（ENG-P1-70）：将 MySQL/MariaDB 下可变 JSON/大文本列由 TEXT(64KB) 升级为 LONGTEXT，防大载荷毒丸永久卡死 Sink -->
+  <changeSet id="mysql-json-columns-to-longtext" author="anyilanxin" dbms="mysql,mariadb">
+    <modifyDataType tableName="${table.variable}" columnName="value_json" newDataType="LONGTEXT"/>
+    <modifyDataType tableName="${table.job}" columnName="variables_json" newDataType="LONGTEXT"/>
+    <modifyDataType tableName="${table.job}" columnName="local_variables_json" newDataType="LONGTEXT"/>
+    <modifyDataType tableName="${table.compensation_subscription}" columnName="variables_json" newDataType="LONGTEXT"/>
+    <modifyDataType tableName="${table.process_definition}" columnName="extended_data" newDataType="LONGTEXT"/>
+    <modifyDataType tableName="${table.process_definition}" columnName="starter_events" newDataType="LONGTEXT"/>
+    <modifyDataType tableName="${table.process_definition}" columnName="candidate_starter_groups" newDataType="LONGTEXT"/>
+    <modifyDataType tableName="${table.process_definition}" columnName="candidate_starter_users" newDataType="LONGTEXT"/>
+    <modifyDataType tableName="${table.template}" columnName="extended_data" newDataType="LONGTEXT"/>
+    <modifyDataType tableName="${table.decision_requirement_definition}" columnName="extended_data" newDataType="LONGTEXT"/>
+    <modifyDataType tableName="${table.decision_definition}" columnName="extended_data" newDataType="LONGTEXT"/>
+  </changeSet>
+
+</databaseChangeLog>

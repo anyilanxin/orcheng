@@ -32,12 +32,46 @@
     WHERE partition_id = #{partitionId}
   </select>
 
-  <insert id="insert" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.SinkPositionDbModel">
+  <insert id="insert" databaseId="mysql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.SinkPositionDbModel">
     INSERT INTO ${table.position} (
       partition_id, sink, exported_position, created_time, update_time
     ) VALUES (
       #{partitionId}, #{sink}, #{exportedPosition},
       #{createdTime,jdbcType=TIMESTAMP}, #{updateTime,jdbcType=TIMESTAMP}
+    )
+    ON DUPLICATE KEY UPDATE
+      exported_position = GREATEST(exported_position, VALUES(exported_position)),
+      update_time = VALUES(update_time)
+  </insert>
+
+  <insert id="insert" databaseId="postgresql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.SinkPositionDbModel">
+    INSERT INTO ${table.position} (
+      partition_id, sink, exported_position, created_time, update_time
+    ) VALUES (
+      #{partitionId}, #{sink}, #{exportedPosition},
+      #{createdTime,jdbcType=TIMESTAMP}, #{updateTime,jdbcType=TIMESTAMP}
+    )
+    ON CONFLICT (partition_id) DO UPDATE SET
+      exported_position = GREATEST(${table.position}.exported_position, EXCLUDED.exported_position),
+      update_time = EXCLUDED.update_time
+  </insert>
+
+  <insert id="insert" databaseId="h2" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.SinkPositionDbModel">
+    MERGE INTO ${table.position} AS t
+    USING (VALUES (
+      #{partitionId}, #{sink}, #{exportedPosition},
+      #{createdTime,jdbcType=TIMESTAMP}, #{updateTime,jdbcType=TIMESTAMP}
+    )) AS s (
+      partition_id, sink, exported_position, created_time, update_time
+    )
+    ON t.partition_id = s.partition_id
+    WHEN MATCHED THEN UPDATE SET
+      t.exported_position = GREATEST(t.exported_position, s.exported_position),
+      t.update_time = s.update_time
+    WHEN NOT MATCHED THEN INSERT (
+      partition_id, sink, exported_position, created_time, update_time
+    ) VALUES (
+      s.partition_id, s.sink, s.exported_position, s.created_time, s.update_time
     )
   </insert>
 
