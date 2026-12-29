@@ -85,9 +85,13 @@ public final class ByteArrayResourceRepository implements MutableByteArrayResour
   @Override
   public void delete(final long key) {
     resourceDefinitionIdDbKey.wrapLong(key);
-    deploymentAndDefinitionFamily.delete(resourceDefinitionIdDbKey);
-    deploymentAndDefinition.remove(
-        entityDbValue.getDeploymentId(), entityDbValue.getResourceDefinitionId());
+    entityDbValue.reset();
+    if (deploymentAndDefinitionFamily.get(resourceDefinitionIdDbKey) != null) {
+      final long deploymentId = entityDbValue.getDeploymentId();
+      final long resourceId = entityDbValue.getResourceDefinitionId();
+      deploymentAndDefinitionFamily.delete(resourceDefinitionIdDbKey);
+      deploymentAndDefinition.remove(deploymentId, resourceId > 0 ? resourceId : key);
+    }
   }
 
   @Override
