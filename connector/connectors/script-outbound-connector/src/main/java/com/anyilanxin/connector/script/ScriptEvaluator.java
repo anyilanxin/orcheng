@@ -41,19 +41,31 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 import javax.script.Bindings;
 import javax.script.ScriptEngine;
+import javax.script.ScriptEngineFactory;
 import javax.script.ScriptEngineManager;
 import javax.script.SimpleBindings;
+import org.codehaus.groovy.ast.AnnotatedNode;
+import org.codehaus.groovy.ast.AnnotationNode;
+import org.codehaus.groovy.ast.ClassCodeVisitorSupport;
+import org.codehaus.groovy.ast.ClassNode;
+import org.codehaus.groovy.ast.ImportNode;
+import org.codehaus.groovy.ast.ModuleNode;
 import org.codehaus.groovy.ast.expr.BinaryExpression;
 import org.codehaus.groovy.ast.expr.ClassExpression;
 import org.codehaus.groovy.ast.expr.ConstantExpression;
 import org.codehaus.groovy.ast.expr.ConstructorCallExpression;
+import org.codehaus.groovy.ast.expr.DeclarationExpression;
 import org.codehaus.groovy.ast.expr.Expression;
 import org.codehaus.groovy.ast.expr.MethodCallExpression;
 import org.codehaus.groovy.ast.expr.MethodPointerExpression;
 import org.codehaus.groovy.ast.expr.MethodReferenceExpression;
 import org.codehaus.groovy.ast.expr.PropertyExpression;
 import org.codehaus.groovy.ast.expr.StaticMethodCallExpression;
+import org.codehaus.groovy.classgen.GeneratorContext;
+import org.codehaus.groovy.control.CompilePhase;
 import org.codehaus.groovy.control.CompilerConfiguration;
+import org.codehaus.groovy.control.SourceUnit;
+import org.codehaus.groovy.control.customizers.CompilationCustomizer;
 import org.codehaus.groovy.control.customizers.SecureASTCustomizer;
 import org.codehaus.groovy.syntax.Types;
 import org.graalvm.polyglot.Context;
@@ -118,14 +130,31 @@ public class ScriptEvaluator {
           "getResourceAsStream",
           "getContextClassLoader",
           "getClassLoader",
+          "getProtectionDomain",
           "getDeclaredMethod",
           "getDeclaredField",
           "getDeclaredConstructor",
           "getMethod",
+          "getMethods",
+          "getDeclaredMethods",
           "getField",
+          "getFields",
+          "getDeclaredFields",
           "getConstructor",
+          "getConstructors",
+          "getDeclaredConstructors",
+          "getSuperclass",
+          "getInterfaces",
+          "getAnnotations",
+          "getDeclaredAnnotations",
+          "getPackage",
+          "getModule",
           "getMetaClass",
           "setMetaClass",
+          "invokeStaticMethod",
+          "invokeConstructor",
+          "respondsTo",
+          "pickMethod",
           "delete",
           "deleteOnExit",
           "createNewFile",
@@ -144,7 +173,25 @@ public class ScriptEvaluator {
           "start");
 
   private static final Set<String> BLOCKED_GROOVY_PROPERTIES =
-      Set.of("class", "metaClass", "binding", "super");
+      Set.of(
+          "class",
+          "metaClass",
+          "binding",
+          "super",
+          "properties",
+          "classLoader",
+          "methods",
+          "declaredMethods",
+          "fields",
+          "declaredFields",
+          "constructors",
+          "protectionDomain",
+          "superclass",
+          "interfaces",
+          "annotations",
+          "declaredAnnotations",
+          "package",
+          "module");
 
   private static final Set<String> ALLOWED_GROOVY_CLASSES =
       Set.of(
@@ -357,27 +404,65 @@ public class ScriptEvaluator {
   private Object evalWithIsolatedJsr223(
       String language, String script, Map<String, Object> variables) throws Exception {
     validateJsr223Script(script);
-    final ScriptEngine probe =
-        cachedScriptEngines.get().computeIfAbsent(language, scriptEngineManager::getEngineByName);
-    if (probe == null) {
+    if (!hasJsr223Engine(language)) {
       final String msg = String.format("No script engine found with name '%s'", language);
       throw new RuntimeException(msg);
     }
-    return runWithTimeout(
-        language,
-        resolveTimeoutMillis(DEFAULT_JSR223_TIMEOUT_MS),
-        () -> {
-          final ScriptEngine scriptEngine =
-              cachedScriptEngines
-                  .get()
-                  .computeIfAbsent(language, scriptEngineManager::getEngineByName);
-          if (scriptEngine == null) {
-            throw new RuntimeException(
-                String.format("No script engine found with name '%s'", language));
-          }
-          final Bindings isolatedBindings = new SimpleBindings(new HashMap<>(variables));
-          return scriptEngine.eval(script, isolatedBindings);
-        });
+    final long timeoutMs = resolveTimeoutMillis(DEFAULT_JSR223_TIMEOUT_MS);
+    final java.util.concurrent.CountDownLatch engineReady =
+        new java.util.concurrent.CountDownLatch(1);
+    final Future<Object> future =
+        SCRIPT_EXECUTOR.submit(
+            () -> {
+              final ScriptEngine scriptEngine;
+              try {
+                scriptEngine =
+                    cachedScriptEngines
+                        .get()
+                        .computeIfAbsent(language, scriptEngineManager::getEngineByName);
+              } finally {
+                // 引擎首次冷启（如 Kotlin 编译器初始化）不计入单次脚本执行超时预算
+                engineReady.countDown();
+              }
+              if (scriptEngine == null) {
+                throw new RuntimeException(
+                    String.format("No script engine found with name '%s'", language));
+              }
+              final Bindings isolatedBindings = new SimpleBindings(new HashMap<>(variables));
+              return scriptEngine.eval(script, isolatedBindings);
+            });
+    try {
+      engineReady.await();
+      return future.get(timeoutMs, TimeUnit.MILLISECONDS);
+    } catch (TimeoutException e) {
+      future.cancel(true);
+      throw new RuntimeException(language + " execution timed out after " + timeoutMs + " ms", e);
+    } catch (ExecutionException e) {
+      final Throwable cause = e.getCause();
+      if (cause instanceof Exception ex) {
+        throw ex;
+      }
+      throw new RuntimeException(cause);
+    } catch (InterruptedException e) {
+      future.cancel(true);
+      Thread.currentThread().interrupt();
+      throw new RuntimeException(language + " execution interrupted", e);
+    }
+  }
+
+  private boolean hasJsr223Engine(final String language) {
+    if (language == null || language.isBlank()) {
+      return false;
+    }
+    final String needle = language.trim().toLowerCase(Locale.ROOT);
+    for (final ScriptEngineFactory factory : scriptEngineManager.getEngineFactories()) {
+      for (final String name : factory.getNames()) {
+        if (name != null && name.trim().toLowerCase(Locale.ROOT).equals(needle)) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   private static Object runWithTimeout(String label, long timeoutMs, CheckedSupplier task)
@@ -459,15 +544,91 @@ public class ScriptEvaluator {
     final List<String> safeImports = new ArrayList<>(ALLOWED_GROOVY_CLASSES);
     safeImports.add("groovy.lang.GString");
     ast.setImportsWhitelist(safeImports);
+    ast.setStarImportsWhitelist(List.of());
     ast.setStaticImportsWhitelist(List.of());
     ast.setStaticStarImportsWhitelist(List.of());
     // 禁用 indirectImportCheck：Groovy 4 会将所有内置接收者方法（如 GString.toString）
-    // 当作静态导入校验；实际安全边界由上方白名单导入 + 下方 AST 表达式校验器共同执行。
+    // 当作静态导入校验；实际安全边界由上方白名单导入 + 注解拦截 + 下方 AST 表达式校验器共同执行。
     ast.setIndirectImportCheckEnabled(false);
     ast.addExpressionCheckers(ScriptEvaluator::isGroovyExpressionAllowed);
 
+    final CompilationCustomizer rejectAnnotations =
+        new CompilationCustomizer(CompilePhase.CONVERSION) {
+          @Override
+          public void call(
+              final SourceUnit source,
+              final GeneratorContext context,
+              final ClassNode classNode) {
+            final ModuleNode astModule = source.getAST();
+            if (astModule == null) {
+              return;
+            }
+            // 在 CONVERSION 阶段（早于 SEMANTIC_ANALYSIS 的 @ASTTest/@Grab 执行）禁止所有注解
+            if (astModule.getPackage() != null) {
+              rejectIfAnnotated(astModule.getPackage());
+            }
+            for (final ImportNode imp : astModule.getImports()) {
+              rejectIfAnnotated(imp);
+            }
+            for (final ImportNode imp : astModule.getStarImports()) {
+              rejectIfAnnotated(imp);
+            }
+            for (final ImportNode imp : astModule.getStaticImports().values()) {
+              rejectIfAnnotated(imp);
+            }
+            for (final ImportNode imp : astModule.getStaticStarImports().values()) {
+              rejectIfAnnotated(imp);
+            }
+            final ClassCodeVisitorSupport visitor =
+                new ClassCodeVisitorSupport() {
+                  @Override
+                  protected SourceUnit getSourceUnit() {
+                    return source;
+                  }
+
+                  @Override
+                  public void visitAnnotations(final AnnotatedNode node) {
+                    rejectIfAnnotated(node);
+                    super.visitAnnotations(node);
+                  }
+
+                  @Override
+                  public void visitDeclarationExpression(final DeclarationExpression expression) {
+                    rejectIfAnnotated(expression);
+                    super.visitDeclarationExpression(expression);
+                  }
+                };
+            for (final ClassNode cn : astModule.getClasses()) {
+              visitor.visitClass(cn);
+            }
+            if (astModule.getStatementBlock() != null) {
+              astModule.getStatementBlock().visit(visitor);
+            }
+          }
+
+          private void rejectIfAnnotated(final AnnotatedNode node) {
+            final List<AnnotationNode> annotations = node.getAnnotations();
+            if (annotations == null || annotations.isEmpty()) {
+              return;
+            }
+            for (final AnnotationNode annotation : annotations) {
+              final String name = annotation.getClassNode().getName();
+              // 仅放行 Groovy 编译器为 Script.run()/main() 自动合成的 @Generated 标记
+              if ("groovy.transform.Generated".equals(name) && annotation.getLineNumber() <= 0) {
+                continue;
+              }
+              throw new SecurityException(
+                  "Annotations are not allowed in Groovy script sandbox: @" + name);
+            }
+          }
+        };
+
     final CompilerConfiguration config = new CompilerConfiguration();
-    config.addCompilationCustomizers(ast);
+    config.setDisabledGlobalASTTransformations(
+        Set.of(
+            "groovy.grape.GrabAnnotationTransformation",
+            "org.codehaus.groovy.transform.ASTTestTransformation"));
+    config.addCompilationCustomizers(rejectAnnotations, ast);
     return config;
   }
 
@@ -504,8 +665,11 @@ public class ScriptEvaluator {
       }
     }
     if (expr instanceof BinaryExpression binExpr
-        && binExpr.getOperation().getType() == Types.LEFT_SQUARE_BRACKET
-        && binExpr.getRightExpression() instanceof ConstantExpression constIdx) {
+        && binExpr.getOperation().getType() == Types.LEFT_SQUARE_BRACKET) {
+      // 严禁动态下标访问（防 def k = 'cla'+'ss'; ''[k].name 绕过常量属性黑名单）
+      if (!(binExpr.getRightExpression() instanceof ConstantExpression constIdx)) {
+        return false;
+      }
       final String idxName = String.valueOf(constIdx.getValue());
       if (BLOCKED_GROOVY_PROPERTIES.contains(idxName)) {
         return false;

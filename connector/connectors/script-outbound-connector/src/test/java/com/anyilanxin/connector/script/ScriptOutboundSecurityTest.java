@@ -103,6 +103,28 @@ class ScriptOutboundSecurityTest {
     assertThatThrownBy(
             () ->
                 evaluator.evaluate(
+                    new Embedded(
+                        "@groovy.transform.ASTTest(value={ throw new RuntimeException('PWNED_ASTTEST') }) def x = 1; x",
+                        "groovy"),
+                    Map.of()))
+        .hasStackTraceContaining("Annotations are not allowed in Groovy script sandbox")
+        .satisfies(e -> assertThat(e.getCause().getMessage()).doesNotContain("PWNED_ASTTEST"));
+
+    assertThatThrownBy(
+            () -> evaluator.evaluate(new Embedded("def k = 'cla' + 'ss'; ''[k].name", "groovy"), Map.of()))
+        .hasMessageContaining("Failed to evaluate script");
+
+    assertThatThrownBy(
+            () -> evaluator.evaluate(new Embedded("''.properties.get('cla' + 'ss').name", "groovy"), Map.of()))
+        .hasMessageContaining("Failed to evaluate script");
+
+    assertThatThrownBy(
+            () -> evaluator.evaluate(new Embedded("def m = 'meta' + 'Class'; ''[m].toString()", "groovy"), Map.of()))
+        .hasMessageContaining("Failed to evaluate script");
+
+    assertThatThrownBy(
+            () ->
+                evaluator.evaluate(
                     new Embedded("Runtime.getRuntime().exec(\"id\")", "kotlin"), Map.of()))
         .hasRootCauseInstanceOf(SecurityException.class);
   }
