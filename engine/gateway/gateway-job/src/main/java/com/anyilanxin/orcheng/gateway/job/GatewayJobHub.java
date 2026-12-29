@@ -83,6 +83,9 @@ public final class GatewayJobHub {
   private final ConcurrentHashMap<String, ConcurrentLinkedQueue<PendingPull>> pendingPulls =
       new ConcurrentHashMap<>();
 
+  /** 活跃长轮询全集（close 时用于收口仍在 PROBING 状态、暂未入队的请求）。 */
+  private final java.util.Set<PendingPull> activePulls = ConcurrentHashMap.newKeySet();
+
   /** 每 jobType 的可用信号序号：探测前记录快照，落空准备挂回前校验变化，消除 lost wakeup */
   private final ConcurrentHashMap<String, AtomicLong> availableSeq = new ConcurrentHashMap<>();
 
@@ -163,7 +166,19 @@ public final class GatewayJobHub {
             observer,
             writabilityProbe);
     streams.put(streamId, handle);
-    streamsByType.computeIfAbsent(jobType, key -> new ConcurrentHashMap<>()).put(streamId, handle);
+    streamsByType.compute(
+        jobType,
+        (key, existing) -> {
+          final ConcurrentHashMap<Long, DeliveryStream> bucket =
+              existing != null ? existing : new ConcurrentHashMap<>();
+          bucket.put(streamId, handle);
+          return bucket;
+        });
+    if (closed) {
+      removeStream(streamId);
+      handle.complete();
+      return -1L;
+    }
     generation.incrementAndGet();
     snapshotChanged.run();
     LOG.info(
@@ -235,13 +250,15 @@ public final class GatewayJobHub {
     if (handle == null) {
       return null;
     }
-    final ConcurrentHashMap<Long, DeliveryStream> sessions = streamsByType.get(handle.jobType());
-    if (sessions != null) {
-      sessions.remove(streamId);
-      if (sessions.isEmpty()) {
-        streamsByType.remove(handle.jobType(), sessions);
-      }
-    }
+    streamsByType.compute(
+        handle.jobType(),
+        (key, sessions) -> {
+          if (sessions == null) {
+            return null;
+          }
+          sessions.remove(streamId);
+          return sessions.isEmpty() ? null : sessions;
+        });
     generation.incrementAndGet();
     snapshotChanged.run();
     return handle;
@@ -339,23 +356,34 @@ public final class GatewayJobHub {
             .clearTenantIds()
             .addAllTenantIds(effectiveTenants)
             .build();
-    final ConcurrentLinkedQueue<PendingPull> queue =
-        pendingPulls.computeIfAbsent(effective.getType(), k -> new ConcurrentLinkedQueue<>());
-    final PendingPull pending = new PendingPull(effective, observer, queue);
+    final PendingPull pending = new PendingPull(effective, observer, null);
+    activePulls.add(pending);
     final ScheduledFuture<?> timeoutFuture =
         scheduler.schedule(
             () -> {
-              if (pending.finish()) {
+              if (finishPull(pending)) {
                 respond(pending, List.of());
               }
             },
             deadlineMillis,
             TimeUnit.MILLISECONDS);
     pending.setTimeoutFuture(timeoutFuture);
+    if (closed) {
+      if (finishPull(pending)) {
+        observer.onError(
+            Status.UNAVAILABLE.withDescription("Gateway is shutting down").asException());
+      }
+      return () -> {};
+    }
     if (pending.beginProbe()) {
       startProbe(pending);
     }
-    return pending::finish;
+    return () -> finishPull(pending);
+  }
+
+  private boolean finishPull(final PendingPull pending) {
+    activePulls.remove(pending);
+    return pending.finish();
   }
 
   /** job-ready 广播到达：推进 {@code availableSeq}（防 lost wakeup）并唤醒队列快照内的挂起请求。 */
@@ -375,9 +403,6 @@ public final class GatewayJobHub {
         startProbe(pending);
       }
     }
-    if (queue.isEmpty()) {
-      pendingPulls.remove(jobType, queue);
-    }
   }
 
   /** 开始一轮轮转顺序单分区探测（记录发起前 {@code availableSeq}）。 */
@@ -387,14 +412,14 @@ public final class GatewayJobHub {
     }
     final BrokerClient client = brokerClient;
     if (client == null) {
-      repark(pending);
+      repark(pending, seqOf(pending.request().getType()));
       return;
     }
     final var topology = client.getTopologyManager().getTopology();
     final List<PartitionId> partitions =
         topology == null ? List.of() : List.copyOf(topology.getActivePartitions());
     if (partitions.isEmpty()) {
-      repark(pending);
+      repark(pending, seqOf(pending.request().getType()));
       return;
     }
     final long observedSeq = seqOf(pending.request().getType());
@@ -418,7 +443,7 @@ public final class GatewayJobHub {
       if (seqOf(pending.request().getType()) != observedSeq && pending.isActive()) {
         startProbe(pending);
       } else {
-        repark(pending);
+        repark(pending, observedSeq);
       }
       return;
     }
@@ -474,7 +499,7 @@ public final class GatewayJobHub {
       final PendingPull source,
       final List<JobInfoRecordValue> jobs,
       final List<Long> jobKeys) {
-    if (source.finish()) {
+    if (finishPull(source)) {
       respond(source, deliveries(jobs, jobKeys));
       return;
     }
@@ -509,17 +534,36 @@ public final class GatewayJobHub {
         error != null ? error.toString() : "response rejected");
   }
 
-  /** 挂回队列（保持 QUEUED 状态，等待唤醒/超时）；状态已被取走则丢弃 */
-  private void repark(final PendingPull pending) {
+  /** 挂回队列（StoreLoad 协议：入队后复检 closed 与 availableSeq，消除探测收尾与唤醒之间的 lost wakeup）。 */
+  private void repark(final PendingPull pending, final long observedSeq) {
+    if (closed) {
+      if (finishPull(pending)) {
+        respond(pending, List.of());
+      }
+      return;
+    }
     if (pending.repark()) {
       final String type = pending.request().getType();
       final ConcurrentLinkedQueue<PendingPull> queue =
           pendingPulls.computeIfAbsent(type, k -> new ConcurrentLinkedQueue<>());
       pending.bindQueue(queue);
       queue.add(pending);
+      if (closed) {
+        queue.remove(pending);
+        if (finishPull(pending)) {
+          respond(pending, List.of());
+        }
+        return;
+      }
       // 并发 finish 可能发生在 add 之前，复检避免僵尸残留
       if (!pending.isActive()) {
         queue.remove(pending);
+        activePulls.remove(pending);
+        return;
+      }
+      // 入队后复检 availableSeq，兜住检查与入队之间的 job-ready 信号
+      if (seqOf(type) != observedSeq && queue.remove(pending) && pending.beginProbe()) {
+        startProbe(pending);
       }
     }
   }
@@ -549,11 +593,16 @@ public final class GatewayJobHub {
     for (final DeliveryStream stream : activeStreams) {
       stream.complete();
     }
+    for (final PendingPull pending : new ArrayList<>(activePulls)) {
+      if (finishPull(pending)) {
+        respond(pending, List.of());
+      }
+    }
     for (final var entry : pendingPulls.entrySet()) {
       final ConcurrentLinkedQueue<PendingPull> queue = entry.getValue();
       PendingPull pending;
       while ((pending = queue.poll()) != null) {
-        if (pending.finish()) {
+        if (finishPull(pending)) {
           respond(pending, List.of());
         }
       }
