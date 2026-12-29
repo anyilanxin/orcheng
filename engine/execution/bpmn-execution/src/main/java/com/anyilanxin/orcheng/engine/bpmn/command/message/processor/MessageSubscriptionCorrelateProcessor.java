@@ -219,13 +219,14 @@ public class MessageSubscriptionCorrelateProcessor
     final MessageSubscriptionRecord matched = correlateLocalActivity(value, record.getRequestId());
     if (matched == null) {
       if (operationReference > 0) {
-        // 幂等标记按 distributeId(D) 落盘，严禁覆写 value 内源分区原键 M
-        value.setLifeCycle(MessageDistributeCorrelateLifeCycle.FAILED);
+        // 幂等标记按 distributeId(D) 落盘，且不存完整 variables 载荷避免远端无界存储膨胀
+        final MessageDistributeCorrelateRecord marker = copyWithoutVariables(value);
+        marker.setLifeCycle(MessageDistributeCorrelateLifeCycle.FAILED);
         writer.addEvent(
             operationReference,
             MessageDistributeCorrelateLifeCycle.CREATED,
             record.getRequestId(),
-            value);
+            marker);
       }
       // ack 没有关联
       distributeSerialBehavior.distributeSerialFailAck(this, record);
@@ -234,15 +235,34 @@ public class MessageSubscriptionCorrelateProcessor
     // ack 关联
     value.setSubscriptionRecord(matched);
     if (operationReference > 0) {
-      // 幂等标记按 distributeId(D) 落盘，保留 value 内源分区原键 M 供 ACK 与重投回放原样回传
-      value.setLifeCycle(MessageDistributeCorrelateLifeCycle.CORRELATED);
+      // 幂等标记按 distributeId(D) 落盘，保留 value 内源分区原键 M 且剔除 variables 载荷防无界膨胀
+      final MessageDistributeCorrelateRecord marker = copyWithoutVariables(value);
+      marker.setLifeCycle(MessageDistributeCorrelateLifeCycle.CORRELATED);
       writer.addEvent(
           operationReference,
           MessageDistributeCorrelateLifeCycle.CREATED,
           record.getRequestId(),
-          value);
+          marker);
     }
     distributeSerialBehavior.distributeSerialOkAck(this, record, value);
+  }
+
+  private static MessageDistributeCorrelateRecord copyWithoutVariables(
+      final MessageDistributeCorrelateRecord src) {
+    final MessageDistributeCorrelateRecord copy =
+        new MessageDistributeCorrelateRecord()
+            .setDistributeMessageSubscriptionId(src.getDistributeMessageSubscriptionId())
+            .setMessageName(src.getMessageNameBuffer())
+            .setCorrelationKey(src.getCorrelationKeyBuffer())
+            .setProcessInstanceId(src.getProcessInstanceId())
+            .setTenantId(src.getTenantIdBuffer())
+            .setLifeCycle(src.getLifeCycle());
+    if (src.getSubscriptionRecord() instanceof final MessageSubscriptionRecord subRecord) {
+      final MessageSubscriptionRecord subCopy = copySubscription(subRecord);
+      subCopy.setVariables(new org.agrona.concurrent.UnsafeBuffer(new byte[0]));
+      copy.setSubscriptionRecord(subCopy);
+    }
+    return copy;
   }
 
   private MessageSubscriptionRecord correlateLocalActivity(
@@ -517,6 +537,8 @@ public class MessageSubscriptionCorrelateProcessor
     }
     final ProcessInstanceState state = record.getState();
     if (state == ProcessInstanceState.COMPLETED
+        || state == ProcessInstanceState.CANCEL
+        || state == ProcessInstanceState.CANCELED
         || state == ProcessInstanceState.TERMINATING
         || state == ProcessInstanceState.TERMINATED) {
       return true;
@@ -524,6 +546,8 @@ public class MessageSubscriptionCorrelateProcessor
     final ProcessInstanceLifeCycle lifeCycle = record.getLifeCycle();
     return lifeCycle == ProcessInstanceLifeCycle.COMPLETING
         || lifeCycle == ProcessInstanceLifeCycle.COMPLETED
+        || lifeCycle == ProcessInstanceLifeCycle.CANCEL
+        || lifeCycle == ProcessInstanceLifeCycle.CANCELED
         || lifeCycle == ProcessInstanceLifeCycle.TERMINATING
         || lifeCycle == ProcessInstanceLifeCycle.TERMINATED;
   }
