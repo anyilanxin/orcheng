@@ -38,6 +38,10 @@ public class NodeOrdinalMetaCreatingProcessor extends AbstractNodeOrdinalMetaPro
 
   @Override
   public void processRecord(final AdminLogRecord<NodeOrdinalMetaRecord> record) {
+    // 幂等守卫：既有节点序号元数据存在时禁止重复初始化覆盖台账
+    if (writer.getRepository().nodeOrdinalRepository().getNodeOrdinalMeta() != null) {
+      return;
+    }
     final NodeOrdinalMetaRecord value = record.getValue();
     writer.addEvent(-1, NodeOrdinalMetaLifeCycle.CREATED, record.getRequestId(), value);
   }

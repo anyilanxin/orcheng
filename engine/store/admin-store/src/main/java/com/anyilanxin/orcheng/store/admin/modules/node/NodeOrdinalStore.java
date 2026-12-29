@@ -62,6 +62,10 @@ public final class NodeOrdinalStore {
 
   /** 元数据整写：单行 + sources 行集整体重写（position 保数组序）。 */
   public void save(final NodeOrdinalMetaRecord record) {
+    // 幂等保护：已存在节点序号元数据时拒绝 save() 清空既有成员序号台账
+    if (getNodeOrdinalMeta() != null) {
+      return;
+    }
     update(record);
   }
 

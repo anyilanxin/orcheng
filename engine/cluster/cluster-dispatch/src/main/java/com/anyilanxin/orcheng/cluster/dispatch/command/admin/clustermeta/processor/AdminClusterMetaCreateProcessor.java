@@ -42,6 +42,10 @@ public class AdminClusterMetaCreateProcessor extends AbstractAdminClusterMetaPro
 
   @Override
   public void processRecord(final AdminLogRecord<AdminClusterMetaRecord> record) {
+    // 幂等守卫：以已复制物化的 SQLite 集群元数据为准，禁止管理分区切主重复触发初始化覆盖既有台账
+    if (writer.getRepository().adminRepository().getClusterMeta() != null) {
+      return;
+    }
     final AdminClusterMetaRecord value = record.getValue();
     writer.addEvent(-1, AdminClusterMetaLifeCycle.CREATED, record.getRequestId(), value);
     final ClusterAdminConfiguration adminConfiguration = clusterMetaStore.getAdminConfiguration();

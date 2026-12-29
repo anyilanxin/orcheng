@@ -38,6 +38,10 @@ public class PartitionShardMetaCreatingProcessor extends AbstractPartitionShardM
 
   @Override
   public void processRecord(final AdminLogRecord<PartitionShardMetaRecord> record) {
+    // 幂等守卫：既有分区分片元数据存在时禁止重复初始化覆盖台账
+    if (writer.getRepository().partitionShardRepository().getPartitionShardMeta() != null) {
+      return;
+    }
     final PartitionShardMetaRecord value = record.getValue();
     writer.addEvent(-1, PartitionShardMetaLifeCycle.CREATED, record.getRequestId(), value);
   }

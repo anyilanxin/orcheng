@@ -563,8 +563,15 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
   }
 
   private void adminInit() {
+    // 以已复制物化的 SQLite 集群元数据作为唯一初始化守卫，禁止依赖非复制的本机 initiator 标志
+    final boolean alreadyInitialized =
+        repository.callInTransaction(
+            () -> repository.adminRepository().getClusterMeta() != null);
+    if (alreadyInitialized) {
+      return;
+    }
     final ClusterAdminConfiguration adminConfiguration = clusterMetaStore.getAdminConfiguration();
-    if (!adminConfiguration.isInitiator()) {
+    {
       final AdminRecordMetadata nodeOrdinalMetaMetadata =
           new AdminRecordMetadata()
               .recordType(RecordType.COMMAND)
