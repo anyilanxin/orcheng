@@ -286,7 +286,8 @@ public class DefaultDmnDecisionEvaluationContext {
       final DmnTypeDefinition typeDefinition = variable.getTypeDefinition();
       final String variableName = variable.getName();
       final Object variableValue = typeDefinition.transform(resultObject).getValue();
-      evaluatedBkmCache.put(bkm, new AbstractMap.SimpleImmutableEntry<>(variableName, variableValue));
+      evaluatedBkmCache.put(
+          bkm, new AbstractMap.SimpleImmutableEntry<>(variableName, variableValue));
       upstreamBkmOutputs.put(variableName, variableValue);
       context.put(variableName, variableValue);
     }

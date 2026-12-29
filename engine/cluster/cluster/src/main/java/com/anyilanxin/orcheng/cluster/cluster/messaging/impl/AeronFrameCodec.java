@@ -220,7 +220,13 @@ final class AeronFrameCodec {
       final DirectBuffer frame, final int cursor, final int needed, final String field) {
     if (cursor < 0 || needed < 0 || needed > frame.capacity() - cursor) {
       throw new IllegalArgumentException(
-          "帧截断或长度非法(" + field + "): cursor=" + cursor + ", needed=" + needed + ", cap="
+          "帧截断或长度非法("
+              + field
+              + "): cursor="
+              + cursor
+              + ", needed="
+              + needed
+              + ", cap="
               + frame.capacity());
     }
   }

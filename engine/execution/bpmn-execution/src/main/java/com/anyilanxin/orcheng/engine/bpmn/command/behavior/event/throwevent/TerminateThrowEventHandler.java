@@ -22,8 +22,8 @@ import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.ActivityConten
 import com.anyilanxin.orcheng.utils.Either;
 
 /**
- * 终止结束事件策略（BPMN 2.0.2 §10.4.5）：正常终结当前作用域其余全部活跃分支（不触发补偿），
- * 顶层流程完成后推进 {@code COMPLETED}，子流程/多实例体完成后推进父容器 {@code COMPLETING}。
+ * 终止结束事件策略（BPMN 2.0.2 §10.4.5）：正常终结当前作用域其余全部活跃分支（不触发补偿）， 顶层流程完成后推进 {@code
+ * COMPLETED}，子流程/多实例体完成后推进父容器 {@code COMPLETING}。
  *
  * @author zxuanhong
  * @since 2026.12

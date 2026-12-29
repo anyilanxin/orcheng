@@ -23,6 +23,7 @@ import com.anyilanxin.orcheng.bpm.model.dmn.instance.BusinessKnowledgeModel;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.Decision;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.DecisionTable;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.Definitions;
+import com.anyilanxin.orcheng.bpm.model.dmn.instance.DmnElementReference;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.EncapsulatedLogic;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.InformationRequirement;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.Input;
@@ -32,7 +33,6 @@ import com.anyilanxin.orcheng.bpm.model.dmn.instance.LiteralExpression;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.Output;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.OutputEntry;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.OutputValues;
-import com.anyilanxin.orcheng.bpm.model.dmn.instance.DmnElementReference;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.RequiredDecisionReference;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.RequiredInputReference;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.Rule;
@@ -410,10 +410,10 @@ public final class DmnValidator {
       final DmnModelInstance modelInstance,
       final InformationRequirement req,
       final Class<? extends DmnElementReference> refType) {
-    // 规避悬空引用时 ElementReferenceImpl 抛 ModelException，以及 dmn-model 存量 InputData/InputDataReference 同名 QName 冲突
+    // 规避悬空引用时 ElementReferenceImpl 抛 ModelException，以及 dmn-model 存量 InputData/InputDataReference 同名
+    // QName 冲突
     // 导致的 getRequiredInput() ClassCastException；直接按 href 查模型元素表。
-    final DmnElementReference ref =
-        (DmnElementReference) req.getUniqueChildElementByType(refType);
+    final DmnElementReference ref = (DmnElementReference) req.getUniqueChildElementByType(refType);
     if (ref == null) {
       return null;
     }

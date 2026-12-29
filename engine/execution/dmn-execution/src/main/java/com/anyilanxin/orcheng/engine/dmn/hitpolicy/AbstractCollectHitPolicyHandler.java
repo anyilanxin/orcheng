@@ -68,8 +68,7 @@ public abstract class AbstractCollectHitPolicyHandler implements DmnHitPolicyHan
         return outputEntries.values().iterator().next().getOutputName();
       }
     }
-    final DmnDecisionTableImpl decisionTable =
-        decisionTableEvaluationEvent.getDecisionTableLogic();
+    final DmnDecisionTableImpl decisionTable = decisionTableEvaluationEvent.getDecisionTableLogic();
     if (decisionTable != null && decisionTable.getOutputs().size() == 1) {
       return decisionTable.getOutputs().getFirst().getOutputName();
     }

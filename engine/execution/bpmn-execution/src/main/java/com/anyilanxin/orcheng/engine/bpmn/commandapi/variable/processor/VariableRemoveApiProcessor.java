@@ -71,16 +71,21 @@ public class VariableRemoveApiProcessor
       final ActivityInstanceRecord activityRecord =
           writer.getRepository().instanceRepository().getRecord(value.getActivityInstanceId());
       if (activityRecord == null) {
-        writer.adErrorResponse(record.getRequestId(), -1, "活动实例不存在:" + value.getActivityInstanceId());
+        writer.adErrorResponse(
+            record.getRequestId(), -1, "活动实例不存在:" + value.getActivityInstanceId());
         return;
       }
       resourceTenantId = activityRecord.getTenantId();
       variableRecord.setScopId(value.getActivityInstanceId());
     } else {
       final ProcessInstanceRecord piRecord =
-          writer.getRepository().processInstanceRepository().getRecord(value.getProcessInstanceId());
+          writer
+              .getRepository()
+              .processInstanceRepository()
+              .getRecord(value.getProcessInstanceId());
       if (piRecord == null) {
-        writer.adErrorResponse(record.getRequestId(), -1, "流程实例不存在:" + value.getProcessInstanceId());
+        writer.adErrorResponse(
+            record.getRequestId(), -1, "流程实例不存在:" + value.getProcessInstanceId());
         return;
       }
       resourceTenantId = piRecord.getTenantId();

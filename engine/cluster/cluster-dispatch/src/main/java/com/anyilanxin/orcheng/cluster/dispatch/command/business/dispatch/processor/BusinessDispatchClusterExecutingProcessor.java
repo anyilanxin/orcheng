@@ -35,7 +35,6 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.Busine
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.*;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionBootstrapShardDataTransferRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionBootstrapShardTransferRecord;
-import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionLeaveShardTransferRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionShardMetaRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionShardRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.command.DispatchPlanState;
@@ -214,7 +213,8 @@ public class BusinessDispatchClusterExecutingProcessor extends AbstractBusinessD
             new BusinessDispatchPlanExecutionRecord();
         copyInto(executionRecord, planExecutionRecord);
         rebuilt.add(planExecutionRecord);
-        // TRANSFERRED_ADD 仅由 AcknowledgeProcessor 在 LEAVE_SHARD_TRANSFER SUCCEED ACK 后落账，严禁在计划启动期提前修改台账
+        // TRANSFERRED_ADD 仅由 AcknowledgeProcessor 在 LEAVE_SHARD_TRANSFER SUCCEED ACK
+        // 后落账，严禁在计划启动期提前修改台账
       } else {
         if (pendingScaleUpPartitionId != null) {
           appendExecution(
@@ -329,8 +329,8 @@ public class BusinessDispatchClusterExecutingProcessor extends AbstractBusinessD
   }
 
   /**
-   * 选取可迁移代理分片数量最多的分区，取其首个未被本计划认领的代理分片作为引导分区目标 shardId；不在启动期提前落库 APPLIED /
-   * TRANSFERRED_REMOVE（延后至 BOOTSTRAP 与 BOOTSTRAP_SHARD_TRANSFER SUCCEED ACK 分别提交），避免取消/失败损坏台账。
+   * 选取可迁移代理分片数量最多的分区，取其首个未被本计划认领的代理分片作为引导分区目标 shardId；不在启动期提前落库 APPLIED / TRANSFERRED_REMOVE（延后至
+   * BOOTSTRAP 与 BOOTSTRAP_SHARD_TRANSFER SUCCEED ACK 分别提交），避免取消/失败损坏台账。
    */
   private PartitionShardRecord nextTransfer(
       final PartitionInfoMetaRecord targetMeta, final Set<Integer> claimedProxiedShards) {

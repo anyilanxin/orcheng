@@ -59,8 +59,6 @@ import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionExecutionTy
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionInfoMetaRecordValue;
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionMemberMetaRecordValue;
 import com.anyilanxin.orcheng.protocol.admin.record.command.node.NodeOrdinalRecordValue;
-import com.anyilanxin.orcheng.protocol.gateway.GatewayConnectorRecord;
-import com.anyilanxin.orcheng.protocol.gateway.GatewayInfo;
 import com.anyilanxin.orcheng.utils.VersionUtil;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.nio.charset.StandardCharsets;
@@ -74,7 +72,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
@@ -177,7 +174,9 @@ public class WebappConsoleService {
                 final Member member = members.get(memberId);
                 final boolean reachable = member != null && member.isReachable();
                 final String nodeOrdinal =
-                    member == null ? null : member.properties().getProperty(NODE_SOURCE_PROPERTY_KEY);
+                    member == null
+                        ? null
+                        : member.properties().getProperty(NODE_SOURCE_PROPERTY_KEY);
                 snapshots.add(
                     new BrokerSnapshotVo(
                         memberId,

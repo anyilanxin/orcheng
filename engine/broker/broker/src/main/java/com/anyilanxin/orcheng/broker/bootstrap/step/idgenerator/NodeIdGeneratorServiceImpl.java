@@ -146,14 +146,17 @@ public class NodeIdGeneratorServiceImpl
                   }
                   final NodeOrdinalApplyRecord record = new NodeOrdinalApplyRecord();
                   record.setMemberId(localMember.id().id());
-                  LOGGER.info("\n\n----------------->Send Apply Node Source (attempt {})<-----------------\n", attempt + 1);
+                  LOGGER.info(
+                      "\n\n----------------->Send Apply Node Source (attempt {})<-----------------\n",
+                      attempt + 1);
                   final byte[] encode = encode(record);
                   messagingService
                       .sendAsync(memberId.address(), CLUSTER_NODE_SOURCE_TOPIC, encode)
                       .whenComplete(
                           (unused, error) -> {
                             if (error != null && !initialized.get()) {
-                              LOGGER.warn("Apply node ordinal failed, will retry: {}", error.getMessage());
+                              LOGGER.warn(
+                                  "Apply node ordinal failed, will retry: {}", error.getMessage());
                               scheduleApplyNodeOrdinal(memberId, attempt + 1);
                             }
                           });

@@ -55,8 +55,7 @@ public class OutputOrderHitPolicyHandler implements DmnHitPolicyHandler {
     if (matchingRules.isEmpty()) {
       return decisionTableEvaluationEvent;
     }
-    final DmnDecisionTableImpl decisionTable =
-        decisionTableEvaluationEvent.getDecisionTableLogic();
+    final DmnDecisionTableImpl decisionTable = decisionTableEvaluationEvent.getDecisionTableLogic();
     final List<DmnEvaluatedDecisionRule> sorted =
         sortByOutputValues(getHitPolicy(), decisionTable, matchingRules);
     ((DmnDecisionTableEvaluationEventImpl) decisionTableEvaluationEvent).setMatchingRules(sorted);

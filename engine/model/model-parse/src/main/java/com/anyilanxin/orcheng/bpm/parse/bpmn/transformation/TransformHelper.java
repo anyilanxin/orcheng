@@ -58,7 +58,8 @@ public final class TransformHelper {
               }
               final Object value = result.get();
               if (value == null || (value instanceof final String s && s.isBlank())) {
-                return Either.left("Timer duration expression evaluated to null or blank: " + content);
+                return Either.left(
+                    "Timer duration expression evaluated to null or blank: " + content);
               }
               try {
                 final Interval interval = toInterval(value);

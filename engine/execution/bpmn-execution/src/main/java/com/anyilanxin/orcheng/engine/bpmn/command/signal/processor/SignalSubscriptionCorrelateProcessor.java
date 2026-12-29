@@ -402,8 +402,7 @@ public class SignalSubscriptionCorrelateProcessor
       }
       sub.setVariables(target.getVariablesBuffer());
       if (processSignal(sub, requestId)) {
-        if (sub.getSignalType() == SignalSubscriptionType.BOUNDARY_EVENT
-            && sub.isInterrupting()) {
+        if (sub.getSignalType() == SignalSubscriptionType.BOUNDARY_EVENT && sub.isInterrupting()) {
           interruptedHosts.add(sub.getActivityInstanceId());
         }
         target.subscriptionRecord().add().cloneFrom(sub);

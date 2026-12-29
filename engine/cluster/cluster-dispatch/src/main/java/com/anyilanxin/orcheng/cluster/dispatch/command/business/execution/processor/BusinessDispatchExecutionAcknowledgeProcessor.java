@@ -161,7 +161,8 @@ public class BusinessDispatchExecutionAcknowledgeProcessor
           -1, PartitionShardLifeCycle.TRANSFERRING_ADD, record.getRequestId(), resourceRecord);
     } else if (value.getExecutionType() == PartitionExecutionType.BOOTSTRAP) {
       final var bootstrap =
-          (com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionBootstrapRecord)
+          (com.anyilanxin.orcheng.protocol.admin.impl.record.command.common
+                  .PartitionBootstrapRecord)
               decode(stored.getPlanData(), PartitionExecutionType.BOOTSTRAP);
       if (bootstrap.isBootstrapSnapshot()) {
         final var targetMeta = bootstrap.getTargetMeta();

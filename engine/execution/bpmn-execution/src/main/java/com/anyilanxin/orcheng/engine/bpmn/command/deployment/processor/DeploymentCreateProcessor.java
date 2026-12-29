@@ -197,8 +197,7 @@ public class DeploymentCreateProcessor extends LogEventDistributeProcessor<Deplo
         continue;
       }
       // 阶段二幂等护栏：防止重试 CREATE_DISTRIBUTE_AFTER 重复注册同一定时开始事件
-      final var existingStartTimers =
-          new java.util.concurrent.atomic.AtomicBoolean(false);
+      final var existingStartTimers = new java.util.concurrent.atomic.AtomicBoolean(false);
       writer
           .getRepository()
           .timerEventRepository()

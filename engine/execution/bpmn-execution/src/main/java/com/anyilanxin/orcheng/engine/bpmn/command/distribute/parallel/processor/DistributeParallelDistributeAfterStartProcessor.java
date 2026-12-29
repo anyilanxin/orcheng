@@ -60,7 +60,9 @@ public class DistributeParallelDistributeAfterStartProcessor
     candidatePartitions.addAll(allowedSet);
     candidatePartitions.sort(Integer::compareTo);
     final List<Integer> activityPartitionIds =
-        candidatePartitions.isEmpty() ? new ArrayList<>(writer.getActivityPartitionIds()) : candidatePartitions;
+        candidatePartitions.isEmpty()
+            ? new ArrayList<>(writer.getActivityPartitionIds())
+            : candidatePartitions;
     if (activityPartitionIds.isEmpty()) {
       return;
     }

@@ -107,7 +107,10 @@ public final class BpmnValidator {
     for (final SequenceFlow flow : modelInstance.getModelElementsByType(SequenceFlow.class)) {
       final ConditionExpression cond = flow.getConditionExpression();
       if (cond != null) {
-        checkExpression(errors, "SequenceFlow[" + flow.getId() + "].conditionExpression", cond.getTextContent());
+        checkExpression(
+            errors,
+            "SequenceFlow[" + flow.getId() + "].conditionExpression",
+            cond.getTextContent());
       }
     }
     for (final ConditionalEventDefinition cond :
@@ -167,7 +170,8 @@ public final class BpmnValidator {
     }
     final ScriptExpression parsed = scriptEngine.parse(trimmed);
     if (!parsed.isValid()) {
-      errors.add(location + ": invalid expression '" + trimmed + "' - " + parsed.getFailureMessage());
+      errors.add(
+          location + ": invalid expression '" + trimmed + "' - " + parsed.getFailureMessage());
     }
   }
 }

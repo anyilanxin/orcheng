@@ -69,7 +69,10 @@ public final class ThrowEventDispatcher {
     return handler.handleIntermediateThrow(element, activityContext);
   }
 
-  /** 分发结束抛出事件；无抛出语义（NONE/UNSPECIFIED）返回 {@code Right(true)}；终止结束事件独立走 {@link TerminateThrowEventHandler}。 */
+  /**
+   * 分发结束抛出事件；无抛出语义（NONE/UNSPECIFIED）返回 {@code Right(true)}；终止结束事件独立走 {@link
+   * TerminateThrowEventHandler}。
+   */
   public Either<String, Boolean> dispatchEndThrow(
       final BpmnEndEvent element, final ActivityContent activityContext) {
     if (element.isTerminateEndEvent()) {

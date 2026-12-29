@@ -27,7 +27,6 @@ import com.anyilanxin.orcheng.cluster.raft.snapshot.PersistedSnapshot;
 import com.anyilanxin.orcheng.cluster.raft.snapshot.SnapshotStore;
 import com.anyilanxin.orcheng.cluster.raft.snapshot.constructable.RaftSnapshotProvider;
 import com.anyilanxin.orcheng.utils.FileUtil;
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;

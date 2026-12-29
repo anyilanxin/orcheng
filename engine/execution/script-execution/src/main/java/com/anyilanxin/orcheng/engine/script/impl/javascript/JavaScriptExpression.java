@@ -94,7 +94,8 @@ public final class JavaScriptExpression extends ScriptAbstractExpression {
         .allowCreateProcess(false)
         .allowEnvironmentAccess(EnvironmentAccess.NONE)
         .allowPolyglotAccess(PolyglotAccess.NONE)
-        .resourceLimits(ResourceLimits.newBuilder().statementLimit(MAX_STATEMENT_LIMIT, null).build())
+        .resourceLimits(
+            ResourceLimits.newBuilder().statementLimit(MAX_STATEMENT_LIMIT, null).build())
         .build();
   }
 

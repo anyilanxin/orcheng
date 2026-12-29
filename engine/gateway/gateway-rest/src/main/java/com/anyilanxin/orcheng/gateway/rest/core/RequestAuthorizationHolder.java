@@ -22,8 +22,8 @@ import java.util.Map;
 import reactor.core.publisher.Hooks;
 
 /**
- * REST 请求授权元数据持有器：经 Reactor Context + Micrometer {@link ContextRegistry} 自动传播，
- * 避免在 Netty EventLoop 上直接 set ThreadLocal 产生跨请求串用或在 {@code @RequestBody} 异步解码切线程时丢失身份。
+ * REST 请求授权元数据持有器：经 Reactor Context + Micrometer {@link ContextRegistry} 自动传播， 避免在 Netty EventLoop
+ * 上直接 set ThreadLocal 产生跨请求串用或在 {@code @RequestBody} 异步解码切线程时丢失身份。
  *
  * @author zxuanhong
  * @since 2026.12.1

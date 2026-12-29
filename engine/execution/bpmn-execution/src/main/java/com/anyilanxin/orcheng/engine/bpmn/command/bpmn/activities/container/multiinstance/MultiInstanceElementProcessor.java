@@ -396,7 +396,8 @@ public class MultiInstanceElementProcessor
     variable.nrOfActiveInstances = variable.nrOfActiveInstances - 1;
     variable.nrOfTerminatedInstances = variable.nrOfTerminatedInstances + 1;
     multiInstanceBehavior.saveOrUpdateVariable(activityContext, variable);
-    // 先评估完成条件：例如 cardinality=2, completionCondition="nrOfCompletedInstances>=1" 完成 1 个终止 1 个时应正常完成而非终止
+    // 先评估完成条件：例如 cardinality=2, completionCondition="nrOfCompletedInstances>=1" 完成 1 个终止 1
+    // 个时应正常完成而非终止
     if (calculateComplete(activityContext, element, ActivityInstanceLifeCycle.TERMINATING)) {
       variable.nrOfActiveInstances = 0;
       multiInstanceBehavior.saveOrUpdateVariable(activityContext, variable);

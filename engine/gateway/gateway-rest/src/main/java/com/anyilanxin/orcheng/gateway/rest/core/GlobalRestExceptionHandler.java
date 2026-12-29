@@ -59,7 +59,8 @@ public class GlobalRestExceptionHandler {
 
   @ExceptionHandler(BrokerException.class)
   public Mono<ResponseEntity<Result<Void>>> handleBrokerException(final BrokerException exception) {
-    final int status = exception.getCode() == BrokerException.LEADER_UNRESOLVABLE ? 503 : exception.getCode();
+    final int status =
+        exception.getCode() == BrokerException.LEADER_UNRESOLVABLE ? 503 : exception.getCode();
     return Mono.just(ResponseEntity.ok(Result.fail(status, exception.getMessage())));
   }
 

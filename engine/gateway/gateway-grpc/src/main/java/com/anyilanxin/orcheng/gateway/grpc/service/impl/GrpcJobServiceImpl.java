@@ -166,7 +166,8 @@ public class GrpcJobServiceImpl extends JobServiceGrpc.JobServiceImplBase implem
     // 三态状态机：-1 未注册 / -2 已取消 / >0 已注册 streamId
     final AtomicLong streamId = new AtomicLong(-1);
     final ServerCallStreamObserver<JobServiceOuterClass.JobDelivery> serverObserver =
-        responseObserver instanceof final ServerCallStreamObserver<JobServiceOuterClass.JobDelivery> s
+        responseObserver
+                instanceof final ServerCallStreamObserver<JobServiceOuterClass.JobDelivery> s
             ? s
             : null;
     final Runnable deregisterOnCancel =
@@ -195,9 +196,7 @@ public class GrpcJobServiceImpl extends JobServiceGrpc.JobServiceImplBase implem
             }
             if (message.getRegister().getType().isBlank()) {
               responseObserver.onError(
-                  Status.INVALID_ARGUMENT
-                      .withDescription("job 流注册必须携带非空 type")
-                      .asException());
+                  Status.INVALID_ARGUMENT.withDescription("job 流注册必须携带非空 type").asException());
               return;
             }
             if (message.getRegister().getTimeout() < 1) {

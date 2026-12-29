@@ -317,7 +317,7 @@ public class ActivityInstanceBehavior {
       final int waiting =
           com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.gateway
               .InclusiveGatewayElementProcessor.countWaitingToGateway(
-                  activityInstance, bpmnResource, instances.getFirst(), entry.getKey());
+              activityInstance, bpmnResource, instances.getFirst(), entry.getKey());
       if (waiting == 0) {
         for (final ActivityInstanceRecord gwRecord : instances) {
           toCompleting(activityContext.updateValue(gwRecord));

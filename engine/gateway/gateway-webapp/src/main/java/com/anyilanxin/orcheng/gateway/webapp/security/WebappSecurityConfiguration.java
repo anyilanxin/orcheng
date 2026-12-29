@@ -29,9 +29,6 @@ import org.springframework.security.authentication.UserDetailsRepositoryReactive
 import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity;
 import org.springframework.security.config.web.server.SecurityWebFiltersOrder;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
-import org.springframework.security.web.server.csrf.CsrfToken;
-import org.springframework.security.web.server.csrf.ServerCsrfTokenRequestAttributeHandler;
-import org.springframework.security.web.server.util.matcher.OrServerWebExchangeMatcher;
 import org.springframework.security.core.userdetails.ReactiveUserDetailsService;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -41,6 +38,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.server.SecurityWebFilterChain;
 import org.springframework.security.web.server.context.WebSessionServerSecurityContextRepository;
 import org.springframework.security.web.server.csrf.CookieServerCsrfTokenRepository;
+import org.springframework.security.web.server.csrf.CsrfToken;
+import org.springframework.security.web.server.csrf.ServerCsrfTokenRequestAttributeHandler;
+import org.springframework.security.web.server.util.matcher.OrServerWebExchangeMatcher;
 import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatchers;
 import reactor.core.publisher.Mono;
 
@@ -86,8 +86,7 @@ public class WebappSecurityConfiguration {
         .logout(ServerHttpSecurity.LogoutSpec::disable)
         .csrf(
             csrf ->
-                csrf.csrfTokenRepository(
-                        CookieServerCsrfTokenRepository.withHttpOnlyFalse())
+                csrf.csrfTokenRepository(CookieServerCsrfTokenRepository.withHttpOnlyFalse())
                     .csrfTokenRequestHandler(new ServerCsrfTokenRequestAttributeHandler())
                     .requireCsrfProtectionMatcher(
                         new OrServerWebExchangeMatcher(
@@ -96,8 +95,7 @@ public class WebappSecurityConfiguration {
                                 "/api/*/webapp/dispatch/**",
                                 "/api/*/webapp/logout"),
                             ServerWebExchangeMatchers.pathMatchers(
-                                HttpMethod.DELETE,
-                                "/api/*/webapp/business/instances/*/history"))))
+                                HttpMethod.DELETE, "/api/*/webapp/business/instances/*/history"))))
         .addFilterAfter(
             (exchange, chain) -> {
               final Mono<CsrfToken> csrfToken = exchange.getAttribute(CsrfToken.class.getName());

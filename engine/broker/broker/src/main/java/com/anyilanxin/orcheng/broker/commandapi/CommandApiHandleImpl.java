@@ -236,7 +236,8 @@ public class CommandApiHandleImpl implements CommandApiHandle, CloseableSilently
             evictExpiredRequests(requestMap);
 
             // sink 滞后背压闸门：只拦业务面 USER_COMMAND 入口（本方法即唯一入口），超限立即回 code=2 失败应答
-            final var backpressureGate = backpressureGates.get(partitionShards.getPartitionId().id());
+            final var backpressureGate =
+                backpressureGates.get(partitionShards.getPartitionId().id());
             if (backpressureGate != null && !backpressureGate.tryAdmit()) {
               errorResponse(
                   BrokerResponseCodes.SINK_BACKPRESSURE,

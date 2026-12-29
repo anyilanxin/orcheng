@@ -225,7 +225,8 @@ public class GrpcSecretServiceImpl extends SecretServiceGrpc.SecretServiceImplBa
       return;
     }
     final Object callerTenant = metadata.get(UserMetadataConstant.TENANT_ID);
-    if (callerTenant == null || !requestedTenantId.equals(normalizeTenant(String.valueOf(callerTenant)))) {
+    if (callerTenant == null
+        || !requestedTenantId.equals(normalizeTenant(String.valueOf(callerTenant)))) {
       throw Status.PERMISSION_DENIED
           .withDescription("无权访问目标租户密钥: " + requestedTenantId)
           .asRuntimeException();

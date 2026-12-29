@@ -251,8 +251,7 @@ public final class JobStreamCoordinator extends Actor {
   }
 
   private static boolean matchesTenant(final PushPoint candidate, final String tenantId) {
-    final String normalized =
-        tenantId == null || tenantId.isBlank() ? "<default>" : tenantId;
+    final String normalized = tenantId == null || tenantId.isBlank() ? "<default>" : tenantId;
     if (candidate.tenantIds().isEmpty()) {
       return "<default>".equals(normalized);
     }

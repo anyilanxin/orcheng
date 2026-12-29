@@ -75,6 +75,7 @@ final class AeronFrameCrypto {
       "aeron-frame-sender/".getBytes(StandardCharsets.UTF_8);
 
   private final Map<Integer, SecretKeySpec> clusterKeys;
+
   /** 有界 LRU 密钥派生缓存（仅在 AEAD 认证通过后写入，防伪造 senderId OOM）。 */
   private final Map<String, SecretKeySpec> senderKeys =
       new LinkedHashMap<>(16, 0.75f, true) {
@@ -83,6 +84,7 @@ final class AeronFrameCrypto {
           return size() > MAX_SENDER_KEY_CACHE_SIZE;
         }
       };
+
   private final int sendKeyId;
   private final byte[] senderIdBytes;
   private final Cipher encryptCipher = cipher("AES/GCM/NoPadding");
@@ -202,8 +204,7 @@ final class AeronFrameCrypto {
     final SecretKeySpec candidateKey =
         cachedKey != null ? cachedKey : deriveSenderKey(psk, senderId);
     try {
-      decryptCipher.init(
-          Cipher.DECRYPT_MODE, candidateKey, new GCMParameterSpec(TAG_BITS, iv));
+      decryptCipher.init(Cipher.DECRYPT_MODE, candidateKey, new GCMParameterSpec(TAG_BITS, iv));
       final int plainLength =
           decryptCipher.doFinal(cipherScratch, 0, cipherLength, plainScratch, 0);
       if (cachedKey == null) {

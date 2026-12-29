@@ -46,7 +46,8 @@ public final class AuthorizationWebFilter implements WebFilter {
 
   public AuthorizationWebFilter(final ObjectProvider<GatewayCfg> gatewayCfgProvider) {
     final GatewayCfg gatewayCfg = gatewayCfgProvider.getIfAvailable();
-    final GatewayAuthorizationCfg authCfg = gatewayCfg == null ? null : gatewayCfg.getAuthorization();
+    final GatewayAuthorizationCfg authCfg =
+        gatewayCfg == null ? null : gatewayCfg.getAuthorization();
     this.interceptor =
         new AuthorizationMetadataInterceptor(
             mountCustomInterceptor(authCfg), OidcTokenResolver.of(authCfg));
@@ -55,7 +56,9 @@ public final class AuthorizationWebFilter implements WebFilter {
   @Override
   public Mono<Void> filter(final ServerWebExchange exchange, final WebFilterChain chain) {
     final String path = exchange.getRequest().getPath().value();
-    if (!path.startsWith("/api/") || path.startsWith("/api/v1/webapp/") || path.equals("/api/v1/webapp")) {
+    if (!path.startsWith("/api/")
+        || path.startsWith("/api/v1/webapp/")
+        || path.equals("/api/v1/webapp")) {
       return chain.filter(exchange);
     }
     final var headers = exchange.getRequest().getHeaders();
@@ -77,14 +80,17 @@ public final class AuthorizationWebFilter implements WebFilter {
     }
     RequestAuthorizationHolder.ensureRegistered();
     if (metadata.isEmpty()) {
-      return chain.filter(exchange).contextWrite(ctx -> ctx.delete(RequestAuthorizationHolder.CONTEXT_KEY));
+      return chain
+          .filter(exchange)
+          .contextWrite(ctx -> ctx.delete(RequestAuthorizationHolder.CONTEXT_KEY));
     }
     return chain
         .filter(exchange)
         .contextWrite(ctx -> ctx.put(RequestAuthorizationHolder.CONTEXT_KEY, metadata));
   }
 
-  private static AuthorizationInterceptor mountCustomInterceptor(final GatewayAuthorizationCfg cfg) {
+  private static AuthorizationInterceptor mountCustomInterceptor(
+      final GatewayAuthorizationCfg cfg) {
     if (cfg == null
         || cfg.getInterceptor() == null
         || cfg.getInterceptor().getClassName() == null

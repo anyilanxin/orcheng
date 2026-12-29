@@ -155,8 +155,7 @@ public final class SnapshotPushServer {
   public void unregister() {
     communicator.unsubscribe(subject);
     communicator.unsubscribe(awaitSubject);
-    final SnapshotException closed =
-        new SnapshotException("Snapshot push server unregistered");
+    final SnapshotException closed = new SnapshotException("Snapshot push server unregistered");
     synchronized (sessionLock) {
       registered = false;
       abortSession();

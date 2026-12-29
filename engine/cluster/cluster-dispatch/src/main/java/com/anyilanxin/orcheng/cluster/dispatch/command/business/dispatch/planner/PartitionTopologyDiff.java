@@ -130,7 +130,9 @@ public final class PartitionTopologyDiff {
     return operations;
   }
 
-  /** 构建移除指定成员后的分区拓扑记录副本（原主成员未被移除时保持不变；若被移除且仍有剩余成员，按 priority 降序、memberId 升序重选主成员并对齐 targetPriority） */
+  /**
+   * 构建移除指定成员后的分区拓扑记录副本（原主成员未被移除时保持不变；若被移除且仍有剩余成员，按 priority 降序、memberId 升序重选主成员并对齐 targetPriority）
+   */
   public static PartitionInfoMetaRecord removeMembers(
       final PartitionInfoMetaRecord source, final Set<String> removedMemberIds) {
     final PartitionInfoMetaRecord removed =

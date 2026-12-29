@@ -417,7 +417,9 @@ public final class OAuthCredentialsProviderBuilder {
         ClientEnvironmentVariables.OAUTH_ENV_CACHE_PATH,
         OAUTH_ENV_CACHE_PATH);
     applyEnvironmentValueIfNotNull(
-        this::readTimeout, ClientEnvironmentVariables.OAUTH_ENV_READ_TIMEOUT, OAUTH_ENV_READ_TIMEOUT);
+        this::readTimeout,
+        ClientEnvironmentVariables.OAUTH_ENV_READ_TIMEOUT,
+        OAUTH_ENV_READ_TIMEOUT);
     applyEnvironmentValueIfNotNull(
         this::connectTimeout,
         ClientEnvironmentVariables.OAUTH_ENV_CONNECT_TIMEOUT,

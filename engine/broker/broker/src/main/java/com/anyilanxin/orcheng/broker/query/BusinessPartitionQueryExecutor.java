@@ -35,8 +35,8 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Function;
 
 /**
- * 业务分区查询执行面（broker 侧实现引擎查询的 {@link PartitionedQueryExecutor}）：解耦出分区 Transition Actor，
- * 在受限只读线程池上并发执行 RocksDB 查询，避免慢扫描阻塞 Raft 角色切换。
+ * 业务分区查询执行面（broker 侧实现引擎查询的 {@link PartitionedQueryExecutor}）：解耦出分区 Transition Actor， 在受限只读线程池上并发执行
+ * RocksDB 查询，避免慢扫描阻塞 Raft 角色切换。
  *
  * <p><b>线程与一致性</b>：每分区维护按工厂身份换代的 {@link BusinessRepository} 对象池（避免多线程共享可变复用缓冲），
  * 并在工厂切换时以读写锁隔离；跨活跃/归档列族的 RocksDB Snapshot 一致视图需在 {@code business-store} 暴露快照 SPI 后接入。

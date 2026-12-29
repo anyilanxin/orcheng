@@ -108,7 +108,9 @@ public class ParallelGatewayElementProcessor
           && rec.getLifeCycle() == ActivityInstanceLifeCycle.ACTIVATED) {
         final String incomingFlowId = rec.getStartActivityDefinitionKey();
         joinedByIncoming.putIfAbsent(
-            incomingFlowId == null || incomingFlowId.isEmpty() ? String.valueOf(id) : incomingFlowId,
+            incomingFlowId == null || incomingFlowId.isEmpty()
+                ? String.valueOf(id)
+                : incomingFlowId,
             rec.copy());
       }
     }

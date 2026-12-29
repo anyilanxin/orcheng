@@ -87,10 +87,7 @@ public class UserTaskCancelProcessor
       if (childTask.getTaskId() != userTask.getTaskId()
           && childTask.getLifeCycle() == UserTaskLifeCycle.CREATED) {
         writer.addCommand(
-            childTask.getTaskId(),
-            UserTaskLifeCycle.CANCEL,
-            record.getRequestId(),
-            childTask);
+            childTask.getTaskId(), UserTaskLifeCycle.CANCEL, record.getRequestId(), childTask);
       }
     }
 

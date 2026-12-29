@@ -23,9 +23,7 @@ import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnSequenceFlow;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.transformation.BpmnTransformContext;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.transformation.ElementTransformer;
 
-/**
- * 包容网关转换器：装配默认流（所有条件分支都未命中时的走向）。
- */
+/** 包容网关转换器：装配默认流（所有条件分支都未命中时的走向）。 */
 public final class InclusiveGatewayTransformer implements ElementTransformer<InclusiveGateway> {
 
   @Override

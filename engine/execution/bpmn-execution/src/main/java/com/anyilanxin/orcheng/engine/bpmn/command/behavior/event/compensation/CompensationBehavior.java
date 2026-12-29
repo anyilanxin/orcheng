@@ -553,8 +553,7 @@ public final class CompensationBehavior {
     final long handlerActivityInstanceId = writer.nextShardKey(sub.getProcessInstanceId());
     final long scopeId = sub.getScopeActivityInstanceId();
     // 原容器（如已完成子流程/多实例体）删行后，将补偿处理器物理 parentActivityInstanceId 挂至存活祖先或流程根，维持树连通
-    final long physicalParentId =
-        resolveLivePhysicalParentId(scopeId, sub.getProcessInstanceId());
+    final long physicalParentId = resolveLivePhysicalParentId(scopeId, sub.getProcessInstanceId());
     final ActivityInstanceRecord handlerRecord =
         new ActivityInstanceRecord()
             .setActivityInstanceId(handlerActivityInstanceId)

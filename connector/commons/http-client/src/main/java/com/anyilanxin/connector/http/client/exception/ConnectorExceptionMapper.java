@@ -22,7 +22,6 @@ import com.anyilanxin.connector.http.client.HttpClientObjectMapperSupplier;
 import com.anyilanxin.connector.http.client.mapper.StreamingHttpResponse;
 import com.anyilanxin.connector.http.client.utils.HeadersHelper;
 import com.anyilanxin.connector.http.client.utils.JsonHelper;
-import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;

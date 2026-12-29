@@ -57,8 +57,7 @@ public class OutboundConnectorsAutoConfiguration {
         Thread.ofPlatform().daemon(true).name("connector-scheduler-", 0).factory();
     final ScheduledExecutorService scheduler =
         Executors.newSingleThreadScheduledExecutor(schedulerFactory);
-    final ThreadFactory workerFactory =
-        Thread.ofVirtual().name("job-worker-virtual-", 0).factory();
+    final ThreadFactory workerFactory = Thread.ofVirtual().name("job-worker-virtual-", 0).factory();
     final ExecutorService virtualWorkers = Executors.newThreadPerTaskExecutor(workerFactory);
     return new OrchengClientExecutorService(
         new VirtualDispatchScheduledExecutorService(scheduler, virtualWorkers), true);
@@ -89,20 +88,14 @@ public class OutboundConnectorsAutoConfiguration {
 
     @Override
     public ScheduledFuture<?> scheduleAtFixedRate(
-        final Runnable command,
-        final long initialDelay,
-        final long period,
-        final TimeUnit unit) {
+        final Runnable command, final long initialDelay, final long period, final TimeUnit unit) {
       return scheduler.scheduleAtFixedRate(
           () -> workers.execute(command), initialDelay, period, unit);
     }
 
     @Override
     public ScheduledFuture<?> scheduleWithFixedDelay(
-        final Runnable command,
-        final long initialDelay,
-        final long delay,
-        final TimeUnit unit) {
+        final Runnable command, final long initialDelay, final long delay, final TimeUnit unit) {
       return scheduler.scheduleWithFixedDelay(
           () -> workers.execute(command), initialDelay, delay, unit);
     }
