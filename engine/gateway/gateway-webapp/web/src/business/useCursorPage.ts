@@ -19,12 +19,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 /** 分页响应（引擎查询信封 data 形状） */
 export interface CursorPage<R> {
   rows: R[];
-  nextCursor: number | null;
+  nextCursor: string | number | null;
 }
 
 interface CursorPageOptions<R, Q> {
   /** 以分页游标构造领域查询（0=首页） */
-  build: (after: number) => Q;
+  build: (after: string | number) => Q;
   /** 执行查询 */
   fetcher: (query: Q) => Promise<CursorPage<R>>;
   /** 过滤条件签名：变化即回到首页重查（含分区选择） */
@@ -52,12 +52,12 @@ export interface CursorPageState<R> {
 export function useCursorPage<R, Q>(options: CursorPageOptions<R, Q>): CursorPageState<R> {
   const enabled = options.enabled ?? true;
   const [rows, setRows] = useState<R[]>([]);
-  const [nextCursor, setNextCursor] = useState<number | null>(null);
+  const [nextCursor, setNextCursor] = useState<string | number | null>(null);
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(enabled);
   const [page, setPage] = useState(1);
   /** 每页的起始游标栈（栈底恒 0=首页） */
-  const cursors = useRef<number[]>([0]);
+  const cursors = useRef<Array<string | number>>([0]);
   const alive = useRef(true);
   const buildRef = useRef(options.build);
   const fetchRef = useRef(options.fetcher);
@@ -72,7 +72,7 @@ export function useCursorPage<R, Q>(options: CursorPageOptions<R, Q>): CursorPag
   }, []);
 
   const load = useCallback(
-    async (cursor: number, nextPage: number) => {
+    async (cursor: string | number, nextPage: number) => {
       setLoading(true);
       try {
         const result = await fetchRef.current(buildRef.current(cursor));

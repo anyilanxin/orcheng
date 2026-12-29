@@ -57,6 +57,13 @@ public class GlobalRestExceptionHandler {
     return Mono.just(ResponseEntity.ok(Result.fail(501, exception.getMessage())));
   }
 
+  @ExceptionHandler(BrokerException.class)
+  public Mono<ResponseEntity<Result<Void>>> handleBrokerException(final BrokerException exception) {
+    final int status =
+        exception.getCode() == BrokerException.LEADER_UNRESOLVABLE ? 503 : exception.getCode();
+    return Mono.just(ResponseEntity.ok(Result.fail(status, exception.getMessage())));
+  }
+
   @ExceptionHandler(BrokerCommandException.class)
   public Mono<ResponseEntity<Result<Void>>> handleBrokerReject(
       final BrokerCommandException exception) {
@@ -83,7 +90,9 @@ public class GlobalRestExceptionHandler {
       cause = cause.getCause();
     }
     if (cause instanceof final BrokerException broker) {
-      return Mono.just(ResponseEntity.ok(Result.fail(broker.getCode(), broker.getMessage())));
+      final int status =
+          broker.getCode() == BrokerException.LEADER_UNRESOLVABLE ? 503 : broker.getCode();
+      return Mono.just(ResponseEntity.ok(Result.fail(status, broker.getMessage())));
     }
     if (cause instanceof final BrokerCommandException broker) {
       return Mono.just(ResponseEntity.ok(Result.fail(broker.getCode(), broker.getMessage())));

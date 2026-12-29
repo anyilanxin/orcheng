@@ -17,6 +17,8 @@
 package com.anyilanxin.orcheng.engine.bpmn.commandapi.deployment.processor;
 
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
+import com.anyilanxin.orcheng.engine.bpmn.authorization.AuthorizationDeniedException;
+import com.anyilanxin.orcheng.engine.bpmn.authorization.AuthorizationHandler;
 import com.anyilanxin.orcheng.engine.bpmn.commandapi.deployment.DeploymentApiAbstractProcessor;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.DeploymentRecord;
@@ -38,10 +40,12 @@ public class DeploymentDeleteApiProcessor
   private static final Logger LOG = LoggerFactory.getLogger(DeploymentDeleteApiProcessor.class);
   private final LogEventWriter writer;
   private final ImmutableDeploymentRepository deploymentRepository;
+  private final AuthorizationHandler authorizationHandler;
 
   public DeploymentDeleteApiProcessor(final LogEventWriter writer) {
     this.writer = writer;
     this.deploymentRepository = writer.getRepository().deploymentRepository();
+    this.authorizationHandler = new AuthorizationHandler(writer);
   }
 
   @Override
@@ -55,6 +59,13 @@ public class DeploymentDeleteApiProcessor
     final DeploymentRecord deployment = deploymentRepository.get(deploymentId, "");
     if (deployment == null) {
       writer.adErrorResponse(requestId, -1, "Deployment not found: " + deploymentId);
+      return;
+    }
+    try {
+      authorizationHandler.checkAdmin("删除部署");
+      authorizationHandler.checkTenantMatch(deployment.getTenantId(), "删除部署");
+    } catch (final AuthorizationDeniedException e) {
+      writer.adErrorResponse(requestId, AuthorizationDeniedException.CODE, e.getMessage());
       return;
     }
     writer.addCommand(deploymentId, DeploymentLifeCycle.DELETE, requestId, deployment);

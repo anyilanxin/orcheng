@@ -69,7 +69,9 @@ public abstract class ProcessInstanceApiAbstractProcessor<T extends UnifiedRecor
     final ProcessInstanceState state = instanceRecord.getState();
     if (state == ProcessInstanceState.TERMINATING
         || state == ProcessInstanceState.TERMINATED
-        || state == ProcessInstanceState.CANCELED) {
+        || state == ProcessInstanceState.CANCEL
+        || state == ProcessInstanceState.CANCELED
+        || state == ProcessInstanceState.COMPLETED) {
       writer.adErrorResponse(requestId, 404, "流程实例处于:" + state.describe() + ",无法" + action);
       return null;
     }

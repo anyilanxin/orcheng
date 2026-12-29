@@ -31,9 +31,10 @@ import java.util.regex.Pattern;
  * @since 2026.9.0
  */
 public class NumberTransform implements ExpressTransformer {
-  private static final Pattern COMPARISON_PATTERN = Pattern.compile("^(==|>=|<=|>|<).+$");
+  private static final Pattern COMPARISON_PATTERN = Pattern.compile("^(==|!=|>=|<=|>|<).+$");
   private static final Pattern RANGE_PATTERN =
-      Pattern.compile("^([\\[(])\\s*([^.]+?)\\s*\\.\\.\\s*([^\\])]+?)\\s*([\\])])$");
+      Pattern.compile("^([\\[(])\\s*(.+?)\\s*\\.\\.\\s*([^\\])]+?)\\s*([\\])])$");
+  private static final Pattern NOT_PATTERN = Pattern.compile("^not\\s*\\((.*)\\)$");
 
   @Override
   public DmnValueType valueType() {
@@ -43,6 +44,15 @@ public class NumberTransform implements ExpressTransformer {
   @Override
   public String transformSimpleUnaryTests(final String simpleUnaryTests, final String inputName) {
     final String trimmed = simpleUnaryTests.trim();
+    final Matcher notMatcher = NOT_PATTERN.matcher(trimmed);
+    if (notMatcher.matches()) {
+      final String inner = notMatcher.group(1).trim();
+      return "!(" + transformPositive(inner, inputName) + ")";
+    }
+    return transformPositive(trimmed, inputName);
+  }
+
+  private String transformPositive(final String trimmed, final String inputName) {
     final List<String> parts = splitTopLevel(trimmed);
     if (parts.size() > 1) {
       final List<String> clauses = new ArrayList<>(parts.size());

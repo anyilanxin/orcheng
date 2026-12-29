@@ -3463,8 +3463,8 @@
                     "uid": "${DS_PROMETHEUS}",
                     "type": "prometheus"
                 },
-                "legendFormat": "{{sinkId}} {{action}} {{job}}",
-                "expr": "sum by (job, sinkId, action) (rate(orcheng_sink_records_total{job=~\"$job\", sinkId=~\"$sink_id\"}[5m]))",
+                "legendFormat": "p{{partition}} {{action}} {{job}}",
+                "expr": "sum by (job, partition, action) (rate(orcheng_sink_records_total{job=~\"$job\", partition=~\"$partition\"}[5m]))",
                 "refId": "A"
             }],
             "gridPos": {
@@ -3503,8 +3503,8 @@
                     "uid": "${DS_PROMETHEUS}",
                     "type": "prometheus"
                 },
-                "legendFormat": "{{sinkId}} {{job}}",
-                "expr": "sum by (job, sinkId) (rate(orcheng_sink_pickup_latency_seconds_sum{job=~\"$job\", sinkId=~\"$sink_id\"}[5m])) / sum by (job, sinkId) (rate(orcheng_sink_pickup_latency_seconds_count{job=~\"$job\", sinkId=~\"$sink_id\"}[5m]))",
+                "legendFormat": "p{{partition}} {{job}}",
+                "expr": "sum by (job, partition) (rate(orcheng_sink_pickup_latency_seconds_sum{job=~\"$job\", partition=~\"$partition\"}[5m])) / sum by (job, partition) (rate(orcheng_sink_pickup_latency_seconds_count{job=~\"$job\", partition=~\"$partition\"}[5m]))",
                 "refId": "A"
             }],
             "gridPos": {
@@ -3542,8 +3542,8 @@
                     "uid": "${DS_PROMETHEUS}",
                     "type": "prometheus"
                 },
-                "legendFormat": "{{sinkId}} {{job}}",
-                "expr": "sum by (job, sinkId) (rate(orcheng_sink_process_duration_seconds_sum{job=~\"$job\", sinkId=~\"$sink_id\"}[5m])) / sum by (job, sinkId) (rate(orcheng_sink_process_duration_seconds_count{job=~\"$job\", sinkId=~\"$sink_id\"}[5m]))",
+                "legendFormat": "p{{partition}} {{job}}",
+                "expr": "sum by (job, partition, sink) (rate(orcheng_sink_process_duration_seconds_sum{job=~\"$job\", partition=~\"$partition\", sink=~\"$sink_id\"}[5m])) / sum by (job, partition, sink) (rate(orcheng_sink_process_duration_seconds_count{job=~\"$job\", partition=~\"$partition\", sink=~\"$sink_id\"}[5m]))",
                 "refId": "A"
             }],
             "gridPos": {
@@ -3583,8 +3583,8 @@
                         "uid": "${DS_PROMETHEUS}",
                         "type": "prometheus"
                     },
-                    "legendFormat": "delivered {{sinkId}} p{{partition}} {{job}}",
-                    "expr": "max by (job, sinkId, partition) (orcheng_sink_position_delivered{job=~\"$job\", sinkId=~\"$sink_id\"})",
+                    "legendFormat": "delivered {{sink}} p{{partition}} {{job}}",
+                    "expr": "max by (job, sink, partition) (orcheng_sink_position_delivered{job=~\"$job\", sink=~\"$sink_id\"})",
                     "refId": "A"
                 },
                 {
@@ -3592,8 +3592,8 @@
                         "uid": "${DS_PROMETHEUS}",
                         "type": "prometheus"
                     },
-                    "legendFormat": "committed {{sinkId}} p{{partition}} {{job}}",
-                    "expr": "max by (job, sinkId, partition) (orcheng_sink_position_committed{job=~\"$job\", sinkId=~\"$sink_id\"})",
+                    "legendFormat": "committed {{sink}} p{{partition}} {{job}}",
+                    "expr": "max by (job, sink, partition) (orcheng_sink_position_committed{job=~\"$job\", sink=~\"$sink_id\"})",
                     "refId": "B"
                 }
             ],
@@ -3633,8 +3633,8 @@
                     "uid": "${DS_PROMETHEUS}",
                     "type": "prometheus"
                 },
-                "legendFormat": "{{sinkId}} p{{partition}} {{job}}",
-                "expr": "max by (job, sinkId, partition) (clamp_min(eventlog_position_written{job=~\"$job\"} - on (job, partition) group_left (sinkId) orcheng_sink_position_delivered{job=~\"$job\", sinkId=~\"$sink_id\"}, 0))",
+                "legendFormat": "{{sink}} p{{partition}} {{job}}",
+                "expr": "max by (job, sink, partition) (clamp_min(eventlog_position_written{job=~\"$job\"} - on (job, partition) group_left (sink) orcheng_sink_position_delivered{job=~\"$job\", sink=~\"$sink_id\"}, 0))",
                 "refId": "A"
             }],
             "gridPos": {
@@ -3695,8 +3695,8 @@
                     "uid": "${DS_PROMETHEUS}",
                     "type": "prometheus"
                 },
-                "legendFormat": "{{sinkId}} {{job}}",
-                "expr": "max by (job, sinkId) (orcheng_sink_phase{job=~\"$job\", sinkId=~\"$sink_id\"})",
+                "legendFormat": "p{{partition}} {{job}}",
+                "expr": "max by (job, partition) (orcheng_sink_phase{job=~\"$job\", partition=~\"$partition\"})",
                 "refId": "A"
             }],
             "gridPos": {
@@ -3735,8 +3735,8 @@
                     "uid": "${DS_PROMETHEUS}",
                     "type": "prometheus"
                 },
-                "legendFormat": "{{sinkId}} {{type}} {{job}}",
-                "expr": "sum by (job, sinkId, type) (rate(orcheng_sink_records_total{job=~\"$job\", sinkId=~\"$sink_id\"}[5m]))",
+                "legendFormat": "p{{partition}} {{valueType}} {{job}}",
+                "expr": "sum by (job, partition, valueType) (rate(orcheng_sink_records_total{job=~\"$job\", partition=~\"$partition\"}[5m]))",
                 "refId": "A"
             }],
             "gridPos": {
@@ -4818,13 +4818,13 @@
                 "type": "prometheus"
             },
             "query": {
-                "query": "label_values(orcheng_sink_position_delivered{job=~\"$job\"}, sinkId)",
+                "query": "label_values(orcheng_sink_position_delivered{job=~\"$job\"}, sink)",
                 "refId": "PrometheusVariableQueryEditor-VariableQuery"
             },
             "allValue": ".*",
             "name": "sink_id",
             "refresh": 1,
-            "definition": "label_values(orcheng_sink_position_delivered{job=~\"$job\"}, sinkId)",
+            "definition": "label_values(orcheng_sink_position_delivered{job=~\"$job\"}, sink)",
             "includeAll": true,
             "type": "query",
             "multi": true

@@ -32,9 +32,15 @@ export interface NodeStatus {
   activeCount: number;
 }
 
+/** 64 位 ID 字符串精确比较（避免 IEEE-754 精度丢失） */
+export function compareEntityId(a: string, b: string): number {
+  const diff = BigInt(a) - BigInt(b);
+  return diff < 0n ? -1 : diff > 0n ? 1 : 0;
+}
+
 /** 流程实例映射到 BPMN 流程图上的完整状态快照 */
 export interface InstanceStatus {
-  instanceId: number;
+  instanceId: string;
   instanceState: string;
   completed: boolean;
   nodes: Record<string, NodeStatus>;
@@ -42,7 +48,7 @@ export interface InstanceStatus {
   /** 当前仍处于活跃或挂起态的节点 id（按图上视觉顺序排列） */
   currentNodeIds: string[];
   /** 按作用域 id（流程实例 id 或活动实例 id）索引的变量快照 */
-  variablesByScope: Map<number, Record<string, unknown>>;
+  variablesByScope: Map<string, Record<string, unknown>>;
 }
 
 /** 将引擎活动状态枚举映射为流程图六态 */
@@ -118,7 +124,7 @@ function mergeFlowState(flows: Record<string, NodeState>, flowId: string, next: 
  *   （或通过未落库直通网关连接且时序相容）时点亮对应连线，目标正运行中的入边点亮为 active 流动虚线。
  */
 export function computeInstanceStatus(model: DefinitionModel, detail: InstanceDetail): InstanceStatus {
-  const variablesByScope = new Map<number, Record<string, unknown>>();
+  const variablesByScope = new Map<string, Record<string, unknown>>();
   for (const scope of detail.variables ?? []) {
     if (scope.variables && Object.keys(scope.variables).length > 0) {
       variablesByScope.set(scope.scopeId, scope.variables);
@@ -129,7 +135,7 @@ export function computeInstanceStatus(model: DefinitionModel, detail: InstanceDe
   const explicitFlows = new Map<string, NodeState>();
 
   const sortedActivities = [...(detail.activities ?? [])].sort(
-    (a, b) => (a.startTime - b.startTime) || (a.id - b.id),
+    (a, b) => (a.startTime - b.startTime) || compareEntityId(a.id, b.id),
   );
 
   for (const activity of sortedActivities) {

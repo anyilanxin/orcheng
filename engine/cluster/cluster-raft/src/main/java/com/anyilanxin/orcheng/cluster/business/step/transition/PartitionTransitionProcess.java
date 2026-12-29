@@ -19,6 +19,7 @@ package com.anyilanxin.orcheng.cluster.business.step.transition;
 import static java.util.Objects.requireNonNull;
 
 import com.anyilanxin.orcheng.actor.runtime.ConcurrencyControl;
+import com.anyilanxin.orcheng.actor.runtime.ScheduledTimer;
 import com.anyilanxin.orcheng.actor.runtime.clock.ActorClock;
 import com.anyilanxin.orcheng.actor.runtime.future.ActorFuture;
 import com.anyilanxin.orcheng.cluster.business.ClusterRaftLoggers;
@@ -29,6 +30,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 
@@ -116,31 +118,42 @@ final class PartitionTransitionProcess<CONTENT extends TransitionContent> {
           // 超时即失败会误杀它们；但超过阈值的步骤必须可见——卡死的步骤与慢步骤在日志里要能区分，
           // 否则后续切换（含关机）只是在队列里无声地等。回调与定时器都在 concurrencyControl 线程上执行
           final boolean[] stepFinished = {false};
-          concurrencyControl.schedule(
-              STEP_TIMEOUT,
-              () -> {
-                if (!stepFinished[0]) {
-                  LOG.warn(
-                      "Transition to {} on term {} - step {}: {} is still running after {} ms;"
-                          + " later transitions for this partition are queued behind it",
-                      role,
-                      term,
-                      stepLabel(),
-                      nextStep.getName(),
-                      ActorClock.currentTimeMillis() - stepStartedAtMs);
-                }
-              });
+          final ScheduledTimer slowStepTimer =
+              concurrencyControl.schedule(
+                  STEP_TIMEOUT,
+                  () -> {
+                    if (!stepFinished[0]) {
+                      LOG.warn(
+                          "Transition to {} on term {} - step {}: {} is still running after {} ms;"
+                              + " later transitions for this partition are queued behind it",
+                          role,
+                          term,
+                          stepLabel(),
+                          nextStep.getName(),
+                          ActorClock.currentTimeMillis() - stepStartedAtMs);
+                    }
+                  });
           final ActorFuture<Void> stepFuture;
-          switch (transitionType) {
-            case TO_LEADER -> stepFuture = nextStep.onLeader(context, term);
-            case TO_FOLLOWER -> stepFuture = nextStep.onFollower(context, term);
-            case TO_INACTIVE -> stepFuture = nextStep.onInactive(context, term);
-            default ->
-                throw new IllegalStateException("Unexpected transition type: " + transitionType);
+          try {
+            stepFuture =
+                switch (transitionType) {
+                  case TO_LEADER -> nextStep.onLeader(context, term);
+                  case TO_FOLLOWER -> nextStep.onFollower(context, term);
+                  case TO_INACTIVE -> nextStep.onInactive(context, term);
+                };
+            Objects.requireNonNull(
+                stepFuture,
+                () -> "Transition step '" + nextStep.getName() + "' returned null future");
+          } catch (final Throwable t) {
+            stepFinished[0] = true;
+            slowStepTimer.cancel();
+            onStepCompletion(future, t);
+            return;
           }
           stepFuture.onComplete(
               (_, error) -> {
                 stepFinished[0] = true;
+                slowStepTimer.cancel();
                 onStepCompletion(future, error);
               });
         });

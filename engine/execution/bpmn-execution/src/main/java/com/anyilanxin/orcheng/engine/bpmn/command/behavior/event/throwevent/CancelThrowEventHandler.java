@@ -19,9 +19,12 @@ package com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.throwevent;
 import com.anyilanxin.orcheng.bpm.common.BpmnElementType;
 import com.anyilanxin.orcheng.bpm.common.BpmnEventType;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnEndEvent;
+import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.BatchBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.ActivityContent;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinstance.ActivityInstanceRecord;
+import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceState;
 import com.anyilanxin.orcheng.store.business.modules.activityinstance.ImmutableActivityInstanceRepository;
 import com.anyilanxin.orcheng.utils.Either;
 
@@ -33,12 +36,15 @@ import com.anyilanxin.orcheng.utils.Either;
  * @since 2026.12
  */
 public final class CancelThrowEventHandler implements ThrowEventHandler {
+  private final LogEventWriter writer;
   private final ImmutableActivityInstanceRepository activityInstance;
   private final BatchBehavior batchBehavior;
 
   public CancelThrowEventHandler(
+      final LogEventWriter writer,
       final ImmutableActivityInstanceRepository activityInstance,
       final BatchBehavior batchBehavior) {
+    this.writer = writer;
     this.activityInstance = activityInstance;
     this.batchBehavior = batchBehavior;
   }
@@ -71,6 +77,17 @@ public final class CancelThrowEventHandler implements ThrowEventHandler {
               + element.getId()
               + "' must execute inside a transaction subprocess");
     }
+    // 防并发 CancelEndEvent 双补偿：仅首个 ACTIVE 且未进入 COMPLETING_AFTER 的取消触发创建批并立即写事件占位
+    if (transactionRecord.getState() != ActivityInstanceState.ACTIVE
+        || transactionRecord.getLifeCycle() == ActivityInstanceLifeCycle.COMPLETING_AFTER) {
+      return Either.right(false);
+    }
+    transactionRecord.setLifeCycle(ActivityInstanceLifeCycle.COMPLETING_AFTER);
+    writer.addEvent(
+        transactionRecord.getActivityInstanceId(),
+        ActivityInstanceLifeCycle.COMPLETING_AFTER,
+        activityContext.getRequestId(),
+        transactionRecord);
     batchBehavior.createTransactionCancelBatch(transactionRecord, activityContext.getRequestId());
     return Either.right(false);
   }

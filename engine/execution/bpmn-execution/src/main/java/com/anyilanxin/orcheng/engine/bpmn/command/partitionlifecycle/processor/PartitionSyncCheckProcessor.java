@@ -78,6 +78,10 @@ public class PartitionSyncCheckProcessor extends AbstractPartitionLifecycleProce
     final long effectiveWm = Math.max(localWm, managed.ackedDistSeq());
 
     if (effectiveWm < latest) {
+      // 同步裁低前预收集阶段一将归零的在途分发并一并推进，防止队列删空后分发永久卡死
+      final var toAdvance =
+          PartitionScaleUpProcessor.collectDistributionsToAdvance(
+              distribute, targetPartitionId, effectiveWm);
       final PartitionLifecycleRecord syncEvent =
           new PartitionLifecycleRecord()
               .setPartitionId(targetPartitionId)
@@ -88,6 +92,8 @@ public class PartitionSyncCheckProcessor extends AbstractPartitionLifecycleProce
           PartitionLifecycleLifeCycle.PARTITION_SCALED_UP,
           record.getRequestId(),
           syncEvent);
+      PartitionScaleUpProcessor.emitDistributionsToAdvance(
+          writer, record.getRequestId(), toAdvance);
     }
 
     final QueueHead head = distribute.getPartitionQueueHead(targetPartitionId);

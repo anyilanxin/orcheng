@@ -42,6 +42,7 @@ import {
 } from '../business/queryApi';
 import { parseDefinition } from '../business/bpm/definitionModel';
 import {
+  compareEntityId,
   computeInstanceStatus,
   formatDuration,
   instancePillTone,
@@ -66,7 +67,7 @@ interface ProcessVariableRow {
 
 interface NodeVariableRow {
   key: string;
-  scopeId: number;
+  scopeId: string;
   activityKey: string;
   activityName: string;
   activityState: NodeState;
@@ -95,8 +96,8 @@ export default function ProcessInstanceDetailPage() {
   const params = useParams<{ partitionId: string; instanceId: string }>();
 
   const partitionId = Number(params.partitionId);
-  const instanceId = Number(params.instanceId);
-  const validParams = Number.isFinite(partitionId) && partitionId > 0 && Number.isFinite(instanceId) && instanceId > 0;
+  const instanceId = params.instanceId ?? '';
+  const validParams = Number.isFinite(partitionId) && partitionId > 0 && /^\d+$/.test(instanceId) && instanceId !== '0';
 
   const fromParam = searchParams.get('from') ?? (location.state as { from?: string } | null)?.from;
   const backRoutes: Record<string, { path: string; labelKey: string }> = {
@@ -144,7 +145,7 @@ export default function ProcessInstanceDetailPage() {
         }
         setDetail(loaded);
         setLoading(false);
-        queryDefinitionDetail(loaded.definitionId)
+        queryDefinitionDetail(Number(loaded.definitionId))
           .then((loadedDef) => {
             if (active) {
               setDefinition(loadedDef);
@@ -185,7 +186,7 @@ export default function ProcessInstanceDetailPage() {
       return [];
     }
     const sorted = [...(detail.activities ?? [])].sort(
-      (a, b) => (a.startTime - b.startTime) || (a.id - b.id),
+      (a, b) => (a.startTime - b.startTime) || compareEntityId(a.id, b.id),
     );
     return sorted.map((item, idx) => ({
       ...item,
@@ -200,7 +201,7 @@ export default function ProcessInstanceDetailPage() {
       return [];
     }
     const sorted = [...detail.userTasks].sort(
-      (a, b) => (a.startTime - b.startTime) || (a.id - b.id),
+      (a, b) => (a.startTime - b.startTime) || compareEntityId(a.id, b.id),
     );
     return sorted.map((item, idx) => ({
       ...item,
@@ -229,7 +230,7 @@ export default function ProcessInstanceDetailPage() {
     if (!detail) {
       return { processVarRows: [] as ProcessVariableRow[], nodeVarRows: [] as NodeVariableRow[] };
     }
-    const activityById = new Map<number, ActivityRow>();
+    const activityById = new Map<string, ActivityRow>();
     for (const act of detail.activities ?? []) {
       activityById.set(act.id, act);
     }

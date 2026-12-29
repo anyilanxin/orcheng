@@ -16,6 +16,7 @@
  */
 package com.anyilanxin.orcheng.engine.query.business.instance;
 
+import com.anyilanxin.orcheng.engine.query.QueryLimits;
 import com.anyilanxin.orcheng.engine.query.QueryProcessor;
 import com.anyilanxin.orcheng.engine.query.QueryTypes;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinstance.ActivityInstanceRecord;
@@ -80,27 +81,46 @@ public final class ProcessInstanceDetailProcessor
       final BusinessRepository repository,
       final long processInstanceId,
       final ProcessInstanceRecord instance) {
+    final boolean[] truncated = {false};
     final List<ProcessInstanceDetailVo.VariableScope> variables = new ArrayList<>();
     repository
         .historyArchiveRepository()
         .forEachVariable(
             processInstanceId,
-            (scopeId, record) ->
-                variables.add(
-                    new ProcessInstanceDetailVo.VariableScope(scopeId, record.getVariables())));
+            (scopeId, record) -> {
+              if (variables.size() >= QueryLimits.MAX_DETAIL_ITEMS) {
+                truncated[0] = true;
+                return;
+              }
+              variables.add(
+                  new ProcessInstanceDetailVo.VariableScope(scopeId, record.getVariables()));
+            });
     final List<ProcessInstanceDetailVo.Activity> activities = new ArrayList<>();
     repository
         .historyArchiveRepository()
         .forEachActivityInstance(
             processInstanceId,
-            (activityId, record) -> activities.add(toActivity(activityId, record)));
+            (activityId, record) -> {
+              if (activities.size() >= QueryLimits.MAX_DETAIL_ITEMS) {
+                truncated[0] = true;
+                return;
+              }
+              activities.add(toActivity(activityId, record));
+            });
     activities.sort(ACTIVITY_CHRONO_ORDER);
 
     final List<ProcessInstanceDetailVo.UserTask> userTasks = new ArrayList<>();
     repository
         .historyArchiveRepository()
         .forEachUserTask(
-            processInstanceId, (taskId, record) -> userTasks.add(toUserTask(taskId, record)));
+            processInstanceId,
+            (taskId, record) -> {
+              if (userTasks.size() >= QueryLimits.MAX_DETAIL_ITEMS) {
+                truncated[0] = true;
+                return;
+              }
+              userTasks.add(toUserTask(taskId, record));
+            });
     userTasks.sort(USER_TASK_CHRONO_ORDER);
 
     return new ProcessInstanceDetailVo(
@@ -117,7 +137,8 @@ public final class ProcessInstanceDetailProcessor
         instance.getTenantId(),
         variables,
         activities,
-        userTasks);
+        userTasks,
+        truncated[0]);
   }
 
   /**
@@ -128,12 +149,19 @@ public final class ProcessInstanceDetailProcessor
       final BusinessRepository repository,
       final long processInstanceId,
       final ProcessInstanceRecord instance) {
+    final boolean[] truncated = {false};
     final Map<Long, Map<String, Object>> variablesByScope = new LinkedHashMap<>();
     repository
         .historyArchiveRepository()
         .forEachVariable(
             processInstanceId,
-            (scopeId, record) -> variablesByScope.put(scopeId, record.getVariables()));
+            (scopeId, record) -> {
+              if (variablesByScope.size() >= QueryLimits.MAX_DETAIL_ITEMS) {
+                truncated[0] = true;
+                return;
+              }
+              variablesByScope.put(scopeId, record.getVariables());
+            });
 
     final VariableRecord variable =
         repository.variableRepository().getRecord(processInstanceId).orElse(null);
@@ -146,39 +174,71 @@ public final class ProcessInstanceDetailProcessor
         .historyArchiveRepository()
         .forEachActivityInstance(
             processInstanceId,
-            (activityId, record) -> activitiesById.put(activityId, toActivity(activityId, record)));
+            (activityId, record) -> {
+              if (activitiesById.size() >= QueryLimits.MAX_DETAIL_ITEMS) {
+                truncated[0] = true;
+                return;
+              }
+              activitiesById.put(activityId, toActivity(activityId, record));
+            });
 
     final Map<Long, ProcessInstanceDetailVo.UserTask> userTasksById = new LinkedHashMap<>();
     repository
         .historyArchiveRepository()
         .forEachUserTask(
             processInstanceId,
-            (taskId, record) -> userTasksById.put(taskId, toUserTask(taskId, record)));
+            (taskId, record) -> {
+              if (userTasksById.size() >= QueryLimits.MAX_DETAIL_ITEMS) {
+                truncated[0] = true;
+                return;
+              }
+              userTasksById.put(taskId, toUserTask(taskId, record));
+            });
 
     final List<Long> activityIds =
         repository.instanceRepository().getActivityByProcessInstanceId(processInstanceId);
     for (final long activityId : activityIds) {
       final ActivityInstanceRecord activity = repository.instanceRepository().getRecord(activityId);
       if (activity != null) {
-        activitiesById.put(activityId, toActivity(activityId, activity));
+        if (activitiesById.size() < QueryLimits.MAX_DETAIL_ITEMS
+            || activitiesById.containsKey(activityId)) {
+          activitiesById.put(activityId, toActivity(activityId, activity));
+        } else {
+          truncated[0] = true;
+        }
         // 活动实例即变量作用域（本地变量），有快照则覆盖归档收进变量集
         final VariableRecord scoped =
             repository.variableRepository().getRecord(activityId).orElse(null);
         if (scoped != null) {
-          variablesByScope.put(activityId, scoped.getVariables());
+          if (variablesByScope.size() < QueryLimits.MAX_DETAIL_ITEMS
+              || variablesByScope.containsKey(activityId)) {
+            variablesByScope.put(activityId, scoped.getVariables());
+          } else {
+            truncated[0] = true;
+          }
         }
         // 活跃用户任务（含主任务与加签组员任务），活跃优先覆盖归档
         final long activeTaskId = activity.getTaskId();
         if (activeTaskId > 0) {
           final UserTaskRecord activeTask = repository.userTaskRepository().getRecord(activeTaskId);
           if (activeTask != null) {
-            userTasksById.put(activeTaskId, toUserTask(activeTaskId, activeTask));
+            if (userTasksById.size() < QueryLimits.MAX_DETAIL_ITEMS
+                || userTasksById.containsKey(activeTaskId)) {
+              userTasksById.put(activeTaskId, toUserTask(activeTaskId, activeTask));
+            } else {
+              truncated[0] = true;
+            }
           }
         }
         for (final UserTaskRecord addSignTask :
             repository.userTaskRepository().getAddSignTasks(activityId)) {
-          userTasksById.put(
-              addSignTask.getTaskId(), toUserTask(addSignTask.getTaskId(), addSignTask));
+          if (userTasksById.size() < QueryLimits.MAX_DETAIL_ITEMS
+              || userTasksById.containsKey(addSignTask.getTaskId())) {
+            userTasksById.put(
+                addSignTask.getTaskId(), toUserTask(addSignTask.getTaskId(), addSignTask));
+          } else {
+            truncated[0] = true;
+          }
         }
       }
     }
@@ -209,7 +269,8 @@ public final class ProcessInstanceDetailProcessor
         instance.getTenantId(),
         variables,
         activities,
-        userTasks);
+        userTasks,
+        truncated[0]);
   }
 
   private static ProcessInstanceDetailVo.Activity toActivity(

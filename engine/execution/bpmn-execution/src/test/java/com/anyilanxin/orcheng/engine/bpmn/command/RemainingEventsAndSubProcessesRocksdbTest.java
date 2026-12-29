@@ -258,7 +258,9 @@ class RemainingEventsAndSubProcessesRocksdbTest {
                 new ErrorThrowEventHandler(propagationBehavior, variableBehavior),
                 new EscalationThrowEventHandler(propagationBehavior, variableBehavior),
                 new CompensationThrowEventHandler(compensationBehavior, variableBehavior),
-                new CancelThrowEventHandler(repoSpy.instanceRepository(), batchBehavior)));
+                new CancelThrowEventHandler(writer, repoSpy.instanceRepository(), batchBehavior)),
+            new com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.throwevent
+                .TerminateThrowEventHandler(batchBehavior));
 
     when(behavior.batchBehavior()).thenReturn(batchBehavior);
     when(behavior.catchEvent()).thenReturn(catchEventBehavior);

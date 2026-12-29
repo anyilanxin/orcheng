@@ -26,6 +26,7 @@ import com.anyilanxin.orcheng.cluster.cluster.Member;
 import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
 import com.anyilanxin.orcheng.cluster.config.topology.PartitionMemberInfo;
 import com.anyilanxin.orcheng.cluster.config.topology.cluster.ClusterTopologyService;
+import com.anyilanxin.orcheng.configuration.NodeRole;
 import com.anyilanxin.orcheng.gateway.grpc.gatewaydiscover.GatewayTopologyManager;
 import com.anyilanxin.orcheng.gateway.job.GatewayJobHub;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.admin.AdminClusterMetaRecord;
@@ -58,8 +59,6 @@ import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionExecutionTy
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionInfoMetaRecordValue;
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionMemberMetaRecordValue;
 import com.anyilanxin.orcheng.protocol.admin.record.command.node.NodeOrdinalRecordValue;
-import com.anyilanxin.orcheng.protocol.gateway.GatewayConnectorRecord;
-import com.anyilanxin.orcheng.protocol.gateway.GatewayInfo;
 import com.anyilanxin.orcheng.utils.VersionUtil;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.nio.charset.StandardCharsets;
@@ -73,7 +72,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
@@ -132,54 +130,64 @@ public class WebappConsoleService {
   }
 
   /** 控制台快照模型：broker 节点权威清单（注册表=管理分区元数据）×实时可达性（membership）×分区归属（管理元数据，在线叠加拓扑 role/health/term） */
-  public List<BrokerSnapshotVo> brokerSnapshots() {
-    final var admin = dispatchClient.adminDispatchQuery().join();
-    final var business = dispatchClient.businessDispatchQuery().join();
-    final Map<String, Member> members = new TreeMap<>();
-    for (final Member member : atomixCluster.getMembershipService().getMembers()) {
-      members.put(member.id().id(), member);
-    }
-    final Map<String, List<PartitionMemberInfo>> topologyByMember = new HashMap<>();
-    for (final var entry : topologyService.getMemberPartitions().entrySet()) {
-      topologyByMember.put(entry.getKey().id(), entry.getValue());
-    }
-    final Map<String, List<PartitionRef>> ownership = partitionOwnership(admin, business);
-    final List<BrokerSnapshotVo> snapshots = new ArrayList<>();
-    final Set<String> listed = new HashSet<>();
-    // 权威清单：注册表成员（memberId + nodeOrdinal）；地址与可达性实时查 membership
-    for (final NodeOrdinalRecordValue ordinal : registryOrdinals(admin)) {
-      final String memberId = ordinal.getMemberId();
-      final Member member = members.get(memberId);
-      final boolean reachable = member != null && member.isReachable();
-      snapshots.add(
-          new BrokerSnapshotVo(
-              memberId,
-              member == null ? null : member.address().toString(),
-              ordinal.getNodeOrdinal(),
-              reachable ? STATE_ONLINE : STATE_OFFLINE,
-              memberPartitions(memberId, reachable, ownership, topologyByMember)));
-      listed.add(memberId);
-    }
-    // 注册表外但正承载分区的成员：注册链路滞后观察态
-    for (final var entry : topologyByMember.entrySet()) {
-      final String memberId = entry.getKey();
-      if (listed.contains(memberId) || entry.getValue() == null || entry.getValue().isEmpty()) {
-        continue;
-      }
-      final Member member = members.get(memberId);
-      final boolean reachable = member != null && member.isReachable();
-      final String nodeOrdinal =
-          member == null ? null : member.properties().getProperty(NODE_SOURCE_PROPERTY_KEY);
-      snapshots.add(
-          new BrokerSnapshotVo(
-              memberId,
-              member == null ? null : member.address().toString(),
-              nodeOrdinal == null ? -1 : Integer.parseInt(nodeOrdinal),
-              reachable ? STATE_UNREGISTERED : STATE_OFFLINE,
-              memberPartitions(memberId, reachable, ownership, topologyByMember)));
-    }
-    snapshots.sort(Comparator.comparingInt(BrokerSnapshotVo::nodeOrdinal));
-    return snapshots;
+  public Mono<List<BrokerSnapshotVo>> brokerSnapshots() {
+    return Mono.zip(
+            Mono.fromFuture(dispatchClient::adminDispatchQuery),
+            Mono.fromFuture(dispatchClient::businessDispatchQuery))
+        .map(
+            tuple -> {
+              final var admin = tuple.getT1();
+              final var business = tuple.getT2();
+              final Map<String, Member> members = new TreeMap<>();
+              for (final Member member : atomixCluster.getMembershipService().getMembers()) {
+                members.put(member.id().id(), member);
+              }
+              final Map<String, List<PartitionMemberInfo>> topologyByMember = new HashMap<>();
+              for (final var entry : topologyService.getMemberPartitions().entrySet()) {
+                topologyByMember.put(entry.getKey().id(), entry.getValue());
+              }
+              final Map<String, List<PartitionRef>> ownership = partitionOwnership(admin, business);
+              final List<BrokerSnapshotVo> snapshots = new ArrayList<>();
+              final Set<String> listed = new HashSet<>();
+              // 权威清单：注册表成员（memberId + nodeOrdinal）；地址与可达性实时查 membership
+              for (final NodeOrdinalRecordValue ordinal : registryOrdinals(admin)) {
+                final String memberId = ordinal.getMemberId();
+                final Member member = members.get(memberId);
+                final boolean reachable = member != null && member.isReachable();
+                snapshots.add(
+                    new BrokerSnapshotVo(
+                        memberId,
+                        member == null ? null : member.address().toString(),
+                        ordinal.getNodeOrdinal(),
+                        reachable ? STATE_ONLINE : STATE_OFFLINE,
+                        memberPartitions(memberId, reachable, ownership, topologyByMember)));
+                listed.add(memberId);
+              }
+              // 注册表外但正承载分区的成员：注册链路滞后观察态
+              for (final var entry : topologyByMember.entrySet()) {
+                final String memberId = entry.getKey();
+                if (listed.contains(memberId)
+                    || entry.getValue() == null
+                    || entry.getValue().isEmpty()) {
+                  continue;
+                }
+                final Member member = members.get(memberId);
+                final boolean reachable = member != null && member.isReachable();
+                final String nodeOrdinal =
+                    member == null
+                        ? null
+                        : member.properties().getProperty(NODE_SOURCE_PROPERTY_KEY);
+                snapshots.add(
+                    new BrokerSnapshotVo(
+                        memberId,
+                        member == null ? null : member.address().toString(),
+                        nodeOrdinal == null ? -1 : Integer.parseInt(nodeOrdinal),
+                        reachable ? STATE_UNREGISTERED : STATE_OFFLINE,
+                        memberPartitions(memberId, reachable, ownership, topologyByMember)));
+              }
+              snapshots.sort(Comparator.comparingInt(BrokerSnapshotVo::nodeOrdinal));
+              return snapshots;
+            });
   }
 
   private List<NodeOrdinalRecordValue> registryOrdinals(
@@ -318,6 +326,10 @@ public class WebappConsoleService {
   }
 
   private static int nodeOrdinal(final Member member) {
+    if (!member.hasRole(NodeRole.BROKER.getType())) {
+      // 独立网关节点没有 broker 分配的 nodesource 序号（对齐 JobStreamEndpoint）
+      return -1;
+    }
     final String value = member.properties().getProperty(NODE_SOURCE_PROPERTY_KEY);
     if (value == null) {
       throw new IllegalStateException("Node source id not initialized for member " + member.id());
@@ -394,27 +406,26 @@ public class WebappConsoleService {
   /** 网关负载快照单条：查询失败连接数记 -1（前端显示查询失败，事实呈现） */
   public record GatewayLoadSnapshotVo(String grpcAddress, String nodeId, int connectorNum) {}
 
-  /** 全网关负载快照：本地直读 + 远端经 manage 消息链，逐网关独立成败 */
-  public List<GatewayLoadSnapshotVo> gatewayLoadSnapshots() {
-    final List<GatewayLoadSnapshotVo> snapshots = new ArrayList<>();
-    for (final GatewayInfo info : gatewayTopologyManager.getGateways()) {
-      try {
-        final GatewayConnectorRecord record =
-            gatewayTopologyManager.getGatewayLoad(info.getGrpcAddress()).get(10, TimeUnit.SECONDS);
-        snapshots.add(
-            new GatewayLoadSnapshotVo(
-                info.getGrpcAddress(), record.nodeId(), record.connectorNum()));
-      } catch (final Exception e) {
-        snapshots.add(new GatewayLoadSnapshotVo(info.getGrpcAddress(), info.getNodeId(), -1));
-      }
-    }
-    return snapshots;
+  /** 全网关负载快照：本地直读 + 远端经 manage 消息链，非阻塞并行查询，逐网关独立成败 */
+  public Mono<List<GatewayLoadSnapshotVo>> gatewayLoadSnapshots() {
+    return Flux.fromIterable(gatewayTopologyManager.getGateways())
+        .flatMap(
+            info ->
+                Mono.fromFuture(() -> gatewayTopologyManager.getGatewayLoad(info.getGrpcAddress()))
+                    .timeout(Duration.ofSeconds(10))
+                    .map(
+                        record ->
+                            new GatewayLoadSnapshotVo(
+                                info.getGrpcAddress(), record.nodeId(), record.connectorNum()))
+                    .onErrorReturn(
+                        new GatewayLoadSnapshotVo(info.getGrpcAddress(), info.getNodeId(), -1)))
+        .collectList();
   }
 
   /** 网关负载 SSE 流：订阅驱动、每 5s 推一次全网关快照（首推立即），无人订阅零采样 */
   public Flux<ServerSentEvent<List<GatewayLoadSnapshotVo>>> gatewayLoadStream() {
     return Flux.interval(Duration.ZERO, Duration.ofSeconds(5))
-        .concatMap(tick -> Mono.fromSupplier(this::gatewayLoadSnapshots))
+        .concatMap(tick -> gatewayLoadSnapshots())
         .map(
             data ->
                 ServerSentEvent.<List<GatewayLoadSnapshotVo>>builder()
@@ -463,15 +474,23 @@ public class WebappConsoleService {
             .toList());
   }
 
-  /** 调度查询聚合：业务面（clusterMeta+最新计划+执行明细）+ 管理面（admin 元数据+计划） */
-  public DispatchVo dispatch() {
-    final var business = dispatchClient.businessDispatchQuery().join();
-    final var admin = dispatchClient.adminDispatchQuery().join();
-    return new DispatchVo(
-        business.isSuccess() && business.getValue() != null
-            ? BusinessDispatch.of(business.getValue())
-            : null,
-        admin.isSuccess() && admin.getValue() != null ? AdminDispatch.of(admin.getValue()) : null);
+  /** 调度查询聚合：业务面（clusterMeta+最新计划+执行明细）+ 管理面（admin 元数据+计划），并行非阻塞查询 */
+  public Mono<DispatchVo> dispatch() {
+    return Mono.zip(
+            Mono.fromFuture(dispatchClient::businessDispatchQuery),
+            Mono.fromFuture(dispatchClient::adminDispatchQuery))
+        .map(
+            tuple -> {
+              final var business = tuple.getT1();
+              final var admin = tuple.getT2();
+              return new DispatchVo(
+                  business.isSuccess() && business.getValue() != null
+                      ? BusinessDispatch.of(business.getValue())
+                      : null,
+                  admin.isSuccess() && admin.getValue() != null
+                      ? AdminDispatch.of(admin.getValue())
+                      : null);
+            });
   }
 
   /** 业务集群重新负载：apply=false 仅生成调度计划预览，不下发执行 */

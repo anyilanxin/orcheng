@@ -47,6 +47,7 @@ public final class UnclaimUserTaskCommandImpl implements UnclaimUserTaskCommand 
     this.asyncStub = asyncStub;
     this.retryPredicate = retryPredicate;
     requestBuilder = UserTaskServiceOuterClass.UnclaimUserTaskRequest.newBuilder();
+    tenantId(CommandWithTenantStep.normalizeTenantId(config.getDefaultTenantId()));
     requestTimeout(config.getDefaultRequestTimeout());
     defaultTenantIds = new HashSet<>(config.getDefaultJobWorkerTenantIds());
     customTenantIds = new HashSet<>();

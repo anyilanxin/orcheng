@@ -18,6 +18,7 @@
 package com.anyilanxin.orcheng.engine.dmn.evaluation.event.impl;
 
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.DmnDecision;
+import com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.decisiontable.DmnDecisionTableImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.type.TypedValue;
 import com.anyilanxin.orcheng.engine.dmn.evaluation.event.DmnDecisionTableEvaluationEvent;
 import com.anyilanxin.orcheng.engine.dmn.evaluation.event.DmnEvaluatedDecisionRule;
@@ -28,6 +29,7 @@ import java.util.List;
 public class DmnDecisionTableEvaluationEventImpl implements DmnDecisionTableEvaluationEvent {
 
   protected DmnDecision decision;
+  protected DmnDecisionTableImpl decisionTableLogic;
   protected List<DmnEvaluatedInput> inputs = new ArrayList<DmnEvaluatedInput>();
   protected List<DmnEvaluatedDecisionRule> matchingRules = new ArrayList<>();
   protected String collectResultName;
@@ -46,6 +48,23 @@ public class DmnDecisionTableEvaluationEventImpl implements DmnDecisionTableEval
 
   public void setDecisionTable(final DmnDecision decision) {
     this.decision = decision;
+    if (decision != null && decision.isDecisionTable()) {
+      this.decisionTableLogic = (DmnDecisionTableImpl) decision.getDecisionLogic();
+    }
+  }
+
+  @Override
+  public DmnDecisionTableImpl getDecisionTableLogic() {
+    if (decisionTableLogic != null) {
+      return decisionTableLogic;
+    }
+    return decision != null && decision.isDecisionTable()
+        ? (DmnDecisionTableImpl) decision.getDecisionLogic()
+        : null;
+  }
+
+  public void setDecisionTableLogic(final DmnDecisionTableImpl decisionTableLogic) {
+    this.decisionTableLogic = decisionTableLogic;
   }
 
   @Override
@@ -97,11 +116,11 @@ public class DmnDecisionTableEvaluationEventImpl implements DmnDecisionTableEval
   public String toString() {
     return "DmnDecisionTableEvaluationEventImpl{"
         + " key="
-        + decision.getKey()
+        + (decision != null ? decision.getKey() : null)
         + ", name="
-        + decision.getName()
+        + (decision != null ? decision.getName() : null)
         + ", decisionLogic="
-        + decision.getDecisionLogic()
+        + getDecisionTableLogic()
         + ", inputs="
         + inputs
         + ", matchingRules="

@@ -52,6 +52,7 @@ public final class CompleteUserTaskCommandImpl
     this.retryPredicate = retryPredicate;
 
     requestBuilder = UserTaskServiceOuterClass.CompleteUserTaskRequest.newBuilder();
+    tenantId(CommandWithTenantStep.normalizeTenantId(config.getDefaultTenantId()));
     requestTimeout(config.getDefaultRequestTimeout());
     defaultTenantIds = new HashSet<>(config.getDefaultJobWorkerTenantIds());
     customTenantIds = new HashSet<>();
@@ -59,6 +60,9 @@ public final class CompleteUserTaskCommandImpl
 
   @Override
   public CompleteUserTaskCommandStep1 tenantId(final String tenantId) {
+    if (tenantId != null) {
+      requestBuilder.setTenantId(tenantId);
+    }
     return this;
   }
 

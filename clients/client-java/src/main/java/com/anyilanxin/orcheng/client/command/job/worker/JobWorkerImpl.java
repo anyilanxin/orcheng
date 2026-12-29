@@ -144,9 +144,12 @@ public final class JobWorkerImpl implements JobWorker, Closeable {
       pending.cancel(false);
     }
     isPollScheduled.set(false);
-    jobStreamer.close();
-    if (ownsScheduler) {
-      scheduledExecutorService.shutdown();
+    try {
+      jobStreamer.close();
+    } finally {
+      if (ownsScheduler) {
+        scheduledExecutorService.shutdown();
+      }
     }
   }
 
@@ -233,7 +236,7 @@ public final class JobWorkerImpl implements JobWorker, Closeable {
       LOG.trace("No jobs to activate via polling, will backoff and poll in {}", pollInterval);
     } else {
       pollInterval = initialPollInterval;
-      if (actualRemainingJobs + activeStreamJobs.get() <= 0) {
+      if (shouldPoll(actualRemainingJobs + activeStreamJobs.get())) {
         schedulePoll();
       }
     }
@@ -250,7 +253,9 @@ public final class JobWorkerImpl implements JobWorker, Closeable {
   private void backoff(final JobPoller jobPoller) {
     getPollInterval();
     releaseJobPoller(jobPoller);
-    schedulePoll();
+    if (acquiringJobs.get()) {
+      schedulePoll();
+    }
   }
 
   private void getPollInterval() {

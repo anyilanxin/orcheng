@@ -60,6 +60,10 @@
     DELETE FROM ${table.user_task_candidate} WHERE process_instance_id = #{processInstanceId}
   </delete>
 
+  <delete id="removePartition">
+    DELETE FROM ${table.user_task_candidate} WHERE shard_id = #{shardId}
+  </delete>
+
   <delete id="clearAll">DELETE FROM ${table.user_task_candidate}</delete>
 
 </mapper>

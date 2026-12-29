@@ -100,7 +100,7 @@ public class ServiceTaskElementProcessor
     final Either<String, Boolean> activityJob =
         jobBehavior.createActivityJob(element.getJobProperties(), activityContext);
     if (activityJob.isLeft()) {
-      catchEventBehavior.unsubscribeEvent(activityContext);
+      // 保留边界事件订阅，使挂 Incident 期间边界事件仍可触发（subscribeBoundaryEvent 已幂等保护重试）
       incidentBehavior.createActivityIncident(
           activityContext, ActivityInstanceLifeCycle.ACTIVATED, activityJob.getLeft());
       return;

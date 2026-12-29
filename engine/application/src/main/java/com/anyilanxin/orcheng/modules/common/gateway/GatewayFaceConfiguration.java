@@ -24,9 +24,13 @@ import com.anyilanxin.orcheng.gateway.grpc.gatewaydiscover.GatewayTopologyManage
 import com.anyilanxin.orcheng.gateway.job.GatewayJobHub;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Condition;
+import org.springframework.context.annotation.ConditionContext;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Profiles;
+import org.springframework.core.type.AnnotatedTypeMetadata;
 
 /**
  * 网关面共享件装配：job 中枢与 grpc 面拓扑视图定义为 bean，外部传入 Gateway（独立网关装配与 broker 内嵌网关启动链共用）。
@@ -39,11 +43,20 @@ import org.springframework.context.annotation.Configuration;
  * @since 2026.9.0
  */
 @Configuration(proxyBeanMethods = false)
-@ConditionalOnProperty(
-    name = "orcheng.broker.gateway.enable",
-    havingValue = "true",
-    matchIfMissing = true)
+@Conditional(GatewayFaceConfiguration.EnabledCondition.class)
 public class GatewayFaceConfiguration {
+
+  /** 独立 gateway profile 恒启用；broker profile 下仅当 orcheng.broker.gateway.enable=true（缺省 true）时启用。 */
+  static final class EnabledCondition implements Condition {
+    @Override
+    public boolean matches(final ConditionContext context, final AnnotatedTypeMetadata metadata) {
+      final var env = context.getEnvironment();
+      if (env.acceptsProfiles(Profiles.of("gateway"))) {
+        return true;
+      }
+      return Boolean.parseBoolean(env.getProperty("orcheng.broker.gateway.enable", "true"));
+    }
+  }
 
   @Bean(destroyMethod = "shutdownNow")
   public ScheduledExecutorService gatewayJobHubScheduler() {

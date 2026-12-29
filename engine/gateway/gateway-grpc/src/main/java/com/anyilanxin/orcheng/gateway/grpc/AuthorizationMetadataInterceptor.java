@@ -74,15 +74,21 @@ public final class AuthorizationMetadataInterceptor implements ServerInterceptor
   }
 
   private Map<String, Object> extractMetadata(final Metadata headers) {
+    return extractMetadata(
+        headers.get(AuthorizationMetadataContext.AUTHORIZATION_HEADER),
+        headers.get(AuthorizationMetadataContext.AUTHORIZATION_METADATA_HEADER));
+  }
+
+  /** 复用于 gRPC 与 REST 网关的统一认证与元数据提取逻辑。 */
+  public Map<String, Object> extractMetadata(
+      final String authorizationHeader, final String metadataJson) {
     final boolean authEnabled = customInterceptor != null || oidcResolver != null;
-    final String metadataJson =
-        headers.get(AuthorizationMetadataContext.AUTHORIZATION_METADATA_HEADER);
     if (authEnabled) {
       if (metadataJson != null && !metadataJson.isBlank()) {
         throw new IllegalArgumentException(
             "x-authorization-metadata header is rejected when gateway authentication is enabled");
       }
-      final String token = extractBearerToken(headers);
+      final String token = extractBearerToken(authorizationHeader);
       if (token == null) {
         throw new IllegalArgumentException("Missing Authorization Bearer token");
       }
@@ -95,12 +101,11 @@ public final class AuthorizationMetadataInterceptor implements ServerInterceptor
     if (metadataJson != null && !metadataJson.isBlank()) {
       return AuthorizationMetadataContext.parseJson(metadataJson);
     }
-    final String token = extractBearerToken(headers);
+    final String token = extractBearerToken(authorizationHeader);
     return token == null ? Map.of() : jwtClaims(token);
   }
 
-  private static String extractBearerToken(final Metadata headers) {
-    final String authorization = headers.get(AuthorizationMetadataContext.AUTHORIZATION_HEADER);
+  private static String extractBearerToken(final String authorization) {
     if (authorization != null
         && authorization.regionMatches(true, 0, "Bearer ", 0, "Bearer ".length())) {
       return authorization.substring("Bearer ".length()).trim();

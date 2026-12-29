@@ -73,19 +73,8 @@ public class PartitionScaleUpProcessor extends AbstractPartitionLifecycleProcess
             : Math.max(0L, snapDistSeq);
 
     // 写事件前预收集因裁低冗余队列项而解除阶段一屏障的在途分发记录快照
-    final List<DistributeParallelRecord> toAdvance = new ArrayList<>();
-    for (final Long distributeId :
-        distribute.findDistributionsBecomingEmptyOnPruneUpTo(targetPartitionId, effectiveAcked)) {
-      final DistributeParallelRecord distRecord = distribute.getDistribute(distributeId);
-      if (distRecord != null
-          && distRecord.getLifeCycle() != DistributeParallelLifeCycle.DISTRIBUTE_AFTER_STARTED) {
-        final DistributeParallelRecord copy = new DistributeParallelRecord();
-        final UnsafeBuffer buf = new UnsafeBuffer(new byte[distRecord.getLength()]);
-        distRecord.write(buf, 0);
-        copy.wrap(buf, 0, distRecord.getLength());
-        toAdvance.add(copy);
-      }
-    }
+    final List<DistributeParallelRecord> toAdvance =
+        collectDistributionsToAdvance(distribute, targetPartitionId, effectiveAcked);
 
     LOG.info(
         "Scaling up distribution for partition={} from snapDistSeq={} (effectiveAcked={}) to"
@@ -105,15 +94,7 @@ public class PartitionScaleUpProcessor extends AbstractPartitionLifecycleProcess
         record.getRequestId(),
         eventRecord);
 
-    for (final DistributeParallelRecord pending : toAdvance) {
-      writer.addCommand(
-          pending.getDistributeId(),
-          pending.isHaveFollowUp()
-              ? DistributeParallelLifeCycle.DISTRIBUTE_AFTER_START
-              : DistributeParallelLifeCycle.DISTRIBUTE_COMPLETE,
-          record.getRequestId(),
-          pending);
-    }
+    emitDistributionsToAdvance(writer, record.getRequestId(), toAdvance);
 
     final QueueHead head = distribute.getPartitionQueueHead(targetPartitionId);
     if (head != null) {
@@ -141,5 +122,42 @@ public class PartitionScaleUpProcessor extends AbstractPartitionLifecycleProcess
   @Override
   public PartitionLifecycleLifeCycle valueLifeCycle() {
     return PartitionLifecycleLifeCycle.PARTITION_SCALE_UP;
+  }
+
+  /** 写事件前预收集因裁低冗余队列项而解除阶段一屏障的在途分发记录快照（供 {@link PartitionSyncCheckProcessor} 复用）。 */
+  static List<DistributeParallelRecord> collectDistributionsToAdvance(
+      final ImmutableDistributeParallelRepository distribute,
+      final int targetPartitionId,
+      final long upToDistSeq) {
+    final List<DistributeParallelRecord> toAdvance = new ArrayList<>();
+    for (final Long distributeId :
+        distribute.findDistributionsBecomingEmptyOnPruneUpTo(targetPartitionId, upToDistSeq)) {
+      final DistributeParallelRecord distRecord = distribute.getDistribute(distributeId);
+      if (distRecord != null
+          && distRecord.getLifeCycle() != DistributeParallelLifeCycle.DISTRIBUTE_AFTER_STARTED) {
+        final DistributeParallelRecord copy = new DistributeParallelRecord();
+        final UnsafeBuffer buf = new UnsafeBuffer(new byte[distRecord.getLength()]);
+        distRecord.write(buf, 0);
+        copy.wrap(buf, 0, distRecord.getLength());
+        toAdvance.add(copy);
+      }
+    }
+    return toAdvance;
+  }
+
+  /** 对阶段一归零的分发记录逐条发射后续推进命令。 */
+  static void emitDistributionsToAdvance(
+      final LogEventWriter writer,
+      final long requestId,
+      final List<DistributeParallelRecord> toAdvance) {
+    for (final DistributeParallelRecord pending : toAdvance) {
+      writer.addCommand(
+          pending.getDistributeId(),
+          pending.isHaveFollowUp()
+              ? DistributeParallelLifeCycle.DISTRIBUTE_AFTER_START
+              : DistributeParallelLifeCycle.DISTRIBUTE_COMPLETE,
+          requestId,
+          pending);
+    }
   }
 }

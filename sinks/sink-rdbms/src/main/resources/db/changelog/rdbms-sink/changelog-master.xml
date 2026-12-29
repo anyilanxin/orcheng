@@ -35,5 +35,6 @@
   <property name="large.type" value="CLOB" dbms="h2"/>
 
   <include file="changesets/baseline.xml" relativeToChangelogFile="true"/>
+  <include file="changesets/002-mysql-json-longtext.xml" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>

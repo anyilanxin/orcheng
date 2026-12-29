@@ -20,11 +20,23 @@ package com.anyilanxin.orcheng.engine.dmn.exception;
 /** Exception throw if a hit policy is not applicable for a decision result. */
 public class DmnHitPolicyException extends DmnEngineException {
 
+  private final String failedDecisionKey;
+
   public DmnHitPolicyException(final String message) {
-    super(message);
+    this(null, message, null);
   }
 
   public DmnHitPolicyException(final String message, final Throwable cause) {
+    this(null, message, cause);
+  }
+
+  public DmnHitPolicyException(
+      final String failedDecisionKey, final String message, final Throwable cause) {
     super(message, cause);
+    this.failedDecisionKey = failedDecisionKey;
+  }
+
+  public String getFailedDecisionKey() {
+    return failedDecisionKey;
   }
 }

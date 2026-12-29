@@ -79,7 +79,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import org.agrona.collections.Int2ObjectHashMap;
 import org.slf4j.Logger;
 import org.springframework.beans.factory.BeanFactory;
 
@@ -117,7 +116,7 @@ public class ClusterBusinessService extends Actor
   private final MessagingService messagingService;
   private final ClusterMembershipService membershipService;
   private final MeterRegistry meterRegistry;
-  private final Int2ObjectHashMap<BusinessPartitionService> raftPartitionMap;
+  private final Map<Integer, BusinessPartitionService> raftPartitionMap;
   private final ClusterLeaderFoundService leaderFoundService;
   private final ClusterDispatchClient dispatchClient;
   private final TopologyManager clusterPartitionTopology;
@@ -175,7 +174,7 @@ public class ClusterBusinessService extends Actor
     partitionManagementService = buildPartitionManagementService();
     raftPartitionFactory =
         new RaftPartitionFactory(brokerCfg, partitionManagementService, actorSchedulingService);
-    raftPartitionMap = new Int2ObjectHashMap<>();
+    raftPartitionMap = new ConcurrentHashMap<>();
   }
 
   @Override
@@ -639,11 +638,21 @@ public class ClusterBusinessService extends Actor
         () -> {
           final BusinessPartitionService businessPartitionService =
               raftPartitionMap.get(record.getPartitionId());
+          if (businessPartitionService == null) {
+            dispatchFailed(
+                new IllegalStateException(
+                    "partition "
+                        + record.getPartitionId()
+                        + " is not started on this member for bootstrap shard transfer"));
+            return;
+          }
           final RaftPartition raftPartition = businessPartitionService.raftPartition();
           // 拆分安装已确认（明细序保证 DATA_TRANSFER 先于本明细）：删除 donor 被移走数据（幂等），再移除分片台账
           final PartitionTransition<BusinessTransitionContent> transition =
               businessPartitionService.context().getPartitionTransition();
-          if (transition == null || transition.content() == null) {
+          if (transition == null
+              || transition.content() == null
+              || transition.content().getRepositoryFactory() == null) {
             dispatchFailed(
                 new IllegalStateException(
                     "partition "
@@ -729,6 +738,14 @@ public class ClusterBusinessService extends Actor
         () -> {
           final BusinessPartitionService businessPartitionService =
               raftPartitionMap.get(record.getPartitionId());
+          if (businessPartitionService == null) {
+            dispatchFailed(
+                new IllegalStateException(
+                    "partition "
+                        + record.getPartitionId()
+                        + " is not started on this member for leave shard transfer"));
+            return;
+          }
           final RaftPartition raftPartition = businessPartitionService.raftPartition();
           mergeProxiedShards(record.getProxiedShardIds(), raftPartition);
           final ClusterRaftConfiguration raftConfiguration =

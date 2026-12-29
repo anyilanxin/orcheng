@@ -146,6 +146,8 @@ public class DefaultDmnDecisionEvaluationContext {
     }
 
     final ScriptContext runtimeContext = () -> context;
+    final Map<DmnBusinessKnowledge, Map.Entry<String, Object>> evaluatedBkmCache =
+        new IdentityHashMap<>();
     final List<EvaluatedDecisionTrace> traces = new ArrayList<>(requiredDecisions.size());
     final boolean[] traceTruncated = {false};
 
@@ -164,10 +166,9 @@ public class DefaultDmnDecisionEvaluationContext {
         final Collection<DmnBusinessKnowledge> requiredBkms =
             current.getRequiredBusinessKnowledge();
         if (!requiredBkms.isEmpty()) {
-          final Set<DmnBusinessKnowledge> evaluatedBkms =
-              Collections.newSetFromMap(new IdentityHashMap<>());
           for (final DmnBusinessKnowledge businessKnowledge : requiredBkms) {
-            evaluateBusinessKnowledge(current.getKey(), businessKnowledge, context, evaluatedBkms);
+            evaluateBusinessKnowledge(
+                current.getKey(), businessKnowledge, context, evaluatedBkmCache);
           }
         }
         final DmnDecisionLogicEvaluationEvent evaluatedEvent =
@@ -191,6 +192,9 @@ public class DefaultDmnDecisionEvaluationContext {
         }
         throw e;
       } catch (final DmnHitPolicyException e) {
+        if (e.getFailedDecisionKey() == null) {
+          throw new DmnHitPolicyException(current.getKey(), e.getMessage(), e);
+        }
         throw e;
       } catch (final DmnEngineException e) {
         throw new DmnEvaluationException(current.getKey(), e.getMessage(), e);
@@ -211,12 +215,15 @@ public class DefaultDmnDecisionEvaluationContext {
       final String callerDecisionKey,
       final DmnBusinessKnowledge businessKnowledge,
       final Map<String, Object> context,
-      final Set<DmnBusinessKnowledge> evaluatedBkms) {
+      final Map<DmnBusinessKnowledge, Map.Entry<String, Object>> evaluatedBkmCache) {
     final List<DmnBusinessKnowledge> orderedBkms = getOrderedBusinessKnowledge(businessKnowledge);
     final Map<String, Object> upstreamBkmOutputs = new HashMap<>();
 
     for (final DmnBusinessKnowledge bkm : orderedBkms) {
-      if (!evaluatedBkms.add(bkm)) {
+      final Map.Entry<String, Object> cached = evaluatedBkmCache.get(bkm);
+      if (cached != null) {
+        // 菱形 BKM 依赖命中单次 Decision 级缓存：直接把共享上游输出注入当前调用方作用域（ENG-P1-41）
+        upstreamBkmOutputs.put(cached.getKey(), cached.getValue());
         continue;
       }
       final DmnBusinessKnowledgeLogic bkmLogic = bkm.getBusinessKnowledgeLogic();
@@ -279,6 +286,8 @@ public class DefaultDmnDecisionEvaluationContext {
       final DmnTypeDefinition typeDefinition = variable.getTypeDefinition();
       final String variableName = variable.getName();
       final Object variableValue = typeDefinition.transform(resultObject).getValue();
+      evaluatedBkmCache.put(
+          bkm, new AbstractMap.SimpleImmutableEntry<>(variableName, variableValue));
       upstreamBkmOutputs.put(variableName, variableValue);
       context.put(variableName, variableValue);
     }

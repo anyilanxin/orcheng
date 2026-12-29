@@ -17,6 +17,8 @@
 package com.anyilanxin.orcheng.engine.bpmn.commandapi.processinstance.processor;
 
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
+import com.anyilanxin.orcheng.engine.bpmn.authorization.AuthorizationDeniedException;
+import com.anyilanxin.orcheng.engine.bpmn.authorization.AuthorizationHandler;
 import com.anyilanxin.orcheng.engine.bpmn.commandapi.processinstance.ProcessInstanceApiAbstractProcessor;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.historycleanup.HistoryCleanupRecord;
@@ -42,6 +44,7 @@ public class ProcessInstanceDeleteHistoryProcessor
     extends ProcessInstanceApiAbstractProcessor<ProcessInstanceDeleteHistoryRequestRecord> {
   private final ImmutableHistoryArchiveRepository historyArchive;
   private final ImmutableHistoryCleanupRepository historyCleanup;
+  private final AuthorizationHandler authorizationHandler;
   private final HistoryCleanupRecord cleanupRecord = new HistoryCleanupRecord();
   private final ProcessInstanceDeleteHistoryResponseRecord response =
       new ProcessInstanceDeleteHistoryResponseRecord();
@@ -51,6 +54,7 @@ public class ProcessInstanceDeleteHistoryProcessor
     final ImmutableBusinessRepository repository = writer.getRepository();
     historyArchive = repository.historyArchiveRepository();
     historyCleanup = repository.historyCleanupRepository();
+    authorizationHandler = new AuthorizationHandler(writer);
   }
 
   @Override
@@ -63,6 +67,12 @@ public class ProcessInstanceDeleteHistoryProcessor
       final BusinessLogRecord<ProcessInstanceDeleteHistoryRequestRecord> record) {
     final long requestId = record.getRequestId();
     final long processInstanceId = record.getKey();
+    try {
+      authorizationHandler.checkDeleteHistory();
+    } catch (final AuthorizationDeniedException e) {
+      writer.adErrorResponse(requestId, AuthorizationDeniedException.CODE, e.getMessage());
+      return;
+    }
     final ProcessInstanceRecord archived = historyArchive.getProcessInstance(processInstanceId);
     if (archived == null) {
       if (processInstance.getRecord(processInstanceId) != null) {

@@ -29,6 +29,7 @@ import java.net.URI;
 import java.net.UnknownHostException;
 import javax.net.ssl.SSLContext;
 import org.apache.hc.client5.http.DnsResolver;
+import org.apache.hc.client5.http.config.ConnectionConfig;
 import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.impl.DefaultRedirectStrategy;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
@@ -172,8 +173,15 @@ public class ProxyAwareHttpClient implements Closeable {
   private PoolingHttpClientConnectionManager createConnectionManager() {
     var builder =
         PoolingHttpClientConnectionManagerBuilder.create()
-            .setMaxConnTotal(Integer.MAX_VALUE)
-            .setMaxConnPerRoute(Integer.MAX_VALUE)
+            .setMaxConnTotal(200)
+            .setMaxConnPerRoute(50)
+            .setDefaultConnectionConfig(
+                ConnectionConfig.custom()
+                    .setConnectTimeout(
+                        Timeout.ofSeconds(timeoutConfiguration.connectionTimeoutInSeconds()))
+                    .setSocketTimeout(
+                        Timeout.ofSeconds(timeoutConfiguration.readTimeoutInSeconds()))
+                    .build())
             .setDefaultSocketConfig(SocketConfig.custom().setSoKeepAlive(true).build());
     if (hostValidatorConfig != null && hostValidatorConfig.enabled()) {
       builder.setDnsResolver(validatingDnsResolver(hostValidatorConfig));

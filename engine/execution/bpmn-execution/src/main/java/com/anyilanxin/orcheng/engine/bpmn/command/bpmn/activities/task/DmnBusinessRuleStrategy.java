@@ -232,7 +232,7 @@ final class DmnBusinessRuleStrategy implements BusinessRuleTaskStrategy {
       final String fallbackDecisionKey,
       final String failedDecisionKey,
       final String message) {
-    catchEventBehavior.unsubscribeEvent(activityContext);
+    // 保留边界事件订阅，使挂 Incident 期间边界定时器/消息/信号仍可触发中断（重入订阅已幂等保护）
     final long evaluationId = writer.nextShardKey(activityContext.getActivityInstanceId());
     final String truncatedMsg = DecisionEvaluationAuditSupport.truncateFailureMessage(message);
     DecisionEvaluationAuditSupport.emitFailed(

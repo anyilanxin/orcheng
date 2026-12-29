@@ -36,10 +36,8 @@ public final class MessageSubscriptionRecordHandler implements RecordModelHandle
   private static final Set<ValueLifeCycle> EXPORTABLE =
       Set.of(
           MessageSubscriptionLifeCycle.CREATED,
-          MessageSubscriptionLifeCycle.DISTRIBUTE_CREATED,
           MessageSubscriptionLifeCycle.CORRELATED,
-          MessageSubscriptionLifeCycle.CANCELED,
-          MessageSubscriptionLifeCycle.DISTRIBUTE_CANCELED);
+          MessageSubscriptionLifeCycle.CANCELED);
 
   @Override
   public ValueType valueType() {
@@ -55,8 +53,7 @@ public final class MessageSubscriptionRecordHandler implements RecordModelHandle
   public void transition(final BusinessEventRecord<?> record, final ChangeBuffer buffer) {
     final MessageSubscriptionRecordValue value = (MessageSubscriptionRecordValue) record.getValue();
     final ValueLifeCycle state = record.getValueState();
-    if (state == MessageSubscriptionLifeCycle.CREATED
-        || state == MessageSubscriptionLifeCycle.DISTRIBUTE_CREATED) {
+    if (state == MessageSubscriptionLifeCycle.CREATED) {
       final var model = new MessageSubscriptionDbModel();
       model.setMessageSubscriptionId(value.getMessageSubscriptionId());
       model.setMessageName(value.getMessageName());

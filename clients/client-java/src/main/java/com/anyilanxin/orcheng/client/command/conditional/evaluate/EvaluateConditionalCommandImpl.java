@@ -12,7 +12,9 @@
  */
 package com.anyilanxin.orcheng.client.command.conditional.evaluate;
 
+import com.anyilanxin.orcheng.client.AuthorizationHeaders;
 import com.anyilanxin.orcheng.client.OrchengClientConfiguration;
+import com.anyilanxin.orcheng.client.command.CommandWithTenantStep;
 import com.anyilanxin.orcheng.client.command.CommandWithVariables2;
 import com.anyilanxin.orcheng.client.command.CredentialsProvider;
 import com.anyilanxin.orcheng.client.command.FinalCommandStep;
@@ -31,6 +33,7 @@ public final class EvaluateConditionalCommandImpl
     extends CommandWithVariables2<EvaluateConditionalCommandImpl>
     implements EvaluateConditionalCommand {
   private final ConditionalServiceGrpc.ConditionalServiceStub asyncStub;
+  private final OrchengClientConfiguration config;
   private final Predicate<CredentialsProvider.StatusCode> retryPredicate;
   private final ConditionalServiceOuterClass.ConditionalEvaluateRequest.Builder requestBuilder;
   private Duration requestTimeout;
@@ -42,9 +45,10 @@ public final class EvaluateConditionalCommandImpl
       final Predicate<CredentialsProvider.StatusCode> retryPredicate) {
     super(jsonMapper);
     this.asyncStub = asyncStub;
+    this.config = config;
     this.retryPredicate = retryPredicate;
     this.requestBuilder = ConditionalServiceOuterClass.ConditionalEvaluateRequest.newBuilder();
-    tenantId(config.getDefaultTenantId());
+    tenantId(CommandWithTenantStep.normalizeTenantId(config.getDefaultTenantId()));
     requestTimeout(config.getDefaultRequestTimeout());
   }
 
@@ -101,7 +105,7 @@ public final class EvaluateConditionalCommandImpl
       final ConditionalServiceOuterClass.ConditionalEvaluateRequest request,
       final StreamObserver<ConditionalServiceOuterClass.ConditionalEvaluateResponse>
           streamObserver) {
-    asyncStub
+    AuthorizationHeaders.attach(asyncStub, null, null, config)
         .withDeadlineAfter(requestTimeout.toMillis(), TimeUnit.MILLISECONDS)
         .evaluateConditional(request, streamObserver);
   }

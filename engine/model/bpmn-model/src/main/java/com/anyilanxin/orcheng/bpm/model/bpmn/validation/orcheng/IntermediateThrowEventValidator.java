@@ -12,6 +12,8 @@
  */
 package com.anyilanxin.orcheng.bpm.model.bpmn.validation.orcheng;
 
+import com.anyilanxin.orcheng.bpm.model.bpmn.instance.CompensateEventDefinition;
+import com.anyilanxin.orcheng.bpm.model.bpmn.instance.EscalationEventDefinition;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.EventDefinition;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.IntermediateThrowEvent;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.LinkEventDefinition;
@@ -67,11 +69,22 @@ public class IntermediateThrowEventValidator
                   definition.getElementType().getInstanceType().getSimpleName()));
         }
       }
-    } else if (eventDefinitions.size() == 1
-        && eventDefinitions.iterator().next() instanceof LinkEventDefinition
-        && !element.getOutgoing().isEmpty()) {
-      validationResultCollector.addError(
-          0, "Link intermediate throw events must not have outgoing sequence flows.");
+    } else if (eventDefinitions.size() == 1) {
+      final EventDefinition single = eventDefinitions.iterator().next();
+      if (!(single instanceof MessageEventDefinition)
+          && !(single instanceof SignalEventDefinition)
+          && !(single instanceof EscalationEventDefinition)
+          && !(single instanceof CompensateEventDefinition)
+          && !(single instanceof LinkEventDefinition)) {
+        validationResultCollector.addError(
+            0,
+            String.format(
+                "Intermediate throw event only supports message, signal, escalation, compensation, and link event definitions, found '%s'",
+                single.getElementType().getInstanceType().getSimpleName()));
+      } else if (single instanceof LinkEventDefinition && !element.getOutgoing().isEmpty()) {
+        validationResultCollector.addError(
+            0, "Link intermediate throw events must not have outgoing sequence flows.");
+      }
     }
   }
 }

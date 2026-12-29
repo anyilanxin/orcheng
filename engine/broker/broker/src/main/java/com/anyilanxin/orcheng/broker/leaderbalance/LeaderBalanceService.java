@@ -20,7 +20,6 @@ import static com.anyilanxin.orcheng.protocol.common.ClusterCommonConstant.BUSIN
 
 import com.anyilanxin.orcheng.actor.runtime.Actor;
 import com.anyilanxin.orcheng.actor.runtime.ScheduledTimer;
-import com.anyilanxin.orcheng.actor.runtime.future.ActorFuture;
 import com.anyilanxin.orcheng.broker.BrokerLoggers;
 import com.anyilanxin.orcheng.cluster.cluster.ClusterMembershipService;
 import com.anyilanxin.orcheng.cluster.cluster.MemberId;
@@ -141,18 +140,13 @@ public final class LeaderBalanceService extends Actor {
   }
 
   @Override
-  public ActorFuture<Void> closeAsync() {
-    final ActorFuture<Void> future = actor.createFuture();
-    actor.run(
-        () -> {
-          closed = true;
-          if (tickTimer != null) {
-            tickTimer.cancel();
-          }
-          // 在途转移请求不等待（有超时上界；转移本身幂等，新管理 leader 上的均衡器会重新收敛）
-          future.complete(null);
-        });
-    return future;
+  protected void onActorClosing() {
+    closed = true;
+    if (tickTimer != null) {
+      tickTimer.cancel();
+      tickTimer = null;
+    }
+    // 在途转移请求不等待（有超时上界；转移本身幂等，新管理 leader 上的均衡器会重新收敛）
   }
 
   private void armTick() {

@@ -373,57 +373,57 @@ public final class OAuthCredentialsProviderBuilder {
 
   private void checkEnvironmentOverrides() {
     applyEnvironmentValueIfNotNull(
-        this::clientId, OAUTH_ENV_CLIENT_ID, ClientEnvironmentVariables.OAUTH_ENV_CLIENT_ID);
+        this::clientId, ClientEnvironmentVariables.OAUTH_ENV_CLIENT_ID, OAUTH_ENV_CLIENT_ID);
     applyEnvironmentValueIfNotNull(
         this::clientSecret,
-        OAUTH_ENV_CLIENT_SECRET,
-        ClientEnvironmentVariables.OAUTH_ENV_CLIENT_SECRET);
+        ClientEnvironmentVariables.OAUTH_ENV_CLIENT_SECRET,
+        OAUTH_ENV_CLIENT_SECRET);
     applyEnvironmentValueIfNotNull(
         this::audience,
-        OAUTH_ENV_TOKEN_AUDIENCE,
-        ClientEnvironmentVariables.OAUTH_ENV_TOKEN_AUDIENCE);
+        ClientEnvironmentVariables.OAUTH_ENV_TOKEN_AUDIENCE,
+        OAUTH_ENV_TOKEN_AUDIENCE);
     applyEnvironmentValueIfNotNull(
-        this::scope, OAUTH_ENV_TOKEN_SCOPE, ClientEnvironmentVariables.OAUTH_ENV_TOKEN_SCOPE);
+        this::scope, ClientEnvironmentVariables.OAUTH_ENV_TOKEN_SCOPE, OAUTH_ENV_TOKEN_SCOPE);
     applyEnvironmentValueIfNotNull(
         this::resource,
-        OAUTH_ENV_TOKEN_RESOURCE,
-        ClientEnvironmentVariables.OAUTH_ENV_TOKEN_RESOURCE);
+        ClientEnvironmentVariables.OAUTH_ENV_TOKEN_RESOURCE,
+        OAUTH_ENV_TOKEN_RESOURCE);
     applyEnvironmentValueIfNotNull(
         this::authorizationServerUrl,
-        OAUTH_ENV_AUTHORIZATION_SERVER,
-        ClientEnvironmentVariables.OAUTH_ENV_AUTHORIZATION_SERVER);
+        ClientEnvironmentVariables.OAUTH_ENV_AUTHORIZATION_SERVER,
+        OAUTH_ENV_AUTHORIZATION_SERVER);
     applyEnvironmentValueIfNotNull(
         this::keystorePath,
-        OAUTH_ENV_SSL_CLIENT_KEYSTORE_PATH,
-        ClientEnvironmentVariables.OAUTH_ENV_SSL_CLIENT_KEYSTORE_PATH);
+        ClientEnvironmentVariables.OAUTH_ENV_SSL_CLIENT_KEYSTORE_PATH,
+        OAUTH_ENV_SSL_CLIENT_KEYSTORE_PATH);
     applyEnvironmentValueIfNotNull(
         this::keystorePassword,
-        OAUTH_ENV_SSL_CLIENT_KEYSTORE_SECRET,
-        ClientEnvironmentVariables.OAUTH_ENV_SSL_CLIENT_KEYSTORE_SECRET);
+        ClientEnvironmentVariables.OAUTH_ENV_SSL_CLIENT_KEYSTORE_SECRET,
+        OAUTH_ENV_SSL_CLIENT_KEYSTORE_SECRET);
     applyEnvironmentValueIfNotNull(
         this::keystoreKeyPassword,
-        OAUTH_ENV_SSL_CLIENT_KEYSTORE_KEY_SECRET,
-        ClientEnvironmentVariables.OAUTH_ENV_SSL_CLIENT_KEYSTORE_KEY_SECRET);
+        ClientEnvironmentVariables.OAUTH_ENV_SSL_CLIENT_KEYSTORE_KEY_SECRET,
+        OAUTH_ENV_SSL_CLIENT_KEYSTORE_KEY_SECRET);
     applyEnvironmentValueIfNotNull(
         this::truststorePath,
-        OAUTH_ENV_SSL_CLIENT_TRUSTSTORE_PATH,
-        ClientEnvironmentVariables.OAUTH_ENV_SSL_CLIENT_TRUSTSTORE_PATH);
+        ClientEnvironmentVariables.OAUTH_ENV_SSL_CLIENT_TRUSTSTORE_PATH,
+        OAUTH_ENV_SSL_CLIENT_TRUSTSTORE_PATH);
     applyEnvironmentValueIfNotNull(
         this::truststorePassword,
-        OAUTH_ENV_SSL_CLIENT_TRUSTSTORE_SECRET,
-        ClientEnvironmentVariables.OAUTH_ENV_SSL_CLIENT_TRUSTSTORE_SECRET);
+        ClientEnvironmentVariables.OAUTH_ENV_SSL_CLIENT_TRUSTSTORE_SECRET,
+        OAUTH_ENV_SSL_CLIENT_TRUSTSTORE_SECRET);
     applyEnvironmentValueIfNotNull(
         this::credentialsCachePath,
-        OAUTH_ENV_CACHE_PATH,
-        ClientEnvironmentVariables.OAUTH_ENV_CACHE_PATH);
+        ClientEnvironmentVariables.OAUTH_ENV_CACHE_PATH,
+        OAUTH_ENV_CACHE_PATH);
     applyEnvironmentValueIfNotNull(
         this::readTimeout,
-        OAUTH_ENV_READ_TIMEOUT,
-        ClientEnvironmentVariables.OAUTH_ENV_READ_TIMEOUT);
+        ClientEnvironmentVariables.OAUTH_ENV_READ_TIMEOUT,
+        OAUTH_ENV_READ_TIMEOUT);
     applyEnvironmentValueIfNotNull(
         this::connectTimeout,
-        OAUTH_ENV_CONNECT_TIMEOUT,
-        ClientEnvironmentVariables.OAUTH_ENV_CONNECT_TIMEOUT);
+        ClientEnvironmentVariables.OAUTH_ENV_CONNECT_TIMEOUT,
+        OAUTH_ENV_CONNECT_TIMEOUT);
   }
 
   private void applyDefaults() {

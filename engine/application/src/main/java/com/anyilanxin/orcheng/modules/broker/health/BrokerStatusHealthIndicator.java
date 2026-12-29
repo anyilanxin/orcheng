@@ -18,6 +18,9 @@ package com.anyilanxin.orcheng.modules.broker.health;
 
 import static com.anyilanxin.orcheng.modules.broker.health.BrokerHealthConfigurationInitializer.INDICATOR_BROKER_STATUS;
 
+import com.anyilanxin.orcheng.broker.Broker;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.health.contributor.Health;
 import org.springframework.boot.health.contributor.HealthIndicator;
 import org.springframework.context.annotation.Profile;
@@ -36,8 +39,16 @@ public final class BrokerStatusHealthIndicator implements HealthIndicator {
   private static final Health HEALTHY = Health.up().build();
   private static final Health UNHEALTHY = Health.down().build();
 
+  private final ObjectProvider<Broker> brokerProvider;
+
+  @Autowired
+  public BrokerStatusHealthIndicator(final ObjectProvider<Broker> brokerProvider) {
+    this.brokerProvider = brokerProvider;
+  }
+
   @Override
   public Health health() {
-    return HEALTHY;
+    final Broker broker = brokerProvider.getIfAvailable();
+    return broker != null && broker.isStarted() ? HEALTHY : UNHEALTHY;
   }
 }

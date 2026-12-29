@@ -30,6 +30,7 @@ import com.anyilanxin.orcheng.gateway.grpc.service.GrpcService;
 import com.anyilanxin.orcheng.gateway.grpc.service.ProcessInstanceServiceGrpc;
 import com.anyilanxin.orcheng.gateway.grpc.service.ProcessInstanceServiceOuterClass;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.processinstance.create.ProcessInstanceCreateResponseRecord;
+import com.anyilanxin.orcheng.protocol.common.TenantOwned;
 import io.grpc.stub.StreamObserver;
 
 /**
@@ -76,9 +77,11 @@ public class GrpcProcessInstanceServiceImpl
       brokerRequest.setProcessDefinitionKey(
           request.getProcessDefinitionKey(), request.getVersion());
     }
-    brokerRequest
-        .setVariable(ensureJsonSet(request.getVariable()))
-        .setTenantId(request.getTenantId());
+    final String tenantId =
+        request.getTenantId().isBlank()
+            ? TenantOwned.DEFAULT_TENANT_IDENTIFIER
+            : request.getTenantId();
+    brokerRequest.setVariable(ensureJsonSet(request.getVariable())).setTenantId(tenantId);
     // 授权元数据进传输帧信封（统一通道，任何命令零改动复用）
     AuthorizationMetadataContext.attachTo(brokerRequest);
     commands

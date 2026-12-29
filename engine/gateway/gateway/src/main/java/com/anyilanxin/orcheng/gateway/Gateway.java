@@ -26,7 +26,6 @@ import com.anyilanxin.orcheng.cluster.config.topology.cluster.ClusterTopologySer
 import com.anyilanxin.orcheng.configuration.gateway.GatewayCfg;
 import com.anyilanxin.orcheng.configuration.gateway.GatewayGrpcNetworkCfg;
 import com.anyilanxin.orcheng.gateway.grpc.GatewayGrpcService;
-import com.anyilanxin.orcheng.gateway.grpc.gatewaydiscover.GatewayTopologyManager;
 import com.anyilanxin.orcheng.gateway.grpc.gatewaydiscover.GatewayTopologyManagerImpl;
 import com.anyilanxin.orcheng.gateway.job.GatewayJobHub;
 import com.anyilanxin.orcheng.gateway.job.GatewayJobStreamClient;
@@ -35,9 +34,6 @@ import com.anyilanxin.orcheng.utils.CloseableSilently;
 import com.anyilanxin.orcheng.utils.VersionUtil;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.net.URI;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
-import java.util.concurrent.ForkJoinPool;
 
 /**
  * gateway：无状态接入层。终结 client 的 gRPC 连接，聚合本地 worker 注册广播到 broker 全节点， 维护挂起的 long-poll 表并转发 push
@@ -120,22 +116,6 @@ public class Gateway implements CloseableSilently {
         atomixCluster);
   }
 
-  private CompletionStage<GatewayTopologyManager> startGatewayTopology() {
-    final var future = new CompletableFuture<GatewayTopologyManager>();
-    schedulingService
-        .submitActor(gatewayTopologyManager)
-        .onComplete(
-            (ok, error) -> {
-              if (error != null) {
-                future.completeExceptionally(error);
-                return;
-              }
-              future.complete(gatewayTopologyManager);
-            },
-            ForkJoinPool.commonPool());
-    return future;
-  }
-
   public ActorFuture<Gateway> start() {
     final var resultFuture = new CompletableActorFuture<Gateway>();
     // job-ready 广播唤醒长轮询（标准 BrokerClient 订阅面）
@@ -158,7 +138,7 @@ public class Gateway implements CloseableSilently {
   private void completeGrpcStart(final CompletableActorFuture<Gateway> resultFuture) {
     schedulingService
         .submitActor(gatewayGrpcService)
-        .thenApply(v -> startGatewayTopology())
+        .andThen(v -> schedulingService.submitActor(gatewayTopologyManager), Runnable::run)
         .onComplete(
             (unused, throwable) -> {
               if (throwable != null) {
@@ -174,6 +154,7 @@ public class Gateway implements CloseableSilently {
     brokerClient.unsubscribeJobAvailableNotification();
     jobHub.close();
     jobStreamClient.close();
+    gatewayTopologyManager.close();
     gatewayGrpcService.close();
   }
 }

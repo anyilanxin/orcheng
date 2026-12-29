@@ -16,9 +16,11 @@
  */
 package com.anyilanxin.orcheng.gateway.grpc;
 
+import com.anyilanxin.orcheng.broker.client.core.BrokerException;
 import com.anyilanxin.orcheng.broker.client.core.BrokerResponse;
 import com.anyilanxin.orcheng.broker.client.core.BrokerResponseCodes;
 import com.anyilanxin.orcheng.broker.client.core.LeaderChangedException;
+import com.anyilanxin.orcheng.cluster.cluster.messaging.MessagingException;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.grpc.stub.StreamObserver;
@@ -49,7 +51,10 @@ public class GrpcErrorHandle {
     }
     // 在途请求因 leader 变更被网关终止：命令可能已被执行，结果未知。与 broker 应答码 LEADER_STEPPED_DOWN 同样映射 UNAVAILABLE，
     // 网关不自动重试，是否重试由调用方决定
-    if (error instanceof LeaderChangedException) {
+    if (error instanceof LeaderChangedException
+        || error instanceof MessagingException.NoRemoteHandler
+        || (error instanceof final BrokerException broker
+            && broker.getCode() == BrokerException.LEADER_UNRESOLVABLE)) {
       return new StatusRuntimeException(Status.UNAVAILABLE.withDescription(error.getMessage()));
     }
     if (error instanceof IllegalArgumentException || error instanceof NullPointerException) {

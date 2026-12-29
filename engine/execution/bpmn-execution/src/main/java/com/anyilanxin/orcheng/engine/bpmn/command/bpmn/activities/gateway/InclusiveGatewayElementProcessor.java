@@ -239,9 +239,23 @@ public class InclusiveGatewayElementProcessor
 
   public int getWaitToGatewayNum(
       final ActivityInstanceRecord value, final String currentGatewayActivityDefinitionKey) {
+    return countWaitingToGateway(
+        activityInstance, bpmnResource, value, currentGatewayActivityDefinitionKey);
+  }
+
+  /** 静态可达性计数：供包容网关汇聚与异路径结束后的重评估复用。 */
+  public static int countWaitingToGateway(
+      final ImmutableActivityInstanceRepository activityInstance,
+      final ImmutableBpmnResourceRepository bpmnResource,
+      final ActivityInstanceRecord value,
+      final String currentGatewayActivityDefinitionKey) {
     final ProcessDefinitionRuntime runtime =
         bpmnResource.getRuntime(value.getProcessDefinitionId());
     final BpmnProcess executableProcess = runtime.executableProcess();
+    final Map<String, BpmnFlowElement> rawElements = new HashMap<>();
+    for (final BpmnFlowElement el : executableProcess.getFlowElements()) {
+      rawElements.put(el.getId(), el);
+    }
     final long parentActivityInstanceId = value.getParentActivityInstanceId();
     final List<String> pendingDefKeys = new ArrayList<>();
     activityInstance.getChildRecord(
@@ -258,16 +272,15 @@ public class InclusiveGatewayElementProcessor
         });
     int num = 0;
     for (final String defKey : pendingDefKeys) {
-      if (canToGateway(
-          executableProcess, defKey, currentGatewayActivityDefinitionKey, new HashSet<>())) {
+      if (canToGateway(rawElements, defKey, currentGatewayActivityDefinitionKey, new HashSet<>())) {
         num++;
       }
     }
     return num;
   }
 
-  private boolean canToGateway(
-      final BpmnProcess executableProcess,
+  private static boolean canToGateway(
+      final Map<String, BpmnFlowElement> rawElements,
       final String currentDefinitionKey,
       final String gatewayDefinitionKey,
       final Set<String> visited) {
@@ -277,20 +290,26 @@ public class InclusiveGatewayElementProcessor
     if (!visited.add(currentDefinitionKey)) {
       return false;
     }
-    final BpmnFlowElement elementById =
-        executableProcess.getElementById(currentDefinitionKey, BpmnFlowElement.class);
+    // 使用未解包的原始元素映射，保留 BpmnMultiInstanceBody 的出边与边界事件
+    final BpmnFlowElement elementById = rawElements.get(currentDefinitionKey);
     if (elementById instanceof final BpmnFlowNode flowNode) {
       for (final BpmnSequenceFlow executableSequenceFlow : flowNode.getOutgoing()) {
-        final boolean b =
-            canToGateway(
-                executableProcess, executableSequenceFlow.getId(), gatewayDefinitionKey, visited);
-        if (b) {
+        if (canToGateway(
+            rawElements, executableSequenceFlow.getId(), gatewayDefinitionKey, visited)) {
           return true;
+        }
+      }
+      if (elementById instanceof final BpmnActivity activity
+          && activity.getBoundaryEvents() != null) {
+        for (final BpmnBoundaryEvent boundary : activity.getBoundaryEvents()) {
+          if (canToGateway(rawElements, boundary.getId(), gatewayDefinitionKey, visited)) {
+            return true;
+          }
         }
       }
     } else if (elementById instanceof final BpmnSequenceFlow sequenceFlow) {
       final BpmnFlowNode target = sequenceFlow.getTarget();
-      return canToGateway(executableProcess, target.getId(), gatewayDefinitionKey, visited);
+      return canToGateway(rawElements, target.getId(), gatewayDefinitionKey, visited);
     }
     return false;
   }

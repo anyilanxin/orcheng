@@ -20,8 +20,10 @@ import static com.anyilanxin.orcheng.bpm.parse.dmn.DmnFactory.createExpressionLa
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.anyilanxin.orcheng.bpm.model.dmn.Dmn;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.DmnDecision;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.DmnDecisionRequirementsGraph;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.HitPolicyType;
@@ -31,7 +33,9 @@ import com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.decisiontable.DmnDe
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.decisiontable.DmnDecisionTableInputImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.decisiontable.DmnDecisionTableRuleImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.transformation.DmnTransformer;
+import java.io.ByteArrayInputStream;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -137,6 +141,45 @@ class DmnTransformTest {
         "Expected dish-decision to require season-decision");
     final var table = (DmnDecisionTableImpl) dishDecision.getDecisionLogic();
     assertEquals(HitPolicyType.FIRST, table.getHitPolicy());
+  }
+
+  @Test
+  void shouldValidateIntegerHistoryTtlAndRequiredInput() {
+    final DmnValidator validator = new DmnValidator();
+    assertNull(validator.validate(readDmn(dmnXml("30", "<requiredInput href=\"#input_1\"/>"))));
+    assertNotNull(validator.validate(readDmn(dmnXml("-1", ""))));
+    assertNotNull(validator.validate(readDmn(dmnXml("P30D", ""))));
+    assertNotNull(
+        validator.validate(readDmn(dmnXml("30", "<requiredDecision href=\"#missing\"/>"))));
+    assertNotNull(validator.validate(readDmn(dmnXml("30", "<requiredInput href=\"#missing\"/>"))));
+  }
+
+  private static com.anyilanxin.orcheng.bpm.model.dmn.DmnModelInstance readDmn(final String xml) {
+    return Dmn.readModelFromStream(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+  }
+
+  private static String dmnXml(final String ttl, final String informationRequirementBody) {
+    final String req =
+        informationRequirementBody.isEmpty()
+            ? ""
+            : "<informationRequirement id=\"ir_1\">"
+                + informationRequirementBody
+                + "</informationRequirement>";
+    return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+        + "<definitions xmlns=\"https://www.omg.org/spec/DMN/20191111/MODEL/\""
+        + " xmlns:orcheng=\"http://anyilanxin.com/orcheng/schema/dmn/1.0\""
+        + " id=\"defs\" name=\"DRD\" namespace=\"http://test\">"
+        + "<inputData id=\"input_1\" name=\"Amount\"/>"
+        + "<decision id=\"d_1\" name=\"Discount\" orcheng:historyTimeToLive=\""
+        + ttl
+        + "\">"
+        + req
+        + "<decisionTable id=\"dt_1\" hitPolicy=\"UNIQUE\">"
+        + "<input id=\"in_1\"><inputExpression id=\"ie_1\"><text>amount</text></inputExpression></input>"
+        + "<output id=\"out_1\" name=\"result\"/>"
+        + "<rule id=\"r_1\"><inputEntry id=\"ie_r1\"><text>&gt; 10</text></inputEntry>"
+        + "<outputEntry id=\"oe_r1\"><text>\"ok\"</text></outputEntry></rule>"
+        + "</decisionTable></decision></definitions>";
   }
 
   private DmnDecisionRequirementsGraph transform(final String resource) {

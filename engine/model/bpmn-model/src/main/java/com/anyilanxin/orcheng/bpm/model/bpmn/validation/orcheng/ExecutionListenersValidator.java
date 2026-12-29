@@ -30,6 +30,7 @@ public class ExecutionListenersValidator
               // processes
               BpmnModelConstants.BPMN_ELEMENT_PROCESS,
               BpmnModelConstants.BPMN_ELEMENT_SUB_PROCESS,
+              BpmnModelConstants.BPMN_ELEMENT_TRANSACTION,
               BpmnModelConstants.BPMN_ELEMENT_CALL_ACTIVITY,
               BpmnModelConstants.BPMN_ELEMENT_AD_HOC_SUB_PROCESS,
               // tasks
@@ -51,6 +52,7 @@ public class ExecutionListenersValidator
               BpmnModelConstants.BPMN_ELEMENT_EXCLUSIVE_GATEWAY,
               BpmnModelConstants.BPMN_ELEMENT_INCLUSIVE_GATEWAY,
               BpmnModelConstants.BPMN_ELEMENT_PARALLEL_GATEWAY,
+              BpmnModelConstants.BPMN_ELEMENT_COMPLEX_GATEWAY,
               BpmnModelConstants.BPMN_ELEMENT_EVENT_BASED_GATEWAY));
 
   @Override
@@ -67,6 +69,10 @@ public class ExecutionListenersValidator
       return;
     }
 
+    if (element.getParentElement() == null
+        || element.getParentElement().getParentElement() == null) {
+      return;
+    }
     final String parentElementTypeName =
         element.getParentElement().getParentElement().getElementType().getTypeName();
     if (!ELEMENTS_THAT_SUPPORT_EXECUTION_LISTENERS.contains(parentElementTypeName)) {

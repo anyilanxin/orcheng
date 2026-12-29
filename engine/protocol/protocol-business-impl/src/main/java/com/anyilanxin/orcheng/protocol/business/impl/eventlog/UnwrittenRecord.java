@@ -99,7 +99,7 @@ public class UnwrittenRecord implements BusinessLogRecord {
 
   @Override
   public int getShardId() {
-    return 0;
+    return partitionId;
   }
 
   @Override

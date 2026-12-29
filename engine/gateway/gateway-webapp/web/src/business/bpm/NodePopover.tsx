@@ -117,7 +117,7 @@ interface NodeDetailContentProps {
   node: DefinitionNode;
   state: NodeState;
   visits: ActivityRow[];
-  variablesByScope: Map<number, Record<string, unknown>>;
+  variablesByScope: Map<string, Record<string, unknown>>;
   onCopied?: () => void;
 }
 
@@ -237,7 +237,7 @@ export function NodeDetailContent({
                 <dt>{t('biz.bpm.duration')}</dt>
                 <dd className="is-num">{formatDuration(current.startTime, current.endTime)}</dd>
               </div>
-              {current.parentActivityInstanceId > 0 && (
+              {Boolean(current.parentActivityInstanceId) && current.parentActivityInstanceId !== '0' && (
                 <div>
                   <dt>{t('biz.bpm.parentActivityId')}</dt>
                   <dd className="is-mono" title={String(current.parentActivityInstanceId)}>

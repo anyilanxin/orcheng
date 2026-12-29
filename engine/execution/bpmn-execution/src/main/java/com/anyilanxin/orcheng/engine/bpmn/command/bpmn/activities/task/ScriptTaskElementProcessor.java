@@ -48,6 +48,7 @@ public class ScriptTaskElementProcessor implements BpmnActivityElementProcessor<
   private final CatchEventBehavior catchEventBehavior;
   private final InputOutputBehavior inputOutputBehavior;
   private final IncidentBehavior incidentBehavior;
+  private final JobBehavior jobBehavior;
 
   public ScriptTaskElementProcessor(final LogEventWriter writer) {
     this.writer = writer;
@@ -62,6 +63,7 @@ public class ScriptTaskElementProcessor implements BpmnActivityElementProcessor<
     catchEventBehavior = behavior.catchEvent();
     inputOutputBehavior = behavior.inputOutputBehavior();
     incidentBehavior = behavior.incidentBehavior();
+    jobBehavior = behavior.jobBehavior();
   }
 
   @Override
@@ -95,7 +97,26 @@ public class ScriptTaskElementProcessor implements BpmnActivityElementProcessor<
           activityContext, ActivityInstanceLifeCycle.ACTIVATED, either.getLeft());
       return;
     }
+    if (element.getJobProperties() != null) {
+      // JobWorker 形态脚本任务：按 taskDefinition 创建外部 Job
+      final Either<String, Boolean> activityJob =
+          jobBehavior.createActivityJob(element.getJobProperties(), activityContext);
+      if (activityJob.isLeft()) {
+        incidentBehavior.createActivityIncident(
+            activityContext, ActivityInstanceLifeCycle.ACTIVATED, activityJob.getLeft());
+        return;
+      }
+      activityInstanceBehavior.onActivated(element, activityContext);
+      return;
+    }
     activityInstanceBehavior.onActivated(element, activityContext);
+    if (element.getExpression() == null) {
+      incidentBehavior.createActivityIncident(
+          activityContext,
+          ActivityInstanceLifeCycle.ACTIVATED,
+          "ScriptTask '" + element.getId() + "' 既未定义内联脚本表达式也未定义 taskDefinition");
+      return;
+    }
     // 执行脚本：失败挂 incident；成功按 resultVariable 写回结果后进入完成中
     final Either<String, Object> result =
         element.getExpression().evaluateObject(variableBehavior.scriptContext(activityContext));

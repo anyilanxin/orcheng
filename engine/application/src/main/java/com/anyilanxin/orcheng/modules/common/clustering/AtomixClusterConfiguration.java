@@ -27,7 +27,8 @@ import com.anyilanxin.orcheng.cluster.config.topology.cluster.DefaultClusterTopo
 import com.anyilanxin.orcheng.cluster.utils.Version;
 import com.anyilanxin.orcheng.modules.common.endpoints.*;
 import com.anyilanxin.orcheng.utils.VersionUtil;
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -47,16 +48,20 @@ public final class AtomixClusterConfiguration {
     this.config = config;
   }
 
-  @Bean(destroyMethod = "stop")
-  public AtomixCluster atomixCluster() {
-    final SimpleMeterRegistry simpleMeterRegistry = new SimpleMeterRegistry();
+  @Bean
+  public AtomixCluster atomixCluster(final MeterRegistry meterRegistry) {
     final var atomixCluster =
-        new AtomixCluster(config, Version.from(VersionUtil.getVersion()), simpleMeterRegistry);
+        new AtomixCluster(config, Version.from(VersionUtil.getVersion()), meterRegistry);
     atomixCluster.start().join();
     return atomixCluster;
   }
 
-  @Bean(destroyMethod = "stop")
+  @Bean
+  public DisposableBean atomixClusterShutdown(final AtomixCluster atomixCluster) {
+    return () -> atomixCluster.stop().get(15, java.util.concurrent.TimeUnit.SECONDS);
+  }
+
+  @Bean
   public ClusterDispatchClient dispatchClient(
       final ActorSchedulingService actorSchedulingService,
       final AtomixCluster atomixCluster,
@@ -70,6 +75,11 @@ public final class AtomixClusterConfiguration {
             topologyService);
     dispatchClient.start();
     return dispatchClient;
+  }
+
+  @Bean
+  public DisposableBean dispatchClientShutdown(final ClusterDispatchClient dispatchClient) {
+    return () -> dispatchClient.stop().join();
   }
 
   /** 集群 leader 发现服务透出（生命周期归 AtomixCluster，此处不重复托管销毁） */

@@ -144,12 +144,14 @@ public final class InterPartitionCommandSenderService extends Actor
                 pendingCommandCount);
             return;
           }
+          final byte[] message =
+              encode(receiverShardId, lifeCycle, recordKey, operationReference, command);
           pendingCommandCount++;
           deliver(
               new PendingCommand(
                   receiverShardId,
                   lifeCycle,
-                  encode(receiverShardId, lifeCycle, recordKey, operationReference, command),
+                  message,
                   System.nanoTime() + DELIVERY_BUDGET.toNanos(),
                   0));
         });
@@ -197,9 +199,11 @@ public final class InterPartitionCommandSenderService extends Actor
       return;
     }
     // 对端节点上没有本分区的命令处理器（它已退位或尚未就任 leader），或者它已不在成员列表里：命令没有送达
-    if (error instanceof MessagingException.NoRemoteHandler
-        || error instanceof MessagingException.NoSuchMemberException) {
-      retryOrFail(pending, error.toString());
+    // 须沿 cause 链解包 DefaultClusterCommunicationService.thenApply 包装的 CompletionException
+    final Throwable cause = unwrapCompletionException(error);
+    if (cause instanceof MessagingException.NoRemoteHandler
+        || cause instanceof MessagingException.NoSuchMemberException) {
+      retryOrFail(pending, cause.toString());
       return;
     }
     pendingCommandCount--;
@@ -235,6 +239,15 @@ public final class InterPartitionCommandSenderService extends Actor
           failure);
     }
     actor.schedule(delay, () -> deliver(next));
+  }
+
+  private static Throwable unwrapCompletionException(final Throwable error) {
+    Throwable current = error;
+    while (current instanceof java.util.concurrent.CompletionException
+        && current.getCause() != null) {
+      current = current.getCause();
+    }
+    return current;
   }
 
   /** 第 {@code attempt} 次重发前的退避：200 毫秒起每次翻倍，封顶 2 秒。 */

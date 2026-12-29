@@ -37,45 +37,40 @@ public class SecretUtil {
   private static final Pattern SECRET_PATTERN_PARENTHESES =
       Pattern.compile("\\{\\{\\s*secrets\\.(?<secret>\\S+?\\s*)}}");
 
+  private static final Pattern COMBINED_SECRET_PATTERN =
+      Pattern.compile(
+          "\\{\\{\\s*secrets\\.(?<secretParen>\\S+?\\s*)}}|secrets\\.(?<secret>([a-zA-Z0-9]+[\\/._-])*[a-zA-Z0-9]+)");
+
   public static String replaceSecrets(
       String input, SecretContext context, SecretReplacer secretReplacer) {
     if (input == null) {
       throw new IllegalStateException("input cant be null.");
     }
-    input = replaceSecretsWithParentheses(input, context, secretReplacer);
-    input = replaceSecretsWithoutParentheses(input, context, secretReplacer);
-    return input;
-  }
-
-  private static String replaceSecretsWithParentheses(
-      String input, SecretContext context, SecretReplacer secretReplacer) {
-    var secretVariableNameWithParenthesesMatcher = SECRET_PATTERN_PARENTHESES.matcher(input);
-    while (secretVariableNameWithParenthesesMatcher.find()) {
-      input =
-          replaceTokens(
-              input,
-              SECRET_PATTERN_PARENTHESES,
-              matcher -> resolveSecretValue(context, secretReplacer, matcher));
+    // 单遍扫描替换：避免已替换的密钥值内含 secrets.xxx 被二次展开导致越权泄露或 O(N²)（ENG-P1-77）
+    final Matcher matcher = COMBINED_SECRET_PATTERN.matcher(input);
+    final StringBuilder output = new StringBuilder(input.length());
+    int lastIndex = 0;
+    while (matcher.find()) {
+      output.append(input, lastIndex, matcher.start());
+      final String rawName =
+          matcher.group("secretParen") != null
+              ? matcher.group("secretParen")
+              : matcher.group("secret");
+      final String replacement = resolveSecretValue(context, secretReplacer, rawName, matcher);
+      if (replacement != null) {
+        output.append(replacement);
+      }
+      lastIndex = matcher.end();
     }
-    return input;
-  }
-
-  private static String replaceSecretsWithoutParentheses(
-      String input, SecretContext context, SecretReplacer secretReplacer) {
-    var secretVariableNameWithParenthesesMatcher = SECRET_PATTERN_SECRETS.matcher(input);
-    while (secretVariableNameWithParenthesesMatcher.find()) {
-      input =
-          replaceTokens(
-              input,
-              SECRET_PATTERN_SECRETS,
-              matcher -> resolveSecretValue(context, secretReplacer, matcher));
+    if (lastIndex < input.length()) {
+      output.append(input, lastIndex, input.length());
     }
-    return input;
+    return output.toString();
   }
 
   private static @Nullable String resolveSecretValue(
-      SecretContext context, SecretReplacer secretReplacer, Matcher matcher) {
-    var secretName = matcher.group("secret").trim();
+      SecretContext context, SecretReplacer secretReplacer, String rawName, Matcher matcher) {
+    var secretName = rawName == null ? "" : rawName.trim();
     if (!secretName.isBlank()) {
       var result = secretReplacer.replaceSecrets(secretName, context);
       if (result != null) {

@@ -54,8 +54,8 @@ public final class RecordMetadata implements BufferWriter, BufferReader {
 
   private RecordType recordType = RecordType.NULL_VAL;
   private ValueType valueType = ValueType.UNKNOW;
-  private ValueLifeCycle valueState = ValueLifeCycle.UnknownState.UNKNOWN;
-  private ValueLifeCycle valueFollowState = ValueLifeCycle.UnknownState.UNKNOWN;
+  private ValueLifeCycle valueState = ValueLifeCycle.UNKNOWN;
+  private ValueLifeCycle valueFollowState = ValueLifeCycle.UNKNOWN;
   private long requestId;
   private int requestStreamId;
   //  private final AuthInfo authorization = new AuthInfo();
@@ -388,8 +388,8 @@ public final class RecordMetadata implements BufferWriter, BufferReader {
     requestStreamId = RecordMetadataEncoder.requestStreamIdNullValue();
     protocolVersion = 6;
     valueType = ValueType.UNKNOW;
-    valueState = ValueLifeCycle.UnknownState.UNKNOWN;
-    valueFollowState = ValueLifeCycle.UnknownState.UNKNOWN;
+    valueState = ValueLifeCycle.UNKNOWN;
+    valueFollowState = ValueLifeCycle.UNKNOWN;
     rejectionType.wrap(0, 0);
     rejectionReason.wrap(0, 0);
     authorizationMetadata.wrap(0, 0);

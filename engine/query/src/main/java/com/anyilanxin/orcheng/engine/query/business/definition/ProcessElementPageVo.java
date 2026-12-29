@@ -30,6 +30,11 @@ import java.util.Map;
  */
 public record ProcessElementPageVo(List<Row> rows, String nextCursor) implements PagedResult {
 
+  @Override
+  public boolean isEmpty() {
+    return rows == null || rows.isEmpty();
+  }
+
   /**
    * 元素行（元素静态信息，含子流程内嵌套元素与边界事件）。
    *

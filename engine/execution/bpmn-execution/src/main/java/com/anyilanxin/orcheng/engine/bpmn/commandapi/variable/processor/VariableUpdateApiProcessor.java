@@ -17,9 +17,13 @@
 package com.anyilanxin.orcheng.engine.bpmn.commandapi.variable.processor;
 
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
+import com.anyilanxin.orcheng.engine.bpmn.authorization.AuthorizationDeniedException;
+import com.anyilanxin.orcheng.engine.bpmn.authorization.AuthorizationHandler;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.VariableBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.commandapi.variable.VariableApiAbstractProcessor;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinstance.ActivityInstanceRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.processinstance.ProcessInstanceRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.usertask.UserTaskRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.variable.VariableRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.variable.update.VariableUpdateRequestRecord;
@@ -37,12 +41,14 @@ import java.util.Map;
 public class VariableUpdateApiProcessor
     extends VariableApiAbstractProcessor<VariableUpdateRequestRecord> {
   final LogEventWriter writer;
+  private final AuthorizationHandler authorization;
   private final VariableUpdateResponseRecord response;
   private final VariableRecord variableRecord;
 
   public VariableUpdateApiProcessor(final LogEventWriter writer) {
     super(writer);
     this.writer = writer;
+    authorization = new AuthorizationHandler(writer);
     variableRecord = new VariableRecord();
     response = new VariableUpdateResponseRecord();
   }
@@ -52,17 +58,45 @@ public class VariableUpdateApiProcessor
     final VariableUpdateRequestRecord value = record.getValue();
     variableRecord.reset();
     variableRecord.setVariables(value.getVariablesBuffer());
+    final String resourceTenantId;
     if (value.getTaskId() > 0) {
       final UserTaskRecord userTaskRecord = userTask.getRecord(value.getTaskId());
       if (userTaskRecord == null) {
         writer.adErrorResponse(record.getRequestId(), -1, "用户任务不存在:" + value.getTaskId());
         return;
       }
+      resourceTenantId = userTaskRecord.getTenantId();
       variableRecord.setScopId(userTaskRecord.getActivityInstanceId());
     } else if (value.getActivityInstanceId() > 0) {
+      final ActivityInstanceRecord activityRecord =
+          writer.getRepository().instanceRepository().getRecord(value.getActivityInstanceId());
+      if (activityRecord == null) {
+        writer.adErrorResponse(
+            record.getRequestId(), -1, "活动实例不存在:" + value.getActivityInstanceId());
+        return;
+      }
+      resourceTenantId = activityRecord.getTenantId();
       variableRecord.setScopId(value.getActivityInstanceId());
     } else {
+      final ProcessInstanceRecord piRecord =
+          writer
+              .getRepository()
+              .processInstanceRepository()
+              .getRecord(value.getProcessInstanceId());
+      if (piRecord == null) {
+        writer.adErrorResponse(
+            record.getRequestId(), -1, "流程实例不存在:" + value.getProcessInstanceId());
+        return;
+      }
+      resourceTenantId = piRecord.getTenantId();
       variableRecord.setScopId(value.getProcessInstanceId());
+    }
+    try {
+      authorization.checkTenantMatch(resourceTenantId, "更新变量");
+    } catch (final AuthorizationDeniedException e) {
+      writer.adErrorResponse(
+          record.getRequestId(), AuthorizationDeniedException.CODE, e.getMessage());
+      return;
     }
     final Map<String, Object> variables = value.getVariables();
     if (variables.isEmpty()) {

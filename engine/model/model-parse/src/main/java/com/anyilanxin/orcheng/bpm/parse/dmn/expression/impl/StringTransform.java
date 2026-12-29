@@ -28,7 +28,7 @@ import java.util.regex.Pattern;
  * @since 2026.9.0
  */
 public class StringTransform implements ExpressTransformer {
-  private static final Pattern NOT_PATTERN = Pattern.compile("^not\\((.*)\\)$");
+  private static final Pattern NOT_PATTERN = Pattern.compile("^not\\s*\\((.*)\\)$");
 
   /** 返回该转换器适配的值类型：string。 */
   @Override
@@ -45,11 +45,14 @@ public class StringTransform implements ExpressTransformer {
    */
   @Override
   public String transformSimpleUnaryTests(final String simpleUnaryTests, final String inputName) {
-    final Matcher matcher = NOT_PATTERN.matcher(simpleUnaryTests);
-    if (matcher.matches()) {
-      return "%s not_in [%s]".formatted(inputName, matcher.group(1));
-    } else {
-      return "%s in [%s]".formatted(inputName, simpleUnaryTests);
+    final String trimmed = simpleUnaryTests == null ? "" : simpleUnaryTests.trim();
+    if (trimmed.isEmpty() || "-".equals(trimmed)) {
+      return "true";
     }
+    final Matcher matcher = NOT_PATTERN.matcher(trimmed);
+    if (matcher.matches()) {
+      return "%s not_in [%s]".formatted(inputName, matcher.group(1).trim());
+    }
+    return "%s in [%s]".formatted(inputName, trimmed);
   }
 }

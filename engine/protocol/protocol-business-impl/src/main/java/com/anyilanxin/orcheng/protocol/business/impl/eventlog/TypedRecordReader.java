@@ -118,7 +118,7 @@ public final class TypedRecordReader implements BusinessLogRecord {
 
   @Override
   public int getShardId() {
-    return 0;
+    return partitionId;
   }
 
   @Override

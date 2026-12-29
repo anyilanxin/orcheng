@@ -25,6 +25,8 @@ import com.anyilanxin.orcheng.broker.client.core.LanguageAwareBrokerClient;
 import com.anyilanxin.orcheng.broker.client.core.impl.BrokerClientImpl;
 import com.anyilanxin.orcheng.cluster.cluster.AtomixCluster;
 import com.anyilanxin.orcheng.cluster.config.topology.cluster.ClusterTopologyService;
+import com.anyilanxin.orcheng.gateway.grpc.AuthorizationAwareBrokerClient;
+import com.anyilanxin.orcheng.gateway.rest.core.RequestAuthorizationHolder;
 import com.anyilanxin.orcheng.gateway.rest.core.RequestLanguageHolder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
@@ -59,10 +61,12 @@ public final class BrokerClientConfiguration {
     return brokerClient;
   }
 
-  /** 业务命令面客户端（按域拆分、泛型完全确定），REST service 层统一经此下发命令；包一层语言盖章装饰器（REST 请求线程取语言） */
+  /** 业务命令面客户端（按域拆分、泛型完全确定），REST service 层统一经此下发命令；包语言与授权元数据双装饰器 */
   @Bean
   public BusinessCommandClient businessCommandClient(final BrokerClient brokerClient) {
     return new DefaultBusinessCommandClient(
-        new LanguageAwareBrokerClient(brokerClient, RequestLanguageHolder::current));
+        new AuthorizationAwareBrokerClient(
+            new LanguageAwareBrokerClient(brokerClient, RequestLanguageHolder::current),
+            RequestAuthorizationHolder::current));
   }
 }

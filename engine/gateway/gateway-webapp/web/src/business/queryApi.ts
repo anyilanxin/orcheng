@@ -20,7 +20,7 @@ import type { Broker } from '../types/cluster';
 /** 流程定义分页查询请求（字段名与引擎查询处理器请求体一致） */
 export interface DefinitionQuery {
   partitionId: number;
-  afterDefinitionId: number;
+  afterDefinitionId: string | number;
   limit: number;
   tenantId?: string;
   definitionKey?: string;
@@ -56,7 +56,7 @@ export interface DefinitionDetail {
 
 /** 已部署模版分页查询请求（模版为引擎全局资源，不指定分区；字段名与引擎查询处理器请求体一致） */
 export interface TemplateQuery {
-  afterResourceDefinitionId: number;
+  afterResourceDefinitionId: string | number;
   limit: number;
   tenantId?: string;
 }
@@ -82,7 +82,7 @@ export interface TemplatePage {
 export interface InstanceQuery {
   partitionId: number;
   completed: boolean;
-  afterInstanceId: number;
+  afterInstanceId: string | number;
   limit: number;
   state?: string;
   definitionKey?: string;
@@ -90,7 +90,7 @@ export interface InstanceQuery {
 }
 
 export interface InstanceRow {
-  id: number;
+  id: string;
   definitionKey: string | null;
   definitionName: string | null;
   state: string;
@@ -103,14 +103,14 @@ export interface InstanceRow {
 
 export interface InstancePage {
   rows: InstanceRow[];
-  nextCursor: number | null;
+  nextCursor: string | null;
 }
 
 export interface InstanceDetail {
-  id: number;
+  id: string;
   definitionKey: string | null;
   definitionName: string | null;
-  definitionId: number;
+  definitionId: string;
   state: string;
   completed: boolean;
   startTime: number;
@@ -121,11 +121,12 @@ export interface InstanceDetail {
   variables: VariableScope[];
   activities: ActivityRow[];
   userTasks?: InstanceUserTaskRow[];
+  truncated?: boolean;
 }
 
 export interface InstanceUserTaskRow {
-  id: number;
-  activityInstanceId: number;
+  id: string;
+  activityInstanceId: string;
   taskDefinitionKey: string | null;
   taskDefinitionName: string | null;
   assignee: string | null;
@@ -139,16 +140,16 @@ export interface InstanceUserTaskRow {
 }
 
 export interface VariableScope {
-  scopeId: number;
+  scopeId: string;
   variables: Record<string, unknown>;
 }
 
 export interface ActivityRow {
-  id: number;
+  id: string;
   activityDefinitionKey: string;
   activityDefinitionName: string | null;
   activityType: string;
-  parentActivityInstanceId: number;
+  parentActivityInstanceId: string;
   state: string;
   startTime: number;
   endTime: number;
@@ -158,7 +159,7 @@ export interface ActivityRow {
 export interface UserTaskQuery {
   partitionId: number;
   completed: boolean;
-  afterTaskId: number;
+  afterTaskId: string | number;
   limit: number;
   state?: string;
   assignee?: string;
@@ -167,8 +168,8 @@ export interface UserTaskQuery {
 }
 
 export interface UserTaskRow {
-  id: number;
-  processInstanceId: number;
+  id: string;
+  processInstanceId: string;
   definitionKey: string | null;
   taskDefinitionKey: string | null;
   taskDefinitionName: string | null;
@@ -185,13 +186,13 @@ export interface UserTaskRow {
 
 export interface UserTaskPage {
   rows: UserTaskRow[];
-  nextCursor: number | null;
+  nextCursor: string | null;
 }
 
 /** job 分页查询请求 */
 export interface JobQuery {
   partitionId: number;
-  afterJobId: number;
+  afterJobId: string | number;
   limit: number;
   state?: string;
   jobType?: string;
@@ -200,14 +201,14 @@ export interface JobQuery {
 }
 
 export interface JobRow {
-  id: number;
+  id: string;
   jobType: string | null;
   state: string;
   retries: number;
   dueDate: number;
   lockExpireTime: number;
   lockOwner: string | null;
-  processInstanceId: number;
+  processInstanceId: string;
   activityDefinitionKey: string | null;
   startTime: number;
   deniedReason: string | null;
@@ -216,14 +217,14 @@ export interface JobRow {
 
 export interface JobPage {
   rows: JobRow[];
-  nextCursor: number | null;
+  nextCursor: string | null;
 }
 
 /** 消息订阅分页查询请求（startEvent=true 走部署分区 1；false 须指定业务分区） */
 export interface MessageSubscriptionQuery {
   partitionId?: number;
   startEvent: boolean;
-  afterId: number;
+  afterId: string | number;
   limit: number;
   messageName?: string;
   correlationKey?: string;
@@ -254,7 +255,7 @@ export interface MessageSubscriptionPage {
 export interface SignalSubscriptionQuery {
   partitionId?: number;
   startEvent: boolean;
-  afterId: number;
+  afterId: string | number;
   limit: number;
   signalName?: string;
   definitionKey?: string;
@@ -283,7 +284,7 @@ export interface SignalSubscriptionPage {
 export interface TimerQuery {
   partitionId: number;
   startEvent: boolean;
-  afterId: number;
+  afterId: string | number;
   limit: number;
   state?: string;
   timerType?: string;
@@ -371,12 +372,12 @@ export function queryInstances(query: InstanceQuery): Promise<InstancePage> {
 }
 
 /** 流程实例详情（先归档后活跃双来源） */
-export function queryInstanceDetail(partitionId: number, instanceId: number): Promise<InstanceDetail> {
+export function queryInstanceDetail(partitionId: number, instanceId: string | number): Promise<InstanceDetail> {
   return api<InstanceDetail>(`/business/instances/${partitionId}/${instanceId}`);
 }
 
 /** 手动清空指定已完结历史流程实例的归档数据 */
-export function deleteInstanceHistory(instanceId: number): Promise<void> {
+export function deleteInstanceHistory(instanceId: string | number): Promise<void> {
   return api<void>(`/business/instances/${instanceId}/history`, { method: 'DELETE' });
 }
 

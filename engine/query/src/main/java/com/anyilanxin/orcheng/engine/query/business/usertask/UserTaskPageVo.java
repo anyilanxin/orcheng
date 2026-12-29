@@ -17,6 +17,8 @@
 package com.anyilanxin.orcheng.engine.query.business.usertask;
 
 import java.util.List;
+import tools.jackson.databind.annotation.JsonSerialize;
+import tools.jackson.databind.ser.std.ToStringSerializer;
 
 /**
  * 用户任务分页查询响应。
@@ -26,7 +28,8 @@ import java.util.List;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public record UserTaskPageVo(List<Row> rows, Long nextCursor) {
+public record UserTaskPageVo(
+    List<Row> rows, @JsonSerialize(using = ToStringSerializer.class) Long nextCursor) {
 
   /**
    * 用户任务列表行。
@@ -47,8 +50,8 @@ public record UserTaskPageVo(List<Row> rows, Long nextCursor) {
    * @param tenantId 租户
    */
   public record Row(
-      long id,
-      long processInstanceId,
+      @JsonSerialize(using = ToStringSerializer.class) long id,
+      @JsonSerialize(using = ToStringSerializer.class) long processInstanceId,
       String definitionKey,
       String taskDefinitionKey,
       String taskDefinitionName,

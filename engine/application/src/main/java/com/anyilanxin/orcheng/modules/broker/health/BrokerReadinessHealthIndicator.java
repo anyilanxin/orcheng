@@ -18,6 +18,8 @@ package com.anyilanxin.orcheng.modules.broker.health;
 
 import static com.anyilanxin.orcheng.modules.broker.health.BrokerHealthConfigurationInitializer.INDICATOR_BROKER_READINESS;
 
+import com.anyilanxin.orcheng.broker.Broker;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.availability.ApplicationAvailability;
 import org.springframework.boot.availability.AvailabilityState;
@@ -36,13 +38,23 @@ import org.springframework.stereotype.Component;
 @Profile(value = {"broker", "restore"})
 public final class BrokerReadinessHealthIndicator extends ReadinessStateHealthIndicator {
 
+  private final ObjectProvider<Broker> brokerProvider;
+
   @Autowired
-  public BrokerReadinessHealthIndicator(final ApplicationAvailability availability) {
+  public BrokerReadinessHealthIndicator(
+      final ApplicationAvailability availability, final ObjectProvider<Broker> brokerProvider) {
     super(availability);
+    this.brokerProvider = brokerProvider;
   }
 
   @Override
   protected AvailabilityState getState(final ApplicationAvailability applicationAvailability) {
-    return ReadinessState.ACCEPTING_TRAFFIC;
+    if (applicationAvailability.getReadinessState() != ReadinessState.ACCEPTING_TRAFFIC) {
+      return ReadinessState.REFUSING_TRAFFIC;
+    }
+    final Broker broker = brokerProvider.getIfAvailable();
+    return broker != null && broker.isStarted()
+        ? ReadinessState.ACCEPTING_TRAFFIC
+        : ReadinessState.REFUSING_TRAFFIC;
   }
 }

@@ -149,7 +149,7 @@ public final class SinkService extends Actor implements HealthMonitorable, Recor
                         clock,
                         queryRepository))
             .collect(Collectors.toCollection(ArrayList::new));
-    metrics = new SinkMetrics(meterRegistry);
+    metrics = new SinkMetrics(meterRegistry, partitionId);
     metrics.initializePhase(initialPhase);
     dispatcher = new RecordDispatcher(metrics, slots, partitionId, clock);
     dispatchRetry = new BackOffRetryStrategy(actor, START_RETRY_BACKOFF);
@@ -226,6 +226,7 @@ public final class SinkService extends Actor implements HealthMonitorable, Recor
       reader = null;
     }
     eventLog.removeRecordAvailableListener(this);
+    metrics.close();
   }
 
   @Override
@@ -664,6 +665,8 @@ public final class SinkService extends Actor implements HealthMonitorable, Recor
     slot.close();
     slots.remove(slot);
     state.removeSinkState(sinkId);
+    entryFilter =
+        positionsToSkip == null ? combinedMatcher() : positionsToSkip.and(combinedMatcher());
     refreshSinkSnapshot();
     // drain 进行到一半时槽位列表变了：强制下一条记录重新走一轮完整分发
     dispatcher.resetResumePoint();
@@ -696,12 +699,16 @@ public final class SinkService extends Actor implements HealthMonitorable, Recor
       slot.startSink();
     }
     slots.add(slot);
+    entryFilter =
+        positionsToSkip == null ? combinedMatcher() : positionsToSkip.and(combinedMatcher());
     dispatcher.resetResumePoint();
     refreshSinkSnapshot();
     LOG.debug("Sink '{}' enabled", sinkId);
 
     if (idle) {
       wakeUp();
+    } else if (role == SinkRole.LEADER && reader != null) {
+      actor.run(this::drain);
     }
   }
 

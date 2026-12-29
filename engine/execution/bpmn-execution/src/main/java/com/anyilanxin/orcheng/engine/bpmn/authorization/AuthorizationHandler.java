@@ -153,6 +153,40 @@ public final class AuthorizationHandler {
     requireAdmin("修改流程发起人");
   }
 
+  /** 清空历史流程实例：管理员动作（审计敏感），规则同改派。 */
+  public void checkDeleteHistory() {
+    requireAdmin("清空历史流程实例");
+  }
+
+  /** 管理员动作通用入口（Secret 写/删、部署删除等敏感操作）。 */
+  public void checkAdmin(final String action) {
+    requireAdmin(action);
+  }
+
+  /** 资源租户归属校验：启用授权且非管理员时，强校验操作人所属租户与目标资源一致。 */
+  public void checkTenantMatch(final String resourceTenantId, final String action) {
+    final AuthorizationCfg cfg = cfg();
+    if (!enabled(cfg)) {
+      return;
+    }
+    final Authorization operator = currentOperator();
+    if (isAdmin(cfg, operator)) {
+      return;
+    }
+    final String normalizedResource = normalizeTenant(resourceTenantId);
+    final String normalizedOperator = normalizeTenant(operator.tenantId());
+    if (!normalizedResource.equals(normalizedOperator)) {
+      throw new AuthorizationDeniedException(
+          "操作人租户(" + normalizedOperator + ")无权跨租户(" + normalizedResource + ")" + action);
+    }
+  }
+
+  private static String normalizeTenant(final String tenantId) {
+    return tenantId == null || tenantId.isBlank()
+        ? com.anyilanxin.orcheng.protocol.common.TenantOwned.DEFAULT_TENANT_IDENTIFIER
+        : tenantId;
+  }
+
   /** 关联消息：启用鉴权时须携带已认证操作人身份，未启用放行。 */
   public void checkCorrelateMessage(final String messageName) {
     requireAuthenticatedOperator("关联消息(" + messageName + ")");

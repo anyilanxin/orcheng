@@ -189,6 +189,10 @@ public final class RdbmsSink implements RecordSink {
 
   @Override
   public void pause() {
+    if (flushTask != null) {
+      flushTask.cancel();
+      flushTask = null;
+    }
     flushQuietly("pause");
   }
 
@@ -243,6 +247,7 @@ public final class RdbmsSink implements RecordSink {
     retryFailedBufferIfAny();
     final long position = buffer.lastPosition();
     if (buffer.isEmpty() && position <= ownPosition.get()) {
+      acknowledge(position);
       return;
     }
     final var snapshot = buffer;
@@ -409,6 +414,10 @@ public final class RdbmsSink implements RecordSink {
   }
 
   private void scheduleFlush() {
+    if (flushTask != null) {
+      flushTask.cancel();
+      flushTask = null;
+    }
     final Duration interval = settings.getFlushInterval();
     if (interval.isZero() || controller == null) {
       return;

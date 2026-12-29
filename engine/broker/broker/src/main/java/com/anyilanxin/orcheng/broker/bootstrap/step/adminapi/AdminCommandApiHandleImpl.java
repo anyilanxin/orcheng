@@ -133,19 +133,28 @@ public class AdminCommandApiHandleImpl implements AdminCommandApiHandle, Closeab
             return;
           }
           final long requestId = idGenerator.nextId();
-          // 统一响应格式解码
-          reusableRequestBuffer.wrap(requestBytes);
-          final ApiRequestReaderImpl requestReader = reusableRequestReader;
-          requestReader.reset();
-          requestReader.wrap(reusableRequestBuffer, 0, reusableRequestBuffer.capacity());
+          try {
+            // 统一响应格式解码
+            reusableRequestBuffer.wrap(requestBytes);
+            final ApiRequestReaderImpl requestReader = reusableRequestReader;
+            requestReader.reset();
+            requestReader.wrap(reusableRequestBuffer, 0, reusableRequestBuffer.capacity());
 
-          partitionsRequestMap.put(
-              requestId,
-              new PartitionRequest(
-                  completableFuture, requestReader.requestType(), requestReader.valueType()));
+            partitionsRequestMap.put(
+                requestId,
+                new PartitionRequest(
+                    completableFuture,
+                    requestReader.requestType(),
+                    requestReader.valueType(),
+                    System.nanoTime() + REQUEST_TTL_NANOS));
+            evictExpiredRequests();
 
-          // 数据写入日志中
-          writeCommand(requestId, logStreamWriter, requestReader);
+            // 数据写入日志中
+            writeCommand(requestId, logStreamWriter, requestReader);
+          } catch (final Exception e) {
+            partitionsRequestMap.remove(requestId);
+            completableFuture.completeExceptionally(e);
+          }
         });
     return completableFuture;
   }
@@ -178,19 +187,26 @@ public class AdminCommandApiHandleImpl implements AdminCommandApiHandle, Closeab
     } else {
       appendEntry = RecordAppendEntryFactory.of(metadata, recordValue);
     }
-    if (logStreamWriter.canAppend(WriteContext.USER_COMMAND, 1, appendEntry.getLength())) {
-      final AppendResult result = logStreamWriter.tryAppend(WriteContext.USER_COMMAND, appendEntry);
-      if (result instanceof AppendResult.Rejected) {
-        errorResponse(
-            BrokerResponseCodes.APPEND_REJECTED,
-            "Append of command to the event log was rejected by the log writer",
-            requestId);
+    // 直接调用 tryAppend，精确映射冻结/关闭/背压拒绝原因
+    final AppendResult result = logStreamWriter.tryAppend(WriteContext.USER_COMMAND, appendEntry);
+    if (result instanceof final AppendResult.Rejected rejected) {
+      switch (rejected.reason()) {
+        case FROZEN ->
+            errorResponse(
+                BrokerResponseCodes.PARTITION_FROZEN,
+                "Partition is frozen; resend the command once the partition is resumed",
+                requestId);
+        case CLOSED ->
+            errorResponse(
+                BrokerResponseCodes.LEADER_STEPPED_DOWN,
+                "Event log is closed; resend the command to the new leader",
+                requestId);
+        default ->
+            errorResponse(
+                BrokerResponseCodes.APPEND_REJECTED,
+                "Append of command to the event log was rejected: " + rejected.reason(),
+                requestId);
       }
-    } else {
-      errorResponse(
-          BrokerResponseCodes.APPEND_REJECTED,
-          "Cannot append command to the event log: in-flight window is exhausted",
-          requestId);
     }
   }
 
@@ -254,10 +270,43 @@ public class AdminCommandApiHandleImpl implements AdminCommandApiHandle, Closeab
         });
   }
 
+  private static final long REQUEST_TTL_NANOS = java.util.concurrent.TimeUnit.MINUTES.toNanos(5);
+
+  private void evictExpiredRequests() {
+    if (partitionsRequestMap.size() < 64) {
+      return;
+    }
+    final long now = System.nanoTime();
+    final java.util.List<Long> expired = new java.util.ArrayList<>();
+    partitionsRequestMap.forEach(
+        (id, req) -> {
+          if (now - req.deadlineNs() >= 0) {
+            expired.add(id);
+          }
+        });
+    for (final Long id : expired) {
+      final var removed = partitionsRequestMap.remove(id);
+      if (removed != null) {
+        removed
+            .responseFuture()
+            .completeExceptionally(
+                new java.util.concurrent.TimeoutException("Admin command request expired: " + id));
+      }
+    }
+  }
+
   public void unregisterHandlers() {
+    final Long[] pendingIds = partitionsRequestMap.keySet().toArray(new Long[0]);
+    for (final long requestId : pendingIds) {
+      errorResponse(
+          BrokerResponseCodes.LEADER_STEPPED_DOWN,
+          "Admin leader stepped down before the command was answered",
+          requestId);
+    }
+    partitionsRequestMap.clear();
     removeRequestHandlers();
   }
 
   record PartitionRequest(
-      CompletableFuture<byte[]> responseFuture, int requestType, int valueType) {}
+      CompletableFuture<byte[]> responseFuture, int requestType, int valueType, long deadlineNs) {}
 }

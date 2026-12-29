@@ -109,8 +109,11 @@ public final class BrokerStartupContextImpl implements BrokerStartupContext {
     this.atomixCluster = atomixCluster;
     this.concurrencyControl = concurrencyControl;
     this.clusterTopologyService = requireNonNull(clusterTopologyService);
-    // 磁盘目录监控组件：broker 级公共组件，占用统计周期与删除自停退出码见 DiskCfg.DirectoryMonitoringCfg；配置禁用时为 null
-    final var directoryMonitoring = brokerCfg.getData().getDisk().getDirectoryMonitoring();
+    // 磁盘目录监控组件：broker 级公共组件，占用统计周期、处理空闲水位阈值与删除自停退出码见 DiskCfg；配置禁用时为 null
+    final var diskCfg = brokerCfg.getData().getDisk();
+    final var directoryMonitoring = diskCfg.getDirectoryMonitoring();
+    final long minProcessingFreeBytes =
+        diskCfg.isEnableMonitoring() ? diskCfg.getFreeSpace().getProcessing().toBytes() : 0L;
     this.diskDirectoryMonitor =
         directoryMonitoring.isEnabled()
             ? new DiskDirectoryMonitor(
@@ -120,7 +123,8 @@ public final class BrokerStartupContextImpl implements BrokerStartupContext {
                     ProcessExitWatchdog.DEFAULT.exit(
                         DISK_DIRECTORY_EXIT_CODE,
                         "monitored disk directory was deleted externally",
-                        TimeUnit.SECONDS.toMillis(15)))
+                        TimeUnit.SECONDS.toMillis(15)),
+                minProcessingFreeBytes)
             : null;
   }
 

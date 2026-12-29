@@ -163,17 +163,21 @@ public class GrpcJobServiceImpl extends JobServiceGrpc.JobServiceImplBase implem
   @Override
   public StreamObserver<JobServiceOuterClass.OpenStreamRequest> openJobStream(
       final StreamObserver<JobServiceOuterClass.JobDelivery> responseObserver) {
+    // 三态状态机：-1 未注册 / -2 已取消 / >0 已注册 streamId
     final AtomicLong streamId = new AtomicLong(-1);
+    final ServerCallStreamObserver<JobServiceOuterClass.JobDelivery> serverObserver =
+        responseObserver
+                instanceof final ServerCallStreamObserver<JobServiceOuterClass.JobDelivery> s
+            ? s
+            : null;
     final Runnable deregisterOnCancel =
         () -> {
-          final long id = streamId.getAndSet(-1);
-          if (id != -1) {
+          final long id = streamId.getAndSet(-2);
+          if (id > 0) {
             jobHub.deregisterStream(id, "cancelled");
           }
         };
-    if (responseObserver
-        instanceof
-        final ServerCallStreamObserver<JobServiceOuterClass.JobDelivery> serverObserver) {
+    if (serverObserver != null) {
       serverObserver.setOnCancelHandler(deregisterOnCancel);
     }
     return new StreamObserver<>() {
@@ -182,8 +186,17 @@ public class GrpcJobServiceImpl extends JobServiceGrpc.JobServiceImplBase implem
       public void onNext(final JobServiceOuterClass.OpenStreamRequest message) {
         switch (message.getKindCase()) {
           case REGISTER -> {
-            if (streamId.get() != -1) {
-              LOG.warn("Duplicate stream register ignored [stream: {}]", streamId.get());
+            final long current = streamId.get();
+            if (current == -2 || (serverObserver != null && serverObserver.isCancelled())) {
+              return;
+            }
+            if (current > 0) {
+              LOG.warn("Duplicate stream register ignored [stream: {}]", current);
+              return;
+            }
+            if (message.getRegister().getType().isBlank()) {
+              responseObserver.onError(
+                  Status.INVALID_ARGUMENT.withDescription("job 流注册必须携带非空 type").asException());
               return;
             }
             if (message.getRegister().getTimeout() < 1) {
@@ -208,7 +221,10 @@ public class GrpcJobServiceImpl extends JobServiceGrpc.JobServiceImplBase implem
                   Status.UNAVAILABLE.withDescription("Gateway is shutting down").asException());
               return;
             }
-            streamId.set(id);
+            if (!streamId.compareAndSet(-1, id)) {
+              // 注册期间被并发取消或重复注册，立即注销避免泄漏
+              jobHub.deregisterStream(id, "cancelled-during-register");
+            }
           }
           default -> LOG.debug("OpenJobStream request without kind ignored");
         }
@@ -216,16 +232,16 @@ public class GrpcJobServiceImpl extends JobServiceGrpc.JobServiceImplBase implem
 
       @Override
       public void onError(final Throwable t) {
-        final long id = streamId.getAndSet(-1);
-        if (id != -1) {
+        final long id = streamId.getAndSet(-2);
+        if (id > 0) {
           jobHub.deregisterStream(id, "error: " + t.getMessage());
         }
       }
 
       @Override
       public void onCompleted() {
-        final long id = streamId.getAndSet(-1);
-        if (id != -1) {
+        final long id = streamId.getAndSet(-2);
+        if (id > 0) {
           jobHub.completeStream(id, "completed");
         } else {
           responseObserver.onCompleted();

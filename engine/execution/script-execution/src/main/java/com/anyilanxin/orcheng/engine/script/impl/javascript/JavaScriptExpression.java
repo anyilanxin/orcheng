@@ -36,6 +36,7 @@ import org.graalvm.polyglot.EnvironmentAccess;
 import org.graalvm.polyglot.HostAccess;
 import org.graalvm.polyglot.PolyglotAccess;
 import org.graalvm.polyglot.PolyglotException;
+import org.graalvm.polyglot.ResourceLimits;
 import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.Value;
 import org.graalvm.polyglot.io.IOAccess;
@@ -78,6 +79,8 @@ public final class JavaScriptExpression extends ScriptAbstractExpression {
     this.isValid = builtSource != null;
   }
 
+  private static final long MAX_STATEMENT_LIMIT = 100_000L;
+
   private static Context newRestrictedContext(final Engine engine) {
     return Context.newBuilder("js")
         .engine(engine)
@@ -91,6 +94,8 @@ public final class JavaScriptExpression extends ScriptAbstractExpression {
         .allowCreateProcess(false)
         .allowEnvironmentAccess(EnvironmentAccess.NONE)
         .allowPolyglotAccess(PolyglotAccess.NONE)
+        .resourceLimits(
+            ResourceLimits.newBuilder().statementLimit(MAX_STATEMENT_LIMIT, null).build())
         .build();
   }
 
@@ -171,10 +176,15 @@ public final class JavaScriptExpression extends ScriptAbstractExpression {
       }
     } catch (final PolyglotException e) {
       evaluationResult.setFailure(true);
-      evaluationResult.setFailureMessage(
-          timedOut.get() || e.isCancelled()
-              ? "JavaScript evaluation timed out after " + timeoutMs + " ms"
-              : e.getMessage());
+      if (e.isResourceExhausted()) {
+        evaluationResult.setFailureMessage(
+            "JavaScript evaluation exceeded statement limit (" + MAX_STATEMENT_LIMIT + ")");
+      } else {
+        evaluationResult.setFailureMessage(
+            timedOut.get() || e.isCancelled()
+                ? "JavaScript evaluation timed out after " + timeoutMs + " ms"
+                : e.getMessage());
+      }
     } catch (final Exception e) {
       evaluationResult.setFailure(true);
       evaluationResult.setFailureMessage(

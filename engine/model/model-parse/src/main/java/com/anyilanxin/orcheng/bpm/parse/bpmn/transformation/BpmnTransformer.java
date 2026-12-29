@@ -36,6 +36,7 @@ import com.anyilanxin.orcheng.bpm.parse.bpmn.transformer.EventBasedGatewayTransf
 import com.anyilanxin.orcheng.bpm.parse.bpmn.transformer.ExclusiveGatewayTransformer;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.transformer.FlowElementCreationTransformer;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.transformer.FlowNodeTransformer;
+import com.anyilanxin.orcheng.bpm.parse.bpmn.transformer.InclusiveGatewayTransformer;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.transformer.IntermediateCatchEventTransformer;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.transformer.IntermediateThrowEventTransformer;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.transformer.JobWorkerTaskTransformer;
@@ -124,6 +125,7 @@ public final class BpmnTransformer {
     step3Visitor.registerHandler(new AdHocSubProcessTransformer());
     step3Visitor.registerHandler(new EventBasedGatewayTransformer());
     step3Visitor.registerHandler(new ExclusiveGatewayTransformer());
+    step3Visitor.registerHandler(new InclusiveGatewayTransformer());
     step3Visitor.registerHandler(new IntermediateCatchEventTransformer());
     step3Visitor.registerHandler(new SubProcessTransformer());
 

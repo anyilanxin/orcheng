@@ -17,6 +17,8 @@
 package com.anyilanxin.orcheng.engine.query.business.job;
 
 import java.util.List;
+import tools.jackson.databind.annotation.JsonSerialize;
+import tools.jackson.databind.ser.std.ToStringSerializer;
 
 /**
  * job 分页查询响应。
@@ -26,7 +28,8 @@ import java.util.List;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public record JobPageVo(List<Row> rows, Long nextCursor) {
+public record JobPageVo(
+    List<Row> rows, @JsonSerialize(using = ToStringSerializer.class) Long nextCursor) {
 
   /**
    * job 列表行。
@@ -45,14 +48,14 @@ public record JobPageVo(List<Row> rows, Long nextCursor) {
    * @param tenantId 租户
    */
   public record Row(
-      long id,
+      @JsonSerialize(using = ToStringSerializer.class) long id,
       String jobType,
       String state,
       int retries,
       long dueDate,
       int lockExpireTime,
       String lockOwner,
-      long processInstanceId,
+      @JsonSerialize(using = ToStringSerializer.class) long processInstanceId,
       String activityDefinitionKey,
       long startTime,
       String deniedReason,

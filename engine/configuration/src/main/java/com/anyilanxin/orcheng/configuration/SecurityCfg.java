@@ -16,6 +16,7 @@
  */
 package com.anyilanxin.orcheng.configuration;
 
+import com.anyilanxin.orcheng.configuration.broker.ConfigurationUtil;
 import java.io.File;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
@@ -41,6 +42,14 @@ public final class SecurityCfg {
   private final KeyStoreCfg keyStore = new KeyStoreCfg();
 
   public void init(final String basePath) {
+    if (certificateChainPath != null && !certificateChainPath.isAbsolute()) {
+      certificateChainPath =
+          new File(ConfigurationUtil.toAbsolutePath(certificateChainPath.getPath(), basePath));
+    }
+    if (privateKeyPath != null && !privateKeyPath.isAbsolute()) {
+      privateKeyPath =
+          new File(ConfigurationUtil.toAbsolutePath(privateKeyPath.getPath(), basePath));
+    }
     keyStore.init(basePath);
   }
 }

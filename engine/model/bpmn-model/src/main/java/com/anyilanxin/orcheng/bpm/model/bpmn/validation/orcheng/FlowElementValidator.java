@@ -42,6 +42,10 @@ public class FlowElementValidator implements ModelElementValidator<FlowElement> 
     SUPPORTED_ELEMENT_TYPES.add(CallActivity.class);
     SUPPORTED_ELEMENT_TYPES.add(UserTask.class);
     SUPPORTED_ELEMENT_TYPES.add(IntermediateThrowEvent.class);
+    SUPPORTED_ELEMENT_TYPES.add(BusinessRuleTask.class);
+    SUPPORTED_ELEMENT_TYPES.add(SendTask.class);
+    SUPPORTED_ELEMENT_TYPES.add(AdHocSubProcess.class);
+    SUPPORTED_ELEMENT_TYPES.add(ComplexGateway.class);
 
     NON_EXECUTABLE_ELEMENT_TYPES.add(DataObject.class);
     NON_EXECUTABLE_ELEMENT_TYPES.add(DataObjectReference.class);

@@ -62,9 +62,21 @@ public final class RepositoryProcessServiceTransitionStep
           final AdminStoreProcessService repositoryProcessService =
               context.getRepositoryProcessService();
           if (repositoryProcessService != null) {
-            repositoryProcessService.close();
+            context.setRepositoryProcessService(null);
+            // 继承自 Actor 的 closeAsync() 会在本 Actor 线程安全释放事务与读器，避免跨线程直接调 close()
+            repositoryProcessService
+                .closeAsync()
+                .onComplete(
+                    (_, throwable) -> {
+                      if (throwable != null) {
+                        future.completeExceptionally(throwable);
+                      } else {
+                        future.complete(null);
+                      }
+                    });
+          } else {
+            future.complete(null);
           }
-          future.complete(null);
         });
     return future;
   }

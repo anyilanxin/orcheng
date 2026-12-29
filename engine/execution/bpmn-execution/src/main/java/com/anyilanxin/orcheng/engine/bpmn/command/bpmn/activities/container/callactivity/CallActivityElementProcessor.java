@@ -50,6 +50,7 @@ import java.util.Map;
  */
 public class CallActivityElementProcessor
     implements BpmnContainerActivityElementProcessor<BpmnCallActivity> {
+  private static final int MAX_CALL_DEPTH = 32;
   private final LogEventWriter writer;
   private final BatchBehavior batchBehavior;
   private final ImmutableActivityInstanceRepository activityInstance;
@@ -107,7 +108,16 @@ public class CallActivityElementProcessor
             variableBehavior.scriptContext(activityContext));
     if (stringStringEither.isRight()) {
       final String calledElementProcessId = stringStringEither.get();
-      final OrchengBindingType bindingType = element.getBindingType();
+      final int depth = computeCallDepth(activityContext.getProcessInstanceId());
+      if (depth >= MAX_CALL_DEPTH) {
+        incidentBehavior.createActivityIncident(
+            activityContext,
+            ActivityInstanceLifeCycle.ACTIVATED,
+            "CallActivity 嵌套调用深度超过上限 " + MAX_CALL_DEPTH + "，疑似循环调用: " + calledElementProcessId);
+        return;
+      }
+      final OrchengBindingType bindingType =
+          element.getBindingType() == null ? OrchengBindingType.latest : element.getBindingType();
       final ProcessDefinitionRuntime processDefinition;
       if (bindingType == OrchengBindingType.latest) {
         processDefinition =
@@ -118,6 +128,10 @@ public class CallActivityElementProcessor
         processDefinition =
             bpmnResource.getRuntimeByDeployment(
                 processDefinitionRecord.getDeploymentId(), calledElementProcessId);
+      } else if (bindingType == OrchengBindingType.versionTag) {
+        processDefinition =
+            findRuntimeByVersionTag(
+                calledElementProcessId, activityContext.getTenantId(), element.getVersionTag());
       } else {
         processDefinition = null;
       }
@@ -260,5 +274,42 @@ public class CallActivityElementProcessor
       activityInstanceBehavior.tryParentTerminating(activityContext);
     }
     variableBehavior.variableHistory(activityContext);
+  }
+
+  private int computeCallDepth(final long processInstanceId) {
+    int depth = 0;
+    long cursor = processInstanceId;
+    final java.util.Set<Long> visited = new java.util.HashSet<>();
+    while (cursor > 0 && visited.add(cursor) && depth < MAX_CALL_DEPTH) {
+      final ProcessInstanceRecord rec = processInstance.getRecord(cursor);
+      if (rec == null || rec.getParentProcessInstanceId() <= 0) {
+        break;
+      }
+      depth++;
+      cursor = rec.getParentProcessInstanceId();
+    }
+    return depth;
+  }
+
+  private ProcessDefinitionRuntime findRuntimeByVersionTag(
+      final String processDefinitionKey, final String tenantId, final String versionTag) {
+    if (versionTag == null || versionTag.isBlank()) {
+      return null;
+    }
+    final long[] bestDefId = {-1L};
+    final int[] bestVersion = {-1};
+    bpmnResource.whileRecord(
+        0L,
+        (defId, def) -> {
+          if (processDefinitionKey.equals(def.getProcessDefinitionKey())
+              && tenantId.equals(def.getTenantId())
+              && versionTag.equals(def.getVersionTag())
+              && def.getProcessDefinitionVersion() > bestVersion[0]) {
+            bestVersion[0] = def.getProcessDefinitionVersion();
+            bestDefId[0] = defId;
+          }
+          return true;
+        });
+    return bestDefId[0] > 0 ? bpmnResource.getRuntime(bestDefId[0]) : null;
   }
 }

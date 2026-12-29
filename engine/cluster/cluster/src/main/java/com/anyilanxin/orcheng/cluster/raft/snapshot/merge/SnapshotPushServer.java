@@ -81,6 +81,7 @@ public final class SnapshotPushServer {
   private final MergeFlowRunner mergeFlowRunner;
   private final AtomicReference<PushSession> session = new AtomicReference<>();
   private final Object sessionLock = new Object();
+  private boolean registered;
   // 镜像 id → 合并流完成 future（完成等待请求据此应答；完成后保留至被消费或超过 TTL）
   private final Map<String, MergeEntry> pendingMerges = new ConcurrentHashMap<>();
 
@@ -143,6 +144,9 @@ public final class SnapshotPushServer {
 
   /** 注册合并推送接收与完成等待处理器（目标分区 leader 角色时调用）。 */
   public void register() {
+    synchronized (sessionLock) {
+      registered = true;
+    }
     communicator.replyTo(subject, IDENTITY, this::serve, IDENTITY);
     communicator.replyTo(awaitSubject, IDENTITY, this::serveAwait, IDENTITY);
   }
@@ -151,10 +155,13 @@ public final class SnapshotPushServer {
   public void unregister() {
     communicator.unsubscribe(subject);
     communicator.unsubscribe(awaitSubject);
+    final SnapshotException closed = new SnapshotException("Snapshot push server unregistered");
     synchronized (sessionLock) {
+      registered = false;
       abortSession();
+      pendingMerges.values().forEach(entry -> entry.future.completeExceptionally(closed));
+      pendingMerges.clear();
     }
-    pendingMerges.clear();
   }
 
   private CompletableFuture<byte[]> serve(final byte[] payload) {
@@ -179,6 +186,9 @@ public final class SnapshotPushServer {
             && isInfoChunkName(first.getChunkName());
     PushSession current = null;
     synchronized (sessionLock) {
+      if (!registered) {
+        throw new SnapshotException("Snapshot push server is unregistered");
+      }
       try {
         if (infoBatch) {
           final String snapshotId = first.getChunkName();

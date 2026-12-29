@@ -34,6 +34,6 @@ public record SinkInitInfo(long metadataVersion, String inheritStateFrom) {
 
   /** 用另一个 Sink 的当前状态初始化本 Sink 。 */
   public static SinkInitInfo inheritFrom(final String sinkId) {
-    return new SinkInitInfo(0, sinkId);
+    return new SinkInitInfo(1, sinkId);
   }
 }

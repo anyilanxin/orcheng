@@ -61,6 +61,7 @@ public class PartitionRegistryReconciler implements SchedulerCheckerAware<ValueL
   private final IntFunction<ActorFuture<Void>> removeAction;
 
   private volatile boolean running;
+  private volatile boolean paused;
   private volatile boolean reconciled;
   private final AtomicBoolean queryInFlight = new AtomicBoolean(false);
   private volatile TimerScheduler.TimerHandle timerHandle;
@@ -126,11 +127,13 @@ public class PartitionRegistryReconciler implements SchedulerCheckerAware<ValueL
 
   @Override
   public void onPaused() {
+    paused = true;
     stop();
   }
 
   @Override
   public void onResumed() {
+    paused = false;
     final SchedulerContext<ValueLifeCycle> context = schedulerContext;
     if (context != null && !reconciled) {
       stop();
@@ -141,7 +144,7 @@ public class PartitionRegistryReconciler implements SchedulerCheckerAware<ValueL
   @Override
   public void rearm() {
     final SchedulerContext<ValueLifeCycle> context = schedulerContext;
-    if (context != null && !reconciled) {
+    if (!paused && context != null && !reconciled) {
       stop();
       onRecovered(context);
     }

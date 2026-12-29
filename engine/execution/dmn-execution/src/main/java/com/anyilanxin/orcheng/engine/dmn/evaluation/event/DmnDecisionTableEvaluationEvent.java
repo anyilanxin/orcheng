@@ -19,6 +19,7 @@ package com.anyilanxin.orcheng.engine.dmn.evaluation.event;
 
 import com.anyilanxin.orcheng.bpm.model.dmn.HitPolicy;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.DmnDecision;
+import com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.decisiontable.DmnDecisionTableImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.type.TypedValue;
 import java.util.List;
 
@@ -29,6 +30,14 @@ public interface DmnDecisionTableEvaluationEvent extends DmnDecisionLogicEvaluat
    * @return the evaluated decision table
    */
   DmnDecision getDecisionTable();
+
+  /**
+   * @return the evaluated decision table logic (non-null even for BKM-wrapped tables)
+   */
+  default DmnDecisionTableImpl getDecisionTableLogic() {
+    final DmnDecision d = getDecision();
+    return d != null && d.isDecisionTable() ? (DmnDecisionTableImpl) d.getDecisionLogic() : null;
+  }
 
   /**
    * @return the inputs on which the decision table was evaluated

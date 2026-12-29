@@ -87,12 +87,11 @@ public class WebappBusinessQueryController {
       @RequestParam(name = "definitionKey", required = false) final String definitionKey,
       @RequestHeader(name = LanguageConstant.X_ORCHENG_LANGUAGE, required = false)
           final String languageHeader) {
-    return Mono.fromSupplier(
-            () ->
-                queryService.definitions(
-                    new ProcessDefinitionQueryVo(
-                        DEPLOYMENT_PARTITION, afterDefinitionId, limit, tenantId, definitionKey),
-                    resolveLanguage(languageHeader)))
+    return queryService
+        .definitions(
+            new ProcessDefinitionQueryVo(
+                DEPLOYMENT_PARTITION, afterDefinitionId, limit, tenantId, definitionKey),
+            resolveLanguage(languageHeader))
         .map(WebappResult::ok);
   }
 
@@ -102,11 +101,10 @@ public class WebappBusinessQueryController {
       @PathVariable final long definitionId,
       @RequestHeader(name = LanguageConstant.X_ORCHENG_LANGUAGE, required = false)
           final String languageHeader) {
-    return Mono.fromSupplier(
-            () ->
-                queryService.definitionDetail(
-                    new ProcessDefinitionDetailQueryVo(DEPLOYMENT_PARTITION, definitionId),
-                    resolveLanguage(languageHeader)))
+    return queryService
+        .definitionDetail(
+            new ProcessDefinitionDetailQueryVo(DEPLOYMENT_PARTITION, definitionId),
+            resolveLanguage(languageHeader))
         .map(WebappResult::ok);
   }
 
@@ -118,12 +116,11 @@ public class WebappBusinessQueryController {
       @RequestParam(name = "tenantId", required = false) final String tenantId,
       @RequestHeader(name = LanguageConstant.X_ORCHENG_LANGUAGE, required = false)
           final String languageHeader) {
-    return Mono.fromSupplier(
-            () ->
-                queryService.templates(
-                    new TemplateListQueryVo(
-                        DEPLOYMENT_PARTITION, tenantId, afterResourceDefinitionId, limit),
-                    resolveLanguage(languageHeader)))
+    return queryService
+        .templates(
+            new TemplateListQueryVo(
+                DEPLOYMENT_PARTITION, tenantId, afterResourceDefinitionId, limit),
+            resolveLanguage(languageHeader))
         .map(WebappResult::ok);
   }
 
@@ -133,11 +130,10 @@ public class WebappBusinessQueryController {
       @PathVariable final long resourceDefinitionId,
       @RequestHeader(name = LanguageConstant.X_ORCHENG_LANGUAGE, required = false)
           final String languageHeader) {
-    return Mono.fromSupplier(
-            () ->
-                queryService.templateDetail(
-                    new TemplateDetailQueryVo(DEPLOYMENT_PARTITION, resourceDefinitionId),
-                    resolveLanguage(languageHeader)))
+    return queryService
+        .templateDetail(
+            new TemplateDetailQueryVo(DEPLOYMENT_PARTITION, resourceDefinitionId),
+            resolveLanguage(languageHeader))
         .map(WebappResult::ok);
   }
 
@@ -153,18 +149,11 @@ public class WebappBusinessQueryController {
       @RequestParam(name = "tenantId", required = false) final String tenantId,
       @RequestHeader(name = LanguageConstant.X_ORCHENG_LANGUAGE, required = false)
           final String languageHeader) {
-    return Mono.fromSupplier(
-            () ->
-                queryService.instances(
-                    new ProcessInstanceQueryVo(
-                        partitionId,
-                        completed,
-                        afterInstanceId,
-                        limit,
-                        state,
-                        definitionKey,
-                        tenantId),
-                    resolveLanguage(languageHeader)))
+    return queryService
+        .instances(
+            new ProcessInstanceQueryVo(
+                partitionId, completed, afterInstanceId, limit, state, definitionKey, tenantId),
+            resolveLanguage(languageHeader))
         .map(WebappResult::ok);
   }
 
@@ -175,11 +164,10 @@ public class WebappBusinessQueryController {
       @PathVariable final long instanceId,
       @RequestHeader(name = LanguageConstant.X_ORCHENG_LANGUAGE, required = false)
           final String languageHeader) {
-    return Mono.fromSupplier(
-            () ->
-                queryService.instanceDetail(
-                    new ProcessInstanceDetailQueryVo(partitionId, instanceId),
-                    resolveLanguage(languageHeader)))
+    return queryService
+        .instanceDetail(
+            new ProcessInstanceDetailQueryVo(partitionId, instanceId),
+            resolveLanguage(languageHeader))
         .map(WebappResult::ok);
   }
 
@@ -189,8 +177,8 @@ public class WebappBusinessQueryController {
       @PathVariable final long instanceId,
       @RequestHeader(name = LanguageConstant.X_ORCHENG_LANGUAGE, required = false)
           final String languageHeader) {
-    return Mono.fromRunnable(
-            () -> queryService.deleteInstanceHistory(instanceId, resolveLanguage(languageHeader)))
+    return queryService
+        .deleteInstanceHistory(instanceId, resolveLanguage(languageHeader))
         .thenReturn(WebappResult.ok(null));
   }
 
@@ -207,19 +195,18 @@ public class WebappBusinessQueryController {
       @RequestParam(name = "tenantId", required = false) final String tenantId,
       @RequestHeader(name = LanguageConstant.X_ORCHENG_LANGUAGE, required = false)
           final String languageHeader) {
-    return Mono.fromSupplier(
-            () ->
-                queryService.userTasks(
-                    new UserTaskQueryVo(
-                        partitionId,
-                        completed,
-                        afterTaskId,
-                        limit,
-                        state,
-                        assignee,
-                        definitionKey,
-                        tenantId),
-                    resolveLanguage(languageHeader)))
+    return queryService
+        .userTasks(
+            new UserTaskQueryVo(
+                partitionId,
+                completed,
+                afterTaskId,
+                limit,
+                state,
+                assignee,
+                definitionKey,
+                tenantId),
+            resolveLanguage(languageHeader))
         .map(WebappResult::ok);
   }
 
@@ -235,12 +222,10 @@ public class WebappBusinessQueryController {
       @RequestParam(name = "tenantId", required = false) final String tenantId,
       @RequestHeader(name = LanguageConstant.X_ORCHENG_LANGUAGE, required = false)
           final String languageHeader) {
-    return Mono.fromSupplier(
-            () ->
-                queryService.jobs(
-                    new JobQueryVo(
-                        partitionId, afterJobId, limit, state, jobType, lockOwner, tenantId),
-                    resolveLanguage(languageHeader)))
+    return queryService
+        .jobs(
+            new JobQueryVo(partitionId, afterJobId, limit, state, jobType, lockOwner, tenantId),
+            resolveLanguage(languageHeader))
         .map(WebappResult::ok);
   }
 
@@ -257,7 +242,7 @@ public class WebappBusinessQueryController {
       @RequestParam(name = "tenantId", required = false) final String tenantId,
       @RequestHeader(name = LanguageConstant.X_ORCHENG_LANGUAGE, required = false)
           final String languageHeader) {
-    return Mono.fromSupplier(
+    return Mono.defer(
             () -> {
               final int targetPartition =
                   startEvent ? DEPLOYMENT_PARTITION : requirePositivePartitionId(partitionId);
@@ -288,7 +273,7 @@ public class WebappBusinessQueryController {
       @RequestParam(name = "tenantId", required = false) final String tenantId,
       @RequestHeader(name = LanguageConstant.X_ORCHENG_LANGUAGE, required = false)
           final String languageHeader) {
-    return Mono.fromSupplier(
+    return Mono.defer(
             () -> {
               final int targetPartition =
                   startEvent ? DEPLOYMENT_PARTITION : requirePositivePartitionId(partitionId);
@@ -320,7 +305,7 @@ public class WebappBusinessQueryController {
       @RequestParam(name = "tenantId", required = false) final String tenantId,
       @RequestHeader(name = LanguageConstant.X_ORCHENG_LANGUAGE, required = false)
           final String languageHeader) {
-    return Mono.fromSupplier(
+    return Mono.defer(
             () ->
                 queryService.timers(
                     new TimerQueryVo(
@@ -342,8 +327,8 @@ public class WebappBusinessQueryController {
   public Mono<WebappResult<DistributionWatermarkVo>> distributionWatermarks(
       @RequestHeader(name = LanguageConstant.X_ORCHENG_LANGUAGE, required = false)
           final String languageHeader) {
-    return Mono.fromSupplier(
-            () -> queryService.distributionWatermarks(resolveLanguage(languageHeader)))
+    return queryService
+        .distributionWatermarks(resolveLanguage(languageHeader))
         .map(WebappResult::ok);
   }
 

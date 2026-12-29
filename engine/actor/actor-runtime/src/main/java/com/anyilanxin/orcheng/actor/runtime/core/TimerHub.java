@@ -91,6 +91,11 @@ public final class TimerHub {
     return new TimerHandle(slot);
   }
 
+  /** 当前最近待触发定时器截止时间（无定时器返回 {@link Long#MAX_VALUE}）。 */
+  public long nextDeadline() {
+    return wheel.nextDeadline();
+  }
+
   /**
    * 到期扫描（owner 线程; clock.update 后调用）：把截止时间不晚于 {@code nowMillis} 的定时器全部触发。
    * 时钟一次前进多毫秒时，期间到期的也一并触发，不会只看到其中一部分。

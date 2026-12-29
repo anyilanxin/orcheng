@@ -736,16 +736,25 @@ public final class AeronTransport {
     return task.wireFrame;
   }
 
-  /** 接收分派：加密信封先解密（失败即丢弃该帧），明文帧（0x01 版本字节）原样放行以支持滚动升级。 */
+  /** 接收分派：加密信封先解密（失败即丢弃该帧）；启用加密且未允许明文时拒绝非 0xAE 明文帧。 */
   private void dispatchFrame(
       final FrameListener listener, final DirectBuffer buffer, final int offset, final int length) {
-    if (crypto != null && AeronFrameCrypto.isEncryptedFrame(buffer, offset)) {
-      final UnsafeBuffer plain = crypto.decrypt(buffer, offset, length);
-      if (plain == null) {
+    if (length <= 0) {
+      return;
+    }
+    if (crypto != null) {
+      if (AeronFrameCrypto.isEncryptedFrame(buffer, offset)) {
+        final UnsafeBuffer plain = crypto.decrypt(buffer, offset, length);
+        if (plain == null) {
+          return;
+        }
+        listener.onFrame(plain, 0, plain.capacity());
         return;
       }
-      listener.onFrame(plain, 0, plain.capacity());
-      return;
+      if (!config.isCryptoAllowPlaintext()) {
+        LOGGER.warn("拒绝明文 Aeron 帧(已启用加密且 cryptoAllowPlaintext=false): length={}", length);
+        return;
+      }
     }
     listener.onFrame(buffer, offset, length);
   }
@@ -754,14 +763,14 @@ public final class AeronTransport {
   private final class TransportAgent implements Agent {
     private final ArrayDeque<SendTask> pending = new ArrayDeque<>();
     private final ArrayDeque<BroadcastTask> pendingBroadcasts = new ArrayDeque<>();
-    private final HashMap<String, ExclusivePublication> publications = new HashMap<>();
+    private final HashMap<ChannelKey, ExclusivePublication> publications = new HashMap<>();
     private final HashMap<Integer, ExclusivePublication> broadcastPublications = new HashMap<>();
 
     /** streamId → (目的地通道 URI → 最近使用 nanoTime)；代理线程访问。 */
     private final HashMap<Integer, HashMap<String, Long>> broadcastDestinations = new HashMap<>();
 
-    /** 单播通道 URI → 最近使用 nanoTime；代理线程访问 */
-    private final HashMap<String, Long> publicationLastUseNs = new HashMap<>();
+    /** (channelUri, streamId) → 最近使用 nanoTime；代理线程访问 */
+    private final HashMap<ChannelKey, Long> publicationLastUseNs = new HashMap<>();
 
     private long lastDestinationSweepNs;
     private long lastPublicationSweepNs;
@@ -941,9 +950,10 @@ public final class AeronTransport {
     }
 
     private ExclusivePublication publication(final SendTask task) {
-      ExclusivePublication publication = publications.get(task.channelUri);
+      final ChannelKey key = new ChannelKey(task.channelUri, task.streamId);
+      ExclusivePublication publication = publications.get(key);
       if (publication != null && !publication.isClosed()) {
-        publicationLastUseNs.put(task.channelUri, System.nanoTime());
+        publicationLastUseNs.put(key, System.nanoTime());
         return publication;
       }
       if (publication != null) {
@@ -952,12 +962,13 @@ public final class AeronTransport {
       publication = aeron.addExclusivePublication(task.channelUri, task.streamId);
       // 按需重建与空闲驱逐同属常态循环, 不刷 INFO
       LOGGER.debug(
-          "发布通道已创建: {} termLength={} maxMessageLength={}",
+          "发布通道已创建: {} streamId={} termLength={} maxMessageLength={}",
           task.channelUri,
+          task.streamId,
           publication.termBufferLength(),
           publication.maxMessageLength());
-      publications.put(task.channelUri, publication);
-      publicationLastUseNs.put(task.channelUri, System.nanoTime());
+      publications.put(key, publication);
+      publicationLastUseNs.put(key, System.nanoTime());
       return publication;
     }
 
@@ -1114,10 +1125,10 @@ public final class AeronTransport {
         return;
       }
       lastPublicationSweepNs = nowNs;
-      final Iterator<java.util.Map.Entry<String, ExclusivePublication>> it =
+      final Iterator<java.util.Map.Entry<ChannelKey, ExclusivePublication>> it =
           publications.entrySet().iterator();
       while (it.hasNext()) {
-        final java.util.Map.Entry<String, ExclusivePublication> entry = it.next();
+        final java.util.Map.Entry<ChannelKey, ExclusivePublication> entry = it.next();
         final long lastUseNs = publicationLastUseNs.getOrDefault(entry.getKey(), nowNs);
         if (nowNs - lastUseNs >= UNICAST_PUBLICATION_TTL_NS) {
           it.remove();

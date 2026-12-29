@@ -47,6 +47,7 @@ public final class ClaimUserTaskCommandImpl implements ClaimUserTaskCommand {
     this.asyncStub = asyncStub;
     this.retryPredicate = retryPredicate;
     requestBuilder = UserTaskServiceOuterClass.ClaimUserTaskRequest.newBuilder();
+    tenantId(CommandWithTenantStep.normalizeTenantId(config.getDefaultTenantId()));
     requestTimeout(config.getDefaultRequestTimeout());
     defaultTenantIds = new HashSet<>(config.getDefaultJobWorkerTenantIds());
     customTenantIds = new HashSet<>();

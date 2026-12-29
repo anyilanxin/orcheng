@@ -33,11 +33,9 @@ public final class ConditionalSubscriptionRecordHandler implements RecordModelHa
   private static final Set<ValueLifeCycle> EXPORTABLE =
       Set.of(
           ConditionalSubscriptionLifeCycle.CREATED,
-          ConditionalSubscriptionLifeCycle.DISTRIBUTE_CREATED,
           ConditionalSubscriptionLifeCycle.UPDATED,
           ConditionalSubscriptionLifeCycle.TRIGGERED,
-          ConditionalSubscriptionLifeCycle.CANCELED,
-          ConditionalSubscriptionLifeCycle.DISTRIBUTE_CANCELED);
+          ConditionalSubscriptionLifeCycle.CANCELED);
 
   @Override
   public ValueType valueType() {
@@ -54,8 +52,7 @@ public final class ConditionalSubscriptionRecordHandler implements RecordModelHa
     final ConditionalSubscriptionRecordValue value =
         (ConditionalSubscriptionRecordValue) record.getValue();
     final ValueLifeCycle state = record.getValueState();
-    if (state == ConditionalSubscriptionLifeCycle.CREATED
-        || state == ConditionalSubscriptionLifeCycle.DISTRIBUTE_CREATED) {
+    if (state == ConditionalSubscriptionLifeCycle.CREATED) {
       final var model = new ConditionalSubscriptionDbModel();
       model.setConditionalSubscriptionId(value.getConditionalSubscriptionId());
       model.setSubscriptionType(nameOf(value.getSubscriptionType()));

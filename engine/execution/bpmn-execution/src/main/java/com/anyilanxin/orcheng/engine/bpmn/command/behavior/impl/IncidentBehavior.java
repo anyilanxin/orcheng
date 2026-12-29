@@ -61,6 +61,7 @@ public class IncidentBehavior {
         .setProcessInstanceId(activityContext.getProcessInstanceId())
         .setActivityDefinitionKey(activityContext.getActivityDefinitionKeyBuffer())
         .setActivityInstanceId(activityContext.getActivityInstanceId())
+        .setTenantId(activityContext.getTenantIdBuffer())
         .setIncidentMessage(incidentMessage)
         .setStartTime(writer.millis());
     writer.addEvent(
@@ -84,6 +85,7 @@ public class IncidentBehavior {
         .setProcessDefinitionKey(instanceRecord.getProcessDefinitionKeyBuffer())
         .setProcessDefinitionId(instanceRecord.getProcessDefinitionId())
         .setProcessInstanceId(instanceRecord.getProcessInstanceId())
+        .setTenantId(instanceRecord.getTenantIdBuffer())
         .setIncidentMessage(incidentMessage)
         .setStartTime(writer.millis());
     writer.addEvent(
@@ -107,6 +109,7 @@ public class IncidentBehavior {
         .setActivityDefinitionKey(userTaskRecord.getTaskDefinitionKeyBuffer())
         .setActivityInstanceId(userTaskRecord.getActivityInstanceId())
         .setTaskId(userTaskRecord.getTaskId())
+        .setTenantId(userTaskRecord.getTenantIdBuffer())
         .setIncidentMessage(incidentMessage)
         .setStartTime(writer.millis());
     writer.addEvent(

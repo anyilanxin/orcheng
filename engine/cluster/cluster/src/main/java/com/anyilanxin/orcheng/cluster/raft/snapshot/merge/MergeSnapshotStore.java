@@ -56,6 +56,7 @@ public final class MergeSnapshotStore implements ReceiveSnapshotStore {
   private final DefaultReceiveSnapshotStore receive;
   private final ConcurrencyControl actor;
   private final TransferSnapshotProvider transferSnapshotProvider;
+  private Map<String, String> activeParameters;
 
   public MergeSnapshotStore(
       final String nodeId,
@@ -99,12 +100,23 @@ public final class MergeSnapshotStore implements ReceiveSnapshotStore {
           // 复用判定必须在 actor 上与删除串行：引用未归零期间不重拍，保证正在拉取的会话目录稳定
           final var existing = store.currentSnapshot();
           if (existing != null) {
+            if (!java.util.Objects.equals(activeParameters, parameters)) {
+              future.completeExceptionally(
+                  new IllegalStateException(
+                      "Cannot reuse merge snapshot "
+                          + existing.snapshotId()
+                          + " with different parameters"));
+              return;
+            }
             future.complete(existing);
             return;
           }
+          final Map<String, String> snapshotParams =
+              parameters == null ? Map.of() : Map.copyOf(parameters);
+          activeParameters = snapshotParams;
           constructable
               .newTransientSnapshot(
-                  index, term, false, directory -> takeMergeContent(directory, parameters))
+                  index, term, false, directory -> takeMergeContent(directory, snapshotParams))
               .onComplete(
                   (pending, error) -> {
                     if (error != null) {
@@ -151,11 +163,13 @@ public final class MergeSnapshotStore implements ReceiveSnapshotStore {
 
   /** 删除指定合并镜像；不存在时静默完成（RELEASE 迟到/重复时幂等）。 */
   public ActorFuture<Void> deleteSnapshot(final SnapshotId snapshotId) {
+    actor.run(() -> activeParameters = null);
     return store.deleteSnapshot(snapshotId);
   }
 
   /** 删除全部合并镜像（节点关闭/合并完成时主动清理）。 */
   public ActorFuture<Void> deleteAllSnapshots() {
+    actor.run(() -> activeParameters = null);
     return store.deleteAllSnapshots();
   }
 

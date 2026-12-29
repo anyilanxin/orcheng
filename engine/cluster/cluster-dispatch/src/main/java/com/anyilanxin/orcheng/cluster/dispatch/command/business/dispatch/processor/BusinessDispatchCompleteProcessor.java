@@ -58,6 +58,7 @@ public class BusinessDispatchCompleteProcessor extends AbstractBusinessDispatchP
       clusterMeta = repositoryBusiness.getClusterMeta();
     }
     clusterMeta.setReplicationFactor(value.getExpectReplicationFactor());
+    clusterMeta.setCurrentReplicationFactor(value.getExpectReplicationFactor());
     clusterMeta.setCurrentPartitionCount(value.getExpectPartitionsCount());
     final List<PartitionInfoMetaRecord> lastMeta = clusterMeta.getMetaRecord();
     clusterMeta.lastMeta().reset();
@@ -69,7 +70,11 @@ public class BusinessDispatchCompleteProcessor extends AbstractBusinessDispatchP
     for (final PartitionInfoMetaRecord metaRecord : meta) {
       clusterMeta.meta().add().fromMetadata(metaRecord);
     }
-    clusterMeta.setUpdateTime(writer.millis());
+    final long now = writer.millis();
+    if (value.isInitialize()) {
+      clusterMeta.setCreateTime(now);
+    }
+    clusterMeta.setUpdateTime(now);
     clusterMeta.setVersion(clusterMeta.getVersion() + 1);
     final BusinessClusterMetaLifeCycle metaLifeCycle;
     if (value.isInitialize()) {

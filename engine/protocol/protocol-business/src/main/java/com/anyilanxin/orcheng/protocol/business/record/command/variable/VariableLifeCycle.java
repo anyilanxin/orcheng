@@ -76,7 +76,7 @@ public enum VariableLifeCycle implements CommandValueLifeCycle {
       case 4 -> REMOVE;
       case 5 -> REMOVED;
       case 6 -> HISTORY;
-      default -> UnknownState.UNKNOWN;
+      default -> ValueLifeCycle.UNKNOWN;
     };
   }
 

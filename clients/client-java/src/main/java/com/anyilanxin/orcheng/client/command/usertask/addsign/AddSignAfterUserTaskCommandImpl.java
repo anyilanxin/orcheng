@@ -63,6 +63,7 @@ public final class AddSignAfterUserTaskCommandImpl
     this.retryPredicate = retryPredicate;
 
     requestBuilder = UserTaskServiceOuterClass.AddSignAfterUserTaskRequest.newBuilder();
+    tenantId(CommandWithTenantStep.normalizeTenantId(config.getDefaultTenantId()));
     requestTimeout(config.getDefaultRequestTimeout());
     defaultTenantIds = new HashSet<>(config.getDefaultJobWorkerTenantIds());
     customTenantIds = new HashSet<>();

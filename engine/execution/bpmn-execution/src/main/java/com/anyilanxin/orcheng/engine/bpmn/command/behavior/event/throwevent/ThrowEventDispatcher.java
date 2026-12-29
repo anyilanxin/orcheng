@@ -34,8 +34,16 @@ import java.util.Map;
  */
 public final class ThrowEventDispatcher {
   private final Map<BpmnEventType, ThrowEventHandler> handlers = new EnumMap<>(BpmnEventType.class);
+  private final TerminateThrowEventHandler terminateHandler;
 
   public ThrowEventDispatcher(final List<ThrowEventHandler> handlerList) {
+    this(handlerList, null);
+  }
+
+  public ThrowEventDispatcher(
+      final List<ThrowEventHandler> handlerList,
+      final TerminateThrowEventHandler terminateHandler) {
+    this.terminateHandler = terminateHandler;
     for (final ThrowEventHandler handler : handlerList) {
       final ThrowEventHandler prev = handlers.put(handler.eventType(), handler);
       if (prev != null) {
@@ -61,13 +69,21 @@ public final class ThrowEventDispatcher {
     return handler.handleIntermediateThrow(element, activityContext);
   }
 
-  /** 分发结束抛出事件；无抛出语义（NONE/TERMINATE）返回 {@code Right(true)}。 */
+  /**
+   * 分发结束抛出事件；无抛出语义（NONE/UNSPECIFIED）返回 {@code Right(true)}；终止结束事件独立走 {@link
+   * TerminateThrowEventHandler}。
+   */
   public Either<String, Boolean> dispatchEndThrow(
       final BpmnEndEvent element, final ActivityContent activityContext) {
+    if (element.isTerminateEndEvent()) {
+      if (terminateHandler == null) {
+        throw new IllegalStateException(
+            "No TerminateThrowEventHandler registered for terminate end event: " + element.getId());
+      }
+      return terminateHandler.handleEndThrow(element, activityContext);
+    }
     final BpmnEventType eventType = element.getEventType();
-    if (eventType == BpmnEventType.NONE
-        || eventType == BpmnEventType.UNSPECIFIED
-        || element.isTerminateEndEvent()) {
+    if (eventType == BpmnEventType.NONE || eventType == BpmnEventType.UNSPECIFIED) {
       return Either.right(true);
     }
     final ThrowEventHandler handler = handlers.get(eventType);

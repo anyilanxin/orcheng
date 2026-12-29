@@ -23,6 +23,7 @@ import com.anyilanxin.orcheng.bpm.model.dmn.instance.BusinessKnowledgeModel;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.Decision;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.DecisionTable;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.Definitions;
+import com.anyilanxin.orcheng.bpm.model.dmn.instance.DmnElementReference;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.EncapsulatedLogic;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.InformationRequirement;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.Input;
@@ -32,12 +33,16 @@ import com.anyilanxin.orcheng.bpm.model.dmn.instance.LiteralExpression;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.Output;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.OutputEntry;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.OutputValues;
+import com.anyilanxin.orcheng.bpm.model.dmn.instance.RequiredDecisionReference;
+import com.anyilanxin.orcheng.bpm.model.dmn.instance.RequiredInputReference;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.Rule;
+import com.anyilanxin.orcheng.bpm.model.xml.instance.ModelElementInstance;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.HitPolicyType;
 import com.anyilanxin.orcheng.bpm.parse.dmn.transformation.TransformHelper;
 import com.anyilanxin.orcheng.bpm.parse.exception.DmnParseException;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
@@ -74,7 +79,39 @@ public final class DmnValidator {
     final Collection<BusinessKnowledgeModel> bkms =
         modelInstance.getModelElementsByType(BusinessKnowledgeModel.class);
 
-    final String decisionCycleError = validateDecisionCycles(decisions);
+    final Set<String> seenIds = new HashSet<>();
+    for (final Decision decision : decisions) {
+      final String idError = validateUniqueId(decision.getId(), "Decision", seenIds);
+      if (idError != null) {
+        return idError;
+      }
+      final String ttl = decision.getOrchengHistoryTimeToLiveString();
+      if (ttl != null && !ttl.isBlank()) {
+        try {
+          if (Integer.parseInt(ttl.trim()) < 0) {
+            return "Decision '"
+                + decision.getId()
+                + "' has negative historyTimeToLive '"
+                + ttl
+                + "'";
+          }
+        } catch (final NumberFormatException e) {
+          return "Decision '"
+              + decision.getId()
+              + "' has invalid historyTimeToLive '"
+              + ttl
+              + "': expected non-negative integer days";
+        }
+      }
+    }
+    for (final BusinessKnowledgeModel bkm : bkms) {
+      final String idError = validateUniqueId(bkm.getId(), "BusinessKnowledgeModel", seenIds);
+      if (idError != null) {
+        return idError;
+      }
+    }
+
+    final String decisionCycleError = validateDecisionCycles(modelInstance, decisions);
     if (decisionCycleError != null) {
       return decisionCycleError;
     }
@@ -98,6 +135,19 @@ public final class DmnValidator {
                 literal.getExpressionLanguage(), "decision '" + decision.getId() + "' expression");
         if (langError != null) {
           return langError;
+        }
+      } else if (decision.getExpression() != null) {
+        return "Decision '"
+            + decision.getId()
+            + "' only supports decisionTable or literalExpression, found "
+            + decision.getExpression().getElementType().getTypeName();
+      }
+      for (final InformationRequirement req : decision.getInformationRequirements()) {
+        if (!hasValidRequiredTarget(modelInstance, req, RequiredDecisionReference.class)
+            && !hasValidRequiredTarget(modelInstance, req, RequiredInputReference.class)) {
+          return "Decision '"
+              + decision.getId()
+              + "' has <informationRequirement> with missing requiredDecision/requiredInput";
         }
       }
       for (final KnowledgeRequirement req : decision.getKnowledgeRequirements()) {
@@ -142,11 +192,12 @@ public final class DmnValidator {
     return null;
   }
 
-  private String validateDecisionCycles(final Collection<Decision> decisions) {
+  private String validateDecisionCycles(
+      final DmnModelInstance modelInstance, final Collection<Decision> decisions) {
     final Set<Decision> visiting = Collections.newSetFromMap(new IdentityHashMap<>());
     final Set<Decision> visited = Collections.newSetFromMap(new IdentityHashMap<>());
     for (final Decision decision : decisions) {
-      final String error = checkDecisionCycle(decision, visiting, visited);
+      final String error = checkDecisionCycle(modelInstance, decision, visiting, visited);
       if (error != null) {
         return error;
       }
@@ -155,7 +206,10 @@ public final class DmnValidator {
   }
 
   private String checkDecisionCycle(
-      final Decision decision, final Set<Decision> visiting, final Set<Decision> visited) {
+      final DmnModelInstance modelInstance,
+      final Decision decision,
+      final Set<Decision> visiting,
+      final Set<Decision> visited) {
     if (visited.contains(decision)) {
       return null;
     }
@@ -165,9 +219,10 @@ public final class DmnValidator {
           + "'";
     }
     for (final InformationRequirement req : decision.getInformationRequirements()) {
-      final Decision required = req.getRequiredDecision();
-      if (required != null) {
-        final String error = checkDecisionCycle(required, visiting, visited);
+      final ModelElementInstance target =
+          resolveRequiredTarget(modelInstance, req, RequiredDecisionReference.class);
+      if (target instanceof final Decision required) {
+        final String error = checkDecisionCycle(modelInstance, required, visiting, visited);
         if (error != null) {
           return error;
         }
@@ -254,6 +309,15 @@ public final class DmnValidator {
       if (langError != null) {
         return langError;
       }
+      if (input.getInputValues() != null) {
+        final String valuesLangError =
+            validateLanguage(
+                input.getInputValues().getExpressionLanguage(),
+                "decision '" + decisionId + "' input '" + input.getId() + "' inputValues");
+        if (valuesLangError != null) {
+          return valuesLangError;
+        }
+      }
     }
 
     if (hitPolicyType == HitPolicyType.PRIORITY || hitPolicyType == HitPolicyType.OUTPUT_ORDER) {
@@ -331,6 +395,43 @@ public final class DmnValidator {
           return langError;
         }
       }
+    }
+    return null;
+  }
+
+  private static boolean hasValidRequiredTarget(
+      final DmnModelInstance modelInstance,
+      final InformationRequirement req,
+      final Class<? extends DmnElementReference> refType) {
+    return resolveRequiredTarget(modelInstance, req, refType) != null;
+  }
+
+  private static ModelElementInstance resolveRequiredTarget(
+      final DmnModelInstance modelInstance,
+      final InformationRequirement req,
+      final Class<? extends DmnElementReference> refType) {
+    // 规避悬空引用时 ElementReferenceImpl 抛 ModelException，以及 dmn-model 存量 InputData/InputDataReference 同名
+    // QName 冲突
+    // 导致的 getRequiredInput() ClassCastException；直接按 href 查模型元素表。
+    final DmnElementReference ref = (DmnElementReference) req.getUniqueChildElementByType(refType);
+    if (ref == null) {
+      return null;
+    }
+    final String href = ref.getHref();
+    if (href == null || href.isBlank()) {
+      return null;
+    }
+    final String targetId = href.startsWith("#") ? href.substring(1) : href;
+    return targetId.isBlank() ? null : modelInstance.getModelElementById(targetId);
+  }
+
+  private String validateUniqueId(
+      final String id, final String elementKind, final Set<String> seenIds) {
+    if (id == null || id.isBlank()) {
+      return elementKind + " id must not be null or blank";
+    }
+    if (!seenIds.add(id)) {
+      return "Duplicate " + elementKind + " id: '" + id + "'";
     }
     return null;
   }

@@ -90,10 +90,8 @@ public final class VirtualPool implements CellPool {
   void onCarrierExited(final VirtualCarrier carrier) {
     final ActorCell cell = carrier.getCell();
     carriers.remove(cell, carrier);
-    // 终态无残留外部信封不复活；若有终态窗口漏入的 submitted 任务则仍路由一次以完成失败应答
-    if (!stopped
-        && cell.getGate().state() == SchedulingGate.WAKING_UP
-        && (!cell.getPhase().isTerminal() || cell.hasPendingSubmitted())) {
+    // 终态且门仍处于 WAKING_UP 时仍须路由一次以消耗令牌、排空残留信封并复位 WAITING，防止后续提交永久挂死
+    if (!stopped && cell.getGate().state() == SchedulingGate.WAKING_UP) {
       route(cell);
     }
   }

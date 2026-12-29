@@ -40,6 +40,7 @@ public final class JobRecordHandler implements RecordModelHandler {
           JobLifeCycle.UPDATED,
           JobLifeCycle.REFUSED,
           JobLifeCycle.COMPLETED,
+          JobLifeCycle.CANCELED,
           JobLifeCycle.TIMED_OUT);
 
   @Override

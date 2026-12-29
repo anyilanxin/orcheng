@@ -51,7 +51,7 @@ public final class DeployResourceCommandImpl
     this.asyncStub = asyncStub;
     requestTimeout = config.getDefaultRequestTimeout();
     this.retryPredicate = retryPredicate;
-    tenantId(config.getDefaultTenantId());
+    tenantId(CommandWithTenantStep.normalizeTenantId(config.getDefaultTenantId()));
     this.jsonMapper = jsonMapper;
     requestTimeout(requestTimeout);
   }

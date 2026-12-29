@@ -22,6 +22,7 @@ import java.security.SecureRandom;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import javax.crypto.AEADBadTagException;
 import javax.crypto.Cipher;
@@ -67,13 +68,23 @@ final class AeronFrameCrypto {
   private static final int IV_BYTES = 12;
   private static final int TAG_BITS = 16 * Byte.SIZE;
   private static final int MAX_SENDER_ID_BYTES = 255;
+  private static final int MAX_SENDER_KEY_CACHE_SIZE = 1024;
   private static final int MIN_ENVELOPE_BYTES = 2 + IV_BYTES + 16;
   private static final byte[] HKDF_SALT = "orcheng-cluster/v1".getBytes(StandardCharsets.UTF_8);
   private static final byte[] HKDF_INFO_PREFIX =
       "aeron-frame-sender/".getBytes(StandardCharsets.UTF_8);
 
   private final Map<Integer, SecretKeySpec> clusterKeys;
-  private final Map<String, SecretKeySpec> senderKeys = new HashMap<>();
+
+  /** 有界 LRU 密钥派生缓存（仅在 AEAD 认证通过后写入，防伪造 senderId OOM）。 */
+  private final Map<String, SecretKeySpec> senderKeys =
+      new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(final Map.Entry<String, SecretKeySpec> eldest) {
+          return size() > MAX_SENDER_KEY_CACHE_SIZE;
+        }
+      };
+
   private final int sendKeyId;
   private final byte[] senderIdBytes;
   private final Cipher encryptCipher = cipher("AES/GCM/NoPadding");
@@ -188,11 +199,17 @@ final class AeronFrameCrypto {
     frame.getBytes(offset + headerLength, cipherScratch, 0, cipherLength);
     frame.getBytes(offset + 2 + senderIdLength, iv, 0, IV_BYTES);
     plainScratch = ensure(plainScratch, cipherLength);
+    final String cacheKey = keyId + "/" + new String(senderId, StandardCharsets.UTF_8);
+    final SecretKeySpec cachedKey = senderKeys.get(cacheKey);
+    final SecretKeySpec candidateKey =
+        cachedKey != null ? cachedKey : deriveSenderKey(psk, senderId);
     try {
-      decryptCipher.init(
-          Cipher.DECRYPT_MODE, senderKey(psk, keyId, senderId), new GCMParameterSpec(TAG_BITS, iv));
+      decryptCipher.init(Cipher.DECRYPT_MODE, candidateKey, new GCMParameterSpec(TAG_BITS, iv));
       final int plainLength =
           decryptCipher.doFinal(cipherScratch, 0, cipherLength, plainScratch, 0);
+      if (cachedKey == null) {
+        senderKeys.put(cacheKey, candidateKey);
+      }
       return new UnsafeBuffer(plainScratch, 0, plainLength);
     } catch (final AEADBadTagException error) {
       return drop("AEAD 认证失败（数据被篡改、PSK 不一致或 senderId 被伪造）");

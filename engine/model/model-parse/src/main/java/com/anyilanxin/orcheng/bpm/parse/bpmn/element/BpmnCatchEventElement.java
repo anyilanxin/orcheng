@@ -16,6 +16,7 @@
  */
 package com.anyilanxin.orcheng.bpm.parse.bpmn.element;
 
+import com.anyilanxin.orcheng.bpm.common.BpmnEventType;
 import com.anyilanxin.orcheng.bpm.model.bpmn.util.time.Timer;
 import com.anyilanxin.orcheng.engine.script.ScriptContext;
 import com.anyilanxin.orcheng.engine.script.ScriptExpression;
@@ -119,6 +120,11 @@ public class BpmnCatchEventElement extends BpmnFlowNode {
     return condition != null;
   }
 
+  /** 是否为取消事件。 */
+  public boolean isCancel() {
+    return getEventType() == BpmnEventType.CANCEL;
+  }
+
   /** 是否为无事件定义的普通事件。 */
   public boolean isNone() {
     return !isMultiple()
@@ -129,7 +135,8 @@ public class BpmnCatchEventElement extends BpmnFlowNode {
         && !isEscalation()
         && !isSignal()
         && !isCompensation()
-        && !isConditional();
+        && !isConditional()
+        && !isCancel();
   }
 
   /** 是否为多重捕获事件（包含 ≥2 个事件定义）。 */

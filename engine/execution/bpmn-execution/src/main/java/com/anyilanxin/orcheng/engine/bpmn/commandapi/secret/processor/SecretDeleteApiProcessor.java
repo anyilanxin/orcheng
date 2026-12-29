@@ -17,12 +17,15 @@
 package com.anyilanxin.orcheng.engine.bpmn.commandapi.secret.processor;
 
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
+import com.anyilanxin.orcheng.engine.bpmn.authorization.AuthorizationDeniedException;
+import com.anyilanxin.orcheng.engine.bpmn.authorization.AuthorizationHandler;
 import com.anyilanxin.orcheng.engine.bpmn.commandapi.secret.SecretApiAbstractProcessor;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.secret.SecretRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.secret.delete.SecretDeleteRequestRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.secret.SecretLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.secret.CommandApiSecretValueLifeCycle;
+import com.anyilanxin.orcheng.protocol.common.TenantOwned;
 import com.anyilanxin.orcheng.store.business.modules.secret.ImmutableSecretRepository;
 import java.util.Optional;
 import org.apache.commons.lang3.StringUtils;
@@ -42,11 +45,13 @@ public class SecretDeleteApiProcessor
   private static final Logger LOG = LoggerFactory.getLogger(SecretDeleteApiProcessor.class);
   private final LogEventWriter writer;
   private final ImmutableSecretRepository secretRepository;
+  private final AuthorizationHandler authorization;
   private final SecretRecord secretRecord;
 
   public SecretDeleteApiProcessor(final LogEventWriter writer) {
     this.writer = writer;
     secretRepository = writer.getRepository().secretRepository();
+    authorization = new AuthorizationHandler(writer);
     secretRecord = new SecretRecord();
   }
 
@@ -59,7 +64,18 @@ public class SecretDeleteApiProcessor
       writer.adErrorResponse(record.getRequestId(), 0, "密钥名不能为空");
       return;
     }
-    final String tenantId = value.getTenantId();
+    final String tenantId =
+        StringUtils.isBlank(value.getTenantId())
+            ? TenantOwned.DEFAULT_TENANT_IDENTIFIER
+            : value.getTenantId();
+    try {
+      authorization.checkAdmin("删除密钥");
+      authorization.checkTenantMatch(tenantId, "删除密钥");
+    } catch (final AuthorizationDeniedException e) {
+      writer.adErrorResponse(
+          record.getRequestId(), AuthorizationDeniedException.CODE, e.getMessage());
+      return;
+    }
     // 仓储返回值为复用缓冲——版本号即时消费（标量拷贝），不跨调用持有引用
     final Optional<SecretRecord> current = secretRepository.getSecret(tenantId, secretName);
     if (current.isEmpty()) {

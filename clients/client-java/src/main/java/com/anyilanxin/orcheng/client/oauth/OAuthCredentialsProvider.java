@@ -85,6 +85,7 @@ public final class OAuthCredentialsProvider implements CredentialsProvider {
   private final OAuthCredentialsCache credentialsCache;
   private final Duration connectionTimeout;
   private final Duration readTimeout;
+  private volatile long refreshEpoch;
   // client assertion
   private final boolean clientAssertionEnabled;
   private final Path clientAssertionKeystorePath;
@@ -141,17 +142,27 @@ public final class OAuthCredentialsProvider implements CredentialsProvider {
    */
   @Override
   public boolean shouldRetryRequest(final StatusCode statusCode) {
+    if (!statusCode.isUnauthorized()) {
+      return false;
+    }
+    final long epochBefore = refreshEpoch;
     try {
-      return statusCode.isUnauthorized()
-          && credentialsCache
-              .withCache(
-                  clientId,
-                  value -> {
-                    final OrchengClientCredentials fetchedCredentials = fetchCredentials();
-                    credentialsCache.put(clientId, fetchedCredentials).writeCache();
-                    return !fetchedCredentials.equals(value);
-                  })
-              .orElse(false);
+      return credentialsCache
+          .withCache(
+              clientId,
+              value -> {
+                // 双检防 401 令牌风暴（代际计数避免依赖 System.nanoTime 原点与回绕）：
+                // 仅当其他线程在本次等锁期间已完成刷新且缓存令牌有效时直接复用；
+                // 否则即使本地 TTL 未到期（服务端已吊销/轮换），也必须重新向认证服务器换取新令牌（ENG-P1-76）
+                if (value != null && value.isValid() && refreshEpoch != epochBefore) {
+                  return true;
+                }
+                final OrchengClientCredentials fetchedCredentials = fetchCredentials();
+                credentialsCache.put(clientId, fetchedCredentials).writeCache();
+                refreshEpoch++;
+                return !fetchedCredentials.equals(value);
+              })
+          .orElse(false);
     } catch (final IOException e) {
       LOG.error("Failed while fetching credentials: ", e);
       return false;

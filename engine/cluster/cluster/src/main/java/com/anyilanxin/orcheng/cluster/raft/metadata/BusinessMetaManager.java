@@ -105,6 +105,21 @@ public final class BusinessMetaManager implements AutoCloseable {
     if (commitIndex <= scannedIndex) {
       return;
     }
+    final boolean reusedReader = reader != null && boundLog == log;
+    if (!replayCommitted(log, commitIndex, reusedReader) && reusedReader) {
+      // 段恰好在 expectedNextIndex 边界被压缩关闭：重建 reader 并重试一次
+      resetReader();
+      replayCommitted(log, commitIndex, false);
+    }
+  }
+
+  /** 对外部触发日志压缩（deleteUntil）时主动释放长持 reader，确保旧段可立即 unmap/删除。 */
+  public synchronized void onLogCompacted() {
+    resetReader();
+  }
+
+  private boolean replayCommitted(
+      final RaftLog log, final long commitIndex, final boolean reusing) {
     final long from = Math.max(scannedIndex + 1, log.getFirstIndex());
     try {
       if (reader == null || boundLog != log || from != expectedNextIndex) {
@@ -136,9 +151,22 @@ public final class BusinessMetaManager implements AutoCloseable {
           break;
         }
       }
+      return true;
+    } catch (final IllegalStateException e) {
+      resetReader();
+      if (reusing) {
+        LOGGER.debug(
+            "Reusable business meta journal reader invalidated by compaction, retrying up to {}",
+            commitIndex,
+            e);
+        return false;
+      }
+      LOGGER.warn("Failed to replay business meta entries up to {}", commitIndex, e);
+      return true;
     } catch (final Exception e) {
       resetReader();
       LOGGER.warn("Failed to replay business meta entries up to {}", commitIndex, e);
+      return true;
     }
   }
 

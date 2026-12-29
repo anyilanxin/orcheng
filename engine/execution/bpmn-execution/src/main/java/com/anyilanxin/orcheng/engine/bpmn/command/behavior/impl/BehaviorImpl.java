@@ -29,6 +29,7 @@ import com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.throwevent.Link
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.throwevent.MessageThrowEventHandler;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.throwevent.MultipleThrowEventHandler;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.throwevent.SignalThrowEventHandler;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.throwevent.TerminateThrowEventHandler;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.throwevent.ThrowEventDispatcher;
 import com.anyilanxin.orcheng.engine.bpmn.command.timer.TimerDueDateChecker;
 import java.util.List;
@@ -94,7 +95,8 @@ public class BehaviorImpl implements Behavior {
                 new EscalationThrowEventHandler(scopeEventPropagationBehavior, variableBehavior),
                 new CompensationThrowEventHandler(compensationBehavior, variableBehavior),
                 new CancelThrowEventHandler(
-                    writer.getRepository().instanceRepository(), batchBehavior)));
+                    writer, writer.getRepository().instanceRepository(), batchBehavior)),
+            new TerminateThrowEventHandler(batchBehavior));
     activityInstanceBehavior =
         new ActivityInstanceBehavior(jobBehavior, writer, incidentBehavior, compensationBehavior);
     sequenceFlowBehavior =

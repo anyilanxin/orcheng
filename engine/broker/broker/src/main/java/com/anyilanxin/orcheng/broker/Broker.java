@@ -51,8 +51,8 @@ public final class Broker implements AutoCloseable {
   private static final String BROKER_ID_LOG_PROPERTY = "broker-id";
   private static final Logger LOGGER = BrokerLoggers.BROKER_LOGGER;
   private final Map<String, String> diagnosticContext;
-  private boolean isClosed = false;
-  private CompletableFuture<Broker> startFuture;
+  private volatile boolean isClosed = false;
+  private volatile CompletableFuture<Broker> startFuture;
   private final BrokerStartupActor brokerStartupActor;
   private final String brokerId;
   private final BrokerContext brokerContext;
@@ -137,6 +137,15 @@ public final class Broker implements AutoCloseable {
     return brokerContext;
   }
 
+  public boolean isClosed() {
+    return isClosed;
+  }
+
+  public boolean isStarted() {
+    final CompletableFuture<Broker> future = startFuture;
+    return !isClosed && future != null && future.isDone() && !future.isCompletedExceptionally();
+  }
+
   /** broker 侧 job 流派发器（观测用；job 流启动步骤尚未执行时为空） */
   public Optional<JobStreamDispatcher> getJobStreamDispatcher() {
     return brokerStartupActor.getJobStreamDispatcher();
@@ -147,15 +156,23 @@ public final class Broker implements AutoCloseable {
     LogUtil.doWithMDC(
         diagnosticContext,
         () -> {
-          if (!isClosed && startFuture != null) {
-            startFuture
-                .thenAccept(
-                    _ -> {
-                      brokerStartupActor.stop().join();
-                      isClosed = true;
-                      LOGGER.info("Broker shut down.");
-                    })
-                .join();
+          if (isClosed) {
+            return;
+          }
+          try {
+            if (startFuture != null && !startFuture.isCompletedExceptionally()) {
+              startFuture.join();
+            }
+          } catch (final Exception e) {
+            LOGGER.warn("Broker start did not complete cleanly before shutdown", e);
+          } finally {
+            try {
+              brokerStartupActor.stop().join();
+            } catch (final Exception e) {
+              LOGGER.warn("Broker startup actor stop failed", e);
+            }
+            isClosed = true;
+            LOGGER.info("Broker shut down.");
           }
         });
   }

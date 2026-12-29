@@ -48,8 +48,11 @@ import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.rec
 import com.anyilanxin.orcheng.store.business.modules.processinstance.ImmutableProcessInstanceRepository;
 import com.anyilanxin.orcheng.store.business.modules.signal.ImmutableSignalEventRepository;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * 信号订阅关联命令处理器：信号广播后触发匹配订阅。
@@ -142,7 +145,17 @@ public class SignalSubscriptionCorrelateProcessor
     // 关联活动/边界事件：按 (tenantId, signalName, signalSubscriptionId) 游标分块，每批最多扫描并处理 MAX_INLINE_FANOUT 条
     final long nextCursor = processActivitySignalBatch(value, 0L, record.getRequestId(), -1L);
     if (nextCursor > 0) {
+      // 中间块若有命中先持久化明细；最终收口延后到最后一块完成（避免前块 0 命中提前 FAILED 或重复广播）
+      if (!value.subscriptionRecord().isEmpty()) {
+        value.setLifeCycle(SignalDistributeCorrelateLifeCycle.CORRELATE_CONFIRMED);
+        writer.addEvent(
+            value.getDistributeSignalSubscriptionId(),
+            SignalDistributeCorrelateLifeCycle.CORRELATE_CONFIRMED,
+            record.getRequestId(),
+            value);
+      }
       enqueueContinuation(value, nextCursor, record.getRequestId(), -1L);
+      return;
     }
 
     // 指定 processInstanceId 且本分区持有该实例时直接收口，不再触发全分区广播
@@ -186,23 +199,23 @@ public class SignalSubscriptionCorrelateProcessor
       value.subscriptionRecord().reset();
     }
 
-    // 跨分区首块重试幂等防重：按 distributeId(D) 查已处理记录，重复到达直接回放 ACK，严禁重复触发非中断事件
+    // 跨分区首块重试幂等防重：按 distributeId(D) 查已处理记录；进行中静默等待续批收口，严禁提前发部分 ACK 或派生重复续批链
     if (!isContinuation && operationReference > 0) {
       final Optional<SignalDistributeCorrelateRecord> existing =
           subscriptionSignal.queryCorrelate(operationReference);
       if (existing.isPresent()) {
         final SignalDistributeCorrelateRecord prev = existing.get();
-        if (prev.getLifeCycle() == SignalDistributeCorrelateLifeCycle.CORRELATED
-            || prev.getLifeCycle() == SignalDistributeCorrelateLifeCycle.CORRELATE_CONFIRMED) {
+        if (prev.getLifeCycle() == SignalDistributeCorrelateLifeCycle.CORRELATED) {
           prev.subscriptionRecord().reset();
           for (final SignalSubscriptionRecord detail :
               subscriptionSignal.queryCorrelateDetail(operationReference)) {
             prev.subscriptionRecord().add().cloneFrom(detail);
           }
           distributeSerialBehavior.distributeSerialOkAck(this, record, prev);
-        } else {
+        } else if (prev.getLifeCycle() == SignalDistributeCorrelateLifeCycle.FAILED) {
           distributeSerialBehavior.distributeSerialFailAck(this, record);
         }
+        // 非终态（进行中标记）直接静默忽略，等待续批完成后统一发送最终 ACK
         return;
       }
     }
@@ -213,11 +226,30 @@ public class SignalSubscriptionCorrelateProcessor
     final boolean chunkHasMatches = !value.subscriptionRecord().isEmpty();
 
     if (nextCursor > 0) {
-      if (operationReference > 0 && chunkHasMatches) {
-        // 远端中间分块命中时先按 D 持久化明细（保留 value 内源分区原键 M），待最终块统一收口回 ACK
-        value.setLifeCycle(SignalDistributeCorrelateLifeCycle.CORRELATE_CONFIRMED);
+      if (operationReference > 0) {
+        // 远端首块进入分块即落「进行中」标记（剔除 variables 载荷），阻止重试提前 ACK 或重复续批
+        final SignalDistributeCorrelateRecord marker = copyWithoutVariables(value, false);
+        marker.setLifeCycle(SignalDistributeCorrelateLifeCycle.CORRELATE_DISTRIBUTE);
         writer.addEvent(
             operationReference,
+            SignalDistributeCorrelateLifeCycle.CREATED,
+            record.getRequestId(),
+            marker);
+        if (chunkHasMatches) {
+          // 中间分块命中时仅持久化精简明细（剔除变量载荷），待最终块统一收口回 ACK
+          final SignalDistributeCorrelateRecord detailMarker = copyWithoutVariables(value, true);
+          detailMarker.setLifeCycle(SignalDistributeCorrelateLifeCycle.CORRELATE_DISTRIBUTE);
+          writer.addEvent(
+              operationReference,
+              SignalDistributeCorrelateLifeCycle.CORRELATE_CONFIRMED,
+              record.getRequestId(),
+              detailMarker);
+        }
+      } else if (chunkHasMatches) {
+        // 源分区本地续批：先暂存本块命中明细，待最后一块汇总收口
+        value.setLifeCycle(SignalDistributeCorrelateLifeCycle.CORRELATE_CONFIRMED);
+        writer.addEvent(
+            value.getDistributeSignalSubscriptionId(),
             SignalDistributeCorrelateLifeCycle.CORRELATE_CONFIRMED,
             record.getRequestId(),
             value);
@@ -226,8 +258,42 @@ public class SignalSubscriptionCorrelateProcessor
       return;
     }
 
-    // 分区内本地续批最后一块完成，无需回跨分区 ACK
+    // 分区内本地续批最后一块完成：汇总全部块命中结果并收口
     if (operationReference <= 0) {
+      final List<SignalSubscriptionRecord> prevDetails =
+          subscriptionSignal.queryCorrelateDetail(value.getDistributeSignalSubscriptionId());
+      final boolean hasAnyMatch = chunkHasMatches || !prevDetails.isEmpty();
+      if (chunkHasMatches) {
+        value.setLifeCycle(SignalDistributeCorrelateLifeCycle.CORRELATE_CONFIRMED);
+        writer.addEvent(
+            value.getDistributeSignalSubscriptionId(),
+            SignalDistributeCorrelateLifeCycle.CORRELATE_CONFIRMED,
+            record.getRequestId(),
+            value);
+      }
+      final long filterProcessInstanceId = value.getProcessInstanceId();
+      if (filterProcessInstanceId > 0
+          && processInstance.getRecord(filterProcessInstanceId) != null) {
+        final SignalDistributeCorrelateLifeCycle endLifeCycle =
+            hasAnyMatch
+                ? SignalDistributeCorrelateLifeCycle.CORRELATED
+                : SignalDistributeCorrelateLifeCycle.FAILED;
+        for (final SignalSubscriptionRecord prevDetail : prevDetails) {
+          value.subscriptionRecord().add().cloneFrom(prevDetail);
+        }
+        value.setLifeCycle(endLifeCycle);
+        writer.addEvent(
+            value.getDistributeSignalSubscriptionId(), endLifeCycle, record.getRequestId(), value);
+        return;
+      }
+      value.subscriptionRecord().reset();
+      distributeSerialBehavior.addDistributeSerial(
+          this,
+          value.getDistributeSignalSubscriptionId(),
+          true,
+          true,
+          record.getRequestId(),
+          value);
       return;
     }
 
@@ -235,8 +301,9 @@ public class SignalSubscriptionCorrelateProcessor
         isContinuation ? subscriptionSignal.queryCorrelateDetail(operationReference) : List.of();
     final boolean hasAnyMatch = chunkHasMatches || !prevDetails.isEmpty();
 
-    // 幂等标记按 distributeId(D) 落盘，严禁覆写 value 内源分区原键 M
-    value.setLifeCycle(
+    // 幂等标记按 distributeId(D) 落盘，剔除 variables 载荷防远端无界存储膨胀
+    final SignalDistributeCorrelateRecord marker = copyWithoutVariables(value, false);
+    marker.setLifeCycle(
         hasAnyMatch
             ? SignalDistributeCorrelateLifeCycle.CORRELATED
             : SignalDistributeCorrelateLifeCycle.FAILED);
@@ -244,13 +311,15 @@ public class SignalSubscriptionCorrelateProcessor
         operationReference,
         SignalDistributeCorrelateLifeCycle.CREATED,
         record.getRequestId(),
-        value);
+        marker);
     if (chunkHasMatches) {
+      final SignalDistributeCorrelateRecord detailMarker = copyWithoutVariables(value, true);
+      detailMarker.setLifeCycle(SignalDistributeCorrelateLifeCycle.CORRELATED);
       writer.addEvent(
           operationReference,
           SignalDistributeCorrelateLifeCycle.CORRELATE_CONFIRMED,
           record.getRequestId(),
-          value);
+          detailMarker);
     }
 
     if (hasAnyMatch) {
@@ -261,6 +330,27 @@ public class SignalSubscriptionCorrelateProcessor
     } else {
       distributeSerialBehavior.distributeSerialFailAck(this, record);
     }
+  }
+
+  private static SignalDistributeCorrelateRecord copyWithoutVariables(
+      final SignalDistributeCorrelateRecord src, final boolean includeDetails) {
+    final SignalDistributeCorrelateRecord copy =
+        new SignalDistributeCorrelateRecord()
+            .setDistributeSignalSubscriptionId(src.getDistributeSignalSubscriptionId())
+            .setSignalName(src.getSignalNameBuffer())
+            .setProcessInstanceId(src.getProcessInstanceId())
+            .setTenantId(src.getTenantIdBuffer())
+            .setLifeCycle(src.getLifeCycle());
+    if (includeDetails) {
+      final org.agrona.concurrent.UnsafeBuffer emptyVars =
+          new org.agrona.concurrent.UnsafeBuffer(new byte[0]);
+      for (final SignalSubscriptionRecord detail : src.subscriptionRecord()) {
+        final SignalSubscriptionRecord dCopy = copy.subscriptionRecord().add();
+        dCopy.cloneFrom(detail);
+        dCopy.setVariables(emptyVars);
+      }
+    }
+    return copy;
   }
 
   /**
@@ -295,9 +385,26 @@ public class SignalSubscriptionCorrelateProcessor
           return true;
         });
 
+    // 确定性排序：中断型边界事件/事件子流程优先，阻断同批 FIFO 队列内同宿主后续边界双触发
+    batch.sort(
+        Comparator.comparingInt(
+            sub ->
+                (sub.getSignalType() == SignalSubscriptionType.BOUNDARY_EVENT
+                            || sub.getSignalType() == SignalSubscriptionType.EVENT_SUB_PROCESS)
+                        && sub.isInterrupting()
+                    ? 0
+                    : 1));
+    final Set<Long> interruptedHosts = new HashSet<>();
     for (final SignalSubscriptionRecord sub : batch) {
+      if (sub.getSignalType() == SignalSubscriptionType.BOUNDARY_EVENT
+          && interruptedHosts.contains(sub.getActivityInstanceId())) {
+        continue;
+      }
       sub.setVariables(target.getVariablesBuffer());
       if (processSignal(sub, requestId)) {
+        if (sub.getSignalType() == SignalSubscriptionType.BOUNDARY_EVENT && sub.isInterrupting()) {
+          interruptedHosts.add(sub.getActivityInstanceId());
+        }
         target.subscriptionRecord().add().cloneFrom(sub);
       }
     }
@@ -579,6 +686,8 @@ public class SignalSubscriptionCorrelateProcessor
     }
     final ProcessInstanceState state = record.getState();
     if (state == ProcessInstanceState.COMPLETED
+        || state == ProcessInstanceState.CANCEL
+        || state == ProcessInstanceState.CANCELED
         || state == ProcessInstanceState.TERMINATING
         || state == ProcessInstanceState.TERMINATED) {
       return true;
@@ -586,6 +695,8 @@ public class SignalSubscriptionCorrelateProcessor
     final ProcessInstanceLifeCycle lifeCycle = record.getLifeCycle();
     return lifeCycle == ProcessInstanceLifeCycle.COMPLETING
         || lifeCycle == ProcessInstanceLifeCycle.COMPLETED
+        || lifeCycle == ProcessInstanceLifeCycle.CANCEL
+        || lifeCycle == ProcessInstanceLifeCycle.CANCELED
         || lifeCycle == ProcessInstanceLifeCycle.TERMINATING
         || lifeCycle == ProcessInstanceLifeCycle.TERMINATED;
   }

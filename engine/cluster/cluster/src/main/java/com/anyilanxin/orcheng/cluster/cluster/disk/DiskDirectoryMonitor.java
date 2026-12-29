@@ -59,6 +59,7 @@ public final class DiskDirectoryMonitor implements AutoCloseable {
   private final MeterRegistry meterRegistry;
   private final Duration interval;
   private final Runnable exitAction;
+  private final long minProcessingFreeBytes;
   private final ConcurrentMap<DiskSpaceUsageListener, Entry> entries = new ConcurrentHashMap<>();
   private final AtomicBoolean exitTriggered = new AtomicBoolean();
   private final AtomicBoolean started = new AtomicBoolean();
@@ -67,9 +68,18 @@ public final class DiskDirectoryMonitor implements AutoCloseable {
 
   public DiskDirectoryMonitor(
       final MeterRegistry meterRegistry, final Duration interval, final Runnable exitAction) {
+    this(meterRegistry, interval, exitAction, 0L);
+  }
+
+  public DiskDirectoryMonitor(
+      final MeterRegistry meterRegistry,
+      final Duration interval,
+      final Runnable exitAction,
+      final long minProcessingFreeBytes) {
     this.meterRegistry = meterRegistry;
     this.interval = interval;
     this.exitAction = exitAction;
+    this.minProcessingFreeBytes = Math.max(0L, minProcessingFreeBytes);
   }
 
   /** 启动后台周期（首轮立即执行一次）；注册可先于启动发生 */
@@ -134,7 +144,9 @@ public final class DiskDirectoryMonitor implements AutoCloseable {
     if (closed) {
       return;
     }
-    for (final var entry : entries.values()) {
+    for (final var mapEntry : entries.entrySet()) {
+      final DiskSpaceUsageListener listener = mapEntry.getKey();
+      final Entry entry = mapEntry.getValue();
       if (closed || entry.isUnregistered()) {
         continue;
       }
@@ -165,6 +177,24 @@ public final class DiskDirectoryMonitor implements AutoCloseable {
         if (!closed && !entry.isUnregistered()) {
           entry.bytes().set(bytes);
           entry.markMeasured();
+          if (minProcessingFreeBytes > 0) {
+            final long usable = Files.getFileStore(directory).getUsableSpace();
+            if (usable < minProcessingFreeBytes && entry.markDiskUnavailable()) {
+              LOG.warn(
+                  "磁盘可用空间低于处理水位阈值, 通知停止接收命令: path={}, usableBytes={}, thresholdBytes={}",
+                  directory,
+                  usable,
+                  minProcessingFreeBytes);
+              listener.onDiskSpaceNotAvailable();
+            } else if (usable >= minProcessingFreeBytes && entry.markDiskAvailable()) {
+              LOG.info(
+                  "磁盘可用空间恢复至处理水位阈值以上, 通知恢复接收命令: path={}, usableBytes={}, thresholdBytes={}",
+                  directory,
+                  usable,
+                  minProcessingFreeBytes);
+              listener.onDiskSpaceAvailable();
+            }
+          }
         }
       } catch (final IOException | RuntimeException error) {
         // 不可读/并发变动 ≠ 被删除: 保留上次统计值, 不触发退出, 且不让调度线程因未捕获异常永久停摆
@@ -234,6 +264,7 @@ public final class DiskDirectoryMonitor implements AutoCloseable {
     private final int partitionId;
     private final AtomicLong bytes = new AtomicLong();
     private final AtomicBoolean measured = new AtomicBoolean();
+    private final AtomicBoolean diskSpaceAvailable = new AtomicBoolean(true);
     private volatile boolean unregistered;
     private final io.micrometer.core.instrument.Meter.Id meterId;
 
@@ -290,6 +321,14 @@ public final class DiskDirectoryMonitor implements AutoCloseable {
 
     boolean isUnregistered() {
       return unregistered;
+    }
+
+    boolean markDiskUnavailable() {
+      return diskSpaceAvailable.compareAndSet(true, false);
+    }
+
+    boolean markDiskAvailable() {
+      return diskSpaceAvailable.compareAndSet(false, true);
     }
 
     io.micrometer.core.instrument.Meter.Id meterId() {

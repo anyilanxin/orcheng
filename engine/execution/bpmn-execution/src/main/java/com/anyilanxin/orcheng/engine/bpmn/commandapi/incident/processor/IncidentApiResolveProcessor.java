@@ -17,6 +17,8 @@
 package com.anyilanxin.orcheng.engine.bpmn.commandapi.incident.processor;
 
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
+import com.anyilanxin.orcheng.engine.bpmn.authorization.AuthorizationDeniedException;
+import com.anyilanxin.orcheng.engine.bpmn.authorization.AuthorizationHandler;
 import com.anyilanxin.orcheng.engine.bpmn.commandapi.incident.IncidentApiAbstractProcessor;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.incodent.IncidentRecord;
@@ -31,9 +33,11 @@ import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.inciden
  * @since 2026.9.0
  */
 public class IncidentApiResolveProcessor extends IncidentApiAbstractProcessor {
+  private final AuthorizationHandler authorization;
 
   public IncidentApiResolveProcessor(final LogEventWriter writer) {
     super(writer);
+    this.authorization = new AuthorizationHandler(writer);
   }
 
   @Override
@@ -42,6 +46,13 @@ public class IncidentApiResolveProcessor extends IncidentApiAbstractProcessor {
     final IncidentRecord incidentRecord = incident.getRecord(key);
     if (incidentRecord == null) {
       writer.adErrorResponse(record.getRequestId(), -1, "incident 不存在:" + key);
+      return;
+    }
+    try {
+      authorization.checkTenantMatch(incidentRecord.getTenantId(), "解决故障事件");
+    } catch (final AuthorizationDeniedException e) {
+      writer.adErrorResponse(
+          record.getRequestId(), AuthorizationDeniedException.CODE, e.getMessage());
       return;
     }
     writer.addCommand(IncidentLifeCycle.RESOLVE, record.getRequestId(), incidentRecord);

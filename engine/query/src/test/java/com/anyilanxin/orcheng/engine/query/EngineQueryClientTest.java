@@ -104,16 +104,17 @@ class EngineQueryClientTest {
             PARTITIONS,
             null);
 
-    // 首页：分区 1（一页翻尽则自动进分区 2，返回分区 2 的页）
-    final var first = client.allPartitionsPage("t", after -> Collections.singletonMap("after", after), null, FakePage.class);
-    assertEquals(2, first.nextCursor().partitionId());
-    assertEquals(List.of("2a", "2b"), first.page().rows());
-
-    // 续页：钉分区 2，after=9；分区 2 翻尽自动进分区 3（空页），全部翻尽 → cursor null
-    final var second =
-        client.allPartitionsPage("t", after -> Collections.singletonMap("after", after), first.nextCursor(), FakePage.class);
-    assertNull(second.nextCursor());
-    assertEquals(List.of(), second.page().rows());
+    // 首页：分区 1（一页翻尽但非空，必须先交还调用方，游标指向分区 2 首页）
+    final var collected = new ArrayList<String>();
+    var cursor = (EngineQueryClient.PartitionCursor) null;
+    do {
+      final var page =
+          client.allPartitionsPage(
+              "t", after -> Collections.singletonMap("after", after), cursor, FakePage.class);
+      collected.addAll(page.page().rows());
+      cursor = page.nextCursor();
+    } while (cursor != null);
+    assertEquals(List.of("1a", "2a", "2b"), collected);
 
     // 请求序列：分区 1 → 分区 2 → 分区 2(游标) → 分区 3
     assertEquals(List.of(1, 2, 2, 3), sent.stream().map(EngineQueryRequest::partitionId).toList());
@@ -173,5 +174,10 @@ class EngineQueryClientTest {
   }
 
   /** 测试用分页响应：实现 PagedResult（Long cursor）。 */
-  public record FakePage(List<String> rows, Long nextCursor) implements PagedResult {}
+  public record FakePage(List<String> rows, Long nextCursor) implements PagedResult {
+    @Override
+    public boolean isEmpty() {
+      return rows == null || rows.isEmpty();
+    }
+  }
 }

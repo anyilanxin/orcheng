@@ -101,6 +101,10 @@ public final class EvaluationResultImpl implements EvaluationResult {
         failureMessage = e.getMessage();
         failure = true;
       }
+    } else {
+      failureMessage =
+          "无法转换为Number: " + (result == null ? "null" : result.getClass().getSimpleName());
+      failure = true;
     }
     return null;
   }
@@ -120,6 +124,10 @@ public final class EvaluationResultImpl implements EvaluationResult {
         failureMessage = e.getMessage();
         failure = true;
       }
+    } else {
+      failureMessage =
+          "无法转换为Duration: " + (result == null ? "null" : result.getClass().getSimpleName());
+      failure = true;
     }
     return null;
   }

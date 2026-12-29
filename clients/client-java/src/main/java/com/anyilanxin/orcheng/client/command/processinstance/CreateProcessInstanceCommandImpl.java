@@ -70,6 +70,7 @@ public final class CreateProcessInstanceCommandImpl
     this.retryPredicate = retryPredicate;
 
     requestBuilder = ProcessInstanceServiceOuterClass.CreateProcessInstanceRequest.newBuilder();
+    tenantId(CommandWithTenantStep.normalizeTenantId(config.getDefaultTenantId()));
     requestTimeout(config.getDefaultRequestTimeout());
     defaultTenantIds = new HashSet<>(config.getDefaultJobWorkerTenantIds());
     customTenantIds = new HashSet<>();

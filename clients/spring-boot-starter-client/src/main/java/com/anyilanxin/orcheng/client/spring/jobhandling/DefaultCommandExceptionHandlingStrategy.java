@@ -18,6 +18,8 @@ import io.grpc.StatusRuntimeException;
 import java.lang.invoke.MethodHandles;
 import java.util.EnumSet;
 import java.util.Set;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -59,17 +61,25 @@ public class DefaultCommandExceptionHandlingStrategy implements CommandException
     this.scheduledExecutorService = scheduledExecutorService;
   }
 
+  private static Throwable unwrap(final Throwable throwable) {
+    Throwable current = throwable;
+    while ((current instanceof CompletionException || current instanceof ExecutionException)
+        && current.getCause() != null) {
+      current = current.getCause();
+    }
+    return current;
+  }
+
   @Override
   public void handleCommandError(final CommandWrapper command, final Throwable throwable) {
-    if (StatusRuntimeException.class.isAssignableFrom(throwable.getClass())) {
-      final StatusRuntimeException exception = (StatusRuntimeException) throwable;
+    final Throwable root = unwrap(throwable);
+    if (root instanceof final StatusRuntimeException exception) {
       final Status.Code code = exception.getStatus().getCode();
 
       // 不可重试或硬失败错误立即抛出（IGNORABLE/RETRIABLE 与 FAILURE 互斥，可重试错误走下方重试分支）
       if (!RETRIABLE_CODES.contains(code) || FAILURE_CODES.contains(code)) {
         throw new RuntimeException(
-            "Could not execute " + command + " due to exception: " + throwable.getMessage(),
-            throwable);
+            "Could not execute " + command + " due to exception: " + root.getMessage(), root);
       }
 
       if (RETRIABLE_CODES.contains(code)) {
@@ -80,7 +90,7 @@ public class DefaultCommandExceptionHandlingStrategy implements CommandException
                   + " due to error of type '"
                   + code
                   + "' and no retries are left",
-              throwable);
+              root);
         }
         command.increaseBackoffUsing(backoffSupplier);
         LOG.warn("Retrying {} after error of type '{}' with backoff", command, code);
@@ -89,7 +99,9 @@ public class DefaultCommandExceptionHandlingStrategy implements CommandException
       }
 
       throw new RuntimeException(
-          "Could not execute " + command + " due to error of type '" + code + "'", throwable);
+          "Could not execute " + command + " due to error of type '" + code + "'", root);
     }
+    throw new RuntimeException(
+        "Could not execute " + command + " due to exception: " + root.getMessage(), root);
   }
 }

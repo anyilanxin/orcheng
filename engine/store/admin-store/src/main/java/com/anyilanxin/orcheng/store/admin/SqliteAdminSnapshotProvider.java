@@ -27,7 +27,6 @@ import com.anyilanxin.orcheng.cluster.raft.snapshot.PersistedSnapshot;
 import com.anyilanxin.orcheng.cluster.raft.snapshot.SnapshotStore;
 import com.anyilanxin.orcheng.cluster.raft.snapshot.constructable.RaftSnapshotProvider;
 import com.anyilanxin.orcheng.utils.FileUtil;
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -70,20 +69,30 @@ public class SqliteAdminSnapshotProvider implements RaftSnapshotProvider<SqliteA
   }
 
   @Override
+  public long getCompactionFloorPosition() {
+    final long processed = processPositionSupplier.get();
+    return processed < 0L ? 0L : processed;
+  }
+
+  @Override
   public Map<String, Object> takeSnapshot(final Path snapshotDirectory) {
+    if (store == null) {
+      throw new IllegalStateException("Cannot take admin snapshot: admin store is not open");
+    }
     try {
       FileUtil.deleteTreeIfExists(snapshotDirectory);
     } catch (final Exception e) {
-      LOG.debug("Failed to delete snapshot directory when closing", e);
+      LOG.debug("Failed to delete snapshot directory when taking snapshot", e);
     }
+    // 线性化顺序：先读快照前下界水位，再拍 VACUUM INTO（确保元数据 PROCESS_POSITION 不超前于快照内容）
+    final long processPosition = processPositionSupplier.get();
     try {
       Files.createDirectories(snapshotDirectory);
       store.snapshotInto(snapshotDirectory.resolve(SqliteSchema.DB_FILE_NAME));
     } catch (final Exception e) {
       throw new IllegalStateException("Failed to take admin snapshot into " + snapshotDirectory, e);
     }
-    return Map.of(
-        PROCESS_POSITION, processPositionSupplier.get(), SNAPSHOT_TIME, timerClock.millis());
+    return Map.of(PROCESS_POSITION, processPosition, SNAPSHOT_TIME, timerClock.millis());
   }
 
   @Override
@@ -126,13 +135,12 @@ public class SqliteAdminSnapshotProvider implements RaftSnapshotProvider<SqliteA
   private void recoverInternal(final ActorFuture<SqliteAdminStore> future) {
     try {
       FileUtil.deleteTreeIfExists(runtimeDirectory);
-    } catch (final IOException e) {
+      snapshotStore.getLatestSnapshot().ifPresent(this::recoverFromSnapshot);
+    } catch (final Exception e) {
       future.completeExceptionally(
-          new RuntimeException(
-              "Failed to delete runtime folder. Cannot recover from snapshot.", e));
+          new RuntimeException("Failed to recover admin store from snapshot.", e));
       return;
     }
-    snapshotStore.getLatestSnapshot().ifPresent(this::recoverFromSnapshot);
     openStore(future);
   }
 
@@ -155,8 +163,8 @@ public class SqliteAdminSnapshotProvider implements RaftSnapshotProvider<SqliteA
       if (store == null) {
         store = SqliteAdminStore.open(runtimeDirectory);
         LOG.debug("Opened admin store from '{}'.", runtimeDirectory);
-        future.complete(store);
       }
+      future.complete(store);
     } catch (final Exception error) {
       future.completeExceptionally(new RuntimeException("Failed to open admin store", error));
     }

@@ -449,10 +449,13 @@ public class CatchEventBehavior {
     return Either.right(true);
   }
 
-  /** 订阅边界事件（两阶段预检模板，统一单定义与非并行 Multiple）。 */
+  /** 订阅边界事件（两阶段预检模板，统一单定义与非并行 Multiple；重入幂等，避免 IncidentResolve 重试重复订阅）。 */
   public Either<String, Boolean> subscribeBoundaryEvent(
       final List<BpmnBoundaryEvent> boundaryEvents, final ActivityContent activityContext) {
     if (boundaryEvents == null || boundaryEvents.isEmpty()) {
+      return Either.right(true);
+    }
+    if (hasExistingBoundarySubscriptions(activityContext.getActivityInstanceId())) {
       return Either.right(true);
     }
     final ScriptContext scriptContext = variableBehavior.scriptContext(activityContext);
@@ -763,6 +766,58 @@ public class CatchEventBehavior {
             record);
       }
     }
+  }
+
+  private boolean hasExistingBoundarySubscriptions(final long activityInstanceId) {
+    final boolean[] found = {false};
+    timer.visitorActivityTimerByActivityInstanceId(
+        activityInstanceId,
+        record -> {
+          if (record.getTimerElementType() == TimerElementType.BOUNDARY_EVENT) {
+            found[0] = true;
+            return false;
+          }
+          return true;
+        });
+    if (found[0]) {
+      return true;
+    }
+    subscriptionMessage.visitorActivityMessageByActivityInstanceId(
+        activityInstanceId,
+        record -> {
+          if (record.getMessageType() == MessageSubscriptionType.BOUNDARY_EVENT) {
+            found[0] = true;
+            return false;
+          }
+          return true;
+        });
+    if (found[0]) {
+      return true;
+    }
+    signalSubscription.visitorActivitySignalByActivityInstanceId(
+        activityInstanceId,
+        record -> {
+          if (record.getSignalType() == SignalSubscriptionType.BOUNDARY_EVENT) {
+            found[0] = true;
+            return false;
+          }
+          return true;
+        });
+    if (found[0]) {
+      return true;
+    }
+    if (conditionalSubscription != null) {
+      conditionalSubscription.visitorByActivityInstanceId(
+          activityInstanceId,
+          record -> {
+            if (record.getSubscriptionType() == ConditionalSubscriptionType.BOUNDARY_EVENT) {
+              found[0] = true;
+              return false;
+            }
+            return true;
+          });
+    }
+    return found[0];
   }
 
   private static TimerEventRecord copyTimer(final TimerEventRecord src) {

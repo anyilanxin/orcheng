@@ -140,6 +140,46 @@ public class BatchBehavior {
         batchRecord);
   }
 
+  /** TerminateEndEvent 终止批：终止当前作用域内其余全部活跃分支（不触发补偿），结束后正常推进流程 COMPLETED 或父容器 COMPLETING。 */
+  public void createTerminateScopeBatch(
+      final ActivityContent endEventContext, final boolean parentIsProcessInstance) {
+    final long parentId = endEventContext.getParentActivityInstanceId();
+    final ProcessInstanceBatchRecord batchRecord = new ProcessInstanceBatchRecord();
+    batchRecord.setBatchId(writer.nextShardKey(endEventContext.getProcessInstanceId()));
+    batchRecord.setRequestId(endEventContext.getRequestId());
+
+    batchRecord.setBatchValueType(
+        parentIsProcessInstance ? ValueType.PROCESS_INSTANCE : ValueType.ACTIVITY);
+    batchRecord.setBatchLifeCycle(
+        parentIsProcessInstance
+            ? ProcessInstanceLifeCycle.COMPLETED
+            : ActivityInstanceLifeCycle.COMPLETING);
+    batchRecord.setBatchBusinessId(parentId);
+    batchRecord.setBatchType(
+        parentIsProcessInstance
+            ? BatchBusinessType.PROCESS_INSTANCE
+            : BatchBusinessType.ACTIVITY_INSTANCE);
+
+    batchRecord.setBatchAfterValueType(
+        parentIsProcessInstance ? ValueType.PROCESS_INSTANCE : ValueType.ACTIVITY);
+    batchRecord.setBatchAfterLifeCycle(
+        parentIsProcessInstance
+            ? ProcessInstanceLifeCycle.COMPLETED
+            : ActivityInstanceLifeCycle.COMPLETING);
+    batchRecord.setBatchAfterBusinessId(parentId);
+    batchRecord.setBatchAfterType(
+        parentIsProcessInstance
+            ? BatchBusinessType.PROCESS_INSTANCE
+            : BatchBusinessType.ACTIVITY_INSTANCE);
+    batchRecord.setBatchAfterBatchOperationReference(-1);
+    batchRecord.setBatchAfterOperationReference(-1);
+    writer.addCommand(
+        batchRecord.getBatchId(),
+        ProcessInstanceBatchState.ACTIVATE_TERMINATE,
+        endEventContext.getRequestId(),
+        batchRecord);
+  }
+
   /** 是否为中断型事件子流程触发的兄弟活动终止批。 */
   public static boolean isEventSubProcessInterruptBatch(final ProcessInstanceBatchRecord record) {
     return record.getBatchAfterType() == BatchBusinessType.ACTIVITY_INSTANCE

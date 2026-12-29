@@ -18,6 +18,8 @@ package com.anyilanxin.orcheng.modules.broker.health;
 
 import static com.anyilanxin.orcheng.modules.broker.health.BrokerHealthConfigurationInitializer.INDICATOR_BROKER_LIVENESS;
 
+import com.anyilanxin.orcheng.broker.Broker;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.availability.ApplicationAvailability;
 import org.springframework.boot.availability.AvailabilityState;
@@ -36,13 +38,21 @@ import org.springframework.stereotype.Component;
 @Profile(value = {"broker", "restore"})
 public final class BrokerLivenessHealthIndicator extends LivenessStateHealthIndicator {
 
+  private final ObjectProvider<Broker> brokerProvider;
+
   @Autowired
-  public BrokerLivenessHealthIndicator(final ApplicationAvailability availability) {
+  public BrokerLivenessHealthIndicator(
+      final ApplicationAvailability availability, final ObjectProvider<Broker> brokerProvider) {
     super(availability);
+    this.brokerProvider = brokerProvider;
   }
 
   @Override
   protected AvailabilityState getState(final ApplicationAvailability applicationAvailability) {
-    return LivenessState.CORRECT;
+    if (applicationAvailability.getLivenessState() != LivenessState.CORRECT) {
+      return LivenessState.BROKEN;
+    }
+    final Broker broker = brokerProvider.getIfAvailable();
+    return broker != null && broker.isClosed() ? LivenessState.BROKEN : LivenessState.CORRECT;
   }
 }

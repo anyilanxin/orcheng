@@ -66,8 +66,13 @@ public final class AuthorizationMetadataContext {
 
   /** 把当前调用的授权元数据转写进 broker 请求信封（统一通道，任何命令零改动复用）；元数据为空不设置。 */
   public static void attachTo(final BrokerRequest<?> request) {
-    final Map<String, Object> metadata = authorizationMetadata();
-    if (metadata.isEmpty()) {
+    attachMetadata(request, authorizationMetadata());
+  }
+
+  /** 把给定授权元数据转写进 broker 请求信封；元数据为空或请求已显式携带时不覆盖。 */
+  public static void attachMetadata(
+      final BrokerRequest<?> request, final Map<String, Object> metadata) {
+    if (request.authorizationMetadata() != null || metadata == null || metadata.isEmpty()) {
       return;
     }
     final DirectBuffer encoded =

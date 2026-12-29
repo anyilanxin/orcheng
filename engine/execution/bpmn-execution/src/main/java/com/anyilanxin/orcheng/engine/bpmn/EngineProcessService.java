@@ -84,6 +84,7 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
   private BatchEntryReader logStreamBatchReader;
   private EventLogWriter logStreamWriter;
   private boolean processing = false;
+  private boolean checkersRecovered = false;
   private long processPosition = -1;
   private long lastTriggerDueDate = -1L;
 
@@ -305,8 +306,15 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
                 lane,
                 partitionId);
             actor.run(
-                () ->
-                    logEventWriter.schedulerCheckerAwares().forEach(SchedulerCheckerAware::rearm));
+                () -> {
+                  if (isFrozen()) {
+                    LOGGER.info(
+                        "Partition {} is frozen; skipping checker rearm after lane recovery.",
+                        partitionId);
+                    return;
+                  }
+                  logEventWriter.schedulerCheckerAwares().forEach(SchedulerCheckerAware::rearm);
+                });
             final var listener = scheduledTasksHealthListener;
             if (listener != null) {
               listener.onScheduledTasksHealth(true, "lane actor rebuilt: " + lane);
@@ -401,9 +409,16 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
                       actor.fail(error);
                       return;
                     }
-                    recoverFrozenMarker();
+                    final Boolean frozenDrain = repository.frozenStateRepository().frozenMarker();
                     logStreamReader.seekToNextEntry(processPosition);
-                    processing();
+                    processing(frozenDrain != null);
+                    if (frozenDrain != null) {
+                      LOGGER.info(
+                          "Partition {} recovering frozen state from marker (drain={})",
+                          partitionId,
+                          frozenDrain);
+                      freezeAndDrain(frozenDrain);
+                    }
                   },
                   actor);
         });
@@ -489,17 +504,20 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
     return continueProcess.get();
   }
 
-  private void processing() {
+  private void processing(final boolean startFrozen) {
     logStream.registerRecordAvailableListener(this);
     actor.submit(this::processNextEvent);
-    actor.run(
-        () ->
-            logEventWriter
-                .schedulerCheckerAwares()
-                .forEach(
-                    v -> {
-                      v.onRecovered(schedulerContext);
-                    }));
+    if (!startFrozen) {
+      checkersRecovered = true;
+      actor.run(
+          () ->
+              logEventWriter
+                  .schedulerCheckerAwares()
+                  .forEach(
+                      v -> {
+                        v.onRecovered(schedulerContext);
+                      }));
+    }
   }
 
   /**
@@ -815,7 +833,12 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
       freezing.completeExceptionally(
           new IllegalStateException("partition " + partitionId + " resumed before drained"));
     }
-    logEventWriter.schedulerCheckerAwares().forEach(SchedulerCheckerAware::onResumed);
+    if (!checkersRecovered) {
+      checkersRecovered = true;
+      logEventWriter.schedulerCheckerAwares().forEach(v -> v.onRecovered(schedulerContext));
+    } else {
+      logEventWriter.schedulerCheckerAwares().forEach(SchedulerCheckerAware::onResumed);
+    }
     logStreamWriter.unfreeze();
   }
 
@@ -913,6 +936,12 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
                     "partition 1 is closing while scaling up partition " + scaledUpPartitionId));
             return;
           }
+          if (isFrozen()) {
+            future.completeExceptionally(
+                new IllegalStateException(
+                    "partition 1 is frozen while scaling up partition " + scaledUpPartitionId));
+            return;
+          }
           final CompletableActorFuture<Void> inFlight =
               pendingScaleUpFutures.putIfAbsent(scaledUpPartitionId, future);
           if (inFlight != null) {
@@ -982,6 +1011,12 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
             future.completeExceptionally(
                 new IllegalStateException(
                     "partition 1 is closing while removing partition " + removedPartitionId));
+            return;
+          }
+          if (isFrozen()) {
+            future.completeExceptionally(
+                new IllegalStateException(
+                    "partition 1 is frozen while removing partition " + removedPartitionId));
             return;
           }
           final CompletableActorFuture<Void> inFlight =
@@ -1060,6 +1095,12 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
             future.completeExceptionally(
                 new IllegalStateException(
                     "partition 1 is closing while registering partitions " + partitionIds));
+            return;
+          }
+          if (isFrozen()) {
+            future.completeExceptionally(
+                new IllegalStateException(
+                    "partition 1 is frozen while registering partitions " + partitionIds));
             return;
           }
           final List<Integer> filtered =

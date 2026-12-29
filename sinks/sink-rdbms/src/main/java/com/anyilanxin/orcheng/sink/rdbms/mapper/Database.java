@@ -145,6 +145,10 @@ public final class Database implements AutoCloseable {
       mappers.signalSubscription().clearAll();
       mappers.conditionalSubscription().clearAll();
       mappers.compensationSubscription().clearAll();
+      mappers.decisionEvaluation().clearAll();
+      mappers.decisionDefinition().clearAll();
+      mappers.decisionRequirementDefinition().clearAll();
+      mappers.template().clearAll();
       mappers.sinkPosition().clearAll();
       session.commit();
     }
@@ -159,6 +163,7 @@ public final class Database implements AutoCloseable {
       mappers.activityInstance().removePartition(shardId);
       mappers.variable().removePartition(shardId);
       mappers.userTask().removePartition(shardId);
+      mappers.userTaskCandidate().removePartition(shardId);
       mappers.job().removePartition(shardId);
       mappers.incident().removePartition(shardId);
       mappers.timer().removePartition(shardId);
@@ -166,6 +171,10 @@ public final class Database implements AutoCloseable {
       mappers.signalSubscription().removePartition(shardId);
       mappers.conditionalSubscription().removePartition(shardId);
       mappers.compensationSubscription().removePartition(shardId);
+      mappers.decisionEvaluation().removePartition(shardId);
+      mappers.decisionDefinition().removePartition(shardId);
+      mappers.decisionRequirementDefinition().removePartition(shardId);
+      mappers.template().removePartition(shardId);
       mappers.sinkPosition().removePartition(shardId);
       session.commit();
     }

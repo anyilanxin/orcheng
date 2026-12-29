@@ -12,7 +12,9 @@
  */
 package com.anyilanxin.orcheng.sink.rdbms.write;
 
+import com.anyilanxin.orcheng.sink.rdbms.mapper.Tables;
 import java.util.Collection;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -30,7 +32,7 @@ public final class ChangeBuffer {
   private final Map<String, RowChange> pending = new LinkedHashMap<>();
   private long lastPosition = -1L;
 
-  /** 记录最近一次写入的变更：支持同键 UPDATE 覆盖、INSERT+UPDATE 终态折叠、重复 INSERT 合并（保留首次创建时间）。 */
+  /** 记录最近一次写入的变更：支持同键 UPDATE 按字段合并、INSERT+UPDATE 终态折叠、重复 INSERT 合并、候选删除清除同窗 pending INSERT。 */
   public void offer(final RowChange change) {
     if (change.kind() == RowChange.Kind.INSERT) {
       final var existing = pending.get(change.coalesceKey());
@@ -48,8 +50,30 @@ public final class ChangeBuffer {
               existingInsert.model(), change.model(), change.table())) {
         return;
       }
+      final var existingUpdate = pending.get(change.coalesceKey());
+      if (existingUpdate != null
+          && RowChangeMerger.mergeIntoInsert(
+              existingUpdate.model(), change.model(), change.table())) {
+        return;
+      }
       pending.put(change.coalesceKey(), change);
       return;
+    }
+    if (change.kind() == RowChange.Kind.DELETE
+        && change.table() == Tables.USER_TASK_CANDIDATE
+        && "task_id".equals(change.filterColumn())
+        && !change.keyValues().isEmpty()) {
+      final Object taskId = change.keyValues().getFirst();
+      final Iterator<RowChange> it = pending.values().iterator();
+      while (it.hasNext()) {
+        final RowChange candidate = it.next();
+        if (candidate.kind() == RowChange.Kind.INSERT
+            && candidate.table() == Tables.USER_TASK_CANDIDATE
+            && !candidate.keyValues().isEmpty()
+            && taskId.equals(candidate.keyValues().getFirst())) {
+          it.remove();
+        }
+      }
     }
     pending.put(change.coalesceKey(), change);
   }

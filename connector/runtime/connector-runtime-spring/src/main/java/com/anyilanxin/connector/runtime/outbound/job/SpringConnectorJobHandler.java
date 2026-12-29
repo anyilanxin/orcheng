@@ -145,7 +145,11 @@ public class SpringConnectorJobHandler implements JobHandler {
     } catch (Exception e) {
       connectorsOutboundMetrics.increaseInvocations(ctx, ConnectorMetrics.Outbound.ACTION_FAILED);
       connectorsOutboundMetrics.recordFailed(job.getType());
-      LOGGER.warn("Failed to handle job: {} of type: {}", job.getKey(), job.getType());
+      LOGGER.warn("Failed to handle job: {} of type: {}", job.getKey(), job.getType(), e);
+      if (e instanceof final RuntimeException re) {
+        throw re;
+      }
+      throw new RuntimeException("Failed to handle job: " + job.getKey(), e);
     }
   }
 

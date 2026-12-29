@@ -386,7 +386,7 @@ class DmnEngineIntegrationTest {
     assertEquals("upstream_decision", eventCaptor.getValue().getFailedDecisionKey());
     assertEquals("FAILED", eventCaptor.getValue().getState());
     assertEquals(PROC_INST_ID, eventCaptor.getValue().getProcessInstanceId());
-    verify(catchEventBehavior).unsubscribeEvent(any());
+    verify(catchEventBehavior, never()).unsubscribeEvent(any());
     verify(incidentBehavior)
         .createActivityIncident(any(), eq(ActivityInstanceLifeCycle.ACTIVATED), anyString());
     verify(activityInstanceBehavior, never()).toCompleting(any());

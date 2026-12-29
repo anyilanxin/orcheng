@@ -30,6 +30,7 @@ import com.anyilanxin.orcheng.engine.query.business.secret.SecretGetQueryVo;
 import com.anyilanxin.orcheng.engine.query.business.secret.SecretGetVo;
 import com.anyilanxin.orcheng.engine.query.business.secret.SecretListQueryVo;
 import com.anyilanxin.orcheng.engine.query.business.secret.SecretListVo;
+import com.anyilanxin.orcheng.gateway.grpc.AuthorizationMetadataContext;
 import com.anyilanxin.orcheng.gateway.grpc.GrpcErrorHandle;
 import com.anyilanxin.orcheng.gateway.grpc.LanguageContext;
 import com.anyilanxin.orcheng.gateway.grpc.service.GrpcService;
@@ -37,10 +38,15 @@ import com.anyilanxin.orcheng.gateway.grpc.service.SecretServiceGrpc;
 import com.anyilanxin.orcheng.gateway.grpc.service.SecretServiceOuterClass;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.secret.deploy.SecretDeployResponseRecord;
 import com.anyilanxin.orcheng.protocol.common.LanguageType;
+import com.anyilanxin.orcheng.protocol.common.TenantOwned;
+import com.anyilanxin.orcheng.protocol.common.UserMetadataConstant;
 import com.anyilanxin.orcheng.protocol.gateway.GatewayLoggers;
+import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import org.slf4j.Logger;
 
 /**
@@ -86,7 +92,7 @@ public class GrpcSecretServiceImpl extends SecretServiceGrpc.SecretServiceImplBa
         new SecretDeployRequest()
             .setSecretName(request.getSecretName())
             .setSecretValue(request.getSecretValue())
-            .setTenantId(request.getTenantId());
+            .setTenantId(normalizeTenant(request.getTenantId()));
     commands
         .deploySecret(brokerRequest)
         .whenComplete(
@@ -122,7 +128,7 @@ public class GrpcSecretServiceImpl extends SecretServiceGrpc.SecretServiceImplBa
     final SecretDeleteRequest brokerRequest =
         new SecretDeleteRequest()
             .setSecretName(request.getSecretName())
-            .setTenantId(request.getTenantId());
+            .setTenantId(normalizeTenant(request.getTenantId()));
     commands
         .deleteSecret(brokerRequest)
         .whenComplete(
@@ -144,13 +150,15 @@ public class GrpcSecretServiceImpl extends SecretServiceGrpc.SecretServiceImplBa
       final SecretServiceOuterClass.GetSecretRequest request,
       final StreamObserver<SecretServiceOuterClass.GetSecretResponse> responseObserver) {
     try {
+      final String tenantId = normalizeTenant(request.getTenantId());
+      checkSecretReadAccess(tenantId);
       final EngineQueryClient client = queryClient();
       final int partitionId = client.randomPartition();
       final SecretGetVo secret =
           client.query(
               QueryTypes.SECRET_GET,
               partitionId,
-              new SecretGetQueryVo(partitionId, request.getTenantId(), request.getSecretName()),
+              new SecretGetQueryVo(partitionId, tenantId, request.getSecretName()),
               SecretGetVo.class);
       responseObserver.onNext(
           SecretServiceOuterClass.GetSecretResponse.newBuilder()
@@ -169,6 +177,8 @@ public class GrpcSecretServiceImpl extends SecretServiceGrpc.SecretServiceImplBa
       final SecretServiceOuterClass.ListSecretsRequest request,
       final StreamObserver<SecretServiceOuterClass.ListSecretsResponse> responseObserver) {
     try {
+      final String tenantId = normalizeTenant(request.getTenantId());
+      checkSecretReadAccess(tenantId);
       final EngineQueryClient client = queryClient();
       final int partitionId = client.randomPartition();
       final SecretListVo page =
@@ -177,7 +187,7 @@ public class GrpcSecretServiceImpl extends SecretServiceGrpc.SecretServiceImplBa
               partitionId,
               new SecretListQueryVo(
                   partitionId,
-                  request.getTenantId(),
+                  tenantId,
                   request.getAfterSecretName().isEmpty() ? null : request.getAfterSecretName(),
                   request.getLimit()),
               SecretListVo.class);
@@ -198,6 +208,40 @@ public class GrpcSecretServiceImpl extends SecretServiceGrpc.SecretServiceImplBa
     } catch (final Exception e) {
       responseObserver.onError(handle.error(responseObserver, e));
     }
+  }
+
+  private static String normalizeTenant(final String tenantId) {
+    return tenantId == null || tenantId.isBlank()
+        ? TenantOwned.DEFAULT_TENANT_IDENTIFIER
+        : tenantId;
+  }
+
+  private static void checkSecretReadAccess(final String requestedTenantId) {
+    final Map<String, Object> metadata = AuthorizationMetadataContext.authorizationMetadata();
+    if (metadata.isEmpty()) {
+      return;
+    }
+    if (hasAdminGroup(metadata.get(UserMetadataConstant.GROUPS))) {
+      return;
+    }
+    final Object callerTenant = metadata.get(UserMetadataConstant.TENANT_ID);
+    if (callerTenant == null
+        || !requestedTenantId.equals(normalizeTenant(String.valueOf(callerTenant)))) {
+      throw Status.PERMISSION_DENIED
+          .withDescription("无权访问目标租户密钥: " + requestedTenantId)
+          .asRuntimeException();
+    }
+  }
+
+  private static boolean hasAdminGroup(final Object groups) {
+    if (groups instanceof final Collection<?> list) {
+      for (final Object g : list) {
+        if (g != null && "admin".equalsIgnoreCase(String.valueOf(g))) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   /** 按当前调用构造查询客户端：活分区快照（拓扑扩缩后无需重启即感知）+ 当前请求语言（grpc Context 只在本线程可读）。 */

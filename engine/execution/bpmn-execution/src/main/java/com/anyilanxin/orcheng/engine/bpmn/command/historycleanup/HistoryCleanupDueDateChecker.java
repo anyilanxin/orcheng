@@ -64,13 +64,17 @@ public class HistoryCleanupDueDateChecker implements SchedulerCheckerAware<Value
     stop();
   }
 
+  private volatile boolean paused;
+
   @Override
   public void onPaused() {
+    paused = true;
     stop();
   }
 
   @Override
   public void onResumed() {
+    paused = false;
     final SchedulerContext<ValueLifeCycle> context = schedulerContext;
     if (context != null) {
       stop();
@@ -81,7 +85,7 @@ public class HistoryCleanupDueDateChecker implements SchedulerCheckerAware<Value
   @Override
   public void rearm() {
     final SchedulerContext<ValueLifeCycle> context = schedulerContext;
-    if (context != null) {
+    if (!paused && context != null) {
       stop();
       scheduleMessageTtlChecker(context);
     }

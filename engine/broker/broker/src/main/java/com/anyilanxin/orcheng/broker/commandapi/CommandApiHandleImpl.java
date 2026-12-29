@@ -29,7 +29,6 @@ import com.anyilanxin.orcheng.cluster.cluster.messaging.MessagingService;
 import com.anyilanxin.orcheng.cluster.raft.partition.RaftPartitionShards;
 import com.anyilanxin.orcheng.eventlog.AppendEntry;
 import com.anyilanxin.orcheng.eventlog.AppendResult;
-import com.anyilanxin.orcheng.eventlog.AppendResult.RejectionReason;
 import com.anyilanxin.orcheng.eventlog.EventLogWriter;
 import com.anyilanxin.orcheng.eventlog.WriteContext;
 import com.anyilanxin.orcheng.protocol.business.ValueLifeCycle;
@@ -207,44 +206,54 @@ public class CommandApiHandleImpl implements CommandApiHandle, CloseableSilently
             return;
           }
 
-          // 统一响应格式解码
-          reusableRequestBuffer.wrap(requestBytes);
-          final ApiRequestReaderImpl requestReader = reusableRequestReader;
-          requestReader.reset();
-          requestReader.wrap(reusableRequestBuffer, 0, reusableRequestBuffer.capacity());
+          try {
+            // 统一响应格式解码
+            reusableRequestBuffer.wrap(requestBytes);
+            final ApiRequestReaderImpl requestReader = reusableRequestReader;
+            requestReader.reset();
+            requestReader.wrap(reusableRequestBuffer, 0, reusableRequestBuffer.capacity());
 
-          final var partitionRequest =
-              new PartitionRequest(
-                  completableFuture, requestReader.requestType(), requestReader.valueType());
-          // leader 转移窗口：命令既不进日志也不进请求表，直接回 NOT_LEADER（命令确定没有执行，网关会退避后重新寻址再发）
-          if (leadershipTransferringPartitions.contains(partitionShards.getPartitionId().id())) {
-            final BrokerResponseWriter<UnifiedRecordValue> response =
-                newResponse(null, requestId, partitionShards.getPartitionId().id());
-            response.setError(
-                BrokerResponseCodes.NOT_LEADER,
-                "Partition "
-                    + partitionShards.getPartitionId().id()
-                    + " is transferring leadership; resend the command to the new leader");
-            completableFuture.complete(encodeResponse(partitionRequest, response));
-            return;
+            final var partitionRequest =
+                new PartitionRequest(
+                    completableFuture,
+                    requestReader.requestType(),
+                    requestReader.valueType(),
+                    System.nanoTime() + REQUEST_TTL_NANOS);
+            // leader 转移窗口：命令既不进日志也不进请求表，直接回 NOT_LEADER（命令确定没有执行，网关会退避后重新寻址再发）
+            if (leadershipTransferringPartitions.contains(partitionShards.getPartitionId().id())) {
+              final BrokerResponseWriter<UnifiedRecordValue> response =
+                  newResponse(null, requestId, partitionShards.getPartitionId().id());
+              response.setError(
+                  BrokerResponseCodes.NOT_LEADER,
+                  "Partition "
+                      + partitionShards.getPartitionId().id()
+                      + " is transferring leadership; resend the command to the new leader");
+              completableFuture.complete(encodeResponse(partitionRequest, response));
+              return;
+            }
+
+            requestMap.put(requestId, partitionRequest);
+            evictExpiredRequests(requestMap);
+
+            // sink 滞后背压闸门：只拦业务面 USER_COMMAND 入口（本方法即唯一入口），超限立即回 code=2 失败应答
+            final var backpressureGate =
+                backpressureGates.get(partitionShards.getPartitionId().id());
+            if (backpressureGate != null && !backpressureGate.tryAdmit()) {
+              errorResponse(
+                  BrokerResponseCodes.SINK_BACKPRESSURE,
+                  "Rejected by sink backpressure gate: sink export backlog reached the configured"
+                      + " threshold, retry after the backlog drains",
+                  partitionShards,
+                  requestId);
+              return;
+            }
+
+            // 数据写入日志中
+            writeCommand(partitionShards, requestId, logStreamWriter, requestReader);
+          } catch (final Exception e) {
+            requestMap.remove(requestId);
+            completableFuture.completeExceptionally(e);
           }
-
-          requestMap.put(requestId, partitionRequest);
-
-          // sink 滞后背压闸门：只拦业务面 USER_COMMAND 入口（本方法即唯一入口），超限立即回 code=2 失败应答
-          final var backpressureGate = backpressureGates.get(partitionShards.getPartitionId().id());
-          if (backpressureGate != null && !backpressureGate.tryAdmit()) {
-            errorResponse(
-                BrokerResponseCodes.SINK_BACKPRESSURE,
-                "Rejected by sink backpressure gate: sink export backlog reached the configured"
-                    + " threshold, retry after the backlog drains",
-                partitionShards,
-                requestId);
-            return;
-          }
-
-          // 数据写入日志中
-          writeCommand(partitionShards, requestId, logStreamWriter, requestReader);
         });
     return completableFuture;
   }
@@ -284,30 +293,29 @@ public class CommandApiHandleImpl implements CommandApiHandle, CloseableSilently
     } else {
       appendEntry = RecordAppendEntryFactory.of(metadata, recordValue);
     }
-    if (logStreamWriter.canAppend(WriteContext.USER_COMMAND, 1, appendEntry.getLength())) {
-      final AppendResult result = logStreamWriter.tryAppend(WriteContext.USER_COMMAND, appendEntry);
-      if (result instanceof final AppendResult.Rejected rejected) {
-        if (rejected.reason() == RejectionReason.FROZEN) {
-          // 分区冻结（数据手术窗口；转移窗口的命令在入口就以 NOT_LEADER 回绝，不会走到这里）：解冻后自动恢复的暂时性失败
-          errorResponse(
-              BrokerResponseCodes.PARTITION_FROZEN,
-              "Partition is frozen; resend the command once the partition is resumed",
-              partitionShards,
-              requestId);
-        } else {
-          errorResponse(
-              BrokerResponseCodes.APPEND_REJECTED,
-              "Append of command to the event log was rejected by the log writer",
-              partitionShards,
-              requestId);
-        }
+    // 直接调用 tryAppend，避免冗余 canAppend 前置检查架空 RejectionReason.FROZEN 分支
+    final AppendResult result = logStreamWriter.tryAppend(WriteContext.USER_COMMAND, appendEntry);
+    if (result instanceof final AppendResult.Rejected rejected) {
+      switch (rejected.reason()) {
+        case FROZEN ->
+            errorResponse(
+                BrokerResponseCodes.PARTITION_FROZEN,
+                "Partition is frozen; resend the command once the partition is resumed",
+                partitionShards,
+                requestId);
+        case CLOSED ->
+            errorResponse(
+                BrokerResponseCodes.LEADER_STEPPED_DOWN,
+                "Event log is closed; resend the command to the new leader",
+                partitionShards,
+                requestId);
+        default ->
+            errorResponse(
+                BrokerResponseCodes.APPEND_REJECTED,
+                "Append of command to the event log was rejected: " + rejected.reason(),
+                partitionShards,
+                requestId);
       }
-    } else {
-      errorResponse(
-          BrokerResponseCodes.APPEND_REJECTED,
-          "Cannot append command to the event log: in-flight window is exhausted",
-          partitionShards,
-          requestId);
     }
   }
 
@@ -451,6 +459,31 @@ public class CommandApiHandleImpl implements CommandApiHandle, CloseableSilently
     isDiskSpaceAvailable = true;
   }
 
+  private static final long REQUEST_TTL_NANOS = java.util.concurrent.TimeUnit.MINUTES.toNanos(5);
+
+  private static void evictExpiredRequests(final Long2ObjectHashMap<PartitionRequest> requestMap) {
+    if (requestMap.size() < 64) {
+      return;
+    }
+    final long now = System.nanoTime();
+    final java.util.List<Long> expired = new java.util.ArrayList<>();
+    requestMap.forEach(
+        (id, req) -> {
+          if (now - req.deadlineNs() >= 0) {
+            expired.add(id);
+          }
+        });
+    for (final Long id : expired) {
+      final var removed = requestMap.remove(id);
+      if (removed != null) {
+        removed
+            .responseFuture()
+            .completeExceptionally(
+                new java.util.concurrent.TimeoutException("Command request expired: " + id));
+      }
+    }
+  }
+
   record PartitionRequest(
-      CompletableFuture<byte[]> responseFuture, int requestType, int valueType) {}
+      CompletableFuture<byte[]> responseFuture, int requestType, int valueType, long deadlineNs) {}
 }

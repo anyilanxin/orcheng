@@ -50,25 +50,29 @@ public class DistributeParallelDistributeAfterStartProcessor
   @Override
   public void processRecord(final BusinessLogRecord<DistributeParallelRecord> record) {
     final DistributeParallelRecord value = record.getValue();
-    final List<Integer> activeIds = new ArrayList<>(writer.getActivityPartitionIds());
-    if (activeIds.isEmpty()) {
-      return;
-    }
     final var managedIds =
         writer.getRepository().distributeParallelRepository().getManagedPartitionIds();
-    final List<Integer> activityPartitionIds;
-    if (!managedIds.isEmpty()) {
-      final var allowed = new java.util.HashSet<>(managedIds);
-      allowed.add(com.anyilanxin.orcheng.protocol.common.Protocol.DEPLOYMENT_PARTITION);
-      final List<Integer> intersection =
-          activeIds.stream().filter(allowed::contains).sorted(Integer::compareTo).toList();
-      activityPartitionIds = intersection.isEmpty() ? activeIds : new ArrayList<>(intersection);
-    } else {
-      activityPartitionIds = activeIds;
+    // 选址基于稳定受管集合（managed ∪ {1}），避免重试期因易变在线视图漂移导致跨分区双活
+    final List<Integer> candidatePartitions = new ArrayList<>();
+    final var allowedSet = new java.util.LinkedHashSet<Integer>();
+    allowedSet.add(com.anyilanxin.orcheng.protocol.common.Protocol.DEPLOYMENT_PARTITION);
+    allowedSet.addAll(managedIds);
+    candidatePartitions.addAll(allowedSet);
+    candidatePartitions.sort(Integer::compareTo);
+    final List<Integer> activityPartitionIds =
+        candidatePartitions.isEmpty()
+            ? new ArrayList<>(writer.getActivityPartitionIds())
+            : candidatePartitions;
+    if (activityPartitionIds.isEmpty()) {
+      return;
     }
     activityPartitionIds.sort(Integer::compareTo);
-    final int targetIndex = resolveTargetIndex(value, activityPartitionIds.size());
-    value.setDistributeAfterIndex(activityPartitionIds.get(targetIndex));
+    final int previousTarget = value.getDistributeAfterIndex();
+    final int targetPartitionId =
+        previousTarget > 0 && activityPartitionIds.contains(previousTarget)
+            ? previousTarget
+            : activityPartitionIds.get(resolveTargetIndex(value, activityPartitionIds.size()));
+    value.setDistributeAfterIndex(targetPartitionId);
     value.setLifeCycle(DistributeParallelLifeCycle.DISTRIBUTE_AFTER_STARTED);
     writer.addEvent(
         value.getDistributeId(),

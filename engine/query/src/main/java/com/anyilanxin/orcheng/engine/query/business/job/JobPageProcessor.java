@@ -50,24 +50,35 @@ public final class JobPageProcessor implements QueryProcessor<JobQueryVo> {
     final int limit = QueryLimits.normalize(query.limit());
     final JobState state = parseStateFilter(query.state());
     final List<JobPageVo.Row> rows = new ArrayList<>(limit);
-    final long[] lastId = {0};
+    final long[] lastMatchedId = {0};
+    final long[] lastScannedId = {0};
     final boolean[] more = {false};
+    final boolean[] scanCapped = {false};
+    final int[] scanned = {0};
     repository
         .jobRepository()
         .whileRecordReverse(
             query.afterJobId(),
             (id, record) -> {
+              if (scanned[0] >= QueryLimits.MAX_SCAN_ROWS) {
+                more[0] = true;
+                scanCapped[0] = true;
+                return false;
+              }
+              scanned[0]++;
+              lastScannedId[0] = id;
               if (matches(query, state, record)) {
                 if (rows.size() == limit) {
                   more[0] = true;
                   return false;
                 }
                 rows.add(toRow(id, record));
-                lastId[0] = id;
+                lastMatchedId[0] = id;
               }
               return true;
             });
-    return new JobPageVo(rows, more[0] ? lastId[0] : null);
+    return new JobPageVo(
+        rows, more[0] ? (scanCapped[0] ? lastScannedId[0] : lastMatchedId[0]) : null);
   }
 
   private static JobState parseStateFilter(final String state) {

@@ -17,7 +17,6 @@
 package com.anyilanxin.orcheng.protocol.admin.impl.eventlog;
 
 import com.anyilanxin.orcheng.eventlog.LoggedEntry;
-import com.anyilanxin.orcheng.protocol.admin.AdminEventRecord;
 import com.anyilanxin.orcheng.protocol.admin.AdminValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.AdminValueType;
 import com.anyilanxin.orcheng.protocol.admin.impl.AdminRecordMetadata;
@@ -109,17 +108,12 @@ public final class TypedRecordReader implements AdminLogRecord {
 
   @Override
   public int getShardId() {
-    return 0;
+    return partitionId;
   }
 
   @Override
   public AdminValueType getValueType() {
     return metadata.getValueType();
-  }
-
-  @Override
-  public AdminEventRecord copyOf() {
-    return null;
   }
 
   @Override
