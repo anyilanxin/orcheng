@@ -24,6 +24,7 @@ import com.anyilanxin.connector.http.client.utils.HeadersHelper;
 import com.anyilanxin.connector.http.client.utils.JsonHelper;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,6 +35,7 @@ import org.slf4j.LoggerFactory;
 public class ConnectorExceptionMapper {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(ConnectorExceptionMapper.class);
+  private static final int MAX_ERROR_BODY_BYTES = 1024 * 1024;
 
   public static ConnectorException from(StreamingHttpResponse result) {
     String status = String.valueOf(result.status());
@@ -43,14 +45,15 @@ public class ConnectorExceptionMapper {
 
     try (InputStream bodyStream = result.body()) {
       if (bodyStream != null) {
-        var bodyString = new String(bodyStream.readAllBytes());
+        final byte[] raw = bodyStream.readNBytes(MAX_ERROR_BODY_BYTES);
+        var bodyString = new String(raw, StandardCharsets.UTF_8);
         if (JsonHelper.isJsonStringValid(bodyString)) {
-          body = HttpClientObjectMapperSupplier.getCopy().readValue(bodyString, Map.class);
+          body = HttpClientObjectMapperSupplier.getCopy().readValue(bodyString, Object.class);
         } else {
           body = bodyString;
         }
       }
-    } catch (IOException e) {
+    } catch (Exception e) {
       LOGGER.error("Failed to read response body for error mapping", e);
     }
 
