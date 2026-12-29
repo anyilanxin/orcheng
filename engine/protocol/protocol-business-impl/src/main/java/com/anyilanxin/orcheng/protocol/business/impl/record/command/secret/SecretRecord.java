@@ -153,6 +153,21 @@ public class SecretRecord extends UnifiedRecordValue<SecretRecord> implements Se
   }
 
   @Override
+  public String toString() {
+    return "SecretRecord{secretId="
+        + getSecretId()
+        + ", secretName='"
+        + getSecretName()
+        + "', secretValue='***', secretVersion="
+        + getSecretVersion()
+        + ", updateTime="
+        + getUpdateTime()
+        + ", tenantId='"
+        + getTenantId()
+        + "'}";
+  }
+
+  @Override
   protected SecretRecord newRecord() {
     return new SecretRecord();
   }
