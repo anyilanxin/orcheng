@@ -27,7 +27,11 @@ import org.springframework.http.MediaType;
 import org.springframework.security.authentication.ReactiveAuthenticationManager;
 import org.springframework.security.authentication.UserDetailsRepositoryReactiveAuthenticationManager;
 import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity;
+import org.springframework.security.config.web.server.SecurityWebFiltersOrder;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
+import org.springframework.security.web.server.csrf.CsrfToken;
+import org.springframework.security.web.server.csrf.ServerCsrfTokenRequestAttributeHandler;
+import org.springframework.security.web.server.util.matcher.OrServerWebExchangeMatcher;
 import org.springframework.security.core.userdetails.ReactiveUserDetailsService;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -84,11 +88,25 @@ public class WebappSecurityConfiguration {
             csrf ->
                 csrf.csrfTokenRepository(
                         CookieServerCsrfTokenRepository.withHttpOnlyFalse())
+                    .csrfTokenRequestHandler(new ServerCsrfTokenRequestAttributeHandler())
                     .requireCsrfProtectionMatcher(
-                        ServerWebExchangeMatchers.pathMatchers(
-                            HttpMethod.POST,
-                            "/api/*/webapp/dispatch/**",
-                            "/api/*/webapp/logout")))
+                        new OrServerWebExchangeMatcher(
+                            ServerWebExchangeMatchers.pathMatchers(
+                                HttpMethod.POST,
+                                "/api/*/webapp/dispatch/**",
+                                "/api/*/webapp/logout"),
+                            ServerWebExchangeMatchers.pathMatchers(
+                                HttpMethod.DELETE,
+                                "/api/*/webapp/business/instances/*/history"))))
+        .addFilterAfter(
+            (exchange, chain) -> {
+              final Mono<CsrfToken> csrfToken = exchange.getAttribute(CsrfToken.class.getName());
+              if (csrfToken != null) {
+                return csrfToken.then(chain.filter(exchange));
+              }
+              return chain.filter(exchange);
+            },
+            SecurityWebFiltersOrder.CSRF)
         .build();
   }
 

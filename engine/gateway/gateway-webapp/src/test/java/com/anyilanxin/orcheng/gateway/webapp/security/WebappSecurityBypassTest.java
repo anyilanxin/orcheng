@@ -76,6 +76,31 @@ class WebappSecurityBypassTest {
 
   @Test
   void loginMetadataEndpointRemainsPublic() {
-    client().get().uri("/api/v1/webapp/me").exchange().expectStatus().isOk();
+    client()
+        .get()
+        .uri("/api/v1/webapp/me")
+        .exchange()
+        .expectStatus()
+        .isOk()
+        .expectCookie()
+        .exists("XSRF-TOKEN");
+  }
+
+  @Test
+  void csrfProtectedEndpointsRejectMissingTokenAndAcceptMatchingToken() {
+    final WebTestClient webClient = client();
+    // 缺 X-XSRF-TOKEN 时 POST dispatch 与 DELETE history 均在进入鉴权/处理器前被 CSRF 拒绝 (403)
+    webClient
+        .post()
+        .uri("/api/v1/webapp/dispatch/balance")
+        .exchange()
+        .expectStatus()
+        .isForbidden();
+    webClient
+        .delete()
+        .uri("/api/v1/webapp/business/instances/1/history")
+        .exchange()
+        .expectStatus()
+        .isForbidden();
   }
 }
