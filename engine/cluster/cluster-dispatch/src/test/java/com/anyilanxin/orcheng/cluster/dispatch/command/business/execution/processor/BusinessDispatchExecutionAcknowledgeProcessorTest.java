@@ -31,6 +31,7 @@ import com.anyilanxin.orcheng.protocol.admin.impl.eventlog.AdminLogRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.BusinessDispatchPlanExecutionRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.BusinessDispatchPlanRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.command.DispatchExecutionState;
+import com.anyilanxin.orcheng.protocol.admin.record.command.DispatchPlanState;
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionExecutionType;
 import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDispatchPlanExecutionLifeCycle;
 import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
@@ -68,6 +69,9 @@ class BusinessDispatchExecutionAcknowledgeProcessorTest {
     processor = new BusinessDispatchExecutionAcknowledgeProcessor(writer);
     record = mock(AdminLogRecord.class);
     when(record.getRequestId()).thenReturn(REQUEST_ID);
+    final BusinessDispatchPlanRecord activePlan = new BusinessDispatchPlanRecord();
+    activePlan.setDispatchPlanId(PLAN_ID).setDispatchState(DispatchPlanState.EXECUTED);
+    when(repositoryBusiness.getDispatchPlan(PLAN_ID)).thenReturn(activePlan);
   }
 
   private BusinessDispatchPlanExecutionRecord execution(

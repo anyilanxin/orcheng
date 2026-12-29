@@ -28,7 +28,9 @@ import com.anyilanxin.orcheng.cluster.dispatch.LogEventWriter;
 import com.anyilanxin.orcheng.cluster.dispatch.command.delayed.DelayedDelayChecker;
 import com.anyilanxin.orcheng.protocol.admin.impl.eventlog.AdminLogRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.admin.AdminDispatchPlanExecutionRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.admin.AdminDispatchPlanRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.command.DispatchExecutionState;
+import com.anyilanxin.orcheng.protocol.admin.record.command.DispatchPlanState;
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionExecutionType;
 import com.anyilanxin.orcheng.protocol.admin.record.command.admin.AdminDispatchPlanExecutionLifeCycle;
 import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
@@ -64,6 +66,9 @@ class AdminDispatchExecutionAcknowledgeProcessorTest {
     processor = new AdminDispatchExecutionAcknowledgeProcessor(writer);
     record = mock(AdminLogRecord.class);
     when(record.getRequestId()).thenReturn(REQUEST_ID);
+    final AdminDispatchPlanRecord activePlan = new AdminDispatchPlanRecord();
+    activePlan.setDispatchPlanId(PLAN_ID).setDispatchState(DispatchPlanState.EXECUTED);
+    when(repositoryAdmin.getDispatchPlan()).thenReturn(activePlan);
   }
 
   private AdminDispatchPlanExecutionRecord execution(final DispatchExecutionState state) {
