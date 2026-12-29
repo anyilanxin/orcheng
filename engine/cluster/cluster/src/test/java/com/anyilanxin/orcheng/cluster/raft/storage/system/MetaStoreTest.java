@@ -209,6 +209,34 @@ class MetaStoreTest {
       assertThat(metaStore.commitIndex()).isEqualTo(12);
       assertThat(metaStore.loadVote()).isEqualTo(MemberId.from("a1029381092831"));
     }
+
+    @Test
+    void shouldRequireDurableFlushOnlyOnDecrementOrReset() {
+      final long nullValue =
+          com.anyilanxin.orcheng.cluster.raft.storage.serializer.MetaEncoder
+              .lastFlushedIndexNullValue();
+      // 正常递增热路径免 fsync
+      assertThat(MetaStore.requiresDurableLastFlushedFlush(nullValue, 1L)).isFalse();
+      assertThat(MetaStore.requiresDurableLastFlushedFlush(5L, 6L)).isFalse();
+      // 降水位与重置为空值必须强制 fsync
+      assertThat(MetaStore.requiresDurableLastFlushedFlush(5L, 4L)).isTrue();
+      assertThat(MetaStore.requiresDurableLastFlushedFlush(5L, nullValue)).isTrue();
+      assertThat(MetaStore.requiresDurableLastFlushedFlush(nullValue, nullValue)).isTrue();
+    }
+
+    @Test
+    void shouldPersistDecrementedAndResetLastFlushedIndex() throws IOException {
+      metaStore.storeLastFlushedIndex(10L);
+      metaStore.storeLastFlushedIndex(4L);
+      metaStore.close();
+      metaStore = new MetaStore(storage, meterRegistry);
+      assertThat(metaStore.loadLastFlushedIndex()).isEqualTo(4L);
+
+      metaStore.resetLastFlushedIndex();
+      metaStore.close();
+      metaStore = new MetaStore(storage, meterRegistry);
+      assertThat(metaStore.hasLastFlushedIndex()).isFalse();
+    }
   }
 
   @Nested
