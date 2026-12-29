@@ -207,8 +207,10 @@ class OrderedTimerSchedulerWakeTest {
     settled();
     assertThat(ran.getCount()).as("disarm 后到期不应触发").isEqualTo(1);
 
-    // 恢复唤醒：槽位未永久关闭，应立即触发
+    // 恢复唤醒：槽位未永久关闭，步进手动时钟后应立即触发
     handle.wakeNow();
+    settled();
+    clock.step(1);
     assertThat(ran.await(5, TimeUnit.SECONDS)).as("disarm 后 wakeNow 应恢复触发").isTrue();
   }
 
