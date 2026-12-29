@@ -32,8 +32,11 @@ import com.anyilanxin.orcheng.bpm.model.dmn.instance.LiteralExpression;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.Output;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.OutputEntry;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.OutputValues;
+import com.anyilanxin.orcheng.bpm.model.dmn.instance.DmnElementReference;
+import com.anyilanxin.orcheng.bpm.model.dmn.instance.RequiredDecisionReference;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.RequiredInputReference;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.Rule;
+import com.anyilanxin.orcheng.bpm.model.xml.instance.ModelElementInstance;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.HitPolicyType;
 import com.anyilanxin.orcheng.bpm.parse.dmn.transformation.TransformHelper;
 import com.anyilanxin.orcheng.bpm.parse.exception.DmnParseException;
@@ -108,7 +111,7 @@ public final class DmnValidator {
       }
     }
 
-    final String decisionCycleError = validateDecisionCycles(decisions);
+    final String decisionCycleError = validateDecisionCycles(modelInstance, decisions);
     if (decisionCycleError != null) {
       return decisionCycleError;
     }
@@ -140,7 +143,8 @@ public final class DmnValidator {
             + decision.getExpression().getElementType().getTypeName();
       }
       for (final InformationRequirement req : decision.getInformationRequirements()) {
-        if (req.getRequiredDecision() == null && !hasValidRequiredInput(modelInstance, req)) {
+        if (!hasValidRequiredTarget(modelInstance, req, RequiredDecisionReference.class)
+            && !hasValidRequiredTarget(modelInstance, req, RequiredInputReference.class)) {
           return "Decision '"
               + decision.getId()
               + "' has <informationRequirement> with missing requiredDecision/requiredInput";
@@ -188,11 +192,12 @@ public final class DmnValidator {
     return null;
   }
 
-  private String validateDecisionCycles(final Collection<Decision> decisions) {
+  private String validateDecisionCycles(
+      final DmnModelInstance modelInstance, final Collection<Decision> decisions) {
     final Set<Decision> visiting = Collections.newSetFromMap(new IdentityHashMap<>());
     final Set<Decision> visited = Collections.newSetFromMap(new IdentityHashMap<>());
     for (final Decision decision : decisions) {
-      final String error = checkDecisionCycle(decision, visiting, visited);
+      final String error = checkDecisionCycle(modelInstance, decision, visiting, visited);
       if (error != null) {
         return error;
       }
@@ -201,7 +206,10 @@ public final class DmnValidator {
   }
 
   private String checkDecisionCycle(
-      final Decision decision, final Set<Decision> visiting, final Set<Decision> visited) {
+      final DmnModelInstance modelInstance,
+      final Decision decision,
+      final Set<Decision> visiting,
+      final Set<Decision> visited) {
     if (visited.contains(decision)) {
       return null;
     }
@@ -211,9 +219,10 @@ public final class DmnValidator {
           + "'";
     }
     for (final InformationRequirement req : decision.getInformationRequirements()) {
-      final Decision required = req.getRequiredDecision();
-      if (required != null) {
-        final String error = checkDecisionCycle(required, visiting, visited);
+      final ModelElementInstance target =
+          resolveRequiredTarget(modelInstance, req, RequiredDecisionReference.class);
+      if (target instanceof final Decision required) {
+        final String error = checkDecisionCycle(modelInstance, required, visiting, visited);
         if (error != null) {
           return error;
         }
@@ -390,21 +399,30 @@ public final class DmnValidator {
     return null;
   }
 
-  private static boolean hasValidRequiredInput(
-      final DmnModelInstance modelInstance, final InformationRequirement req) {
-    // 规避 dmn-model 存量 InputData/InputDataReference 同名 QName 冲突导致的 getRequiredInput() ClassCastException，
-    // 直接校验 <requiredInput href="#id"/> 是否指向模型中已存在的元素。
-    final RequiredInputReference inputRef =
-        (RequiredInputReference) req.getUniqueChildElementByType(RequiredInputReference.class);
-    if (inputRef == null) {
-      return false;
+  private static boolean hasValidRequiredTarget(
+      final DmnModelInstance modelInstance,
+      final InformationRequirement req,
+      final Class<? extends DmnElementReference> refType) {
+    return resolveRequiredTarget(modelInstance, req, refType) != null;
+  }
+
+  private static ModelElementInstance resolveRequiredTarget(
+      final DmnModelInstance modelInstance,
+      final InformationRequirement req,
+      final Class<? extends DmnElementReference> refType) {
+    // 规避悬空引用时 ElementReferenceImpl 抛 ModelException，以及 dmn-model 存量 InputData/InputDataReference 同名 QName 冲突
+    // 导致的 getRequiredInput() ClassCastException；直接按 href 查模型元素表。
+    final DmnElementReference ref =
+        (DmnElementReference) req.getUniqueChildElementByType(refType);
+    if (ref == null) {
+      return null;
     }
-    final String href = inputRef.getHref();
+    final String href = ref.getHref();
     if (href == null || href.isBlank()) {
-      return false;
+      return null;
     }
     final String targetId = href.startsWith("#") ? href.substring(1) : href;
-    return !targetId.isBlank() && modelInstance.getModelElementById(targetId) != null;
+    return targetId.isBlank() ? null : modelInstance.getModelElementById(targetId);
   }
 
   private String validateUniqueId(
