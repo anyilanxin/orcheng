@@ -133,19 +133,28 @@ public class AdminCommandApiHandleImpl implements AdminCommandApiHandle, Closeab
             return;
           }
           final long requestId = idGenerator.nextId();
-          // 统一响应格式解码
-          reusableRequestBuffer.wrap(requestBytes);
-          final ApiRequestReaderImpl requestReader = reusableRequestReader;
-          requestReader.reset();
-          requestReader.wrap(reusableRequestBuffer, 0, reusableRequestBuffer.capacity());
+          try {
+            // 统一响应格式解码
+            reusableRequestBuffer.wrap(requestBytes);
+            final ApiRequestReaderImpl requestReader = reusableRequestReader;
+            requestReader.reset();
+            requestReader.wrap(reusableRequestBuffer, 0, reusableRequestBuffer.capacity());
 
-          partitionsRequestMap.put(
-              requestId,
-              new PartitionRequest(
-                  completableFuture, requestReader.requestType(), requestReader.valueType()));
+            partitionsRequestMap.put(
+                requestId,
+                new PartitionRequest(
+                    completableFuture,
+                    requestReader.requestType(),
+                    requestReader.valueType(),
+                    System.nanoTime() + REQUEST_TTL_NANOS));
+            evictExpiredRequests();
 
-          // 数据写入日志中
-          writeCommand(requestId, logStreamWriter, requestReader);
+            // 数据写入日志中
+            writeCommand(requestId, logStreamWriter, requestReader);
+          } catch (final Exception e) {
+            partitionsRequestMap.remove(requestId);
+            completableFuture.completeExceptionally(e);
+          }
         });
     return completableFuture;
   }
@@ -261,10 +270,43 @@ public class AdminCommandApiHandleImpl implements AdminCommandApiHandle, Closeab
         });
   }
 
+  private static final long REQUEST_TTL_NANOS = java.util.concurrent.TimeUnit.MINUTES.toNanos(5);
+
+  private void evictExpiredRequests() {
+    if (partitionsRequestMap.size() < 64) {
+      return;
+    }
+    final long now = System.nanoTime();
+    final java.util.List<Long> expired = new java.util.ArrayList<>();
+    partitionsRequestMap.forEach(
+        (id, req) -> {
+          if (now - req.deadlineNs() >= 0) {
+            expired.add(id);
+          }
+        });
+    for (final Long id : expired) {
+      final var removed = partitionsRequestMap.remove(id);
+      if (removed != null) {
+        removed
+            .responseFuture()
+            .completeExceptionally(
+                new java.util.concurrent.TimeoutException("Admin command request expired: " + id));
+      }
+    }
+  }
+
   public void unregisterHandlers() {
+    final Long[] pendingIds = partitionsRequestMap.keySet().toArray(new Long[0]);
+    for (final long requestId : pendingIds) {
+      errorResponse(
+          BrokerResponseCodes.LEADER_STEPPED_DOWN,
+          "Admin leader stepped down before the command was answered",
+          requestId);
+    }
+    partitionsRequestMap.clear();
     removeRequestHandlers();
   }
 
   record PartitionRequest(
-      CompletableFuture<byte[]> responseFuture, int requestType, int valueType) {}
+      CompletableFuture<byte[]> responseFuture, int requestType, int valueType, long deadlineNs) {}
 }
