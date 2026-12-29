@@ -16,7 +16,6 @@
  */
 package com.anyilanxin.orcheng.protocol.admin.impl.eventlog;
 
-import com.anyilanxin.orcheng.protocol.admin.AdminEventRecord;
 import com.anyilanxin.orcheng.protocol.admin.AdminValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.AdminValueType;
 import com.anyilanxin.orcheng.protocol.admin.impl.AdminRecordMetadata;
@@ -99,7 +98,7 @@ public class UnwrittenRecord implements AdminLogRecord {
 
   @Override
   public int getShardId() {
-    return 0;
+    return partitionId;
   }
 
   @Override
@@ -135,10 +134,5 @@ public class UnwrittenRecord implements AdminLogRecord {
   @Override
   public int getLength() {
     return metadata.getLength() + value.getLength();
-  }
-
-  @Override
-  public AdminEventRecord copyOf() {
-    return null;
   }
 }
