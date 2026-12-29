@@ -17,6 +17,7 @@
 package com.anyilanxin.orcheng.protocol.business.impl.record.commandapi;
 
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.conditional.ConditionalApiRecordRegister;
+import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.decision.DecisionApiRecordRegister;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.deployment.DeploymentApiRecordRegister;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.empty.EmptyRecordRegister;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.expression.ExpressionApiRecordRegister;
@@ -54,5 +55,6 @@ public class CommandApiRecordRegister {
     ExpressionApiRecordRegister.register(valueMapper);
     SecretApiRecordRegister.register(valueMapper);
     ConditionalApiRecordRegister.register(valueMapper);
+    DecisionApiRecordRegister.register(valueMapper);
   }
 }

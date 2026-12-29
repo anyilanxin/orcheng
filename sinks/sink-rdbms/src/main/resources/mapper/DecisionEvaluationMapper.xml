@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  ~ Copyright © 2026 anyilanxin zxh(anyilanxin@aliyun.com)
+  ~
+  ~ This program is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU Affero General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU Affero General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU Affero General Public License
+  ~ along with this program.  If not, see <http://www.gnu.org/licenses/>.
+  -->
+<mapper namespace="com.anyilanxin.orcheng.sink.rdbms.mapper.DecisionEvaluationMapper">
+
+  <insert id="insert" databaseId="mysql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.DecisionEvaluationDbModel">
+    INSERT IGNORE INTO ${table.decision_evaluation} (
+      decision_evaluation_id, decision_definition_id, decision_definition_key,
+      decision_definition_name, decision_definition_version,
+      decision_requirement_definition_id, decision_requirement_definition_key,
+      decision_output_json, evaluated_decisions_json, trace_truncated,
+      state, failed_decision_key, evaluation_failure_message,
+      process_instance_id, activity_instance_id, process_definition_id,
+      process_definition_key, activity_definition_key,
+      evaluation_time, tenant_id, shard_id
+    ) VALUES (
+      #{decisionEvaluationId}, #{decisionDefinitionId}, #{decisionDefinitionKey},
+      #{decisionDefinitionName}, #{decisionDefinitionVersion},
+      #{decisionRequirementDefinitionId}, #{decisionRequirementDefinitionKey},
+      #{decisionOutputJson}, #{evaluatedDecisionsJson}, #{traceTruncated},
+      #{state}, #{failedDecisionKey}, #{evaluationFailureMessage},
+      #{processInstanceId}, #{activityInstanceId}, #{processDefinitionId},
+      #{processDefinitionKey}, #{activityDefinitionKey},
+      #{evaluationTime}, #{tenantId}, #{shardId}
+    )
+  </insert>
+
+  <insert id="insert" databaseId="postgresql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.DecisionEvaluationDbModel">
+    INSERT INTO ${table.decision_evaluation} (
+      decision_evaluation_id, decision_definition_id, decision_definition_key,
+      decision_definition_name, decision_definition_version,
+      decision_requirement_definition_id, decision_requirement_definition_key,
+      decision_output_json, evaluated_decisions_json, trace_truncated,
+      state, failed_decision_key, evaluation_failure_message,
+      process_instance_id, activity_instance_id, process_definition_id,
+      process_definition_key, activity_definition_key,
+      evaluation_time, tenant_id, shard_id
+    ) VALUES (
+      #{decisionEvaluationId}, #{decisionDefinitionId}, #{decisionDefinitionKey},
+      #{decisionDefinitionName}, #{decisionDefinitionVersion},
+      #{decisionRequirementDefinitionId}, #{decisionRequirementDefinitionKey},
+      #{decisionOutputJson}, #{evaluatedDecisionsJson}, #{traceTruncated},
+      #{state}, #{failedDecisionKey}, #{evaluationFailureMessage},
+      #{processInstanceId}, #{activityInstanceId}, #{processDefinitionId},
+      #{processDefinitionKey}, #{activityDefinitionKey},
+      #{evaluationTime}, #{tenantId}, #{shardId}
+    )
+    ON CONFLICT (decision_evaluation_id) DO NOTHING
+  </insert>
+
+  <insert id="insert" databaseId="h2" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.DecisionEvaluationDbModel">
+    MERGE INTO ${table.decision_evaluation} AS t
+    USING (VALUES (
+      #{decisionEvaluationId}, #{decisionDefinitionId}, #{decisionDefinitionKey},
+      #{decisionDefinitionName}, #{decisionDefinitionVersion},
+      #{decisionRequirementDefinitionId}, #{decisionRequirementDefinitionKey},
+      #{decisionOutputJson}, #{evaluatedDecisionsJson}, #{traceTruncated},
+      #{state}, #{failedDecisionKey}, #{evaluationFailureMessage},
+      #{processInstanceId}, #{activityInstanceId}, #{processDefinitionId},
+      #{processDefinitionKey}, #{activityDefinitionKey},
+      #{evaluationTime}, #{tenantId}, #{shardId}
+    )) AS s (
+      decision_evaluation_id, decision_definition_id, decision_definition_key,
+      decision_definition_name, decision_definition_version,
+      decision_requirement_definition_id, decision_requirement_definition_key,
+      decision_output_json, evaluated_decisions_json, trace_truncated,
+      state, failed_decision_key, evaluation_failure_message,
+      process_instance_id, activity_instance_id, process_definition_id,
+      process_definition_key, activity_definition_key,
+      evaluation_time, tenant_id, shard_id
+    )
+    ON t.decision_evaluation_id = s.decision_evaluation_id
+    WHEN NOT MATCHED THEN INSERT (
+      decision_evaluation_id, decision_definition_id, decision_definition_key,
+      decision_definition_name, decision_definition_version,
+      decision_requirement_definition_id, decision_requirement_definition_key,
+      decision_output_json, evaluated_decisions_json, trace_truncated,
+      state, failed_decision_key, evaluation_failure_message,
+      process_instance_id, activity_instance_id, process_definition_id,
+      process_definition_key, activity_definition_key,
+      evaluation_time, tenant_id, shard_id
+    ) VALUES (
+      s.decision_evaluation_id, s.decision_definition_id, s.decision_definition_key,
+      s.decision_definition_name, s.decision_definition_version,
+      s.decision_requirement_definition_id, s.decision_requirement_definition_key,
+      s.decision_output_json, s.evaluated_decisions_json, s.trace_truncated,
+      s.state, s.failed_decision_key, s.evaluation_failure_message,
+      s.process_instance_id, s.activity_instance_id, s.process_definition_id,
+      s.process_definition_key, s.activity_definition_key,
+      s.evaluation_time, s.tenant_id, s.shard_id
+    )
+  </insert>
+
+  <delete id="cleanupHistory">
+    DELETE FROM ${table.decision_evaluation} WHERE process_instance_id = #{processInstanceId}
+  </delete>
+
+  <delete id="removePartition">
+    DELETE FROM ${table.decision_evaluation} WHERE shard_id = #{shardId}
+  </delete>
+
+  <delete id="clearAll">DELETE FROM ${table.decision_evaluation}</delete>
+
+</mapper>

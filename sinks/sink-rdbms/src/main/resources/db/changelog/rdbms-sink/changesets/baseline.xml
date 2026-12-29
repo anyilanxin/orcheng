@@ -490,6 +490,117 @@
     </createIndex>
   </changeSet>
 
+  <changeSet id="create-decision-requirement-definition" author="anyilanxin">
+    <createTable tableName="${table.decision_requirement_definition}" remarks="DMN 决策需求定义(DRD)">
+      <column name="decision_requirement_definition_id" type="BIGINT">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="decision_requirement_definition_key" type="VARCHAR(255)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="decision_requirement_definition_name" type="VARCHAR(255)"/>
+      <column name="version" type="INT">
+        <constraints nullable="false"/>
+      </column>
+      <column name="deployment_id" type="BIGINT"/>
+      <column name="resource_definition_id" type="BIGINT"/>
+      <column name="resource_name" type="VARCHAR(255)"/>
+      <column name="checksum" type="VARCHAR(128)"/>
+      <column name="resource_content" type="${large.type}"/>
+      <column name="tenant_id" type="VARCHAR(255)"/>
+      <column name="state" type="VARCHAR(32)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="extended_data" type="${text.type}"/>
+      <column name="shard_id" type="INT"/>
+    </createTable>
+    <createIndex tableName="${table.decision_requirement_definition}" indexName="${table.idx_drd_key}">
+      <column name="decision_requirement_definition_key"/>
+      <column name="version"/>
+    </createIndex>
+  </changeSet>
+
+  <changeSet id="create-decision-definition" author="anyilanxin">
+    <createTable tableName="${table.decision_definition}" remarks="DMN 决策定义">
+      <column name="decision_definition_id" type="BIGINT">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="decision_definition_key" type="VARCHAR(255)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="decision_definition_name" type="VARCHAR(255)"/>
+      <column name="version" type="INT">
+        <constraints nullable="false"/>
+      </column>
+      <column name="version_tag" type="VARCHAR(255)"/>
+      <column name="history_time_to_live" type="INT"/>
+      <column name="decision_requirement_definition_id" type="BIGINT"/>
+      <column name="decision_requirement_definition_key" type="VARCHAR(255)"/>
+      <column name="deployment_id" type="BIGINT"/>
+      <column name="resource_definition_id" type="BIGINT"/>
+      <column name="resource_name" type="VARCHAR(255)"/>
+      <column name="checksum" type="VARCHAR(128)"/>
+      <column name="resource_content" type="${large.type}"/>
+      <column name="tenant_id" type="VARCHAR(255)"/>
+      <column name="state" type="VARCHAR(32)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="extended_data" type="${text.type}"/>
+      <column name="shard_id" type="INT"/>
+    </createTable>
+    <createIndex tableName="${table.decision_definition}" indexName="${table.idx_dd_key}">
+      <column name="decision_definition_key"/>
+      <column name="version"/>
+    </createIndex>
+    <createIndex tableName="${table.decision_definition}" indexName="${table.idx_dd_drd}">
+      <column name="decision_requirement_definition_id"/>
+    </createIndex>
+  </changeSet>
+
+  <changeSet id="create-decision-evaluation" author="anyilanxin">
+    <createTable tableName="${table.decision_evaluation}" remarks="DMN 决策评估审计事件">
+      <column name="decision_evaluation_id" type="BIGINT">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="decision_definition_id" type="BIGINT"/>
+      <column name="decision_definition_key" type="VARCHAR(255)"/>
+      <column name="decision_definition_name" type="VARCHAR(255)"/>
+      <column name="decision_definition_version" type="INT"/>
+      <column name="decision_requirement_definition_id" type="BIGINT"/>
+      <column name="decision_requirement_definition_key" type="VARCHAR(255)"/>
+      <column name="decision_output_json" type="${large.type}"/>
+      <column name="evaluated_decisions_json" type="${large.type}"/>
+      <column name="trace_truncated" type="BOOLEAN"/>
+      <column name="state" type="VARCHAR(32)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="failed_decision_key" type="VARCHAR(255)"/>
+      <column name="evaluation_failure_message" type="${text.type}"/>
+      <column name="process_instance_id" type="BIGINT"/>
+      <column name="activity_instance_id" type="BIGINT"/>
+      <column name="process_definition_id" type="BIGINT"/>
+      <column name="process_definition_key" type="VARCHAR(255)"/>
+      <column name="activity_definition_key" type="VARCHAR(255)"/>
+      <column name="evaluation_time" type="${ts.type}"/>
+      <column name="tenant_id" type="VARCHAR(255)"/>
+      <column name="shard_id" type="INT"/>
+    </createTable>
+    <createIndex tableName="${table.decision_evaluation}" indexName="${table.idx_de_definition}">
+      <column name="decision_definition_id"/>
+    </createIndex>
+    <createIndex tableName="${table.decision_evaluation}" indexName="${table.idx_de_def_key}">
+      <column name="decision_definition_key"/>
+      <column name="evaluation_time"/>
+    </createIndex>
+    <createIndex tableName="${table.decision_evaluation}" indexName="${table.idx_de_pi}">
+      <column name="process_instance_id"/>
+    </createIndex>
+    <createIndex tableName="${table.decision_evaluation}" indexName="${table.idx_de_tenant_time}">
+      <column name="tenant_id"/>
+      <column name="evaluation_time"/>
+    </createIndex>
+  </changeSet>
+
   <!-- sink 自身的导出位置：与数据同事务提交，是业务端权威续传锚点（引擎侧位置只作压缩门槛与投递游标） -->
   <changeSet id="create-position" author="anyilanxin">
     <createTable tableName="${table.position}" remarks="sink 导出位置（业务端权威续传锚点）">

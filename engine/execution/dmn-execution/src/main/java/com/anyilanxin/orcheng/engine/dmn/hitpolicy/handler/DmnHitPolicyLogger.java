@@ -28,13 +28,13 @@ import com.anyilanxin.orcheng.engine.dmn.exception.DmnHitPolicyException;
 import java.util.List;
 import java.util.Map;
 
-public class DmnHitPolicyLogger extends DmnLogger {
+public class DmnHitPolicyLogger {
 
   public DmnHitPolicyException uniqueHitPolicyOnlyAllowsSingleMatchingRule(
       final List<DmnEvaluatedDecisionRule> matchingRules) {
     return new DmnHitPolicyException(
-        exceptionMessage(
-            "001",
+        DmnLogger.formatMessage(
+            "DMN-03001",
             "Hit policy '{}' only allows a single rule to match. Actually match rules: '{}'.",
             HitPolicy.UNIQUE,
             matchingRules));
@@ -43,8 +43,8 @@ public class DmnHitPolicyLogger extends DmnLogger {
   public DmnHitPolicyException anyHitPolicyRequiresThatAllOutputsAreEqual(
       final List<DmnEvaluatedDecisionRule> matchingRules) {
     return new DmnHitPolicyException(
-        exceptionMessage(
-            "002",
+        DmnLogger.formatMessage(
+            "DMN-03002",
             "Hit policy '{}' only allows multiple matching rules with equal output. Matching rules: '{}'.",
             HitPolicy.ANY,
             matchingRules));
@@ -53,8 +53,8 @@ public class DmnHitPolicyLogger extends DmnLogger {
   public DmnHitPolicyException aggregationNotApplicableOnCompoundOutput(
       final BuiltinAggregator aggregator, final Map<String, DmnEvaluatedOutput> outputEntries) {
     return new DmnHitPolicyException(
-        exceptionMessage(
-            "003",
+        DmnLogger.formatMessage(
+            "DMN-03003",
             "Unable to execute aggregation '{}' on compound decision output '{}'. Only one output entry allowed.",
             aggregator,
             outputEntries));
@@ -63,8 +63,8 @@ public class DmnHitPolicyLogger extends DmnLogger {
   public DmnHitPolicyException unableToConvertValuesToAggregatableTypes(
       final List<TypedValue> values, final Class<?>... targetClasses) {
     return new DmnHitPolicyException(
-        exceptionMessage(
-            "004",
+        DmnLogger.formatMessage(
+            "DMN-03004",
             "Unable to convert value '{}' to a support aggregatable type '{}'.",
             values,
             targetClasses));
@@ -72,13 +72,13 @@ public class DmnHitPolicyLogger extends DmnLogger {
 
   public DmnHitPolicyException unsupportedHitPolicy(final HitPolicyType hitPolicy) {
     return new DmnHitPolicyException(
-        exceptionMessage("005", "Hit policy '{}' is not supported.", hitPolicy));
+        DmnLogger.formatMessage("DMN-03005", "Hit policy '{}' is not supported.", hitPolicy));
   }
 
   public DmnHitPolicyException outputOrderRequiresOutputValues(final HitPolicyType hitPolicy) {
     return new DmnHitPolicyException(
-        exceptionMessage(
-            "006",
+        DmnLogger.formatMessage(
+            "DMN-03006",
             "Hit policy '{}' requires at least one output column with <outputValues> defined.",
             hitPolicy));
   }
@@ -89,8 +89,8 @@ public class DmnHitPolicyLogger extends DmnLogger {
       final Object value,
       final List<String> allowedValues) {
     return new DmnHitPolicyException(
-        exceptionMessage(
-            "007",
+        DmnLogger.formatMessage(
+            "DMN-03007",
             "Hit policy '{}' output '{}' produced value '{}' which is not declared in outputValues '{}'.",
             hitPolicy,
             outputName,
@@ -101,8 +101,8 @@ public class DmnHitPolicyLogger extends DmnLogger {
   public DmnHitPolicyException invalidNumericAggregationValue(
       final BuiltinAggregator aggregator, final Object value) {
     return new DmnHitPolicyException(
-        exceptionMessage(
-            "008",
+        DmnLogger.formatMessage(
+            "DMN-03008",
             "Unable to execute aggregation '{}' on non-comparable numeric value '{}'.",
             aggregator,
             value));

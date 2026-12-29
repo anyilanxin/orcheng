@@ -19,6 +19,7 @@ package com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.decisiontable;
 
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.DmnElement;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.ElementType;
+import com.anyilanxin.orcheng.bpm.parse.dmn.element.common.DmnExpressionImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.type.DmnTypeDefinition;
 import java.util.List;
 
@@ -41,6 +42,12 @@ public class DmnDecisionTableOutputImpl implements DmnElement {
 
   /** 允许的输出值优先级列表（来源 {@code <outputValues>}，供 PRIORITY/OUTPUT_ORDER 使用） */
   protected List<String> outputValues;
+
+  /** 允许的输出值一元测试表达式（来源 {@code <outputValues>}，供运行期严格校验） */
+  protected DmnExpressionImpl outputValuesExpression;
+
+  /** 零命中时的默认输出表达式（来源 {@code <defaultOutputEntry>}，DMN 1.6 §8.2.12） */
+  protected DmnExpressionImpl defaultOutputEntry;
 
   @Override
   public String getKey() {
@@ -90,6 +97,26 @@ public class DmnDecisionTableOutputImpl implements DmnElement {
   /** 设置允许的输出值优先级列表。 */
   public void setOutputValues(final List<String> outputValues) {
     this.outputValues = outputValues;
+  }
+
+  /** 获取允许的输出值一元测试表达式（供运行期严格校验）。 */
+  public DmnExpressionImpl getOutputValuesExpression() {
+    return outputValuesExpression;
+  }
+
+  /** 设置允许的输出值一元测试表达式。 */
+  public void setOutputValuesExpression(final DmnExpressionImpl outputValuesExpression) {
+    this.outputValuesExpression = outputValuesExpression;
+  }
+
+  /** 获取零命中时的默认输出表达式（{@code <defaultOutputEntry>}）。 */
+  public DmnExpressionImpl getDefaultOutputEntry() {
+    return defaultOutputEntry;
+  }
+
+  /** 设置零命中时的默认输出表达式。 */
+  public void setDefaultOutputEntry(final DmnExpressionImpl defaultOutputEntry) {
+    this.defaultOutputEntry = defaultOutputEntry;
   }
 
   /** 返回元素类型 {@link ElementType#OUTPUT} */

@@ -507,8 +507,9 @@ public class DeploymentCreateProcessor extends LogEventDistributeProcessor<Deplo
               decisionRequirementDefinition.getDecisionRequirementDefinitionId())
           .setDecisionRequirementDefinitionKey(
               decisionRequirementDefinition.getDecisionRequirementDefinitionKeyBuffer())
-          .setVersionTag("")
-          .setHistoryTimeToLive(-1)
+          .setVersionTag(dmnDecision.getVersionTag() == null ? "" : dmnDecision.getVersionTag())
+          .setHistoryTimeToLive(
+              dmnDecision.getHistoryTimeToLive() == null ? -1 : dmnDecision.getHistoryTimeToLive())
           .setResource(resourceBuffer, 0, resourceBuffer.capacity())
           .setChecksum(checksum, 0, checksum.capacity())
           .setDeploymentId(deploymentRecord.getDeploymentId())

@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  ~ Copyright © 2026 anyilanxin zxh(anyilanxin@aliyun.com)
+  ~
+  ~ This program is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU Affero General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU Affero General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU Affero General Public License
+  ~ along with this program.  If not, see <http://www.gnu.org/licenses/>.
+  -->
+<mapper namespace="com.anyilanxin.orcheng.sink.rdbms.mapper.DecisionDefinitionMapper">
+
+  <insert id="insert" databaseId="mysql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.DecisionDefinitionDbModel">
+    INSERT INTO ${table.decision_definition} (
+      decision_definition_id, decision_definition_key, decision_definition_name,
+      version, version_tag, history_time_to_live,
+      decision_requirement_definition_id, decision_requirement_definition_key,
+      deployment_id, resource_definition_id, resource_name, checksum,
+      resource_content, tenant_id, state, extended_data, shard_id
+    ) VALUES (
+      #{decisionDefinitionId}, #{decisionDefinitionKey}, #{decisionDefinitionName},
+      #{version}, #{versionTag}, #{historyTimeToLive},
+      #{decisionRequirementDefinitionId}, #{decisionRequirementDefinitionKey},
+      #{deploymentId}, #{resourceDefinitionId}, #{resourceName}, #{checksum},
+      #{resourceContent}, #{tenantId}, #{state}, #{extendedData}, #{shardId}
+    )
+    ON DUPLICATE KEY UPDATE
+      state = VALUES(state)
+  </insert>
+
+  <insert id="insert" databaseId="postgresql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.DecisionDefinitionDbModel">
+    INSERT INTO ${table.decision_definition} (
+      decision_definition_id, decision_definition_key, decision_definition_name,
+      version, version_tag, history_time_to_live,
+      decision_requirement_definition_id, decision_requirement_definition_key,
+      deployment_id, resource_definition_id, resource_name, checksum,
+      resource_content, tenant_id, state, extended_data, shard_id
+    ) VALUES (
+      #{decisionDefinitionId}, #{decisionDefinitionKey}, #{decisionDefinitionName},
+      #{version}, #{versionTag}, #{historyTimeToLive},
+      #{decisionRequirementDefinitionId}, #{decisionRequirementDefinitionKey},
+      #{deploymentId}, #{resourceDefinitionId}, #{resourceName}, #{checksum},
+      #{resourceContent}, #{tenantId}, #{state}, #{extendedData}, #{shardId}
+    )
+    ON CONFLICT (decision_definition_id) DO UPDATE SET
+      state = EXCLUDED.state
+  </insert>
+
+  <insert id="insert" databaseId="h2" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.DecisionDefinitionDbModel">
+    MERGE INTO ${table.decision_definition} AS t
+    USING (VALUES (
+      #{decisionDefinitionId}, #{decisionDefinitionKey}, #{decisionDefinitionName},
+      #{version}, #{versionTag}, #{historyTimeToLive},
+      #{decisionRequirementDefinitionId}, #{decisionRequirementDefinitionKey},
+      #{deploymentId}, #{resourceDefinitionId}, #{resourceName}, #{checksum},
+      #{resourceContent}, #{tenantId}, #{state}, #{extendedData}, #{shardId}
+    )) AS s (
+      decision_definition_id, decision_definition_key, decision_definition_name,
+      version, version_tag, history_time_to_live,
+      decision_requirement_definition_id, decision_requirement_definition_key,
+      deployment_id, resource_definition_id, resource_name, checksum,
+      resource_content, tenant_id, state, extended_data, shard_id
+    )
+    ON t.decision_definition_id = s.decision_definition_id
+    WHEN MATCHED THEN UPDATE SET t.state = s.state
+    WHEN NOT MATCHED THEN INSERT (
+      decision_definition_id, decision_definition_key, decision_definition_name,
+      version, version_tag, history_time_to_live,
+      decision_requirement_definition_id, decision_requirement_definition_key,
+      deployment_id, resource_definition_id, resource_name, checksum,
+      resource_content, tenant_id, state, extended_data, shard_id
+    ) VALUES (
+      s.decision_definition_id, s.decision_definition_key, s.decision_definition_name,
+      s.version, s.version_tag, s.history_time_to_live,
+      s.decision_requirement_definition_id, s.decision_requirement_definition_key,
+      s.deployment_id, s.resource_definition_id, s.resource_name, s.checksum,
+      s.resource_content, s.tenant_id, s.state, s.extended_data, s.shard_id
+    )
+  </insert>
+
+  <update id="update" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.DecisionDefinitionDbModel">
+    UPDATE ${table.decision_definition}
+    SET state = #{state}
+    WHERE decision_definition_id = #{decisionDefinitionId}
+  </update>
+
+  <delete id="removePartition">
+    DELETE FROM ${table.decision_definition} WHERE shard_id = #{shardId}
+  </delete>
+
+  <delete id="clearAll">DELETE FROM ${table.decision_definition}</delete>
+
+</mapper>

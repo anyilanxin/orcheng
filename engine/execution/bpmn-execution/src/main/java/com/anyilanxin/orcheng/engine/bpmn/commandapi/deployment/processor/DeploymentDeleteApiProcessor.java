@@ -12,21 +12,23 @@
  * GNU Affero General Public License for more details.
  *
  * You should have received a copy of the GNU Affero General Public License
- * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 package com.anyilanxin.orcheng.engine.bpmn.commandapi.deployment.processor;
 
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.commandapi.deployment.DeploymentApiAbstractProcessor;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.DeploymentRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.deployment.delete.DeploymentDeleteRequestRecord;
-import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.deployment.delete.DeploymentDeleteResponseRecord;
+import com.anyilanxin.orcheng.protocol.business.record.command.deployment.DeploymentLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.deployment.CommandApiDeploymentValueLifeCycle;
+import com.anyilanxin.orcheng.store.business.modules.deployment.deployment.ImmutableDeploymentRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * 部署删除 API 处理器。
+ * 部署删除 API 处理器：校验部署存在后下发 {@link DeploymentLifeCycle#DELETE} 级联删除命令。
  *
  * @author zxuanhong
  * @since 2026.9.0
@@ -34,19 +36,28 @@ import org.slf4j.LoggerFactory;
 public class DeploymentDeleteApiProcessor
     extends DeploymentApiAbstractProcessor<DeploymentDeleteRequestRecord> {
   private static final Logger LOG = LoggerFactory.getLogger(DeploymentDeleteApiProcessor.class);
-  final LogEventWriter writer;
+  private final LogEventWriter writer;
+  private final ImmutableDeploymentRepository deploymentRepository;
 
   public DeploymentDeleteApiProcessor(final LogEventWriter writer) {
     this.writer = writer;
+    this.deploymentRepository = writer.getRepository().deploymentRepository();
   }
 
   @Override
   public void processRecord(final BusinessLogRecord<DeploymentDeleteRequestRecord> record) {
-    LOG.debug("Received DeploymentDeleteProcessor request {}", record.getRequestId());
-    writer.adResponse(
-        CommandApiDeploymentValueLifeCycle.DELETE_RESPONSE,
-        record.getRequestId(),
-        new DeploymentDeleteResponseRecord());
+    final long requestId = record.getRequestId();
+    final long deploymentId = record.getValue().getDeploymentId();
+    LOG.debug(
+        "Received DeploymentDeleteApiProcessor request {} for deployment {}",
+        requestId,
+        deploymentId);
+    final DeploymentRecord deployment = deploymentRepository.get(deploymentId, "");
+    if (deployment == null) {
+      writer.adErrorResponse(requestId, -1, "Deployment not found: " + deploymentId);
+      return;
+    }
+    writer.addCommand(deploymentId, DeploymentLifeCycle.DELETE, requestId, deployment);
   }
 
   @Override

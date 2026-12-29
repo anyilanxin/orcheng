@@ -140,8 +140,12 @@ public interface RecordMappingIndex {
   short RECORD_INDEX_114 = 114;
   // 补偿订阅域（BPMN 2.0.2 Compensation Events 申号）
   short RECORD_INDEX_115 = 115;
+  // 决策评估域（DMN 1.6 申号：API REQUEST 116 / RESPONSE 117，审计事件 118）
+  short RECORD_INDEX_116 = 116;
+  short RECORD_INDEX_117 = 117;
+  short RECORD_INDEX_118 = 118;
 
   static short size() {
-    return RECORD_INDEX_115 + 1;
+    return RECORD_INDEX_118 + 1;
   }
 }

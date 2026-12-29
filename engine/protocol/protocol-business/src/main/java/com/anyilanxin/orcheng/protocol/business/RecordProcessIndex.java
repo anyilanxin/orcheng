@@ -308,8 +308,12 @@ public interface RecordProcessIndex {
   short PROCESS_INDEX_279 = 279;
   short PROCESS_INDEX_280 = 280;
   short PROCESS_INDEX_281 = 281;
+  // 决策评估域（DMN 1.6 申号：API 请求 282，审计事件 EVALUATED 283 / FAILED 284）
+  short PROCESS_INDEX_282 = 282;
+  short PROCESS_INDEX_283 = 283;
+  short PROCESS_INDEX_284 = 284;
 
   static short size() {
-    return PROCESS_INDEX_281 + 1;
+    return PROCESS_INDEX_284 + 1;
   }
 }

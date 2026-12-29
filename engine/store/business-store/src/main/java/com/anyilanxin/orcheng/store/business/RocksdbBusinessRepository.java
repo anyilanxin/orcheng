@@ -148,11 +148,18 @@ final class RocksdbBusinessRepository implements BusinessRepository {
     bpmnResourceRepository =
         new BpmnResourceRepository(db, transaction, splitRegister, beanFactory, meterRegistry);
     byteArrayResourceRepository = new ByteArrayResourceRepository(db, transaction, splitRegister);
+    dmnResourceRepository =
+        new DmnResourceRepository(db, transaction, splitRegister, beanFactory, meterRegistry);
+    templateDefinitionRepository = new TemplateDefinitionRepository(db, transaction, splitRegister);
     deploymentRepository =
         new RepositoryDeploymentRepository(
-            db, transaction, splitRegister, beanFactory, meterRegistry);
-    dmnResourceRepository = new DmnResourceRepository(db, transaction, splitRegister);
-    templateDefinitionRepository = new TemplateDefinitionRepository(db, transaction, splitRegister);
+            db,
+            transaction,
+            splitRegister,
+            beanFactory,
+            meterRegistry,
+            dmnResourceRepository,
+            templateDefinitionRepository);
     distributeParallelRepository = new DistributeParallelRepository(db, transaction, splitRegister);
     distributeSerialRepository = new DistributeSerialRepository(db, transaction, splitRegister);
     sinkRepository = new SinkRepository(db, transaction, splitRegister);

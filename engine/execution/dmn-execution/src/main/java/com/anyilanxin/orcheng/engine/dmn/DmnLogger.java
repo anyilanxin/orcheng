@@ -18,16 +18,19 @@
 package com.anyilanxin.orcheng.engine.dmn;
 
 import com.anyilanxin.orcheng.engine.dmn.hitpolicy.handler.DmnHitPolicyLogger;
-import com.anyilanxin.orcheng.engine.dmn.util.BaseLogger;
+import org.slf4j.helpers.MessageFormatter;
 
-public class DmnLogger extends BaseLogger {
+/** DMN 模块统一日志与异常消息入口（基于标准 SLF4J）。 */
+public final class DmnLogger {
 
-  public static final String PROJECT_CODE = "DMN";
-  public static final String PROJECT_LOGGER = "org.camunda.bpm.dmn";
+  public static final DmnEngineLogger ENGINE_LOGGER = new DmnEngineLogger();
+  public static final DmnHitPolicyLogger HIT_POLICY_LOGGER = new DmnHitPolicyLogger();
 
-  public static DmnEngineLogger ENGINE_LOGGER =
-      createLogger(DmnEngineLogger.class, PROJECT_CODE, PROJECT_LOGGER, "01");
+  private DmnLogger() {}
 
-  public static DmnHitPolicyLogger HIT_POLICY_LOGGER =
-      createLogger(DmnHitPolicyLogger.class, PROJECT_CODE, PROJECT_LOGGER + ".hitPolicy", "03");
+  public static String formatMessage(
+      final String code, final String template, final Object... args) {
+    final String formatted = MessageFormatter.arrayFormat(template, args).getMessage();
+    return code + " " + formatted;
+  }
 }

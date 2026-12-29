@@ -17,14 +17,31 @@
 
 package com.anyilanxin.orcheng.engine.dmn.exception;
 
-/** Exception throw for errors during the evaluation of a decision. */
+/** Exception thrown for errors during the evaluation of a decision. */
 public class DmnEvaluationException extends DmnEngineException {
 
+  private final String failedDecisionKey;
+
   public DmnEvaluationException(final String message, final Throwable cause) {
-    super(message, cause);
+    this(null, message, cause);
   }
 
   public DmnEvaluationException(final String message) {
-    super(message);
+    this(null, message, null);
+  }
+
+  public DmnEvaluationException(final String failedDecisionKey, final String message) {
+    this(failedDecisionKey, message, null);
+  }
+
+  public DmnEvaluationException(
+      final String failedDecisionKey, final String message, final Throwable cause) {
+    super(message, cause);
+    this.failedDecisionKey = failedDecisionKey;
+  }
+
+  /** 失败发生时的决策节点 key（可为 null）。 */
+  public String getFailedDecisionKey() {
+    return failedDecisionKey;
   }
 }

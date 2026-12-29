@@ -41,6 +41,9 @@ public class DmnDecisionImpl implements DmnDecision, DmnElement {
 
   protected String key;
   protected String name;
+  protected String versionTag;
+  protected Integer historyTimeToLive;
+  protected String variableName;
 
   /** 决策逻辑（如决策表或字面量表达式） */
   protected DmnDecisionLogic decisionLogic;
@@ -62,6 +65,21 @@ public class DmnDecisionImpl implements DmnDecision, DmnElement {
   @Override
   public String getName() {
     return name;
+  }
+
+  @Override
+  public String getVersionTag() {
+    return versionTag;
+  }
+
+  @Override
+  public Integer getHistoryTimeToLive() {
+    return historyTimeToLive;
+  }
+
+  @Override
+  public String getVariableName() {
+    return variableName;
   }
 
   @Override

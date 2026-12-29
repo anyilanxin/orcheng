@@ -36,6 +36,9 @@ public record SinkMappers(
     SignalSubscriptionMapper signalSubscription,
     ConditionalSubscriptionMapper conditionalSubscription,
     CompensationSubscriptionMapper compensationSubscription,
+    DecisionRequirementDefinitionMapper decisionRequirementDefinition,
+    DecisionDefinitionMapper decisionDefinition,
+    DecisionEvaluationMapper decisionEvaluation,
     SinkPositionMapper sinkPosition) {
 
   /**
@@ -57,6 +60,9 @@ public record SinkMappers(
         SignalSubscriptionMapper.class,
         ConditionalSubscriptionMapper.class,
         CompensationSubscriptionMapper.class,
+        DecisionRequirementDefinitionMapper.class,
+        DecisionDefinitionMapper.class,
+        DecisionEvaluationMapper.class,
         SinkPositionMapper.class);
   }
 
@@ -84,6 +90,9 @@ public record SinkMappers(
         session.getMapper(SignalSubscriptionMapper.class),
         session.getMapper(ConditionalSubscriptionMapper.class),
         session.getMapper(CompensationSubscriptionMapper.class),
+        session.getMapper(DecisionRequirementDefinitionMapper.class),
+        session.getMapper(DecisionDefinitionMapper.class),
+        session.getMapper(DecisionEvaluationMapper.class),
         session.getMapper(SinkPositionMapper.class));
   }
 }

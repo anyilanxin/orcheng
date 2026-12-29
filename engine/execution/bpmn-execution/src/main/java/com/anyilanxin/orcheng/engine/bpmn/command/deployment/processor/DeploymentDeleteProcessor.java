@@ -12,26 +12,34 @@
  * GNU Affero General Public License for more details.
  *
  * You should have received a copy of the GNU Affero General Public License
- * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 package com.anyilanxin.orcheng.engine.bpmn.command.deployment.processor;
 
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.command.LogEventDistributeProcessor;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.DistributeParallelBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.ProcessDefinitionBehavior;
 import com.anyilanxin.orcheng.protocol.business.ValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.ValueType;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.DecisionDefinitionRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.DecisionRequirementDefinitionRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.DeploymentRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.ProcessDefinitionRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.ResourceDefinitionRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.deployment.delete.DeploymentDeleteResponseRecord;
+import com.anyilanxin.orcheng.protocol.business.record.command.deployment.DecisionDefinitionLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.deployment.DecisionRequirementDefinitionLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.deployment.DeploymentLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.deployment.ProcessDefinitionLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.deployment.ResourceDefinitionLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.deployment.CommandApiDeploymentValueLifeCycle;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * 部署删除命令处理器：级联删除流程定义并分发。
+ * 部署删除命令处理器：级联删除流程定义、DMN 决策/DRD 定义、资源定义并分发至全分区。
  *
  * @author zxuanhong
  * @since 2026.9.0
@@ -40,41 +48,94 @@ public class DeploymentDeleteProcessor extends LogEventDistributeProcessor<Deplo
   private static final Logger LOG = LoggerFactory.getLogger(DeploymentDeleteProcessor.class);
   final LogEventWriter writer;
   private final ProcessDefinitionBehavior processDefinitionBehavior;
+  private final DistributeParallelBehavior distributeParallelBehavior;
 
   public DeploymentDeleteProcessor(final LogEventWriter writer) {
     super(writer);
     this.writer = writer;
     processDefinitionBehavior = writer.behavior().processDefinitionBehavior();
+    distributeParallelBehavior = writer.behavior().distributeParallelBehavior();
   }
 
   @Override
   public void processRecordNew(final BusinessLogRecord<DeploymentRecord> record) {
     LOG.debug("Received DeploymentDeleteProcessor request {}", record.getRequestId());
-    deleteProcessDefinitions(false, record);
+    final DeploymentRecord deploymentRecord = record.getValue();
+    deleteDeploymentAndDefinitions(false, record);
+    if (distributeParallelBehavior != null) {
+      distributeParallelBehavior.addDistributeParallel(
+          deploymentRecord.getDeploymentId(),
+          processRecordDistributeLifeCycle(),
+          processRecordDistributeAfterLifeCycle(),
+          record.getRequestId(),
+          deploymentRecord);
+    }
     writer.adResponse(
         CommandApiDeploymentValueLifeCycle.DELETE_RESPONSE,
         record.getRequestId(),
-        record.getValue());
+        new DeploymentDeleteResponseRecord());
   }
 
   @Override
   public void processRecordDistribute(final BusinessLogRecord<DeploymentRecord> record) {
-    deleteProcessDefinitions(true, record);
+    deleteDeploymentAndDefinitions(true, record);
+    if (distributeParallelBehavior != null) {
+      distributeParallelBehavior.distributeParallelAck(record);
+    }
   }
 
   @Override
-  public void processRecordDistributeAfter(final BusinessLogRecord<DeploymentRecord> record) {}
+  public void processRecordDistributeAfter(final BusinessLogRecord<DeploymentRecord> record) {
+    if (distributeParallelBehavior != null) {
+      distributeParallelBehavior.distributeParallelAfterAck(record);
+    }
+  }
 
-  private void deleteProcessDefinitions(
+  private void deleteDeploymentAndDefinitions(
       final boolean distribute, final BusinessLogRecord<DeploymentRecord> record) {
-    for (final ProcessDefinitionRecord processDefinition : record.getValue().processDefinitions()) {
+    final long requestId = record.getRequestId();
+    final DeploymentRecord deployment = record.getValue();
+    for (final ProcessDefinitionRecord processDefinition : deployment.processDefinitions()) {
       writer.addEvent(
           processDefinition.getProcessDefinitionId(),
           ProcessDefinitionLifeCycle.DELETED,
-          record.getRequestId(),
+          requestId,
           processDefinition);
       processDefinitionBehavior.cancelRegisterStartEvent(distribute, processDefinition, true);
     }
+    for (final DecisionDefinitionRecord decisionDefinition : deployment.decisionDefinitions()) {
+      writer.addEvent(
+          decisionDefinition.getDecisionDefinitionId(),
+          distribute
+              ? DecisionDefinitionLifeCycle.DELETED_DISTRIBUTE
+              : DecisionDefinitionLifeCycle.DELETED,
+          requestId,
+          decisionDefinition);
+    }
+    for (final DecisionRequirementDefinitionRecord drd :
+        deployment.decisionRequirementDefinitions()) {
+      writer.addEvent(
+          drd.getDecisionRequirementDefinitionId(),
+          distribute
+              ? DecisionRequirementDefinitionLifeCycle.DELETED_DISTRIBUTE
+              : DecisionRequirementDefinitionLifeCycle.DELETED,
+          requestId,
+          drd);
+    }
+    for (final ResourceDefinitionRecord resource : deployment.resourceDefinitions()) {
+      writer.addEvent(
+          resource.getResourceDefinitionId(),
+          distribute
+              ? ResourceDefinitionLifeCycle.DELETED_DISTRIBUTE
+              : ResourceDefinitionLifeCycle.DELETED,
+          requestId,
+          resource);
+    }
+    writer.addEvent(
+        deployment.getDeploymentId(),
+        distribute ? DeploymentLifeCycle.DELETED_DISTRIBUTE : DeploymentLifeCycle.DELETED,
+        requestId,
+        deployment);
   }
 
   @Override

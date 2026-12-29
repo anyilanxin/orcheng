@@ -44,6 +44,21 @@ public interface DmnDecision {
    */
   String getName();
 
+  /** Decision 版本标签（来自 {@code orcheng:versionTag}，未设置时返回 null）。 */
+  default String getVersionTag() {
+    return null;
+  }
+
+  /** Decision 历史保留天数（来自 {@code orcheng:historyTimeToLive}，未设置时返回 null）。 */
+  default Integer getHistoryTimeToLive() {
+    return null;
+  }
+
+  /** Decision 输出变量名（来自 {@code <variable name="...">}，未声明时返回 null）。 */
+  default String getVariableName() {
+    return null;
+  }
+
   /**
    * 检查决策逻辑是否实现为 DecisionTable。
    *

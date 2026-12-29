@@ -22,6 +22,7 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.command.compensation
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.conditional.ConditionalEvaluateRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.conditional.ConditionalStartEvaluateRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.conditional.ConditionalSubscriptionRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.decision.DecisionEvaluationRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.delay.DelayEventCommandRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.*;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.distribute.parallel.DistributeParallelRecord;
@@ -48,6 +49,7 @@ import com.anyilanxin.orcheng.protocol.business.record.command.compensation.Comp
 import com.anyilanxin.orcheng.protocol.business.record.command.conditional.ConditionalEvaluateLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.conditional.ConditionalStartEvaluateLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.conditional.ConditionalSubscriptionLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.decision.DecisionEvaluationLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.delay.DelayLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.deployment.*;
 import com.anyilanxin.orcheng.protocol.business.record.command.distribute.parallel.DistributeParallelLifeCycle;
@@ -112,6 +114,7 @@ public class CommandRecordRegister {
         .register(ConditionalSubscriptionLifeCycle.NULL_VAL, ConditionalSubscriptionRecord::new)
         .register(ConditionalEvaluateLifeCycle.NULL_VAL, ConditionalEvaluateRecord::new)
         .register(ConditionalStartEvaluateLifeCycle.NULL_VAL, ConditionalStartEvaluateRecord::new)
-        .register(CompensationSubscriptionLifeCycle.NULL_VAL, CompensationSubscriptionRecord::new);
+        .register(CompensationSubscriptionLifeCycle.NULL_VAL, CompensationSubscriptionRecord::new)
+        .register(DecisionEvaluationLifeCycle.NULL_VAL, DecisionEvaluationRecord::new);
   }
 }

@@ -25,14 +25,16 @@ import com.anyilanxin.orcheng.bpm.parse.dmn.element.DmnElement;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.businessknowledge.DmnBusinessKnowledgeFunctionImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.businessknowledge.DmnFormalParameterImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.common.DmnExpressionImpl;
+import com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.DmnDecisionLogic;
+import com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.decisiontable.DmnDecisionTableImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.transformation.ModelElementTransformer;
 import com.anyilanxin.orcheng.bpm.parse.dmn.transformation.TransformContext;
 import com.anyilanxin.orcheng.bpm.parse.dmn.type.DmnTypeDefinition;
 import com.anyilanxin.orcheng.bpm.parse.exception.DmnParseException;
 
 /**
- * 将 DMN EncapsulatedLogic（封装逻辑）转换为运行时 DmnBusinessKnowledgeFunction 业务知识函数：绑定已转换的表达式， 并为每个
- * FormalParameter 生成带类型定义的形式参数。
+ * 将 DMN EncapsulatedLogic（封装逻辑）转换为运行时 DmnBusinessKnowledgeFunction 业务知识函数：支持 LiteralExpression 与
+ * DecisionTable 两种实现形态，并为每个 FormalParameter 生成带类型定义的形式参数。
  *
  * @author zxuanhong
  * @since 2026.9.0
@@ -48,7 +50,7 @@ public final class EncapsulatedLogicTransformer
   /**
    * 转换封装逻辑为业务知识函数并注册到上下文。
    *
-   * <p>绑定已转换的字面量表达式，并将各 FormalParameter 的 typeRef 解析为类型定义后加入参数列表。
+   * <p>支持字面量表达式与决策表两种封装体，并将各 FormalParameter 的 typeRef 解析为类型定义后加入参数列表。
    *
    * @param element 待转换的 EncapsulatedLogic 模型元素
    * @param context 转换上下文
@@ -61,17 +63,22 @@ public final class EncapsulatedLogicTransformer
           "EncapsulatedLogic '" + element.getId() + "' is missing required expression");
     }
     final DmnElement transformed = context.getElement(expression);
-    if (!(transformed instanceof final DmnExpressionImpl functionExpression)) {
+    final DmnBusinessKnowledgeFunctionImpl functionLogic = new DmnBusinessKnowledgeFunctionImpl();
+    functionLogic.setKey(element.getId());
+
+    if (transformed instanceof final DmnExpressionImpl functionExpression) {
+      functionLogic.setExpression(functionExpression);
+    } else if (transformed instanceof final DmnDecisionTableImpl decisionTable) {
+      functionLogic.setDecisionLogic(decisionTable);
+    } else if (transformed instanceof final DmnDecisionLogic decisionLogic) {
+      functionLogic.setDecisionLogic(decisionLogic);
+    } else {
       throw new DmnParseException(
           "EncapsulatedLogic '"
               + element.getId()
-              + "' only supports literalExpression, got: "
+              + "' only supports literalExpression or decisionTable, got: "
               + expression.getElementType().getTypeName());
     }
-
-    final DmnBusinessKnowledgeFunctionImpl functionLogic = new DmnBusinessKnowledgeFunctionImpl();
-    functionLogic.setKey(element.getId());
-    functionLogic.setExpression(functionExpression);
 
     for (final FormalParameter formalParameter : element.getFormalParameters()) {
       final DmnFormalParameterImpl dmnFormalParameter = new DmnFormalParameterImpl();

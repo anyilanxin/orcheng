@@ -21,11 +21,11 @@ import com.anyilanxin.orcheng.bpm.model.dmn.BuiltinAggregator;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.HitPolicyType;
 import com.anyilanxin.orcheng.bpm.parse.dmn.type.TypedValue;
 import com.anyilanxin.orcheng.bpm.parse.dmn.type.Variables;
-import com.anyilanxin.orcheng.engine.dmn.hitpolicy.AbstractCollectNumberHitPolicyHandler;
+import com.anyilanxin.orcheng.engine.dmn.hitpolicy.AbstractNumericCollectHitPolicyHandler;
 import java.math.BigDecimal;
 import java.util.List;
 
-public class CollectMinHitPolicyHandler extends AbstractCollectNumberHitPolicyHandler {
+public class CollectMinHitPolicyHandler extends AbstractNumericCollectHitPolicyHandler {
   @Override
   public HitPolicyType getHitPolicy() {
     return HitPolicyType.COLLECT_MIN;

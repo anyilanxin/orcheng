@@ -21,6 +21,9 @@ import com.anyilanxin.orcheng.sink.api.context.SinkController;
 import com.anyilanxin.orcheng.sink.rdbms.handler.ActivityInstanceRecordHandler;
 import com.anyilanxin.orcheng.sink.rdbms.handler.CompensationSubscriptionRecordHandler;
 import com.anyilanxin.orcheng.sink.rdbms.handler.ConditionalSubscriptionRecordHandler;
+import com.anyilanxin.orcheng.sink.rdbms.handler.DecisionDefinitionRecordHandler;
+import com.anyilanxin.orcheng.sink.rdbms.handler.DecisionEvaluationRecordHandler;
+import com.anyilanxin.orcheng.sink.rdbms.handler.DecisionRequirementDefinitionRecordHandler;
 import com.anyilanxin.orcheng.sink.rdbms.handler.HistoryCleanupRecordHandler;
 import com.anyilanxin.orcheng.sink.rdbms.handler.IncidentRecordHandler;
 import com.anyilanxin.orcheng.sink.rdbms.handler.JobRecordHandler;
@@ -456,6 +459,9 @@ public final class RdbmsSink implements RecordSink {
     routes.put(ValueType.SIGNAL_SUBSCRIPTION, new SignalSubscriptionRecordHandler());
     routes.put(ValueType.CONDITIONAL_SUBSCRIPTION, new ConditionalSubscriptionRecordHandler());
     routes.put(ValueType.COMPENSATION_SUBSCRIPTION, new CompensationSubscriptionRecordHandler());
+    routes.put(ValueType.DECISION_REQUIREMENTS, new DecisionRequirementDefinitionRecordHandler());
+    routes.put(ValueType.DECISION_DEFINITION, new DecisionDefinitionRecordHandler());
+    routes.put(ValueType.DECISION_EVALUATION, new DecisionEvaluationRecordHandler());
     routes.put(ValueType.HISTORY_CLEANUP, new HistoryCleanupRecordHandler());
     return routes;
   }

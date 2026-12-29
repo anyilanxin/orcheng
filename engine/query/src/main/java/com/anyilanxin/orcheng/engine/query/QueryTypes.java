@@ -78,5 +78,17 @@ public final class QueryTypes {
   /** 全局分发水位（固定路由部署分区 1；返回 latestDistSeq 与各受管业务分区确认水位及记账队列积压统计） */
   public static final String DISTRIBUTION_WATERMARK = "distribution-watermark";
 
+  /** 决策定义分页（任意分区可执行——定义经部署分发全分区可得；定义 id 升序 cursor 续扫） */
+  public static final String DECISION_DEFINITION_PAGE = "decision-definition-page";
+
+  /** 决策定义详情（部署分区，含 DMN XML 与元数据） */
+  public static final String DECISION_DEFINITION_DETAIL = "decision-definition-detail";
+
+  /** 决策需求定义分页（任意分区可执行——DRD 经部署分发全分区可得；定义 id 升序 cursor 续扫） */
+  public static final String DECISION_REQUIREMENT_PAGE = "decision-requirement-page";
+
+  /** 决策需求定义详情（部署分区，含 DMN XML 全文） */
+  public static final String DECISION_REQUIREMENT_DETAIL = "decision-requirement-detail";
+
   private QueryTypes() {}
 }

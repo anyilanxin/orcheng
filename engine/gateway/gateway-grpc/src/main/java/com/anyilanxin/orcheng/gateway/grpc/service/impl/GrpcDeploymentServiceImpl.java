@@ -34,6 +34,8 @@ import com.anyilanxin.orcheng.gateway.grpc.service.DeploymentServiceGrpc;
 import com.anyilanxin.orcheng.gateway.grpc.service.DeploymentServiceOuterClass;
 import com.anyilanxin.orcheng.gateway.grpc.service.GrpcService;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.deployment.create.DeploymentCreateResponseRecord;
+import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.deployment.create.DecisionRequirementDefinitionResponseRecordValue;
+import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.deployment.create.DeploymentDecisionDefinitionResponseRecordValue;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.deployment.create.DeploymentProcessDefinitionResponseRecordValue;
 import com.anyilanxin.orcheng.protocol.common.LanguageType;
 import com.anyilanxin.orcheng.protocol.gateway.GatewayLoggers;
@@ -77,6 +79,9 @@ public class GrpcDeploymentServiceImpl extends DeploymentServiceGrpc.DeploymentS
       final DeploymentServiceOuterClass.DeployResourceRequest request,
       final StreamObserver<DeploymentServiceOuterClass.DeployResourceResponse> responseObserver) {
     final DeploymentCreateRequest brokerRequest = new DeploymentCreateRequest();
+    if (!request.getTenantId().isBlank()) {
+      brokerRequest.setTenantId(request.getTenantId());
+    }
     request
         .getResourcesList()
         .forEach(
@@ -115,8 +120,45 @@ public class GrpcDeploymentServiceImpl extends DeploymentServiceGrpc.DeploymentS
                                 .setProcessDefinitionVersion(
                                     processDefinitionValue.getProcessDefinitionVersion())
                                 .setResourceName(processDefinitionValue.getResourceDefinitionName())
+                                .setTenantId(responseRecord.getTenantId())
                                 .build();
                         builder.addProcessDefinitions(processDefinition);
+                      }
+                      for (final DeploymentDecisionDefinitionResponseRecordValue decisionValue :
+                          responseRecord.getDecisionDefinitions()) {
+                        builder.addDecisionDefinitions(
+                            DeploymentServiceOuterClass.DecisionDefinition.newBuilder()
+                                .setDecisionDefinitionId(decisionValue.getDecisionDefinitionId())
+                                .setDecisionDefinitionKey(decisionValue.getDecisionDefinitionKey())
+                                .setDecisionDefinitionName(
+                                    decisionValue.getDecisionDefinitionName())
+                                .setDecisionDefinitionVersion(
+                                    decisionValue.getDecisionDefinitionVersion())
+                                .setDecisionRequirementDefinitionId(
+                                    decisionValue.getDecisionRequirementDefinitionId())
+                                .setDecisionRequirementDefinitionKey(
+                                    decisionValue.getDecisionRequirementDefinitionKey())
+                                .setVersionTag(decisionValue.getVersionTag())
+                                .setHistoryTimeToLive(decisionValue.getHistoryTimeToLive())
+                                .setResourceName(decisionValue.getResourceDefinitionName())
+                                .setTenantId(responseRecord.getTenantId())
+                                .build());
+                      }
+                      for (final DecisionRequirementDefinitionResponseRecordValue drdValue :
+                          responseRecord.getDecisionRequirementDefinitions()) {
+                        builder.addDecisionRequirementDefinitions(
+                            DeploymentServiceOuterClass.DecisionRequirementDefinition.newBuilder()
+                                .setDecisionRequirementDefinitionId(
+                                    drdValue.getDecisionRequirementDefinitionId())
+                                .setDecisionRequirementDefinitionKey(
+                                    drdValue.getDecisionRequirementDefinitionKey())
+                                .setDecisionRequirementDefinitionName(
+                                    drdValue.getDecisionRequirementDefinitionName())
+                                .setDecisionRequirementsVersion(
+                                    drdValue.getDecisionRequirementsVersion())
+                                .setResourceName(drdValue.getResourceDefinitionName())
+                                .setTenantId(responseRecord.getTenantId())
+                                .build());
                       }
                       responseObserver.onNext(builder.build());
                       responseObserver.onCompleted();

@@ -206,6 +206,7 @@ public class DeploymentCreateResponseRecord
         .setDecisionRequirementDefinitionName(record.getDecisionRequirementDefinitionNameBuffer())
         .setDecisionRequirementsVersion(record.getDecisionRequirementsVersion())
         .setResourceDefinitionId(record.getResourceDefinitionId())
+        .setResourceDefinitionName(record.getResourceDefinitionNameBuffer())
         .setChecksum(checksumBuffer, 0, checksumBuffer.capacity());
     return this;
   }
@@ -237,6 +238,7 @@ public class DeploymentCreateResponseRecord
         .setVersionTag(record.getVersionTagBuffer())
         .setHistoryTimeToLive(record.getHistoryTimeToLive())
         .setResourceDefinitionId(record.getResourceDefinitionId())
+        .setResourceDefinitionName(record.getResourceDefinitionNameBuffer())
         .setChecksum(checksumBuffer, 0, checksumBuffer.capacity());
     return this;
   }

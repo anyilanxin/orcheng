@@ -178,6 +178,84 @@ public final class DecisionTableTransformer implements ModelElementTransformer<D
       }
     }
 
+    // 编译 <inputValues> 一元测试（供运行期严格校验 A4）
+    for (final DmnDecisionTableInputImpl input : inputs) {
+      final DmnExpressionImpl allowedExpr = input.getInputValues();
+      if (isNonEmptyExpression(allowedExpr)) {
+        final Language language = resolveLanguage(allowedExpr.getExpressionLanguage());
+        final String expr =
+            language == Language.DEFAULT || language == Language.QL_EXPRESS
+                ? unaryTestsTransform.transformSimpleUnaryTests(allowedExpr, input)
+                : allowedExpr.getExpression();
+        if ("true".equals(expr)) {
+          allowedExpr.setScriptExpression(ConstantScriptExpression.TRUE);
+        } else {
+          final ScriptExpression compiled = expressionLanguage.parse("=" + expr, language);
+          if (!compiled.isValid()) {
+            throw new DmnParseException(
+                "Failed to parse DMN inputValues '"
+                    + allowedExpr.getExpression()
+                    + "' on input '"
+                    + input.getKey()
+                    + "': "
+                    + compiled.getFailureMessage());
+          }
+          allowedExpr.setScriptExpression(compiled);
+        }
+      }
+    }
+
+    // 编译 <outputValues> 一元测试（以 cellInput 绑定输出值，供运行期严格校验 A4）
+    // 与 <defaultOutputEntry>（DMN 1.6 §8.2.12）
+    for (final DmnDecisionTableOutputImpl output : outputs) {
+      final DmnExpressionImpl allowedOutputExpr = output.getOutputValuesExpression();
+      if (isNonEmptyExpression(allowedOutputExpr)) {
+        final Language language = resolveLanguage(allowedOutputExpr.getExpressionLanguage());
+        final DmnDecisionTableInputImpl syntheticOutputSlot = new DmnDecisionTableInputImpl();
+        syntheticOutputSlot.setKey(output.getKey());
+        syntheticOutputSlot.setInputVariable(DmnDecisionTableInputImpl.DEFAULT_INPUT_VARIABLE_NAME);
+        final DmnExpressionImpl outputTypeHolder = new DmnExpressionImpl();
+        outputTypeHolder.setTypeDefinition(output.getTypeDefinition());
+        syntheticOutputSlot.setExpression(outputTypeHolder);
+        final String expr =
+            language == Language.DEFAULT || language == Language.QL_EXPRESS
+                ? unaryTestsTransform.transformSimpleUnaryTests(
+                    allowedOutputExpr, syntheticOutputSlot)
+                : allowedOutputExpr.getExpression();
+        if ("true".equals(expr)) {
+          allowedOutputExpr.setScriptExpression(ConstantScriptExpression.TRUE);
+        } else {
+          final ScriptExpression compiled = expressionLanguage.parse("=" + expr, language);
+          if (!compiled.isValid()) {
+            throw new DmnParseException(
+                "Failed to parse DMN outputValues '"
+                    + allowedOutputExpr.getExpression()
+                    + "' on output '"
+                    + output.getKey()
+                    + "': "
+                    + compiled.getFailureMessage());
+          }
+          allowedOutputExpr.setScriptExpression(compiled);
+        }
+      }
+      final DmnExpressionImpl defaultEntry = output.getDefaultOutputEntry();
+      if (isNonEmptyExpression(defaultEntry)) {
+        final Language language = resolveLanguage(defaultEntry.getExpressionLanguage());
+        final ScriptExpression compiled =
+            expressionLanguage.parse("=" + defaultEntry.getExpression(), language);
+        if (!compiled.isValid()) {
+          throw new DmnParseException(
+              "Failed to parse DMN defaultOutputEntry '"
+                  + defaultEntry.getExpression()
+                  + "' on output '"
+                  + output.getKey()
+                  + "': "
+                  + compiled.getFailureMessage());
+        }
+        defaultEntry.setScriptExpression(compiled);
+      }
+    }
+
     // 解析输出表达式：按输出自身的位置遍历（输出数量与输入数量无对应关系，如 0 输入 1 输出的常量表）
     for (final DmnDecisionTableRuleImpl rule : rules) {
       for (final DmnExpressionImpl conclusionExpression : rule.getConclusions()) {

@@ -23,10 +23,19 @@ import com.anyilanxin.orcheng.engine.script.ScriptEngineFactory;
 import io.micrometer.core.instrument.MeterRegistry;
 
 /**
- * DMN 引擎配置。直接 {@code new DmnEngineFactory().build()} 或 {@code getInstance().build()} 创建独立工厂与引擎实例。
+ * DMN 引擎工厂。直接 {@code new DmnEngineFactory().build()} 或 {@code getInstance().build()} 创建独立工厂与引擎实例。
  */
 public final class DmnEngineFactory {
+  public static final int DEFAULT_MAX_DRG_DEPTH = 64;
+  public static final int DEFAULT_MAX_EVALUATED_DECISIONS = 256;
+  public static final int DEFAULT_MAX_MATCHED_RULES = 10_000;
+  public static final int DEFAULT_MAX_TRACED_RULES = 200;
+
   private boolean returnBlankTableOutputAsNull = false;
+  private int maxDrgDepth = DEFAULT_MAX_DRG_DEPTH;
+  private int maxEvaluatedDecisions = DEFAULT_MAX_EVALUATED_DECISIONS;
+  private int maxMatchedRules = DEFAULT_MAX_MATCHED_RULES;
+  private int maxTracedRules = DEFAULT_MAX_TRACED_RULES;
   private ScriptEngine feelEngine;
   private DmnHitPolicyHandlerRegistry handlerRegistry;
   private MeterRegistry meterRegistry;
@@ -50,6 +59,38 @@ public final class DmnEngineFactory {
     return this;
   }
 
+  public DmnEngineFactory maxDrgDepth(final int maxDrgDepth) {
+    if (maxDrgDepth <= 0) {
+      throw new IllegalArgumentException("maxDrgDepth must be > 0");
+    }
+    this.maxDrgDepth = maxDrgDepth;
+    return this;
+  }
+
+  public DmnEngineFactory maxEvaluatedDecisions(final int maxEvaluatedDecisions) {
+    if (maxEvaluatedDecisions <= 0) {
+      throw new IllegalArgumentException("maxEvaluatedDecisions must be > 0");
+    }
+    this.maxEvaluatedDecisions = maxEvaluatedDecisions;
+    return this;
+  }
+
+  public DmnEngineFactory maxMatchedRules(final int maxMatchedRules) {
+    if (maxMatchedRules <= 0) {
+      throw new IllegalArgumentException("maxMatchedRules must be > 0");
+    }
+    this.maxMatchedRules = maxMatchedRules;
+    return this;
+  }
+
+  public DmnEngineFactory maxTracedRules(final int maxTracedRules) {
+    if (maxTracedRules <= 0) {
+      throw new IllegalArgumentException("maxTracedRules must be > 0");
+    }
+    this.maxTracedRules = maxTracedRules;
+    return this;
+  }
+
   private void initFeelEngine() {
     if (feelEngine == null) {
       feelEngine = ScriptEngineFactory.createScriptEngine();
@@ -67,6 +108,13 @@ public final class DmnEngineFactory {
     initFeelEngine();
     initHitPolicyHandler();
     return new DefaultDmnEngine(
-        feelEngine, handlerRegistry, meterRegistry, returnBlankTableOutputAsNull);
+        feelEngine,
+        handlerRegistry,
+        meterRegistry,
+        returnBlankTableOutputAsNull,
+        maxDrgDepth,
+        maxEvaluatedDecisions,
+        maxMatchedRules,
+        maxTracedRules);
   }
 }

@@ -20,5 +20,7 @@ import com.anyilanxin.orcheng.structpack.JsonSerializable;
  * @since 2026.9.0
  */
 public interface DeploymentDeleteRequestRecordValue extends RequestRecordValue, JsonSerializable {
+  long getDeploymentId();
+
   DeploymentDeleteRequestRecordValue setDeploymentId(final long deploymentId);
 }

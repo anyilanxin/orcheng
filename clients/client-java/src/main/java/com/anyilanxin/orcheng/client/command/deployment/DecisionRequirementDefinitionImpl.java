@@ -12,35 +12,57 @@
  */
 package com.anyilanxin.orcheng.client.command.deployment;
 
+import com.anyilanxin.orcheng.gateway.grpc.service.DeploymentServiceOuterClass;
+import lombok.EqualsAndHashCode;
+import lombok.ToString;
+
+@ToString
+@EqualsAndHashCode
 public final class DecisionRequirementDefinitionImpl implements DecisionRequirementDefinition {
+  private final String dmnDecisionRequirementsId;
+  private final String dmnDecisionRequirementsName;
+  private final int version;
+  private final long decisionRequirementsKey;
+  private final String resourceName;
+  private final String tenantId;
+
+  public DecisionRequirementDefinitionImpl(
+      final DeploymentServiceOuterClass.DecisionRequirementDefinition drd) {
+    this.dmnDecisionRequirementsId = drd.getDecisionRequirementDefinitionKey();
+    this.dmnDecisionRequirementsName = drd.getDecisionRequirementDefinitionName();
+    this.version = drd.getDecisionRequirementsVersion();
+    this.decisionRequirementsKey = drd.getDecisionRequirementDefinitionId();
+    this.resourceName = drd.getResourceName();
+    this.tenantId = drd.getTenantId();
+  }
 
   @Override
   public String getDmnDecisionRequirementsId() {
-    return "";
+    return dmnDecisionRequirementsId;
   }
 
   @Override
   public String getDmnDecisionRequirementsName() {
-    return "";
+    return dmnDecisionRequirementsName;
   }
 
   @Override
   public int getVersion() {
-    return 0;
+    return version;
   }
 
   @Override
   public long getDecisionRequirementsKey() {
-    return 0;
+    return decisionRequirementsKey;
   }
 
   @Override
   public String getResourceName() {
-    return "";
+    return resourceName;
   }
 
   @Override
   public String getTenantId() {
-    return "";
+    return tenantId;
   }
 }

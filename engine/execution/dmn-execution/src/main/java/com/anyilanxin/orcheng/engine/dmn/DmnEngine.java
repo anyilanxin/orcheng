@@ -17,28 +17,37 @@
 
 package com.anyilanxin.orcheng.engine.dmn;
 
+import com.anyilanxin.orcheng.bpm.parse.dmn.element.DmnDecision;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.DmnDecisionRequirementsGraph;
 import com.anyilanxin.orcheng.engine.script.ScriptContext;
+import java.util.Map;
 
 /**
- * A DMN engine which can parse DMN decision models and evaluate decisions.
+ * A DMN engine which can evaluate decisions and produce bounded evaluation traces.
  *
- * <p>A new DMN engine can be build with a DMN engine configuration (see {@link
- * DmnEngineFactory#build()}).
+ * <p>A new DMN engine can be built via {@link DmnEngineFactory#build()}.
  */
 public interface DmnEngine {
   /**
-   * Evaluates a decision. The decision can be implemented as any kind of supported decision logic
-   * (e.g., decision table, literal expression).
+   * Evaluates a decision inside a DRG.
    *
    * @param requirementsGraph the {@link DmnDecisionRequirementsGraph}
-   * @param decisionId decision id
-   * @param scriptContext the {@link ScriptContext} which are available during the evaluation of
-   *     expressions
+   * @param decisionId decision key
+   * @param scriptContext the {@link ScriptContext} available during evaluation
    * @return the {@link DmnDecisionResult} of this evaluation
    */
   DmnDecisionResult evaluateDecision(
       DmnDecisionRequirementsGraph requirementsGraph,
       String decisionId,
       ScriptContext scriptContext);
+
+  /** Evaluates a standalone decision and returns the normalized result and bounded trace. */
+  DmnEvaluationOutcome evaluateDecisionWithTrace(
+      DmnDecision decision, Map<String, Object> variables);
+
+  /** Evaluates a decision inside a DRG and returns the normalized result and bounded trace. */
+  DmnEvaluationOutcome evaluateDecisionWithTrace(
+      DmnDecisionRequirementsGraph requirementsGraph,
+      String decisionKey,
+      Map<String, Object> variables);
 }

@@ -83,6 +83,10 @@ public enum ValueType {
 
   // 补偿订阅域（BPMN 2.0.2 Compensation Events & Transaction SubProcess）
   COMPENSATION_SUBSCRIPTION((short) 62),
+
+  // 决策评估域（DMN 1.6 EvaluateDecision API 与持久化审计事件）
+  DECISION_EVALUATION_API((short) 63),
+  DECISION_EVALUATION((short) 64),
   ;
 
   private final short value;

@@ -39,6 +39,14 @@ public final class DeployResourceCommandResponseImpl implements DeployResourceCo
         response.getProcessDefinitionsList()) {
       processDefinitions.add(new ProcessDefinitionImpl(processDefinition));
     }
+    for (final DeploymentServiceOuterClass.DecisionDefinition decisionDefinition :
+        response.getDecisionDefinitionsList()) {
+      decisions.add(new DecisionDefinitionImpl(decisionDefinition));
+    }
+    for (final DeploymentServiceOuterClass.DecisionRequirementDefinition drd :
+        response.getDecisionRequirementDefinitionsList()) {
+      decisionRequirements.add(new DecisionRequirementDefinitionImpl(drd));
+    }
   }
 
   @Override

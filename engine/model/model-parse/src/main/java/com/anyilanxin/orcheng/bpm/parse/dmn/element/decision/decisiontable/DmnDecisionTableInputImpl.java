@@ -38,6 +38,9 @@ public class DmnDecisionTableInputImpl implements DmnElement {
   /** 输入列的表达式 */
   protected DmnExpressionImpl expression;
 
+  /** 允许的输入值一元测试表达式（来源 {@code <inputValues>}，未声明时为 null） */
+  protected DmnExpressionImpl inputValues;
+
   /** 输入变量名，未设置时使用 {@link #DEFAULT_INPUT_VARIABLE_NAME} */
   protected String inputVariable;
 
@@ -69,6 +72,16 @@ public class DmnDecisionTableInputImpl implements DmnElement {
   /** 获取输入列的表达式 */
   public DmnExpressionImpl getExpression() {
     return expression;
+  }
+
+  /** 获取允许的输入值一元测试表达式（{@code <inputValues>}）。 */
+  public DmnExpressionImpl getInputValues() {
+    return inputValues;
+  }
+
+  /** 设置允许的输入值一元测试表达式。 */
+  public void setInputValues(final DmnExpressionImpl inputValues) {
+    this.inputValues = inputValues;
   }
 
   /** 返回元素类型 {@link ElementType#INPUT} */
