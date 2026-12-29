@@ -202,12 +202,9 @@ public class DefaultClusterTopologyService extends Actor
     }
   }
 
-  /** 以成员最新广播覆盖其视图，并按分区维度重建 */
+  /** 以成员最新广播覆盖其视图（不可变集合整体替换，避免读者看到 clear 瞬态），并按分区维度重建 */
   private void applyToViews(final MemberId memberId, final SwimPartitionMemberInfo broadcast) {
-    final Set<PartitionMemberInfo> infos =
-        memberPartitionInfos.computeIfAbsent(memberId, ignored -> ConcurrentHashMap.newKeySet());
-    infos.clear();
-    infos.addAll(broadcast.getInfos());
+    memberPartitionInfos.put(memberId, Set.copyOf(broadcast.getInfos()));
     rebuildPartitionViews();
   }
 
@@ -238,28 +235,34 @@ public class DefaultClusterTopologyService extends Actor
                           info.getPartitionId(), ignored -> ConcurrentHashMap.newKeySet())
                       .add(info);
                   if (info.getRole() == PartitionRole.LEADER) {
-                    // 选举窗口期可能多个成员广播 LEADER：保留 term 更大者
+                    // 选举窗口期可能多个成员广播 LEADER：第一趟仅按最高 term 归并，防止旧主污染分片路由
                     leaders.merge(
                         info.getPartitionId(),
                         info,
                         (current, candidate) ->
                             candidate.getTerm() > current.getTerm() ? candidate : current);
-                    shardIds.put(info.getShardId(), info.getPartitionId());
-                    shards.add(info.getShardId());
-                    if (!ADMIN_RAFT_GROUP.equalsIgnoreCase(info.getPartitionId().group())) {
-                      business.add(info.getPartitionId().id());
-                    }
-                    if (info.getProxiedShardIds() != null) {
-                      // 代理分片集合逐项登记（v 是代理分片 id，不能误加自身 shardId）
-                      info.getProxiedShardIds()
-                          .forEach(
-                              v -> {
-                                shards.add(v);
-                                shardIds.put(v, info.getPartitionId());
-                              });
-                    }
                   }
                 }));
+    // 第二趟仅遍历已仲裁的最高 term Leader，且过滤管理分区以免 ADMIN_PARTITION_SHARD 污染业务路由表
+    leaders
+        .values()
+        .forEach(
+            info -> {
+              if (ADMIN_RAFT_GROUP.equalsIgnoreCase(info.getPartitionId().group())) {
+                return;
+              }
+              business.add(info.getPartitionId().id());
+              shardIds.put(info.getShardId(), info.getPartitionId());
+              shards.add(info.getShardId());
+              if (info.getProxiedShardIds() != null) {
+                info.getProxiedShardIds()
+                    .forEach(
+                        v -> {
+                          shards.add(v);
+                          shardIds.put(v, info.getPartitionId());
+                        });
+              }
+            });
     views = new PartitionViews(memberInfos, leaders, shardIds, shards, business);
     topologyVersion++;
     topologyChangeListeners.forEach(Runnable::run);

@@ -31,10 +31,10 @@ public final class BrokerTopologyManager {
   private final ClusterTopologyService topologyService;
   private final List<TopologyListener> listeners = new CopyOnWriteArrayList<>();
 
-  /** 快照缓存：拓扑版本未变时直接复用，避免每次查询深拷贝全量视图 */
-  private volatile long cachedVersion = -1;
+  private record CachedTopology(long version, BrokerClusterState state) {}
 
-  private volatile BrokerClusterState cachedTopology;
+  /** 单一不可变原子快照缓存：消除双 volatile 字段读写撕裂。 */
+  private volatile CachedTopology cache = new CachedTopology(-1, null);
 
   public BrokerTopologyManager(final ClusterTopologyService topologyService) {
     this.topologyService = topologyService;
@@ -43,11 +43,13 @@ public final class BrokerTopologyManager {
 
   public BrokerClusterState getTopology() {
     final long version = topologyService.getTopologyVersion();
-    if (version != cachedVersion) {
-      cachedTopology = new BrokerClusterState(topologyService.getMemberPartitions());
-      cachedVersion = version;
+    final CachedTopology current = cache;
+    if (current.state() != null && current.version() == version) {
+      return current.state();
     }
-    return cachedTopology;
+    final BrokerClusterState fresh = new BrokerClusterState(topologyService.getMemberPartitions());
+    cache = new CachedTopology(version, fresh);
+    return fresh;
   }
 
   /** 拓扑视图重建后转发给已登记的监听；运行在拓扑服务的线程上，监听方须自行切回自己的线程 */
