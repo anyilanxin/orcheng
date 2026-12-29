@@ -94,6 +94,14 @@ public final class BoundaryEventProcessor
     value.setListenerType(ActivityInstanceListenerType.START);
     value.setListenerIndex(0);
     if (element.isInterrupting()) {
+      // 立即将宿主置 TERMINATED/TERMINATING 占位，防止同批 FIFO 队列中后续边界事件读到陈旧 ACTIVE 态导致双触发
+      hostRecord.setState(ActivityInstanceState.TERMINATED);
+      hostRecord.setLifeCycle(ActivityInstanceLifeCycle.TERMINATING);
+      writer.addEvent(
+          hostRecord.getActivityInstanceId(),
+          ActivityInstanceLifeCycle.TERMINATING,
+          activityContext.getRequestId(),
+          hostRecord);
       // 转向批处理
       batchBehavior.createActivityDirectTerminatedBatch(
           activityContext.getRequestId(),
