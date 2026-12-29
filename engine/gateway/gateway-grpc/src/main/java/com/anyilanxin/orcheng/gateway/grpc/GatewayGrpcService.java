@@ -115,11 +115,13 @@ public class GatewayGrpcService extends Actor {
     } catch (final IOException e) {
       throw new UncheckedIOException(e);
     }
+    healthManager.setStatus(com.anyilanxin.orcheng.gateway.grpc.health.Status.RUNNING);
     LOG.info("gRPC server started on port {} (grpc-tcp)", grpcServer.getPort());
   }
 
   @Override
   public void close() {
+    healthManager.setStatus(com.anyilanxin.orcheng.gateway.grpc.health.Status.SHUTDOWN);
     grpcServer.shutdown();
     workerPool.shutdown();
     try {

@@ -120,22 +120,6 @@ public class Gateway implements CloseableSilently {
         atomixCluster);
   }
 
-  private CompletionStage<GatewayTopologyManager> startGatewayTopology() {
-    final var future = new CompletableFuture<GatewayTopologyManager>();
-    schedulingService
-        .submitActor(gatewayTopologyManager)
-        .onComplete(
-            (ok, error) -> {
-              if (error != null) {
-                future.completeExceptionally(error);
-                return;
-              }
-              future.complete(gatewayTopologyManager);
-            },
-            ForkJoinPool.commonPool());
-    return future;
-  }
-
   public ActorFuture<Gateway> start() {
     final var resultFuture = new CompletableActorFuture<Gateway>();
     // job-ready 广播唤醒长轮询（标准 BrokerClient 订阅面）
@@ -158,7 +142,7 @@ public class Gateway implements CloseableSilently {
   private void completeGrpcStart(final CompletableActorFuture<Gateway> resultFuture) {
     schedulingService
         .submitActor(gatewayGrpcService)
-        .thenApply(v -> startGatewayTopology())
+        .andThen(v -> schedulingService.submitActor(gatewayTopologyManager), Runnable::run)
         .onComplete(
             (unused, throwable) -> {
               if (throwable != null) {
@@ -174,6 +158,7 @@ public class Gateway implements CloseableSilently {
     brokerClient.unsubscribeJobAvailableNotification();
     jobHub.close();
     jobStreamClient.close();
+    gatewayTopologyManager.close();
     gatewayGrpcService.close();
   }
 }
