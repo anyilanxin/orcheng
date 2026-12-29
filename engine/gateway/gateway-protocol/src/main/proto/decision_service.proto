@@ -1,0 +1,60 @@
+// Copyright © 2026 anyilanxin zxh(anyilanxin@aliyun.com)
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+syntax = 'proto3';
+package gateway_protocol;
+
+option java_multiple_files = false;
+option java_package = "com.anyilanxin.orcheng.gateway.grpc.service";
+option go_package = "./;pb";
+
+message EvaluateDecisionRequest {
+  int64 decisionDefinitionId = 1;
+  string decisionDefinitionKey = 2;
+  int32 version = 3;
+  string versionTag = 4;
+  string tenantId = 5;
+  string variables = 6;
+}
+
+message EvaluateDecisionResponse {
+  int64 decisionEvaluationId = 1;
+  int64 decisionDefinitionId = 2;
+  string decisionDefinitionKey = 3;
+  string decisionDefinitionName = 4;
+  int32 decisionDefinitionVersion = 5;
+  int64 decisionRequirementDefinitionId = 6;
+  string decisionRequirementDefinitionKey = 7;
+  string decisionOutputJson = 8;
+  string evaluatedDecisionsJson = 9;
+  bool traceTruncated = 10;
+  string failedDecisionKey = 11;
+  string failureMessage = 12;
+}
+
+service DecisionService {
+  /*
+   Evaluates a deployed DMN decision, persists an audit DecisionEvaluation event,
+   and returns the evaluation output and bounded decision trace.
+
+   Errors:
+    INVALID_ARGUMENT:
+     - neither decisionDefinitionId nor decisionDefinitionKey is specified
+    NOT_FOUND:
+     - referenced decision definition does not exist
+  */
+  rpc EvaluateDecision (EvaluateDecisionRequest) returns (stream EvaluateDecisionResponse) {
+  }
+}

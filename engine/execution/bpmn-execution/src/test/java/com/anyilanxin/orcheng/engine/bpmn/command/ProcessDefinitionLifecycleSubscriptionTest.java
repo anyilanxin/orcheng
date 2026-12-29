@@ -369,7 +369,11 @@ class ProcessDefinitionLifecycleSubscriptionTest {
     new DeploymentDeleteProcessor(writer).processRecord(deleteLog);
     verify(writer)
         .adResponse(
-            eq(CommandApiDeploymentValueLifeCycle.DELETE_RESPONSE), eq(REQ_ID), eq(deployment));
+            eq(CommandApiDeploymentValueLifeCycle.DELETE_RESPONSE),
+            eq(REQ_ID),
+            org.mockito.ArgumentMatchers.any(
+                com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.deployment.delete
+                    .DeploymentDeleteResponseRecord.class));
     assertTrue(emittedDefEvents.contains(ProcessDefinitionLifeCycle.DELETED));
     assertTrue(realRepo.messageEventRepository().query(msgStartId).isEmpty());
     assertTrue(realRepo.signalEventRepository().query(sigStartId).isEmpty());

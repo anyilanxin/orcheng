@@ -54,6 +54,9 @@ public final class RuleTransformer implements ModelElementTransformer<Rule> {
     final DmnDecisionTableRuleImpl decisionTableRule = new DmnDecisionTableRuleImpl();
     decisionTableRule.setKey(element.getId());
     decisionTableRule.setName(element.getLabel());
+    if (element.getDescription() != null) {
+      decisionTableRule.setDescription(element.getDescription().getTextContent());
+    }
 
     final Collection<InputEntry> inputEntries = element.getInputEntries();
     for (final InputEntry inputEntry : inputEntries) {

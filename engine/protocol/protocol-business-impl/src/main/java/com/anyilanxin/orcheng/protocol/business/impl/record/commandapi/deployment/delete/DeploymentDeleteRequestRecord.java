@@ -38,6 +38,11 @@ public class DeploymentDeleteRequestRecord extends UnifiedRecordValue<Deployment
   }
 
   @Override
+  public long getDeploymentId() {
+    return deploymentIdProp.getValue();
+  }
+
+  @Override
   public DeploymentDeleteRequestRecordValue setDeploymentId(final long deploymentId) {
     deploymentIdProp.setValue(deploymentId);
     return this;

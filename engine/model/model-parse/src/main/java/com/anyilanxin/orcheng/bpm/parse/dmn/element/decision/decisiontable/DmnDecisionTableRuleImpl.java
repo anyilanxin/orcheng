@@ -33,6 +33,7 @@ public class DmnDecisionTableRuleImpl implements DmnElement {
 
   public String id;
   public String name;
+  protected String description;
 
   /** 条件（InputEntry）表达式列表，与决策表输入列一一对应 */
   protected List<DmnExpressionImpl> conditions = new ArrayList<>();
@@ -58,6 +59,16 @@ public class DmnDecisionTableRuleImpl implements DmnElement {
   /** 设置规则名称 */
   public void setName(final String name) {
     this.name = name;
+  }
+
+  /** 获取规则描述（来源 {@code <description>}） */
+  public String getDescription() {
+    return description;
+  }
+
+  /** 设置规则描述 */
+  public void setDescription(final String description) {
+    this.description = description;
   }
 
   /** 获取条件表达式列表 */

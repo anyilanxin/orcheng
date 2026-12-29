@@ -20,6 +20,7 @@ package com.anyilanxin.orcheng.bpm.parse.dmn.element.businessknowledge;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.DmnElement;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.ElementType;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.common.DmnExpressionImpl;
+import com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.DmnDecisionLogic;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.Getter;
@@ -27,7 +28,7 @@ import lombok.Setter;
 import lombok.ToString;
 
 /**
- * 业务知识函数（BusinessKnowledgeFunction）的内存模型，封装知识逻辑的实现表达式及其形式参数列表。
+ * 业务知识函数（BusinessKnowledgeFunction）的内存模型，封装知识逻辑的实现表达式或决策表及其形式参数列表。
  *
  * @author zxuanhong
  * @since 2026.9.0
@@ -38,8 +39,11 @@ import lombok.ToString;
 public class DmnBusinessKnowledgeFunctionImpl implements DmnElement {
   private String key;
 
-  /** 知识函数的实现表达式 */
+  /** 知识函数的实现表达式（literalExpression 形态） */
   protected DmnExpressionImpl expression;
+
+  /** 知识函数的决策表逻辑（decisionTable 形态） */
+  protected DmnDecisionLogic decisionLogic;
 
   /** 形式参数（FormalParameter）列表 */
   protected List<DmnFormalParameterImpl> parameters = new ArrayList<>();

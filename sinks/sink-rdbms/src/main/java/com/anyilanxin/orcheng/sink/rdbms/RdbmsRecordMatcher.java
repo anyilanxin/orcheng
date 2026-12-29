@@ -40,6 +40,9 @@ final class RdbmsRecordMatcher implements RecordMatcher {
           Map.entry(ValueType.SIGNAL_SUBSCRIPTION, true),
           Map.entry(ValueType.CONDITIONAL_SUBSCRIPTION, true),
           Map.entry(ValueType.COMPENSATION_SUBSCRIPTION, true),
+          Map.entry(ValueType.DECISION_REQUIREMENTS, true),
+          Map.entry(ValueType.DECISION_DEFINITION, true),
+          Map.entry(ValueType.DECISION_EVALUATION, true),
           Map.entry(ValueType.HISTORY_CLEANUP, true));
 
   @Override

@@ -23,14 +23,18 @@ import com.anyilanxin.orcheng.engine.dmn.exception.DmnDecisionResultException;
 import com.anyilanxin.orcheng.engine.dmn.exception.DmnEngineException;
 import com.anyilanxin.orcheng.engine.dmn.exception.DmnEvaluationException;
 import com.anyilanxin.orcheng.engine.dmn.exception.DmnTransformException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
-public class DmnEngineLogger extends DmnLogger {
+public class DmnEngineLogger {
+
+  private static final Logger LOG = LoggerFactory.getLogger(DmnEngineLogger.class);
 
   public DmnEvaluationException unableToEvaluateExpression(
       final String expression, final String expressionLanguage, final Throwable cause) {
     return new DmnEvaluationException(
-        exceptionMessage(
-            "002",
+        DmnLogger.formatMessage(
+            "DMN-01002",
             "Unable to evaluate expression for language '{}': '{}'",
             expressionLanguage,
             expression),
@@ -39,59 +43,41 @@ public class DmnEngineLogger extends DmnLogger {
 
   public DmnEvaluationException noScriptEngineFoundForLanguage(final String expressionLanguage) {
     return new DmnEvaluationException(
-        exceptionMessage(
-            "003",
+        DmnLogger.formatMessage(
+            "DMN-01003",
             "Unable to find script engine for expression language '{}'.",
             expressionLanguage));
   }
 
   public DmnEngineException decisionTypeNotSupported(final DmnDecision decision) {
     return new DmnEngineException(
-        exceptionMessage(
-            "004", "Decision type '{}' not supported by DMN engine.", decision.getClass()));
+        DmnLogger.formatMessage(
+            "DMN-01004", "Decision type '{}' not supported by DMN engine.", decision.getClass()));
   }
 
   public DmnEngineException invalidValueForTypeDefinition(
       final String typeName, final Object value) {
     return new DmnEngineException(
-        exceptionMessage("005", "Invalid value '{}' for clause with type '{}'.", value, typeName));
+        DmnLogger.formatMessage(
+            "DMN-01005", "Invalid value '{}' for clause with type '{}'.", value, typeName));
   }
 
   public void unsupportedTypeDefinitionForClause(final String typeName) {
-    logWarn(
-        "006",
-        "Unsupported type '{}' for clause. Values of this clause will not transform into another type.",
+    LOG.warn(
+        "DMN-01006 Unsupported type '{}' for clause. Values of this clause will not transform into another type.",
         typeName);
-  }
-
-  public DmnDecisionResultException decisionOutputHasMoreThanOneValue(
-      final DmnDecisionRuleResult ruleResult) {
-    return new DmnDecisionResultException(
-        exceptionMessage(
-            "007",
-            "Unable to get single decision rule result entry as it has more than one entry '{}'",
-            ruleResult));
-  }
-
-  public DmnDecisionResultException decisionResultHasMoreThanOneOutput(
-      final DmnDecisionTableResult decisionResult) {
-    return new DmnDecisionResultException(
-        exceptionMessage(
-            "008",
-            "Unable to get single decision rule result as it has more than one rule result '{}'",
-            decisionResult));
   }
 
   public DmnTransformException unableToFindAnyDecisionTable() {
     return new DmnTransformException(
-        exceptionMessage("009", "Unable to find any decision table in model."));
+        DmnLogger.formatMessage("DMN-01009", "Unable to find any decision table in model."));
   }
 
   public DmnDecisionResultException decisionOutputHasMoreThanOneValue(
       final DmnDecisionResultEntries result) {
     return new DmnDecisionResultException(
-        exceptionMessage(
-            "010",
+        DmnLogger.formatMessage(
+            "DMN-01010",
             "Unable to get single decision result entry as it has more than one entry '{}'",
             result));
   }
@@ -99,23 +85,23 @@ public class DmnEngineLogger extends DmnLogger {
   public DmnDecisionResultException decisionResultHasMoreThanOneOutput(
       final DmnDecisionResult decisionResult) {
     return new DmnDecisionResultException(
-        exceptionMessage(
-            "011",
+        DmnLogger.formatMessage(
+            "DMN-01011",
             "Unable to get single decision result as it has more than one result '{}'",
             decisionResult));
   }
 
   public DmnEngineException decisionLogicTypeNotSupported(final DmnDecisionLogic decisionLogic) {
     return new DmnEngineException(
-        exceptionMessage(
-            "012",
+        DmnLogger.formatMessage(
+            "DMN-01012",
             "Decision logic type '{}' not supported by DMN engine.",
             decisionLogic.getClass()));
   }
 
   public DmnEngineException decisionIsNotADecisionTable(final DmnDecision decision) {
     return new DmnEngineException(
-        exceptionMessage(
-            "013", "The decision '{}' is not implemented as decision table.", decision));
+        DmnLogger.formatMessage(
+            "DMN-01013", "The decision '{}' is not implemented as decision table.", decision));
   }
 }

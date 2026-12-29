@@ -322,6 +322,75 @@ public final class Tables {
               "shard_id"),
           List.of("resource_definition_id"));
 
+  public static final TableSpec DECISION_REQUIREMENT_DEFINITION =
+      new TableSpec(
+          "decision_requirement_definition",
+          List.of(
+              "decision_requirement_definition_id",
+              "decision_requirement_definition_key",
+              "decision_requirement_definition_name",
+              "version",
+              "deployment_id",
+              "resource_definition_id",
+              "resource_name",
+              "checksum",
+              "resource_content",
+              "tenant_id",
+              "state",
+              "extended_data",
+              "shard_id"),
+          List.of("decision_requirement_definition_id"));
+
+  public static final TableSpec DECISION_DEFINITION =
+      new TableSpec(
+          "decision_definition",
+          List.of(
+              "decision_definition_id",
+              "decision_definition_key",
+              "decision_definition_name",
+              "version",
+              "version_tag",
+              "history_time_to_live",
+              "decision_requirement_definition_id",
+              "decision_requirement_definition_key",
+              "deployment_id",
+              "resource_definition_id",
+              "resource_name",
+              "checksum",
+              "resource_content",
+              "tenant_id",
+              "state",
+              "extended_data",
+              "shard_id"),
+          List.of("decision_definition_id"));
+
+  public static final TableSpec DECISION_EVALUATION =
+      new TableSpec(
+          "decision_evaluation",
+          List.of(
+              "decision_evaluation_id",
+              "decision_definition_id",
+              "decision_definition_key",
+              "decision_definition_name",
+              "decision_definition_version",
+              "decision_requirement_definition_id",
+              "decision_requirement_definition_key",
+              "decision_output_json",
+              "evaluated_decisions_json",
+              "trace_truncated",
+              "state",
+              "failed_decision_key",
+              "evaluation_failure_message",
+              "process_instance_id",
+              "activity_instance_id",
+              "process_definition_id",
+              "process_definition_key",
+              "activity_definition_key",
+              "evaluation_time",
+              "tenant_id",
+              "shard_id"),
+          List.of("decision_evaluation_id"));
+
   private Tables() {}
 
   /**
@@ -342,6 +411,9 @@ public final class Tables {
         MESSAGE_SUBSCRIPTION,
         SIGNAL_SUBSCRIPTION,
         CONDITIONAL_SUBSCRIPTION,
-        COMPENSATION_SUBSCRIPTION);
+        COMPENSATION_SUBSCRIPTION,
+        DECISION_REQUIREMENT_DEFINITION,
+        DECISION_DEFINITION,
+        DECISION_EVALUATION);
   }
 }

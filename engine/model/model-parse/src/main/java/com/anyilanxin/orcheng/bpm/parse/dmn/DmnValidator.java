@@ -120,16 +120,22 @@ public final class DmnValidator {
               + bkm.getId()
               + "' encapsulatedLogic is missing expression";
         }
-        if (!(logic.getExpression() instanceof LiteralExpression literal)) {
+        if (logic.getExpression() instanceof final LiteralExpression literal) {
+          final String langError =
+              validateLanguage(
+                  literal.getExpressionLanguage(), "businessKnowledgeModel '" + bkm.getId() + "'");
+          if (langError != null) {
+            return langError;
+          }
+        } else if (logic.getExpression() instanceof final DecisionTable table) {
+          final String tableError = validateDecisionTable(bkm.getId(), table);
+          if (tableError != null) {
+            return tableError;
+          }
+        } else {
           return "BusinessKnowledgeModel '"
               + bkm.getId()
-              + "' encapsulatedLogic only supports literalExpression";
-        }
-        final String langError =
-            validateLanguage(
-                literal.getExpressionLanguage(), "businessKnowledgeModel '" + bkm.getId() + "'");
-        if (langError != null) {
-          return langError;
+              + "' encapsulatedLogic only supports literalExpression or decisionTable";
         }
       }
     }
@@ -269,6 +275,18 @@ public final class DmnValidator {
             + "' hitPolicy "
             + hitPolicyType
             + " requires at least one output with <outputValues>";
+      }
+    }
+
+    for (final Output output : outputs) {
+      if (output.getDefaultOutputEntry() != null) {
+        final String langError =
+            validateLanguage(
+                output.getDefaultOutputEntry().getExpressionLanguage(),
+                "decision '" + decisionId + "' output '" + output.getId() + "' defaultOutputEntry");
+        if (langError != null) {
+          return langError;
+        }
       }
     }
 

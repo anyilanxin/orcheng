@@ -42,6 +42,30 @@ message DeployResourceResponse {
   string tenantId = 2;
   repeated ProcessDefinition processDefinitions=3;
   repeated FromDefinition fromDefinitions=4;
+  repeated DecisionDefinition decisionDefinitions = 5;
+  repeated DecisionRequirementDefinition decisionRequirementDefinitions = 6;
+}
+
+message DecisionDefinition {
+  int64 decisionDefinitionId = 1;
+  string decisionDefinitionKey = 2;
+  string decisionDefinitionName = 3;
+  int32 decisionDefinitionVersion = 4;
+  int64 decisionRequirementDefinitionId = 5;
+  string decisionRequirementDefinitionKey = 6;
+  string versionTag = 7;
+  int32 historyTimeToLive = 8;
+  string resourceName = 9;
+  string tenantId = 10;
+}
+
+message DecisionRequirementDefinition {
+  int64 decisionRequirementDefinitionId = 1;
+  string decisionRequirementDefinitionKey = 2;
+  string decisionRequirementDefinitionName = 3;
+  int32 decisionRequirementsVersion = 4;
+  string resourceName = 5;
+  string tenantId = 6;
 }
 
 message ProcessDefinition {

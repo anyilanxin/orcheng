@@ -50,4 +50,25 @@ public interface DecisionDefinition {
    * @return the tenant identifier that owns this decision
    */
   String getTenantId();
+
+  /**
+   * @return the custom version tag of the decision, or empty string if unset
+   */
+  default String getVersionTag() {
+    return "";
+  }
+
+  /**
+   * @return the history time to live in days, or -1 if unset
+   */
+  default int getHistoryTimeToLive() {
+    return -1;
+  }
+
+  /**
+   * @return the resource name (filename) from which this decision was parsed
+   */
+  default String getResourceName() {
+    return "";
+  }
 }

@@ -13,6 +13,7 @@
 package com.anyilanxin.orcheng.client;
 
 import com.anyilanxin.orcheng.client.command.conditional.evaluate.EvaluateConditionalCommand;
+import com.anyilanxin.orcheng.client.command.decision.EvaluateDecisionCommand;
 import com.anyilanxin.orcheng.client.command.deployment.DeleteResourceCommand;
 import com.anyilanxin.orcheng.client.command.deployment.DeployResourceCommand;
 import com.anyilanxin.orcheng.client.command.deployment.ListTemplatesCommand;
@@ -451,4 +452,11 @@ public interface OrchengClient extends AutoCloseable, JobClient, GatewayServiceD
    * @return {@link EvaluateExpressionCommand }
    */
   EvaluateExpressionCommand newEvaluateExpressionCommand();
+
+  /**
+   * 独立决策评估（落盘持久化审计事件并返回结果与有界跟踪）
+   *
+   * @return {@link EvaluateDecisionCommand }
+   */
+  EvaluateDecisionCommand newEvaluateDecisionCommand();
 }

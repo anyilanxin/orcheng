@@ -1,6 +1,6 @@
 /*
  * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH
- * Copyright © 2026 anyilanxin zxh (anyilanxin@aliyun.com)
+ * Copyright © 2026 anyilanxin zxh(anyilanxin@aliyun.com)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,16 +16,15 @@
  */
 package com.anyilanxin.orcheng.engine.dmn.test;
 
-import static com.anyilanxin.orcheng.bpm.parse.dmn.DmnFactory.createExpressionLanguage;
-
-import com.anyilanxin.orcheng.bpm.parse.dmn.DmnFactory;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.DmnDecision;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.DmnDecisionRequirementsGraph;
 import com.anyilanxin.orcheng.bpm.parse.dmn.transformation.DmnTransformer;
 import com.anyilanxin.orcheng.engine.dmn.DmnEngine;
 import com.anyilanxin.orcheng.engine.dmn.DmnEngineFactory;
-import com.anyilanxin.orcheng.engine.dmn.util.IoUtil;
+import com.anyilanxin.orcheng.engine.script.ScriptEngineFactory;
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import org.junit.rules.TestRule;
 import org.junit.runner.Description;
 import org.junit.runners.model.Statement;
@@ -33,9 +32,6 @@ import org.junit.runners.model.Statement;
 /**
  * JUnit test rule for internal unit tests. Uses The {@link DecisionResource} annotation to load
  * decisions before tests.
- *
- * <p>加载流程：DMN 资源经 model-parse 的 {@link DmnTransformer} 转换为 {@link
- * DmnDecisionRequirementsGraph}，引擎按 {@link DmnEngineFactory}（可空，空即默认配置）构建。
  */
 public class DmnEngineTestRule implements TestRule {
 
@@ -59,7 +55,6 @@ public class DmnEngineTestRule implements TestRule {
     return dmnEngine;
   }
 
-  /** 本次加载的决策需求图（未标注 {@link DecisionResource} 时为 null）。 */
   public DmnDecisionRequirementsGraph getDrg() {
     return drg;
   }
@@ -90,45 +85,50 @@ public class DmnEngineTestRule implements TestRule {
     decision = loadDecision(description);
   }
 
-  protected void finished() {
-    // 引擎无生命周期资源需要释放
-  }
+  protected void finished() {}
 
   protected DmnDecision loadDecision(final Description description) {
     final DecisionResource decisionResource = description.getAnnotation(DecisionResource.class);
-
-    if (decisionResource != null) {
-      final String resourcePath =
-          expandResourcePath(description, decisionResource.resource());
-      final InputStream inputStream = IoUtil.fileAsStream(resourcePath);
-      final DmnTransformer transformer =
-          DmnFactory.createTransformer(createExpressionLanguage(null));
-      drg = transformer.transformDefinitions(IoUtil.inputStreamAsByteArray(inputStream));
-
-      final String decisionKey = decisionResource.decisionKey();
-      if (decisionKey == null || decisionKey.isEmpty()) {
-        return drg.getDecisions().isEmpty() ? null : drg.getDecisions().iterator().next();
-      } else {
-        return drg.getDecision(decisionKey);
-      }
-    } else {
+    if (decisionResource == null) {
       return null;
+    }
+    final String resourcePath = expandResourcePath(description, decisionResource.resource());
+    final byte[] bytes = readClasspathResource(resourcePath);
+    final DmnTransformer transformer =
+        new DmnTransformer(ScriptEngineFactory.createScriptEngine());
+    drg = transformer.transformDefinitions(bytes);
+
+    final String decisionKey = decisionResource.decisionKey();
+    if (decisionKey == null || decisionKey.isEmpty()) {
+      return drg.getDecisions().isEmpty() ? null : drg.getDecisions().iterator().next();
+    }
+    return drg.getDecision(decisionKey);
+  }
+
+  private byte[] readClasspathResource(final String resourcePath) {
+    final ClassLoader cl = DmnEngineTestRule.class.getClassLoader();
+    try (InputStream is = cl.getResourceAsStream(resourcePath)) {
+      if (is == null) {
+        throw new IllegalArgumentException("DMN test resource not found: " + resourcePath);
+      }
+      return is.readAllBytes();
+    } catch (final IOException e) {
+      throw new UncheckedIOException("Failed to read DMN test resource: " + resourcePath, e);
     }
   }
 
   protected String expandResourcePath(final Description description, final String resourcePath) {
     if (resourcePath.contains("/")) {
-      // already expanded path
       return resourcePath;
-    } else {
-      final Class<?> testClass = description.getTestClass();
-      if (resourcePath.isEmpty()) {
-        // use test class and method name as resource file name
-        return testClass.getName().replace(".", "/") + "." + description.getMethodName() + "." + DMN_SUFFIX;
-      } else {
-        // use test class location as resource location
-        return testClass.getPackage().getName().replace(".", "/") + "/" + resourcePath;
-      }
     }
+    final Class<?> testClass = description.getTestClass();
+    if (resourcePath.isEmpty()) {
+      return testClass.getName().replace(".", "/")
+          + "."
+          + description.getMethodName()
+          + "."
+          + DMN_SUFFIX;
+    }
+    return testClass.getPackage().getName().replace(".", "/") + "/" + resourcePath;
   }
 }

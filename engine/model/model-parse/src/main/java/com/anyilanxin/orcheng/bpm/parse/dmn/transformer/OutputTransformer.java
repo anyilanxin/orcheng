@@ -16,19 +16,23 @@
  */
 package com.anyilanxin.orcheng.bpm.parse.dmn.transformer;
 
+import static com.anyilanxin.orcheng.bpm.parse.dmn.transformation.TransformHelper.getExpressionLanguage;
 import static com.anyilanxin.orcheng.bpm.parse.dmn.transformation.TransformHelper.parseOutputValues;
 import static com.anyilanxin.orcheng.bpm.parse.dmn.type.TypeHelper.createTypeDefinition;
 
+import com.anyilanxin.orcheng.bpm.model.dmn.instance.DefaultOutputEntry;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.Output;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.OutputValues;
+import com.anyilanxin.orcheng.bpm.parse.dmn.element.common.DmnExpressionImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.decisiontable.DmnDecisionTableOutputImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.transformation.ModelElementTransformer;
 import com.anyilanxin.orcheng.bpm.parse.dmn.transformation.TransformContext;
+import com.anyilanxin.orcheng.bpm.parse.dmn.type.DmnTypeDefinition;
 import java.util.List;
 
 /**
- * 将 DMN Output（决策表输出列）转换为运行时 DmnDecisionTableOutput 元素：设置输出名称并按 typeRef 解析类型定义，同时解析 {@code
- * <outputValues>} 优先级列表。
+ * 将 DMN Output（决策表输出列）转换为运行时 DmnDecisionTableOutput 元素：设置输出名称、typeRef 类型定义、{@code <outputValues>}
+ * 列表/校验表达式与 {@code <defaultOutputEntry>}。
  *
  * @author zxuanhong
  * @since 2026.9.0
@@ -52,14 +56,41 @@ public final class OutputTransformer implements ModelElementTransformer<Output> 
     decisionTableOutput.setKey(element.getId());
     decisionTableOutput.setName(element.getLabel());
     decisionTableOutput.setOutputName(element.getName());
-    decisionTableOutput.setTypeDefinition(createTypeDefinition(element.getTypeRef()));
+    final DmnTypeDefinition typeDef = createTypeDefinition(element.getTypeRef());
+    decisionTableOutput.setTypeDefinition(typeDef);
+
     final OutputValues outputValues = element.getOutputValues();
     if (outputValues != null && outputValues.getText() != null) {
-      final List<String> parsedValues = parseOutputValues(outputValues.getText().getTextContent());
+      final String rawText = outputValues.getText().getTextContent();
+      final List<String> parsedValues = parseOutputValues(rawText);
       if (!parsedValues.isEmpty()) {
         decisionTableOutput.setOutputValues(parsedValues);
       }
+      if (rawText != null && !rawText.isBlank()) {
+        final DmnExpressionImpl allowedExpr = new DmnExpressionImpl();
+        allowedExpr.setKey(outputValues.getId());
+        allowedExpr.setExpressionLanguage(
+            getExpressionLanguage(context, outputValues.getExpressionLanguage()));
+        allowedExpr.setExpression(rawText.trim());
+        allowedExpr.setTypeDefinition(typeDef);
+        decisionTableOutput.setOutputValuesExpression(allowedExpr);
+      }
     }
+
+    final DefaultOutputEntry defaultOutputEntry = element.getDefaultOutputEntry();
+    if (defaultOutputEntry != null
+        && defaultOutputEntry.getText() != null
+        && defaultOutputEntry.getText().getTextContent() != null
+        && !defaultOutputEntry.getText().getTextContent().isBlank()) {
+      final DmnExpressionImpl defaultExpr = new DmnExpressionImpl();
+      defaultExpr.setKey(defaultOutputEntry.getId());
+      defaultExpr.setExpressionLanguage(
+          getExpressionLanguage(context, defaultOutputEntry.getExpressionLanguage()));
+      defaultExpr.setExpression(defaultOutputEntry.getText().getTextContent().trim());
+      defaultExpr.setTypeDefinition(typeDef);
+      decisionTableOutput.setDefaultOutputEntry(defaultExpr);
+    }
+
     context.addElement(element, decisionTableOutput);
   }
 }

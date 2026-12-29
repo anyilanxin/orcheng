@@ -17,6 +17,8 @@ import com.anyilanxin.orcheng.client.command.JsonMapper;
 import com.anyilanxin.orcheng.client.command.NoopCredentialsProvider;
 import com.anyilanxin.orcheng.client.command.conditional.evaluate.EvaluateConditionalCommand;
 import com.anyilanxin.orcheng.client.command.conditional.evaluate.EvaluateConditionalCommandImpl;
+import com.anyilanxin.orcheng.client.command.decision.EvaluateDecisionCommand;
+import com.anyilanxin.orcheng.client.command.decision.EvaluateDecisionCommandImpl;
 import com.anyilanxin.orcheng.client.command.deployment.DeleteResourceCommand;
 import com.anyilanxin.orcheng.client.command.deployment.DeleteResourceCommandImpl;
 import com.anyilanxin.orcheng.client.command.deployment.DeployResourceCommand;
@@ -113,6 +115,7 @@ public class OrchengClientImpl implements OrchengClient {
   private final ClusterManageServiceGrpc.ClusterManageServiceStub clusterManageService;
   private final VariableServiceGrpc.VariableServiceStub variableService;
   private final ExpressionServiceGrpc.ExpressionServiceStub expressionService;
+  private final DecisionServiceGrpc.DecisionServiceStub decisionService;
   private final SecretServiceGrpc.SecretServiceStub secretService;
   private final OrchengClientConfiguration configuration;
   private final ManagedChannel channel;
@@ -152,6 +155,7 @@ public class OrchengClientImpl implements OrchengClient {
     clusterManageService = buildClusterManageServiceStub(channel, configuration);
     variableService = buildVariableService(channel, configuration);
     expressionService = buildExpressionService(channel, configuration);
+    decisionService = buildDecisionService(channel, configuration);
     secretService = buildSecretService(channel, configuration);
     this.configuration = configuration;
     jsonMapper = configuration.getJsonMapper();
@@ -249,6 +253,18 @@ public class OrchengClientImpl implements OrchengClient {
     final CallCredentials credentials = buildCallCredentials(config);
     final ExpressionServiceGrpc.ExpressionServiceStub gatewayStub =
         ExpressionServiceGrpc.newStub(channel).withCallCredentials(credentials);
+    if (!config.getInterceptors().isEmpty()) {
+      return gatewayStub.withInterceptors(
+          config.getInterceptors().toArray(new ClientInterceptor[] {}));
+    }
+    return gatewayStub;
+  }
+
+  public static DecisionServiceGrpc.DecisionServiceStub buildDecisionService(
+      final ManagedChannel channel, final OrchengClientConfiguration config) {
+    final CallCredentials credentials = buildCallCredentials(config);
+    final DecisionServiceGrpc.DecisionServiceStub gatewayStub =
+        DecisionServiceGrpc.newStub(channel).withCallCredentials(credentials);
     if (!config.getInterceptors().isEmpty()) {
       return gatewayStub.withInterceptors(
           config.getInterceptors().toArray(new ClientInterceptor[] {}));
@@ -726,5 +742,11 @@ public class OrchengClientImpl implements OrchengClient {
   public EvaluateExpressionCommand newEvaluateExpressionCommand() {
     return new EvaluateExpressionCommandImpl(
         expressionService, configuration, jsonMapper, retryPredicate);
+  }
+
+  @Override
+  public EvaluateDecisionCommand newEvaluateDecisionCommand() {
+    return new EvaluateDecisionCommandImpl(
+        decisionService, configuration, jsonMapper, retryPredicate);
   }
 }

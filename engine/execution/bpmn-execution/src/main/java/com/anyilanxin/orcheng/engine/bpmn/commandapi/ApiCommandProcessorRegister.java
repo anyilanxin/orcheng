@@ -19,6 +19,7 @@ package com.anyilanxin.orcheng.engine.bpmn.commandapi;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventProcessors;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.commandapi.conditional.ConditionalApiProcessorRegister;
+import com.anyilanxin.orcheng.engine.bpmn.commandapi.decision.DecisionApiProcessorRegister;
 import com.anyilanxin.orcheng.engine.bpmn.commandapi.deployment.DeploymentApiProcessorRegister;
 import com.anyilanxin.orcheng.engine.bpmn.commandapi.expression.ExpressionApiProcessorRegister;
 import com.anyilanxin.orcheng.engine.bpmn.commandapi.incident.IncidentApiProcessorRegister;
@@ -53,5 +54,6 @@ public final class ApiCommandProcessorRegister {
     JobApiProcessorRegister.registerRepository(processors, writer);
     VariableApiProcessorRegister.registerRepository(processors, writer);
     ExpressionApiProcessorRegister.registerRepository(processors, writer);
+    DecisionApiProcessorRegister.registerRepository(processors, writer);
   }
 }

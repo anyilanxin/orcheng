@@ -26,6 +26,10 @@ import com.anyilanxin.orcheng.engine.query.EngineQueryService;
 import com.anyilanxin.orcheng.engine.query.business.activityinstance.ActivityInstancePageProcessor;
 import com.anyilanxin.orcheng.engine.query.business.compensation.CompensationSubscriptionPageProcessor;
 import com.anyilanxin.orcheng.engine.query.business.conditional.ConditionalSubscriptionPageProcessor;
+import com.anyilanxin.orcheng.engine.query.business.decision.DecisionDefinitionDetailProcessor;
+import com.anyilanxin.orcheng.engine.query.business.decision.DecisionDefinitionPageProcessor;
+import com.anyilanxin.orcheng.engine.query.business.decision.DecisionRequirementDetailProcessor;
+import com.anyilanxin.orcheng.engine.query.business.decision.DecisionRequirementPageProcessor;
 import com.anyilanxin.orcheng.engine.query.business.definition.ProcessDefinitionDetailProcessor;
 import com.anyilanxin.orcheng.engine.query.business.definition.ProcessDefinitionPageProcessor;
 import com.anyilanxin.orcheng.engine.query.business.definition.ProcessElementPageProcessor;
@@ -94,7 +98,11 @@ public final class BusinessQueryServiceStep extends AbstractBrokerStartupStep {
                             new ConditionalSubscriptionPageProcessor(),
                             new CompensationSubscriptionPageProcessor(),
                             new TimerPageProcessor(),
-                            new DistributionWatermarkProcessor()),
+                            new DistributionWatermarkProcessor(),
+                            new DecisionDefinitionPageProcessor(),
+                            new DecisionDefinitionDetailProcessor(),
+                            new DecisionRequirementPageProcessor(),
+                            new DecisionRequirementDetailProcessor()),
                         new BusinessPartitionQueryExecutor(
                             brokerStartupContext.getClusterBusinessService()));
                 queryService.register(brokerStartupContext.getAtomixCluster());

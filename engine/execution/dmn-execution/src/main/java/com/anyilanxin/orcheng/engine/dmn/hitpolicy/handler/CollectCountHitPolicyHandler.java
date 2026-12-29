@@ -21,10 +21,10 @@ import com.anyilanxin.orcheng.bpm.model.dmn.BuiltinAggregator;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.HitPolicyType;
 import com.anyilanxin.orcheng.bpm.parse.dmn.type.TypedValue;
 import com.anyilanxin.orcheng.bpm.parse.dmn.type.Variables;
-import com.anyilanxin.orcheng.engine.dmn.hitpolicy.AbstractCollectNumberHitPolicyHandler;
+import com.anyilanxin.orcheng.engine.dmn.hitpolicy.AbstractCollectHitPolicyHandler;
 import java.util.List;
 
-public class CollectCountHitPolicyHandler extends AbstractCollectNumberHitPolicyHandler {
+public class CollectCountHitPolicyHandler extends AbstractCollectHitPolicyHandler {
 
   @Override
   public HitPolicyType getHitPolicy() {
@@ -39,24 +39,6 @@ public class CollectCountHitPolicyHandler extends AbstractCollectNumberHitPolicy
   @Override
   protected TypedValue aggregateValues(final List<TypedValue> values) {
     return Variables.integerValue(values.size());
-  }
-
-  @Override
-  protected Integer aggregateIntegerValues(final List<Integer> intValues) {
-    // not used
-    return 0;
-  }
-
-  @Override
-  protected Long aggregateLongValues(final List<Long> longValues) {
-    // not used
-    return 0L;
-  }
-
-  @Override
-  protected Double aggregateDoubleValues(final List<Double> doubleValues) {
-    // not used
-    return 0.0;
   }
 
   @Override

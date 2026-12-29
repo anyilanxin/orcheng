@@ -25,10 +25,26 @@ import java.util.Map;
 public class DmnEvaluatedDecisionRuleImpl implements DmnEvaluatedDecisionRule {
 
   protected String id;
+  protected int ruleIndex = -1;
+  protected String description;
   protected Map<String, DmnEvaluatedOutput> outputEntries;
 
   public DmnEvaluatedDecisionRuleImpl(final DmnDecisionTableRuleImpl matchingRule) {
-    id = matchingRule.getKey();
+    this(matchingRule, -1);
+  }
+
+  public DmnEvaluatedDecisionRuleImpl(
+      final DmnDecisionTableRuleImpl matchingRule, final int ruleIndex) {
+    this.id = matchingRule.getKey();
+    this.description = matchingRule.getDescription();
+    this.ruleIndex = ruleIndex;
+  }
+
+  /** 合成默认输出规则（DMN 1.6 {@code <defaultOutputEntry>}）。 */
+  public DmnEvaluatedDecisionRuleImpl(final String id, final String description) {
+    this.id = id;
+    this.description = description;
+    this.ruleIndex = -1;
   }
 
   @Override
@@ -38,6 +54,14 @@ public class DmnEvaluatedDecisionRuleImpl implements DmnEvaluatedDecisionRule {
 
   public void setId(final String id) {
     this.id = id;
+  }
+
+  public int getRuleIndex() {
+    return ruleIndex;
+  }
+
+  public String getDescription() {
+    return description;
   }
 
   @Override
@@ -55,6 +79,8 @@ public class DmnEvaluatedDecisionRuleImpl implements DmnEvaluatedDecisionRule {
         + "id='"
         + id
         + '\''
+        + ", ruleIndex="
+        + ruleIndex
         + ", outputEntries="
         + outputEntries
         + '}';

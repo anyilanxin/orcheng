@@ -23,17 +23,14 @@ import com.anyilanxin.orcheng.store.business.core.ColumnFamily;
 import com.anyilanxin.orcheng.store.business.core.KvStore;
 import com.anyilanxin.orcheng.store.business.core.TransactionContext;
 import com.anyilanxin.orcheng.store.business.core.types.LongType;
-import com.anyilanxin.orcheng.store.business.core.types.NilType;
-import com.anyilanxin.orcheng.store.business.core.types.StringType;
-import com.anyilanxin.orcheng.store.business.core.types.TenantAwareKeyType;
 import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.BpmnResourceRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.MutableBpmnResourceRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.bytearray.ByteArrayResourceRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.bytearray.MutableByteArrayResourceRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.deployment.record.DeploymentAndDefinition;
 import com.anyilanxin.orcheng.store.business.modules.deployment.deployment.record.DeploymentEntity;
-import com.anyilanxin.orcheng.store.business.modules.deployment.dmnresource.DmnResourceRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.dmnresource.MutableDmnResourceRepository;
+import com.anyilanxin.orcheng.store.business.modules.deployment.templatedefinition.ImmutableTemplateDefinitionRepository;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.List;
 import org.springframework.beans.factory.BeanFactory;
@@ -45,36 +42,33 @@ import org.springframework.beans.factory.BeanFactory;
  * @since 2026.9.0
  */
 public final class RepositoryDeploymentRepository implements MutableDeploymentRepository {
-  private final StringType tenantIdDbKey;
   private final LongType deploymentIdDbKey;
-  private final TenantAwareKeyType<LongType> deploymentIdDbTenantAwareKey;
   private final ColumnFamily<LongType, DeploymentEntity> deploymentColumnFamily;
   private final DeploymentEntity entityDbValue;
   private final DeploymentRecord recordBuffer;
-  private final ColumnFamily<TenantAwareKeyType<LongType>, NilType> deploymentTemamtColumnFamily;
 
   private final DeploymentAndDefinitionRepository deploymentAndDefinition;
   private final MutableByteArrayResourceRepository byteArrayResource;
   private final MutableDmnResourceRepository dmnResource;
   private final MutableBpmnResourceRepository bpmnResource;
+  private final ImmutableTemplateDefinitionRepository templateDefinition;
 
   public RepositoryDeploymentRepository(
       final KvStore db,
       final TransactionContext transaction,
       final DataSplitRegister splitRegister,
       final BeanFactory beanFactory,
-      final MeterRegistry meterRegistry) {
+      final MeterRegistry meterRegistry,
+      final MutableDmnResourceRepository dmnResource,
+      final ImmutableTemplateDefinitionRepository templateDefinition) {
     byteArrayResource = new ByteArrayResourceRepository(db, transaction, splitRegister);
-    dmnResource = new DmnResourceRepository(db, transaction, splitRegister);
+    this.dmnResource = dmnResource;
+    this.templateDefinition = templateDefinition;
     bpmnResource =
         new BpmnResourceRepository(db, transaction, splitRegister, beanFactory, meterRegistry);
     deploymentAndDefinition = new DeploymentAndDefinitionRepository(db, transaction, splitRegister);
 
-    tenantIdDbKey = new StringType();
     deploymentIdDbKey = new LongType();
-    deploymentIdDbTenantAwareKey =
-        new TenantAwareKeyType<>(
-            tenantIdDbKey, deploymentIdDbKey, TenantAwareKeyType.PlacementType.PREFIX);
     entityDbValue = new DeploymentEntity();
     recordBuffer = new DeploymentRecord();
     deploymentColumnFamily =
@@ -83,19 +77,11 @@ public final class RepositoryDeploymentRepository implements MutableDeploymentRe
             transaction,
             deploymentIdDbKey,
             entityDbValue);
-
-    deploymentTemamtColumnFamily =
-        db.createColumnFamily(
-            BusinessRepositoryColumnFamilies.DEPLOYMENT,
-            transaction,
-            deploymentIdDbTenantAwareKey,
-            NilType.INSTANCE);
   }
 
   @Override
   public void save(final long key, final DeploymentRecord record) {
     deploymentIdDbKey.wrapLong(key);
-    tenantIdDbKey.wrapString(record.getTenantId());
     entityDbValue.wrap(record);
     deploymentColumnFamily.put(deploymentIdDbKey, entityDbValue);
   }
@@ -114,25 +100,25 @@ public final class RepositoryDeploymentRepository implements MutableDeploymentRe
   @Override
   public DeploymentRecord get(final long key, final String tenantId) {
     deploymentIdDbKey.wrapLong(key);
-    tenantIdDbKey.wrapString(tenantId);
-    if (deploymentTemamtColumnFamily.get(deploymentIdDbTenantAwareKey) != null) {
-      deploymentColumnFamily.get(deploymentIdDbKey);
-      entityDbValue.unwrap(recordBuffer);
-      final List<DeploymentAndDefinition> deploymentAndDefinitions =
-          deploymentAndDefinition.get(key);
-      for (final DeploymentAndDefinition definition : deploymentAndDefinitions) {
-        switch (definition.type()) {
-          case DECISION_DEFINITION ->
-              dmnResource.getDecision(definition.relationId(), recordBuffer);
-          case DECISION_REQUIREMENT_DEFINITION ->
-              dmnResource.getDecisionRequirement(definition.relationId(), recordBuffer);
-          case PROCESS_DEFINITION -> bpmnResource.get(definition.relationId(), recordBuffer);
-          case RESOURCE_DEFINITION -> byteArrayResource.get(definition.relationId(), recordBuffer);
-        }
-      }
-      return recordBuffer;
+    if (deploymentColumnFamily.get(deploymentIdDbKey) == null) {
+      return null;
     }
-    return null;
+    if (tenantId != null && !tenantId.isEmpty() && !tenantId.equals(entityDbValue.getTenantId())) {
+      return null;
+    }
+    entityDbValue.unwrap(recordBuffer);
+    final List<DeploymentAndDefinition> deploymentAndDefinitions = deploymentAndDefinition.get(key);
+    for (final DeploymentAndDefinition definition : deploymentAndDefinitions) {
+      switch (definition.type()) {
+        case DECISION_DEFINITION -> dmnResource.getDecision(definition.relationId(), recordBuffer);
+        case DECISION_REQUIREMENT_DEFINITION ->
+            dmnResource.getDecisionRequirement(definition.relationId(), recordBuffer);
+        case PROCESS_DEFINITION -> bpmnResource.get(definition.relationId(), recordBuffer);
+        case RESOURCE_DEFINITION -> byteArrayResource.get(definition.relationId(), recordBuffer);
+        case TEMPLATE_DEFINITION -> templateDefinition.get(definition.relationId(), recordBuffer);
+      }
+    }
+    return recordBuffer;
   }
 
   @Override

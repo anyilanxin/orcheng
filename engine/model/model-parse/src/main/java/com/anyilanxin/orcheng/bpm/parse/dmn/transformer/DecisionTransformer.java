@@ -55,6 +55,21 @@ public final class DecisionTransformer implements ModelElementTransformer<Decisi
     final DmnDecisionImpl decisionEntity = new DmnDecisionImpl();
     decisionEntity.setKey(element.getId());
     decisionEntity.setName(element.getName());
+    decisionEntity.setVersionTag(element.getVersionTag());
+    final String ttlText = element.getOrchengHistoryTimeToLiveString();
+    if (ttlText != null && !ttlText.isBlank()) {
+      try {
+        decisionEntity.setHistoryTimeToLive(Integer.parseInt(ttlText.trim()));
+      } catch (final NumberFormatException e) {
+        throw new DmnParseException(
+            "Invalid orcheng:historyTimeToLive on decision '" + element.getId() + "': " + ttlText,
+            e);
+      }
+    }
+    final Variable declaredVariable = element.getVariable();
+    if (declaredVariable != null && declaredVariable.getName() != null) {
+      decisionEntity.setVariableName(declaredVariable.getName());
+    }
     context.addElement(element, decisionEntity);
     final Expression expression = element.getExpression();
     boolean have = false;
@@ -65,12 +80,11 @@ public final class DecisionTransformer implements ModelElementTransformer<Decisi
     } else if (expression instanceof final LiteralExpression literalExpression) {
       final DmnDecisionLiteralExpressionImpl dmnDecisionLiteralExpression =
           new DmnDecisionLiteralExpressionImpl();
-      final Variable variable = element.getVariable();
-      if (variable == null) {
+      if (declaredVariable == null) {
         throw new DmnParseException(
             "Variable of decision '" + element.getId() + "' literal expression is null");
       }
-      final DmnVariableImpl dmnVariable = context.getElement(variable);
+      final DmnVariableImpl dmnVariable = context.getElement(declaredVariable);
       if (dmnVariable != null) {
         dmnDecisionLiteralExpression.setVariable(dmnVariable);
       }

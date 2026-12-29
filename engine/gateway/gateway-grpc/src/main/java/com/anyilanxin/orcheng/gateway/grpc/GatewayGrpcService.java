@@ -151,6 +151,7 @@ public class GatewayGrpcService extends Actor {
         new GrpcUserTaskServiceImpl(commands.userTask(), errorHandle),
         new GrpcVariableServiceImpl(commands.variable(), errorHandle),
         new GrpcExpressionServiceImpl(commands.expression(), errorHandle),
+        new GrpcDecisionServiceImpl(commands.decision(), errorHandle),
         new GrpcSecretServiceImpl(commands.secret(), errorHandle, atomixCluster, topologyManager),
         new GrpcClusterManageServiceImpl(
             brokerClient,

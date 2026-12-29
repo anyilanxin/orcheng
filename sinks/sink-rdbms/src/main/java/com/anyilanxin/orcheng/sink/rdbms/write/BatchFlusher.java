@@ -18,6 +18,9 @@ import com.anyilanxin.orcheng.sink.rdbms.mapper.Tables;
 import com.anyilanxin.orcheng.sink.rdbms.model.ActivityInstanceDbModel;
 import com.anyilanxin.orcheng.sink.rdbms.model.CompensationSubscriptionDbModel;
 import com.anyilanxin.orcheng.sink.rdbms.model.ConditionalSubscriptionDbModel;
+import com.anyilanxin.orcheng.sink.rdbms.model.DecisionDefinitionDbModel;
+import com.anyilanxin.orcheng.sink.rdbms.model.DecisionEvaluationDbModel;
+import com.anyilanxin.orcheng.sink.rdbms.model.DecisionRequirementDefinitionDbModel;
 import com.anyilanxin.orcheng.sink.rdbms.model.IncidentDbModel;
 import com.anyilanxin.orcheng.sink.rdbms.model.JobDbModel;
 import com.anyilanxin.orcheng.sink.rdbms.model.MessageSubscriptionDbModel;
@@ -97,6 +100,16 @@ public final class BatchFlusher {
         Tables.COMPENSATION_SUBSCRIPTION,
         (m, v) -> m.compensationSubscription().insert((CompensationSubscriptionDbModel) v));
     inserts.put(Tables.TEMPLATE, (m, v) -> m.template().insert((TemplateDbModel) v));
+    inserts.put(
+        Tables.DECISION_REQUIREMENT_DEFINITION,
+        (m, v) ->
+            m.decisionRequirementDefinition().insert((DecisionRequirementDefinitionDbModel) v));
+    inserts.put(
+        Tables.DECISION_DEFINITION,
+        (m, v) -> m.decisionDefinition().insert((DecisionDefinitionDbModel) v));
+    inserts.put(
+        Tables.DECISION_EVALUATION,
+        (m, v) -> m.decisionEvaluation().insert((DecisionEvaluationDbModel) v));
 
     updates.put(
         Tables.PROCESS_INSTANCE, (m, v) -> m.processInstance().update((ProcessInstanceDbModel) v));
@@ -120,6 +133,13 @@ public final class BatchFlusher {
     updates.put(
         Tables.COMPENSATION_SUBSCRIPTION,
         (m, v) -> m.compensationSubscription().update((CompensationSubscriptionDbModel) v));
+    updates.put(
+        Tables.DECISION_REQUIREMENT_DEFINITION,
+        (m, v) ->
+            m.decisionRequirementDefinition().update((DecisionRequirementDefinitionDbModel) v));
+    updates.put(
+        Tables.DECISION_DEFINITION,
+        (m, v) -> m.decisionDefinition().update((DecisionDefinitionDbModel) v));
 
     historyDeletes.put(Tables.PROCESS_INSTANCE, (m, id) -> m.processInstance().cleanupHistory(id));
     historyDeletes.put(
@@ -139,6 +159,8 @@ public final class BatchFlusher {
     historyDeletes.put(
         Tables.COMPENSATION_SUBSCRIPTION,
         (m, id) -> m.compensationSubscription().cleanupHistory(id));
+    historyDeletes.put(
+        Tables.DECISION_EVALUATION, (m, id) -> m.decisionEvaluation().cleanupHistory(id));
 
     taskDeletes.put(Tables.USER_TASK_CANDIDATE, (m, id) -> m.userTaskCandidate().cleanupByTask(id));
   }

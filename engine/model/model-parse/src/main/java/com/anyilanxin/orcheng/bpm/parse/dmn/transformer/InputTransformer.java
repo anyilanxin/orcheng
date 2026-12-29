@@ -16,8 +16,11 @@
  */
 package com.anyilanxin.orcheng.bpm.parse.dmn.transformer;
 
+import static com.anyilanxin.orcheng.bpm.parse.dmn.transformation.TransformHelper.getExpressionLanguage;
+
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.Input;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.InputExpression;
+import com.anyilanxin.orcheng.bpm.model.dmn.instance.InputValues;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.common.DmnExpressionImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.decisiontable.DmnDecisionTableInputImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.transformation.ModelElementTransformer;
@@ -25,7 +28,8 @@ import com.anyilanxin.orcheng.bpm.parse.dmn.transformation.TransformContext;
 import com.anyilanxin.orcheng.bpm.parse.exception.DmnParseException;
 
 /**
- * 将 DMN Input（决策表输入列）转换为运行时 DmnDecisionTableInput 元素：绑定已转换的输入表达式与 orcheng 扩展输入变量。
+ * 将 DMN Input（决策表输入列）转换为运行时 DmnDecisionTableInput 元素：绑定已转换的输入表达式、{@code <inputValues>} 与 orcheng
+ * 扩展输入变量。
  *
  * @author zxuanhong
  * @since 2026.9.0
@@ -38,7 +42,7 @@ public final class InputTransformer implements ModelElementTransformer<Input> {
   }
 
   /**
-   * 转换决策表输入列并注册到上下文，同时关联已转换的输入表达式。
+   * 转换决策表输入列并注册到上下文，同时关联已转换的输入表达式与允许值约束。
    *
    * @param element 待转换的 Input 模型元素
    * @param context 转换上下文
@@ -64,6 +68,21 @@ public final class InputTransformer implements ModelElementTransformer<Input> {
               + "' was not transformed");
     }
     decisionTableInput.setExpression(expression);
+
+    final InputValues inputValues = element.getInputValues();
+    if (inputValues != null
+        && inputValues.getText() != null
+        && inputValues.getText().getTextContent() != null
+        && !inputValues.getText().getTextContent().isBlank()) {
+      final DmnExpressionImpl allowedExpr = new DmnExpressionImpl();
+      allowedExpr.setKey(inputValues.getId());
+      allowedExpr.setExpressionLanguage(
+          getExpressionLanguage(context, inputValues.getExpressionLanguage()));
+      allowedExpr.setExpression(inputValues.getText().getTextContent().trim());
+      allowedExpr.setTypeDefinition(expression.getTypeDefinition());
+      decisionTableInput.setInputValues(allowedExpr);
+    }
+
     context.addElement(element, decisionTableInput);
   }
 }

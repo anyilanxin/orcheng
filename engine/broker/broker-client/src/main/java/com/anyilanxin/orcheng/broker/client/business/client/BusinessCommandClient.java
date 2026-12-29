@@ -57,6 +57,9 @@ public interface BusinessCommandClient {
   /** 表达式域 */
   ExpressionClient expression();
 
+  /** 决策评估域 */
+  DecisionClient decision();
+
   /** 密钥域 */
   SecretClient secret();
 }

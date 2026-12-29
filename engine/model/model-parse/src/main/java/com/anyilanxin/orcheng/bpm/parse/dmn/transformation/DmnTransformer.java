@@ -41,20 +41,23 @@ public final class DmnTransformer {
   /** 步骤 2：决策表列与规则行 */
   private final Map<Class<?>, ModelElementTransformer<?>> step2Handlers;
 
-  /** 步骤 3：决策表与封装逻辑 */
+  /** 步骤 3：决策表 */
   private final Map<Class<?>, ModelElementTransformer<?>> step3Handlers;
 
-  /** 步骤 4：装配决策与业务知识模型 */
+  /** 步骤 4：封装逻辑（依赖步骤 3 的决策表与步骤 1 的字面表达式） */
   private final Map<Class<?>, ModelElementTransformer<?>> step4Handlers;
 
-  /** 步骤 5：装配信息依赖与知识依赖 */
+  /** 步骤 5：装配决策与业务知识模型 */
   private final Map<Class<?>, ModelElementTransformer<?>> step5Handlers;
+
+  /** 步骤 6：装配信息依赖与知识依赖 */
+  private final Map<Class<?>, ModelElementTransformer<?>> step6Handlers;
 
   /** 表达式编译引擎（把 DMN 表达式编译为可执行脚本） */
   private final ScriptEngine expressionLanguage;
 
   /**
-   * 构造转换器，并按依赖顺序为五个阶段各注册一组不可变元素转换器（无状态、线程安全）。
+   * 构造转换器，并按依赖顺序为六个阶段各注册一组不可变元素转换器（无状态、线程安全）。
    *
    * @param expressionLanguage 用于编译 DMN 表达式的脚本引擎
    */
@@ -70,9 +73,10 @@ public final class DmnTransformer {
             new DefinitionsTransformer());
     step2Handlers =
         handlersOf(new InputTransformer(), new OutputTransformer(), new RuleTransformer());
-    step3Handlers = handlersOf(new DecisionTableTransformer(), new EncapsulatedLogicTransformer());
-    step4Handlers = handlersOf(new BusinessKnowledgeModelTransformer(), new DecisionTransformer());
-    step5Handlers =
+    step3Handlers = handlersOf(new DecisionTableTransformer());
+    step4Handlers = handlersOf(new EncapsulatedLogicTransformer());
+    step5Handlers = handlersOf(new BusinessKnowledgeModelTransformer(), new DecisionTransformer());
+    step6Handlers =
         handlersOf(new InformationRequirementTransformer(), new KnowledgeRequirementTransformer());
   }
 
@@ -123,6 +127,7 @@ public final class DmnTransformer {
     walker.walk(new TransformationVisitor(step3Handlers, context));
     walker.walk(new TransformationVisitor(step4Handlers, context));
     walker.walk(new TransformationVisitor(step5Handlers, context));
+    walker.walk(new TransformationVisitor(step6Handlers, context));
 
     return context.getRequirementsGraph();
   }
