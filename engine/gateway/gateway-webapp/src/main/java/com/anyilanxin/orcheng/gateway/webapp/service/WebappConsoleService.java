@@ -26,6 +26,7 @@ import com.anyilanxin.orcheng.cluster.cluster.Member;
 import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
 import com.anyilanxin.orcheng.cluster.config.topology.PartitionMemberInfo;
 import com.anyilanxin.orcheng.cluster.config.topology.cluster.ClusterTopologyService;
+import com.anyilanxin.orcheng.configuration.NodeRole;
 import com.anyilanxin.orcheng.gateway.grpc.gatewaydiscover.GatewayTopologyManager;
 import com.anyilanxin.orcheng.gateway.job.GatewayJobHub;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.admin.AdminClusterMetaRecord;
@@ -326,6 +327,10 @@ public class WebappConsoleService {
   }
 
   private static int nodeOrdinal(final Member member) {
+    if (!member.hasRole(NodeRole.BROKER.getType())) {
+      // 独立网关节点没有 broker 分配的 nodesource 序号（对齐 JobStreamEndpoint）
+      return -1;
+    }
     final String value = member.properties().getProperty(NODE_SOURCE_PROPERTY_KEY);
     if (value == null) {
       throw new IllegalStateException("Node source id not initialized for member " + member.id());

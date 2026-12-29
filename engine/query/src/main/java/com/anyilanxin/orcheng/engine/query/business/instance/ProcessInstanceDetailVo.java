@@ -17,6 +17,8 @@
 package com.anyilanxin.orcheng.engine.query.business.instance;
 
 import java.util.List;
+import tools.jackson.databind.annotation.JsonSerialize;
+import tools.jackson.databind.ser.std.ToStringSerializer;
 
 /**
  * 流程实例详情响应：基础信息 + 变量（按作用域快照）+ 流转明细（活动实例）。运行中实例读活跃列族，已完结实例读历史归档 （completed 标记来源，消费方按需呈现流程图与变量树）。
@@ -39,10 +41,10 @@ import java.util.List;
  * @since 2026.9.0
  */
 public record ProcessInstanceDetailVo(
-    long id,
+    @JsonSerialize(using = ToStringSerializer.class) long id,
     String definitionKey,
     String definitionName,
-    long definitionId,
+    @JsonSerialize(using = ToStringSerializer.class) long definitionId,
     String state,
     boolean completed,
     long startTime,
@@ -61,7 +63,9 @@ public record ProcessInstanceDetailVo(
    * @param scopeId 作用域 id（流程级=实例 id，活动级=活动实例 id）
    * @param variables 该作用域全部变量（名到值）
    */
-  public record VariableScope(long scopeId, java.util.Map<String, Object> variables) {}
+  public record VariableScope(
+      @JsonSerialize(using = ToStringSerializer.class) long scopeId,
+      java.util.Map<String, Object> variables) {}
 
   /**
    * 流转明细行（活动实例终态或当前态）。
@@ -76,11 +80,11 @@ public record ProcessInstanceDetailVo(
    * @param endTime 离开时间（epoch 毫秒，进行中为 0）
    */
   public record Activity(
-      long id,
+      @JsonSerialize(using = ToStringSerializer.class) long id,
       String activityDefinitionKey,
       String activityDefinitionName,
       String activityType,
-      long parentActivityInstanceId,
+      @JsonSerialize(using = ToStringSerializer.class) long parentActivityInstanceId,
       String state,
       long startTime,
       long endTime) {}
@@ -102,8 +106,8 @@ public record ProcessInstanceDetailVo(
    * @param addSignRole 加签角色（NONE / ORIGINAL / ADD_SIGN）
    */
   public record UserTask(
-      long id,
-      long activityInstanceId,
+      @JsonSerialize(using = ToStringSerializer.class) long id,
+      @JsonSerialize(using = ToStringSerializer.class) long activityInstanceId,
       String taskDefinitionKey,
       String taskDefinitionName,
       String assignee,
