@@ -84,6 +84,8 @@ public class BrokerCfg {
     gateway.init(this, brokerBase, clusterCfg);
     raft.init(this, brokerBase);
     manage.init(this, brokerBase);
+    flowControl.init(this, brokerBase);
+    sinks.values().forEach(sinkCfg -> sinkCfg.init(this, brokerBase));
   }
 
   /** 配置覆盖：支持环境变量 ORCHENG_DEBUG、-Dorcheng.debug、--orcheng.debug 及配置项 orcheng.debug。 */

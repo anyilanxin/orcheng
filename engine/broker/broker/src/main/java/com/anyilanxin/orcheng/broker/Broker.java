@@ -51,8 +51,8 @@ public final class Broker implements AutoCloseable {
   private static final String BROKER_ID_LOG_PROPERTY = "broker-id";
   private static final Logger LOGGER = BrokerLoggers.BROKER_LOGGER;
   private final Map<String, String> diagnosticContext;
-  private boolean isClosed = false;
-  private CompletableFuture<Broker> startFuture;
+  private volatile boolean isClosed = false;
+  private volatile CompletableFuture<Broker> startFuture;
   private final BrokerStartupActor brokerStartupActor;
   private final String brokerId;
   private final BrokerContext brokerContext;
@@ -135,6 +135,15 @@ public final class Broker implements AutoCloseable {
 
   public BrokerContext getBrokerContext() {
     return brokerContext;
+  }
+
+  public boolean isClosed() {
+    return isClosed;
+  }
+
+  public boolean isStarted() {
+    final CompletableFuture<Broker> future = startFuture;
+    return !isClosed && future != null && future.isDone() && !future.isCompletedExceptionally();
   }
 
   /** broker 侧 job 流派发器（观测用；job 流启动步骤尚未执行时为空） */

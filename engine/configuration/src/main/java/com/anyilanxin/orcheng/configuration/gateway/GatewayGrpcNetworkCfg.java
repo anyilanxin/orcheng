@@ -97,7 +97,7 @@ public final class GatewayGrpcNetworkCfg extends NetworkInfo {
       setPort(derivedPort);
     }
     if (!customGrpcPort) {
-      grpcPort = derivedPort;
+      grpcPort = getPort();
     }
     if (StringUtils.isBlank(getHost())) {
       // 绑定缺省用通配: 单个 server 只能绑一个地址, 绑具体网卡会漏掉回环（本地客户端 127.0.0.1 直拒）

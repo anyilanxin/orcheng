@@ -41,6 +41,16 @@ public class FlowControlCfg implements ConfigurationEntry {
 
   public FlowControlCfg() {}
 
+  @Override
+  public void init(final BrokerCfg globalConfig, final String brokerBase) {
+    if (request != null) {
+      request.init(globalConfig, brokerBase);
+    }
+    if (sink != null) {
+      sink.init(globalConfig, brokerBase);
+    }
+  }
+
   public LimitCfg getRequest() {
     return request;
   }

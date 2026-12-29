@@ -16,6 +16,7 @@
  */
 package com.anyilanxin.orcheng.configuration.broker.backpressure;
 
+import com.anyilanxin.orcheng.configuration.broker.BrokerCfg;
 import com.anyilanxin.orcheng.configuration.broker.ConfigurationEntry;
 import java.util.Objects;
 
@@ -37,6 +38,24 @@ public class SinkBackpressureCfg implements ConfigurationEntry {
   private boolean enabled = false;
   private long rejectBacklog = DEFAULT_REJECT_BACKLOG;
   private long resumeBacklog = DEFAULT_RESUME_BACKLOG;
+
+  @Override
+  public void init(final BrokerCfg globalConfig, final String brokerBase) {
+    if (enabled) {
+      if (rejectBacklog <= 0) {
+        throw new IllegalArgumentException(
+            "Expected flowControl.sink.rejectBacklog to be > 0 when enabled, but found "
+                + rejectBacklog);
+      }
+      if (resumeBacklog < 0 || resumeBacklog >= rejectBacklog) {
+        throw new IllegalArgumentException(
+            "Expected 0 <= flowControl.sink.resumeBacklog < rejectBacklog ("
+                + rejectBacklog
+                + ") when enabled, but found "
+                + resumeBacklog);
+      }
+    }
+  }
 
   public boolean isEnabled() {
     return enabled;
