@@ -143,7 +143,8 @@ public class TimerEventRepository implements MutableTimerEventRepository, RockSh
       dueDateTimerIdColumnFamily.delete(dueDateTimerIdDbCompositeKey);
       final TimerElementType timerElementType = entityDbValue.getTimerElementType();
       if (timerElementType == TimerElementType.ACTIVITY
-          || timerElementType == TimerElementType.BOUNDARY_EVENT) {
+          || timerElementType == TimerElementType.BOUNDARY_EVENT
+          || timerElementType == TimerElementType.EVENT_SUB_PROCESS) {
         activityInstanceDbKey.wrapLong(entityDbValue.getActivityInstanceId());
         activityTimerColumnFamily.delete(activityInstanceTimerIdDbCompositeKey);
       }
@@ -179,7 +180,8 @@ public class TimerEventRepository implements MutableTimerEventRepository, RockSh
       dueDateDbKey.wrapLong(entityDbValue.getDueDate());
       dueDateTimerIdColumnFamily.put(dueDateTimerIdDbCompositeKey, NilType.INSTANCE);
       if (timerElementType == TimerElementType.ACTIVITY
-          || timerElementType == TimerElementType.BOUNDARY_EVENT) {
+          || timerElementType == TimerElementType.BOUNDARY_EVENT
+          || timerElementType == TimerElementType.EVENT_SUB_PROCESS) {
         activityInstanceDbKey.wrapLong(entityDbValue.getActivityInstanceId());
         activityTimerColumnFamily.put(activityInstanceTimerIdDbCompositeKey, NilType.INSTANCE);
       }
@@ -205,7 +207,8 @@ public class TimerEventRepository implements MutableTimerEventRepository, RockSh
             // save() 按定时器类型写入的二级索引
             final TimerElementType timerElementType = entityDbValue.getTimerElementType();
             if (timerElementType == TimerElementType.ACTIVITY
-                || timerElementType == TimerElementType.BOUNDARY_EVENT) {
+                || timerElementType == TimerElementType.BOUNDARY_EVENT
+                || timerElementType == TimerElementType.EVENT_SUB_PROCESS) {
               activityInstanceDbKey.wrapLong(entityDbValue.getActivityInstanceId());
               visitor.visit(
                   writeKey(

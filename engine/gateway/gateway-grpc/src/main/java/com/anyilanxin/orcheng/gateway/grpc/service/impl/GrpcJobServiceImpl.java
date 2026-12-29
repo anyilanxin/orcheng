@@ -21,6 +21,7 @@ import static com.anyilanxin.orcheng.gateway.grpc.utils.RequestUtil.ensureJsonSe
 import com.anyilanxin.orcheng.broker.client.business.client.JobClient;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.job.request.JobCompleteRequest;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.job.request.JobFailRequest;
+import com.anyilanxin.orcheng.broker.client.business.commandapi.job.request.JobThrowErrorRequest;
 import com.anyilanxin.orcheng.gateway.grpc.GrpcErrorHandle;
 import com.anyilanxin.orcheng.gateway.grpc.service.GrpcService;
 import com.anyilanxin.orcheng.gateway.grpc.service.JobServiceGrpc;
@@ -66,6 +67,32 @@ public class GrpcJobServiceImpl extends JobServiceGrpc.JobServiceImplBase implem
       final JobServiceOuterClass.UpdateJobRetriesRequest request,
       final StreamObserver<JobServiceOuterClass.UpdateJobRetriesResponse> responseObserver) {
     super.updateJobRetries(request, responseObserver);
+  }
+
+  @Override
+  public void throwError(
+      final JobServiceOuterClass.ThrowErrorRequest request,
+      final StreamObserver<JobServiceOuterClass.ThrowErrorResponse> responseObserver) {
+    final JobThrowErrorRequest brokerRequest =
+        new JobThrowErrorRequest(request.getJobKey(), request.getErrorCode())
+            .setErrorMessage(request.getErrorMessage())
+            .setVariables(ensureJsonSet(request.getVariables()));
+    commands
+        .throwError(brokerRequest)
+        .whenComplete(
+            (brokerResponse, throwable) -> {
+              if (throwable != null) {
+                responseObserver.onError(handle.error(responseObserver, throwable));
+              } else {
+                if (brokerResponse.isSuccess()) {
+                  responseObserver.onNext(
+                      JobServiceOuterClass.ThrowErrorResponse.newBuilder().build());
+                  responseObserver.onCompleted();
+                } else {
+                  responseObserver.onError(handle.error(responseObserver, brokerResponse));
+                }
+              }
+            });
   }
 
   @Override

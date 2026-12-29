@@ -78,6 +78,10 @@ public class BpmnProcessElementCanceledProcessor extends BpmnProcessElementAbstr
         .deleteOwnerIncident(value.getProcessInstanceId(), logRecord.getRequestId());
 
     variableBehavior.variableHistory(logRecord.getRequestId(), value);
+    writer
+        .behavior()
+        .compensationBehavior()
+        .scheduleCleanupIfPresent(value.getProcessInstanceId(), logRecord.getRequestId());
     historyCleanupBehavior.addHistoryCleanup(value);
 
     if (logRecord.getBatchOperationReferenceKey() > 0) {

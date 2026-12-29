@@ -200,6 +200,11 @@ class EventSubProcessRocksdbTest {
     when(behavior.inputOutputBehavior()).thenReturn(inputOutputBehavior);
     when(behavior.activityInstanceBehavior()).thenReturn(activityInstanceBehavior);
     when(behavior.batchBehavior()).thenReturn(batchBehavior);
+    when(behavior.compensationBehavior())
+        .thenReturn(
+            mock(
+                com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.compensation
+                    .CompensationBehavior.class));
     when(behavior.incidentBehavior()).thenReturn(mock(IncidentBehavior.class));
     when(behavior.jobBehavior()).thenReturn(mock(JobBehavior.class));
     when(behavior.distributeSerialBehavior()).thenReturn(mock(DistributeSerialBehavior.class));

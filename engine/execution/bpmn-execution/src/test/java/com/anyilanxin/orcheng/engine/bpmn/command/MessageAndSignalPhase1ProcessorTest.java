@@ -122,6 +122,18 @@ class MessageAndSignalPhase1ProcessorTest {
     when(behavior.incidentBehavior()).thenReturn(incidentBehavior);
     when(behavior.batchBehavior()).thenReturn(batchBehavior);
     when(behavior.catchEvent()).thenReturn(catchEventBehavior);
+    when(behavior.throwEventDispatcher())
+        .thenAnswer(
+            _ ->
+                new com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.throwevent
+                    .ThrowEventDispatcher(
+                    List.of(
+                        new com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.throwevent
+                            .MessageThrowEventHandler(behavior.catchEvent(), jobBehavior),
+                        new com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.throwevent
+                            .SignalThrowEventHandler(behavior.catchEvent()),
+                        new com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.throwevent
+                            .MultipleThrowEventHandler(behavior.catchEvent()))));
     when(inputOutputBehavior.createActivityInput(any(), any())).thenReturn(Either.right(true));
     when(inputOutputBehavior.createActivityOutput(any(), any())).thenReturn(Either.right(true));
   }
@@ -262,6 +274,7 @@ class MessageAndSignalPhase1ProcessorTest {
 
     // 1) Message job mode -> stays active
     final BpmnEndEvent msgJobEnd = new BpmnEndEvent("end-job");
+    msgJobEnd.setEventType(com.anyilanxin.orcheng.bpm.common.BpmnEventType.MESSAGE);
     final BpmnJobProperties jobProps = new BpmnJobProperties();
     msgJobEnd.setJobProperties(jobProps);
     final ActivityContent jobCtx =
@@ -274,6 +287,7 @@ class MessageAndSignalPhase1ProcessorTest {
 
     // 2) Message publish mode -> local payload only & completes
     final BpmnEndEvent msgPubEnd = new BpmnEndEvent("end-pub");
+    msgPubEnd.setEventType(com.anyilanxin.orcheng.bpm.common.BpmnEventType.MESSAGE);
     final BpmnIntermediateThrowEvent.MessagePublishProperties pubProps =
         new BpmnIntermediateThrowEvent.MessagePublishProperties();
     pubProps.setMessageName("orderDone");
@@ -293,6 +307,7 @@ class MessageAndSignalPhase1ProcessorTest {
 
     // 3) Signal end event -> local payload only & completes
     final BpmnEndEvent sigEnd = new BpmnEndEvent("end-sig");
+    sigEnd.setEventType(com.anyilanxin.orcheng.bpm.common.BpmnEventType.SIGNAL);
     final BpmnSignal doneSignal = new BpmnSignal("sig-1");
     doneSignal.setSignalName("sigDone");
     sigEnd.setSignal(doneSignal);

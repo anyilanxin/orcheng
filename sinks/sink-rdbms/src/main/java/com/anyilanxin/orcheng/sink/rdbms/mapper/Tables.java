@@ -282,6 +282,30 @@ public final class Tables {
               "shard_id"),
           List.of("conditional_subscription_id"));
 
+  public static final TableSpec COMPENSATION_SUBSCRIPTION =
+      new TableSpec(
+          "compensation_subscription",
+          List.of(
+              "compensation_subscription_id",
+              "process_instance_id",
+              "process_definition_id",
+              "process_definition_key",
+              "scope_activity_instance_id",
+              "compensable_activity_instance_id",
+              "compensable_activity_definition_key",
+              "compensation_handler_id",
+              "handler_type",
+              "throw_activity_instance_id",
+              "compensation_activity_instance_id",
+              "completion_seq",
+              "wait_for_completion",
+              "cancel_rollback",
+              "variables_json",
+              "tenant_id",
+              "state",
+              "shard_id"),
+          List.of("compensation_subscription_id"));
+
   /** 连接器模版等资源部署（.template 后缀统一资源）：只增不改，删除事件保留历史。 */
   public static final TableSpec TEMPLATE =
       new TableSpec(
@@ -317,6 +341,7 @@ public final class Tables {
         TIMER,
         MESSAGE_SUBSCRIPTION,
         SIGNAL_SUBSCRIPTION,
-        CONDITIONAL_SUBSCRIPTION);
+        CONDITIONAL_SUBSCRIPTION,
+        COMPENSATION_SUBSCRIPTION);
   }
 }

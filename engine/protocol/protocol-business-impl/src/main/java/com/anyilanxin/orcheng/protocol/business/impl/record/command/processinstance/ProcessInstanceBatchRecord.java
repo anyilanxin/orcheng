@@ -17,6 +17,7 @@
 package com.anyilanxin.orcheng.protocol.business.impl.record.command.processinstance;
 
 import static com.anyilanxin.orcheng.protocol.business.impl.BusinessRecordConstant.TENANT_ID;
+import static com.anyilanxin.orcheng.protocol.business.impl.BusinessRecordConstant.VARIABLES;
 
 import com.anyilanxin.orcheng.protocol.business.ValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.ValueType;
@@ -25,11 +26,13 @@ import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.P
 import com.anyilanxin.orcheng.protocol.common.TenantOwned;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
 import com.anyilanxin.orcheng.structpack.AutoDeclareProperties;
+import com.anyilanxin.orcheng.structpack.property.DocumentProperty;
 import com.anyilanxin.orcheng.structpack.property.EnumProperty;
 import com.anyilanxin.orcheng.structpack.property.LongProperty;
 import com.anyilanxin.orcheng.structpack.property.ShortProperty;
 import com.anyilanxin.orcheng.structpack.property.StringProperty;
 import com.anyilanxin.orcheng.structpack.util.BufferUtil;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import org.agrona.DirectBuffer;
 
 /**
@@ -70,9 +73,12 @@ public class ProcessInstanceBatchRecord extends UnifiedRecordValue<ProcessInstan
       new LongProperty(13, "BATCH_AFTER_BATCH_OPERATION_REFERENCE", -1);
   private final StringProperty tenantIdProp =
       new StringProperty(14, TENANT_ID, TenantOwned.DEFAULT_TENANT_IDENTIFIER);
+  private final StringProperty targetActivityDefinitionKeyProp =
+      new StringProperty(15, "TARGET_ACTIVITY_DEFINITION_KEY", "");
+  private final DocumentProperty variablesProp = new DocumentProperty(16, VARIABLES);
 
   public ProcessInstanceBatchRecord() {
-    super(14);
+    super(16);
     declareProperty(batchIdProp)
         .declareProperty(requestIdProp)
         .declareProperty(batchValueTypeProp)
@@ -86,7 +92,9 @@ public class ProcessInstanceBatchRecord extends UnifiedRecordValue<ProcessInstan
         .declareProperty(batchAfterTypeProp)
         .declareProperty(batchAfterOperationReferenceProp)
         .declareProperty(batchAfterBatchOperationReferenceProp)
-        .declareProperty(tenantIdProp);
+        .declareProperty(tenantIdProp)
+        .declareProperty(targetActivityDefinitionKeyProp)
+        .declareProperty(variablesProp);
   }
 
   @Override
@@ -239,6 +247,37 @@ public class ProcessInstanceBatchRecord extends UnifiedRecordValue<ProcessInstan
 
   public ProcessInstanceBatchRecord setTenantId(final DirectBuffer tenantId) {
     tenantIdProp.setValue(tenantId);
+    return this;
+  }
+
+  public String getTargetActivityDefinitionKey() {
+    return BufferUtil.bufferAsString(targetActivityDefinitionKeyProp.getValue());
+  }
+
+  @JsonIgnore
+  public DirectBuffer getTargetActivityDefinitionKeyBuffer() {
+    return targetActivityDefinitionKeyProp.getValue();
+  }
+
+  public ProcessInstanceBatchRecord setTargetActivityDefinitionKey(final String key) {
+    if (key != null) {
+      targetActivityDefinitionKeyProp.setValue(BufferUtil.wrapString(key));
+    }
+    return this;
+  }
+
+  public ProcessInstanceBatchRecord setTargetActivityDefinitionKey(final DirectBuffer key) {
+    targetActivityDefinitionKeyProp.setValue(key);
+    return this;
+  }
+
+  @JsonIgnore
+  public DirectBuffer getVariablesBuffer() {
+    return variablesProp.getValue();
+  }
+
+  public ProcessInstanceBatchRecord setVariables(final DirectBuffer variables) {
+    variablesProp.setValue(variables);
     return this;
   }
 

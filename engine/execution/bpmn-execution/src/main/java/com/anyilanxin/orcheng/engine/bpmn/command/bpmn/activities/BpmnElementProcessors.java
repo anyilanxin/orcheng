@@ -29,6 +29,7 @@ import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.container.call
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.container.eventsubprocess.EventSubProcessElementProcessor;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.container.multiinstance.MultiInstanceElementProcessor;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.container.subprocess.SubProcessElementProcessor;
+import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.container.subprocess.TransactionSubProcessElementProcessor;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.event.*;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.gateway.*;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.sequenceflow.SequenceFlowElementProcessor;
@@ -81,6 +82,7 @@ public final class BpmnElementProcessors {
         .register(new EventSubProcessElementProcessor(writer))
         .register(new MultiInstanceElementProcessor(writer))
         .register(new SubProcessElementProcessor(writer))
+        .register(new TransactionSubProcessElementProcessor(writer))
         .register(new EndEventElementProcessor(writer))
         .register(new StartEventElementProcessor(writer))
         .register(new IntermediateCatchEventProcessor(writer))

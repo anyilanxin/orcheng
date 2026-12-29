@@ -38,6 +38,7 @@ public class FlowElementValidator implements ModelElementValidator<FlowElement> 
     SUPPORTED_ELEMENT_TYPES.add(ServiceTask.class);
     SUPPORTED_ELEMENT_TYPES.add(StartEvent.class);
     SUPPORTED_ELEMENT_TYPES.add(SubProcess.class);
+    SUPPORTED_ELEMENT_TYPES.add(Transaction.class);
     SUPPORTED_ELEMENT_TYPES.add(CallActivity.class);
     SUPPORTED_ELEMENT_TYPES.add(UserTask.class);
     SUPPORTED_ELEMENT_TYPES.add(IntermediateThrowEvent.class);
@@ -70,19 +71,22 @@ public class FlowElementValidator implements ModelElementValidator<FlowElement> 
       return;
     }
 
-    // 边界事件引擎侧仅实现 timer/message/signal/conditional 四类，其余类型部署期即拒绝（运行期抛未实现属于隐性故障）
     if (element instanceof BoundaryEvent boundaryEvent) {
       for (final EventDefinition definition : boundaryEvent.getEventDefinitions()) {
         final Class<?> definitionType = definition.getElementType().getInstanceType();
         if (!definitionType.equals(TimerEventDefinition.class)
             && !definitionType.equals(MessageEventDefinition.class)
             && !definitionType.equals(SignalEventDefinition.class)
-            && !definitionType.equals(ConditionalEventDefinition.class)) {
+            && !definitionType.equals(ConditionalEventDefinition.class)
+            && !definitionType.equals(ErrorEventDefinition.class)
+            && !definitionType.equals(EscalationEventDefinition.class)
+            && !definitionType.equals(CompensateEventDefinition.class)
+            && !definitionType.equals(CancelEventDefinition.class)) {
           validationResultCollector.addError(
               0,
               String.format(
                   "Boundary events of type '%s' are currently not supported. Supported boundary"
-                      + " event definitions: timer, message, signal, conditional",
+                      + " event definitions: timer, message, signal, conditional, error, escalation, compensation, cancel",
                   definitionType.getSimpleName()));
         }
       }

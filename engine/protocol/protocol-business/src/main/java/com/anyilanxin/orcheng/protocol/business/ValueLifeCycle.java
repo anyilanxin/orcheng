@@ -16,6 +16,7 @@ import static com.anyilanxin.orcheng.protocol.business.RecordProcessIndex.NOT_PR
 
 import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.async.AsyncRequestLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.compensation.CompensationSubscriptionLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.conditional.ConditionalEvaluateLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.conditional.ConditionalStartEvaluateLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.conditional.ConditionalSubscriptionLifeCycle;
@@ -108,7 +109,8 @@ public interface ValueLifeCycle {
           ConditionalSubscriptionLifeCycle.class,
           ConditionalEvaluateLifeCycle.class,
           CommandApiConditionalValueLifeCycle.class,
-          ConditionalStartEvaluateLifeCycle.class);
+          ConditionalStartEvaluateLifeCycle.class,
+          CompensationSubscriptionLifeCycle.class);
   short NULL_VAL = 255;
   ValueLifeCycle UNKNOWN = UnknownState.UNKNOWN;
 
@@ -177,6 +179,7 @@ public interface ValueLifeCycle {
       case CONDITIONAL_EVALUATE -> ConditionalEvaluateLifeCycle.from(state);
       case CONDITIONAL_API -> CommandApiConditionalValueLifeCycle.from(state);
       case CONDITIONAL_START_EVALUATE -> ConditionalStartEvaluateLifeCycle.from(state);
+      case COMPENSATION_SUBSCRIPTION -> CompensationSubscriptionLifeCycle.from(state);
       default -> throw new IllegalStateException("Illegal valueType: " + valueType);
     };
   }

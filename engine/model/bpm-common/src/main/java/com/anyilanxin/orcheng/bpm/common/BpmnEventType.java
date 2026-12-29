@@ -40,5 +40,7 @@ public enum BpmnEventType {
   /** 条件事件 */
   CONDITIONAL,
   /** 多重事件（非并行，单节点含多个 EventDefinition） */
-  MULTIPLE
+  MULTIPLE,
+  /** 取消事件（事务子流程专用；ordinal 上 wire 冻结，只能尾部追加） */
+  CANCEL
 }

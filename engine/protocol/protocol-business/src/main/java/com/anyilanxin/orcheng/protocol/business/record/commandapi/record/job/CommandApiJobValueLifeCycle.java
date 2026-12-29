@@ -26,7 +26,9 @@ public enum CommandApiJobValueLifeCycle implements CommandApiValueLifeCycle {
   COMPLETE_REQUEST((short) 1, PROCESS_INDEX_139, RECORD_INDEX_57),
   COMPLETE_RESPONSE((short) 2, NOT_PROCESS_INDEX, RECORD_INDEX_58),
   FAIL_REQUEST((short) 3, PROCESS_INDEX_140, RECORD_INDEX_59),
-  FAIL_RESPONSE((short) 4, NOT_PROCESS_INDEX, RECORD_INDEX_60);
+  FAIL_RESPONSE((short) 4, NOT_PROCESS_INDEX, RECORD_INDEX_60),
+  THROW_ERROR_REQUEST((short) 5, PROCESS_INDEX_275, RECORD_INDEX_113),
+  THROW_ERROR_RESPONSE((short) 6, NOT_PROCESS_INDEX, RECORD_INDEX_114);
 
   private final short value;
   private final short processIndex;
@@ -49,6 +51,8 @@ public enum CommandApiJobValueLifeCycle implements CommandApiValueLifeCycle {
       case 2 -> COMPLETE_RESPONSE;
       case 3 -> FAIL_REQUEST;
       case 4 -> FAIL_RESPONSE;
+      case 5 -> THROW_ERROR_REQUEST;
+      case 6 -> THROW_ERROR_RESPONSE;
       default -> throw new IllegalStateException("Unexpected value: " + value);
     };
   }

@@ -40,6 +40,8 @@ public final class BatchProcessorRegister {
         .onCommand(new BatchMiCreateExecutorProcessor(writer))
         .onCommand(new BatchTaskCreateExecutorProcessor(writer))
         .onCommand(new BatchTaskTerminateExecutorProcessor(writer))
-        .onCommand(new BatchAdHocActivateExecutorProcessor(writer));
+        .onCommand(new BatchAdHocActivateExecutorProcessor(writer))
+        .onCommand(new BatchCompensationAsyncExecutorProcessor(writer))
+        .onCommand(new BatchCompensationCleanupProcessor(writer));
   }
 }

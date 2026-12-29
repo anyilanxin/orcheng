@@ -19,10 +19,12 @@ package com.anyilanxin.orcheng.broker.client.business.client;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.job.request.JobBatchActivateRequest;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.job.request.JobCompleteRequest;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.job.request.JobFailRequest;
+import com.anyilanxin.orcheng.broker.client.business.commandapi.job.request.JobThrowErrorRequest;
 import com.anyilanxin.orcheng.broker.client.core.BrokerResponse;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.job.activate.JobBatchActivateResponseRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.job.complete.JobCompleteResponseRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.job.fail.JobFailResponseRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.job.throwerror.JobThrowErrorResponseRecord;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -38,6 +40,10 @@ public interface JobClient {
 
   /** 标记 job 失败 */
   CompletableFuture<BrokerResponse<JobFailResponseRecord>> failJob(JobFailRequest request);
+
+  /** 抛出业务错误 */
+  CompletableFuture<BrokerResponse<JobThrowErrorResponseRecord>> throwError(
+      JobThrowErrorRequest request);
 
   /** 批量激活 job（长轮询探测/直拉） */
   CompletableFuture<BrokerResponse<JobBatchActivateResponseRecord>> batchActivateJobs(

@@ -16,6 +16,9 @@
  */
 package com.anyilanxin.orcheng.engine.bpmn.command.behavior;
 
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.compensation.CompensationBehavior;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.propagation.ScopeEventPropagationBehavior;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.throwevent.ThrowEventDispatcher;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.*;
 
 /**
@@ -57,6 +60,12 @@ public interface Behavior {
   BatchBehavior batchBehavior();
 
   CatchEventBehavior catchEvent();
+
+  ThrowEventDispatcher throwEventDispatcher();
+
+  ScopeEventPropagationBehavior scopeEventPropagationBehavior();
+
+  CompensationBehavior compensationBehavior();
 
   HistoryCleanupBehavior historyCleanup();
 }

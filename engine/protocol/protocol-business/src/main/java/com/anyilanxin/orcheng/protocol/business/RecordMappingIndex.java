@@ -135,8 +135,13 @@ public interface RecordMappingIndex {
   short RECORD_INDEX_110 = 110;
   short RECORD_INDEX_111 = 111;
   short RECORD_INDEX_112 = 112;
+  // Job ThrowError API（BPMN 2.0.2 Error Events 申号：REQUEST / RESPONSE）
+  short RECORD_INDEX_113 = 113;
+  short RECORD_INDEX_114 = 114;
+  // 补偿订阅域（BPMN 2.0.2 Compensation Events 申号）
+  short RECORD_INDEX_115 = 115;
 
   static short size() {
-    return RECORD_INDEX_112 + 1;
+    return RECORD_INDEX_115 + 1;
   }
 }

@@ -299,8 +299,17 @@ public interface RecordProcessIndex {
   short PROCESS_INDEX_272 = 272;
   short PROCESS_INDEX_273 = 273;
   short PROCESS_INDEX_274 = 274;
+  // Job ThrowError API（BPMN 2.0.2 Error Events 申号）
+  short PROCESS_INDEX_275 = 275;
+  // 补偿订阅域与批执行器（BPMN 2.0.2 Compensation Events 申号：订阅 276–279，异步补偿批 280，清理批 281）
+  short PROCESS_INDEX_276 = 276;
+  short PROCESS_INDEX_277 = 277;
+  short PROCESS_INDEX_278 = 278;
+  short PROCESS_INDEX_279 = 279;
+  short PROCESS_INDEX_280 = 280;
+  short PROCESS_INDEX_281 = 281;
 
   static short size() {
-    return PROCESS_INDEX_274 + 1;
+    return PROCESS_INDEX_281 + 1;
   }
 }

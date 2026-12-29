@@ -83,6 +83,10 @@ public class BpmnProcessElementCompletedProcessor extends BpmnProcessElementAbst
       }
     }
     variableBehavior.variableHistory(logRecord.getRequestId(), value);
+    writer
+        .behavior()
+        .compensationBehavior()
+        .scheduleCleanupIfPresent(value.getProcessInstanceId(), logRecord.getRequestId());
     historyCleanupBehavior.addHistoryCleanup(value);
   }
 }

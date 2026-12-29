@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  ~ Copyright © 2026 anyilanxin zxh(anyilanxin@aliyun.com)
+  ~
+  ~ This program is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU Affero General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU Affero General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU Affero General Public License
+  ~ along with this program.  If not, see <http://www.gnu.org/licenses/>.
+  -->
+<mapper namespace="com.anyilanxin.orcheng.sink.rdbms.mapper.CompensationSubscriptionMapper">
+
+  <insert id="insert" databaseId="mysql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.CompensationSubscriptionDbModel">
+    INSERT INTO ${table.compensation_subscription} (
+      compensation_subscription_id, process_instance_id, process_definition_id,
+      process_definition_key, scope_activity_instance_id, compensable_activity_instance_id,
+      compensable_activity_definition_key, compensation_handler_id, handler_type,
+      throw_activity_instance_id, compensation_activity_instance_id, completion_seq,
+      wait_for_completion, cancel_rollback, variables_json, tenant_id, state, shard_id
+    ) VALUES (
+      #{compensationSubscriptionId}, #{processInstanceId}, #{processDefinitionId},
+      #{definitionKey}, #{scopeActivityInstanceId}, #{compensableActivityInstanceId},
+      #{compensableActivityDefinitionKey}, #{compensationHandlerId}, #{handlerType},
+      #{throwActivityInstanceId}, #{compensationActivityInstanceId}, #{completionSeq},
+      #{waitForCompletion}, #{cancelRollback}, #{variablesJson}, #{tenantId}, #{state}, #{shardId}
+    )
+    ON DUPLICATE KEY UPDATE
+      throw_activity_instance_id = COALESCE(VALUES(throw_activity_instance_id), throw_activity_instance_id),
+      compensation_activity_instance_id = COALESCE(VALUES(compensation_activity_instance_id), compensation_activity_instance_id),
+      wait_for_completion = COALESCE(VALUES(wait_for_completion), wait_for_completion),
+      cancel_rollback = COALESCE(VALUES(cancel_rollback), cancel_rollback),
+      variables_json = COALESCE(VALUES(variables_json), variables_json),
+      state = VALUES(state)
+  </insert>
+
+  <insert id="insert" databaseId="postgresql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.CompensationSubscriptionDbModel">
+    INSERT INTO ${table.compensation_subscription} (
+      compensation_subscription_id, process_instance_id, process_definition_id,
+      process_definition_key, scope_activity_instance_id, compensable_activity_instance_id,
+      compensable_activity_definition_key, compensation_handler_id, handler_type,
+      throw_activity_instance_id, compensation_activity_instance_id, completion_seq,
+      wait_for_completion, cancel_rollback, variables_json, tenant_id, state, shard_id
+    ) VALUES (
+      #{compensationSubscriptionId}, #{processInstanceId}, #{processDefinitionId},
+      #{definitionKey}, #{scopeActivityInstanceId}, #{compensableActivityInstanceId},
+      #{compensableActivityDefinitionKey}, #{compensationHandlerId}, #{handlerType},
+      #{throwActivityInstanceId}, #{compensationActivityInstanceId}, #{completionSeq},
+      #{waitForCompletion}, #{cancelRollback}, #{variablesJson}, #{tenantId}, #{state}, #{shardId}
+    )
+    ON CONFLICT (compensation_subscription_id) DO UPDATE SET
+      throw_activity_instance_id = COALESCE(EXCLUDED.throw_activity_instance_id, ${table.compensation_subscription}.throw_activity_instance_id),
+      compensation_activity_instance_id = COALESCE(EXCLUDED.compensation_activity_instance_id, ${table.compensation_subscription}.compensation_activity_instance_id),
+      wait_for_completion = COALESCE(EXCLUDED.wait_for_completion, ${table.compensation_subscription}.wait_for_completion),
+      cancel_rollback = COALESCE(EXCLUDED.cancel_rollback, ${table.compensation_subscription}.cancel_rollback),
+      variables_json = COALESCE(EXCLUDED.variables_json, ${table.compensation_subscription}.variables_json),
+      state = EXCLUDED.state
+  </insert>
+
+  <insert id="insert" databaseId="h2" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.CompensationSubscriptionDbModel">
+    MERGE INTO ${table.compensation_subscription} AS t
+    USING (VALUES (
+      #{compensationSubscriptionId}, #{processInstanceId}, #{processDefinitionId},
+      #{definitionKey}, #{scopeActivityInstanceId}, #{compensableActivityInstanceId},
+      #{compensableActivityDefinitionKey}, #{compensationHandlerId}, #{handlerType},
+      #{throwActivityInstanceId}, #{compensationActivityInstanceId}, #{completionSeq},
+      #{waitForCompletion}, #{cancelRollback}, #{variablesJson}, #{tenantId}, #{state}, #{shardId}
+    )) AS s (
+      compensation_subscription_id, process_instance_id, process_definition_id,
+      process_definition_key, scope_activity_instance_id, compensable_activity_instance_id,
+      compensable_activity_definition_key, compensation_handler_id, handler_type,
+      throw_activity_instance_id, compensation_activity_instance_id, completion_seq,
+      wait_for_completion, cancel_rollback, variables_json, tenant_id, state, shard_id
+    )
+    ON t.compensation_subscription_id = s.compensation_subscription_id
+    WHEN MATCHED THEN UPDATE SET
+      t.throw_activity_instance_id = COALESCE(s.throw_activity_instance_id, t.throw_activity_instance_id),
+      t.compensation_activity_instance_id = COALESCE(s.compensation_activity_instance_id, t.compensation_activity_instance_id),
+      t.wait_for_completion = COALESCE(s.wait_for_completion, t.wait_for_completion),
+      t.cancel_rollback = COALESCE(s.cancel_rollback, t.cancel_rollback),
+      t.variables_json = COALESCE(s.variables_json, t.variables_json),
+      t.state = s.state
+    WHEN NOT MATCHED THEN INSERT (
+      compensation_subscription_id, process_instance_id, process_definition_id,
+      process_definition_key, scope_activity_instance_id, compensable_activity_instance_id,
+      compensable_activity_definition_key, compensation_handler_id, handler_type,
+      throw_activity_instance_id, compensation_activity_instance_id, completion_seq,
+      wait_for_completion, cancel_rollback, variables_json, tenant_id, state, shard_id
+    ) VALUES (
+      s.compensation_subscription_id, s.process_instance_id, s.process_definition_id,
+      s.process_definition_key, s.scope_activity_instance_id, s.compensable_activity_instance_id,
+      s.compensable_activity_definition_key, s.compensation_handler_id, s.handler_type,
+      s.throw_activity_instance_id, s.compensation_activity_instance_id, s.completion_seq,
+      s.wait_for_completion, s.cancel_rollback, s.variables_json, s.tenant_id, s.state, s.shard_id
+    )
+  </insert>
+
+  <update id="update" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.CompensationSubscriptionDbModel">
+    UPDATE ${table.compensation_subscription}
+    <set>
+      <if test="throwActivityInstanceId != null">throw_activity_instance_id = #{throwActivityInstanceId},</if>
+      <if test="compensationActivityInstanceId != null">compensation_activity_instance_id = #{compensationActivityInstanceId},</if>
+      <if test="waitForCompletion != null">wait_for_completion = #{waitForCompletion},</if>
+      <if test="cancelRollback != null">cancel_rollback = #{cancelRollback},</if>
+      <if test="variablesJson != null">variables_json = #{variablesJson},</if>
+      state = #{state}
+    </set>
+    WHERE compensation_subscription_id = #{compensationSubscriptionId}
+  </update>
+
+  <delete id="cleanupHistory">
+    DELETE FROM ${table.compensation_subscription} WHERE process_instance_id = #{processInstanceId}
+  </delete>
+
+  <delete id="removePartition">
+    DELETE FROM ${table.compensation_subscription} WHERE shard_id = #{shardId}
+  </delete>
+
+  <delete id="clearAll">DELETE FROM ${table.compensation_subscription}</delete>
+
+</mapper>

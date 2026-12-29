@@ -17,20 +17,7 @@
 package com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.container.subprocess;
 
 import com.anyilanxin.orcheng.bpm.common.BpmnElementType;
-import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnContainer;
-import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnStartEvent;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
-import com.anyilanxin.orcheng.engine.bpmn.command.behavior.Behavior;
-import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.*;
-import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.ActivityContent;
-import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.container.BpmnContainerActivityElementProcessor;
-import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinstance.ActivityInstanceRecord;
-import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceLifeCycle;
-import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceState;
-import com.anyilanxin.orcheng.store.business.ImmutableBusinessRepository;
-import com.anyilanxin.orcheng.store.business.modules.activityinstance.ImmutableActivityInstanceRepository;
-import com.anyilanxin.orcheng.store.business.modules.processinstance.ImmutableProcessInstanceRepository;
-import com.anyilanxin.orcheng.utils.Either;
 
 /**
  * 嵌入子流程元素处理器。
@@ -38,32 +25,10 @@ import com.anyilanxin.orcheng.utils.Either;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public class SubProcessElementProcessor
-    implements BpmnContainerActivityElementProcessor<BpmnContainer> {
-  private final LogEventWriter writer;
-  private final BatchBehavior batchBehavior;
-  private final VariableBehavior variableBehavior;
-  private final ImmutableActivityInstanceRepository activityInstance;
-  private final ImmutableProcessInstanceRepository processInstanceState;
-  private final CatchEventBehavior catchEventBehavior;
-  private final SequenceFlowBehavior sequenceFlowBehavior;
-  private final InputOutputBehavior inputOutputBehavior;
-  private final ActivityInstanceBehavior activityInstanceBehavior;
-  private final IncidentBehavior incidentBehavior;
+public class SubProcessElementProcessor extends AbstractSubProcessElementProcessor {
 
   public SubProcessElementProcessor(final LogEventWriter writer) {
-    this.writer = writer;
-    final Behavior behavior = writer.behavior();
-    batchBehavior = behavior.batchBehavior();
-    sequenceFlowBehavior = behavior.sequenceFlowBehavior();
-    final ImmutableBusinessRepository repository = writer.getRepository();
-    processInstanceState = repository.processInstanceRepository();
-    variableBehavior = behavior.variableBehavior();
-    activityInstance = repository.instanceRepository();
-    catchEventBehavior = behavior.catchEvent();
-    inputOutputBehavior = behavior.inputOutputBehavior();
-    activityInstanceBehavior = behavior.activityInstanceBehavior();
-    incidentBehavior = behavior.incidentBehavior();
+    super(writer);
   }
 
   @Override
@@ -72,138 +37,7 @@ public class SubProcessElementProcessor
   }
 
   @Override
-  public Class<BpmnContainer> getType() {
-    return BpmnContainer.class;
-  }
-
-  @Override
-  public void onActivating(final BpmnContainer element, final ActivityContent activityContext) {
-    final var activityInput = inputOutputBehavior.createActivityInput(element, activityContext);
-    if (activityInput.isLeft()) {
-      return;
-    }
-    final ActivityInstanceRecord value = activityContext.getValue();
-    value.setStartTime(writer.millis());
-    activityInstanceBehavior.onActivating(element, activityContext);
-  }
-
-  @Override
-  public void onActivated(final BpmnContainer element, final ActivityContent activityContext) {
-    final BpmnStartEvent noneStartEvent = element.getNoneStartEvent();
-    if (noneStartEvent == null) {
-      incidentBehavior.createActivityIncident(
-          activityContext,
-          ActivityInstanceLifeCycle.ACTIVATED,
-          "嵌入子流程[" + element.getId() + "]未定义空开始事件");
-      return;
-    }
-    final Either<String, Boolean> either =
-        catchEventBehavior.subscribeBoundaryEvent(element.getBoundaryEvents(), activityContext);
-    if (either.isLeft()) {
-      // 发布错误事件
-      incidentBehavior.createActivityIncident(
-          activityContext, ActivityInstanceLifeCycle.ACTIVATED, either.getLeft());
-      return;
-    }
-    final Either<String, Boolean> eventSubs =
-        catchEventBehavior.subscribeEventSubProcesses(element, activityContext);
-    if (eventSubs.isLeft()) {
-      catchEventBehavior.unsubscribeEvent(activityContext);
-      incidentBehavior.createActivityIncident(
-          activityContext, ActivityInstanceLifeCycle.ACTIVATED, eventSubs.getLeft());
-      return;
-    }
-    if (Boolean.FALSE.equals(eventSubs.get())) {
-      // 中断型条件事件子流程激活期即刻触发：标记子流程 ACTIVE 并跳过常规 noneStartEvent
-      activityInstanceBehavior.onActivated(element, activityContext);
-      return;
-    }
-    final ActivityInstanceRecord newInstanceRecord = activityContext.copyBase();
-    newInstanceRecord.setParentActivityInstanceId(activityContext.getActivityInstanceId());
-    newInstanceRecord.setActivityInstanceId(
-        writer.nextShardKey(activityContext.getProcessInstanceId()));
-    newInstanceRecord.setSequenceCounter(
-        processInstanceState.getSequenceCounter(activityContext.getProcessInstanceId()));
-    newInstanceRecord.setLifeCycle(ActivityInstanceLifeCycle.ACTIVATING);
-    newInstanceRecord.setActivityDefinitionKey(noneStartEvent.getId());
-    newInstanceRecord.setActivityDefinitionName(noneStartEvent.getName());
-    newInstanceRecord.setActivityDefinitionType(noneStartEvent.getElementType());
-    newInstanceRecord.setStartActivityInstanceId(activityContext.getActivityInstanceId());
-    newInstanceRecord.setStartActivityDefinitionKey(activityContext.getActivityDefinitionKey());
-
-    writer.addCommand(
-        newInstanceRecord.getActivityInstanceId(),
-        ActivityInstanceLifeCycle.ACTIVATING,
-        activityContext.getRequestId(),
-        newInstanceRecord);
-    activityInstanceBehavior.onActivated(element, activityContext);
-  }
-
-  @Override
-  public void onCompleting(final BpmnContainer element, final ActivityContent activityContext) {
-    // 非中断型事件子流程仍在运行时，父子流程须等待其完成后再收口（BPMN 2.0.2 §13.5.4）
-    if (activityInstance.haveChildRecord(activityContext.getActivityInstanceId())) {
-      return;
-    }
-    catchEventBehavior.unsubscribeEvent(activityContext);
-    final ActivityInstanceRecord value = activityContext.getValue();
-    value.setEndTime(writer.millis());
-    activityInstanceBehavior.onCompleting(element, activityContext);
-  }
-
-  @Override
-  public void onCompleted(final BpmnContainer element, final ActivityContent activityContext) {
-    inputOutputBehavior
-        .createActivityOutput(element, activityContext)
-        .ifRight(
-            _ -> {
-              final ActivityInstanceRecord value = activityContext.getValue();
-              value.setEndTime(writer.millis());
-              // 如果需要响应父级活动实力，则响应父级活动实力处理信息
-              if (activityContext.isFeedBackParentActivityInstance()) {
-                activityInstanceBehavior.onCompleted(activityContext);
-                final ActivityInstanceRecord parentActivity =
-                    activityInstance.getRecord(
-                        activityContext.getFeedBackParentActivityInstanceId());
-                writer.addCommand(
-                    parentActivity.getActivityInstanceId(),
-                    ActivityInstanceLifeCycle.COMPLETING,
-                    activityContext.getRequestId(),
-                    parentActivity);
-              } else {
-                sequenceFlowBehavior.onTaking(
-                    element, activityContext, activityInstanceBehavior::onCompleted);
-              }
-              variableBehavior.variableHistory(activityContext);
-            });
-  }
-
-  @Override
-  public void onTerminating(final BpmnContainer element, final ActivityContent activityContext) {
-    final ActivityInstanceRecord value = activityContext.getValue();
-    value.setEndTime(writer.millis());
-    catchEventBehavior.unsubscribeEvent(activityContext);
-    activityInstanceBehavior.onTerminating(activityContext);
-    batchBehavior.createActivityTerminatedBatch(
-        activityContext, ActivityInstanceLifeCycle.TERMINATED);
-  }
-
-  @Override
-  public void onTerminated(final BpmnContainer element, final ActivityContent activityContext) {
-    final ActivityInstanceRecord value = activityContext.getValue();
-    value.setEndTime(writer.millis());
-    value.setState(ActivityInstanceState.TERMINATED);
-    value.setLifeCycle(ActivityInstanceLifeCycle.TERMINATED);
-    writer.addEvent(
-        activityContext.getActivityInstanceId(),
-        ActivityInstanceLifeCycle.TERMINATED,
-        activityContext.getRequestId(),
-        value);
-    if (activityContext.getBatchOperationReference() > 0) {
-      batchBehavior.handleTerminatedBatchReference(activityContext);
-    } else {
-      activityInstanceBehavior.tryParentTerminating(activityContext);
-    }
-    variableBehavior.variableHistory(activityContext);
+  protected String containerLabel() {
+    return "嵌入子流程";
   }
 }

@@ -16,6 +16,7 @@ import com.anyilanxin.orcheng.sink.rdbms.mapper.SinkMappers;
 import com.anyilanxin.orcheng.sink.rdbms.mapper.TableSpec;
 import com.anyilanxin.orcheng.sink.rdbms.mapper.Tables;
 import com.anyilanxin.orcheng.sink.rdbms.model.ActivityInstanceDbModel;
+import com.anyilanxin.orcheng.sink.rdbms.model.CompensationSubscriptionDbModel;
 import com.anyilanxin.orcheng.sink.rdbms.model.ConditionalSubscriptionDbModel;
 import com.anyilanxin.orcheng.sink.rdbms.model.IncidentDbModel;
 import com.anyilanxin.orcheng.sink.rdbms.model.JobDbModel;
@@ -92,6 +93,9 @@ public final class BatchFlusher {
     inserts.put(
         Tables.CONDITIONAL_SUBSCRIPTION,
         (m, v) -> m.conditionalSubscription().insert((ConditionalSubscriptionDbModel) v));
+    inserts.put(
+        Tables.COMPENSATION_SUBSCRIPTION,
+        (m, v) -> m.compensationSubscription().insert((CompensationSubscriptionDbModel) v));
     inserts.put(Tables.TEMPLATE, (m, v) -> m.template().insert((TemplateDbModel) v));
 
     updates.put(
@@ -113,6 +117,9 @@ public final class BatchFlusher {
     updates.put(
         Tables.CONDITIONAL_SUBSCRIPTION,
         (m, v) -> m.conditionalSubscription().update((ConditionalSubscriptionDbModel) v));
+    updates.put(
+        Tables.COMPENSATION_SUBSCRIPTION,
+        (m, v) -> m.compensationSubscription().update((CompensationSubscriptionDbModel) v));
 
     historyDeletes.put(Tables.PROCESS_INSTANCE, (m, id) -> m.processInstance().cleanupHistory(id));
     historyDeletes.put(
@@ -129,6 +136,9 @@ public final class BatchFlusher {
         Tables.SIGNAL_SUBSCRIPTION, (m, id) -> m.signalSubscription().cleanupHistory(id));
     historyDeletes.put(
         Tables.CONDITIONAL_SUBSCRIPTION, (m, id) -> m.conditionalSubscription().cleanupHistory(id));
+    historyDeletes.put(
+        Tables.COMPENSATION_SUBSCRIPTION,
+        (m, id) -> m.compensationSubscription().cleanupHistory(id));
 
     taskDeletes.put(Tables.USER_TASK_CANDIDATE, (m, id) -> m.userTaskCandidate().cleanupByTask(id));
   }

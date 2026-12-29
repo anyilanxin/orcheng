@@ -17,7 +17,11 @@
 package com.anyilanxin.orcheng.bpm.parse.bpmn.transformer;
 
 import com.anyilanxin.orcheng.bpm.common.BpmnEventType;
+import com.anyilanxin.orcheng.bpm.model.bpmn.instance.CancelEventDefinition;
+import com.anyilanxin.orcheng.bpm.model.bpmn.instance.CompensateEventDefinition;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.EndEvent;
+import com.anyilanxin.orcheng.bpm.model.bpmn.instance.ErrorEventDefinition;
+import com.anyilanxin.orcheng.bpm.model.bpmn.instance.EscalationEventDefinition;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.EventDefinition;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.Message;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.MessageEventDefinition;
@@ -74,6 +78,24 @@ public final class EndEventTransformer implements ElementTransformer<EndEvent> {
           endEvent.setSignal(context.getSignal(signal.getId()));
           endEvent.setEventType(BpmnEventType.SIGNAL);
         }
+      } else if (eventDefinition instanceof final ErrorEventDefinition errorDefinition) {
+        if (errorDefinition.getError() != null) {
+          endEvent.setError(context.getError(errorDefinition.getError().getId()));
+          endEvent.setEventType(BpmnEventType.ERROR);
+        }
+      } else if (eventDefinition instanceof final EscalationEventDefinition escalationDefinition) {
+        if (escalationDefinition.getEscalation() != null) {
+          endEvent.setEscalation(
+              context.getEscalation(escalationDefinition.getEscalation().getId()));
+          endEvent.setEventType(BpmnEventType.ESCALATION);
+        }
+      } else if (eventDefinition instanceof final CompensateEventDefinition compensateDefinition) {
+        endEvent.setCompensation(
+            IntermediateThrowEventTransformer.createThrowCompensation(
+                compensateDefinition, context));
+        endEvent.setEventType(BpmnEventType.COMPENSATION);
+      } else if (eventDefinition instanceof CancelEventDefinition) {
+        endEvent.setEventType(BpmnEventType.CANCEL);
       }
     }
   }

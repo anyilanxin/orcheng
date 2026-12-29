@@ -37,6 +37,8 @@ public enum ProcessInstanceBatchState implements CommandValueLifeCycle {
   ACTIVATE_TASK_CREATE((short) 9, PROCESS_INDEX_232),
   ACTIVATE_TASK_TERMINATE((short) 10, PROCESS_INDEX_233),
   ACTIVATE_ADHOC_CREATE((short) 11, PROCESS_INDEX_238),
+  ACTIVATE_COMPENSATION_ASYNC((short) 12, PROCESS_INDEX_280),
+  CLEANUP_COMPENSATION((short) 13, PROCESS_INDEX_281),
   ;
 
   private final short value;
@@ -61,6 +63,8 @@ public enum ProcessInstanceBatchState implements CommandValueLifeCycle {
       case 9 -> ACTIVATE_TASK_CREATE;
       case 10 -> ACTIVATE_TASK_TERMINATE;
       case 11 -> ACTIVATE_ADHOC_CREATE;
+      case 12 -> ACTIVATE_COMPENSATION_ASYNC;
+      case 13 -> CLEANUP_COMPENSATION;
       default -> UNKNOWN;
     };
   }
@@ -79,6 +83,8 @@ public enum ProcessInstanceBatchState implements CommandValueLifeCycle {
       case 9 -> ACTIVATE_TASK_CREATE;
       case 10 -> ACTIVATE_TASK_TERMINATE;
       case 11 -> ACTIVATE_ADHOC_CREATE;
+      case 12 -> ACTIVATE_COMPENSATION_ASYNC;
+      case 13 -> CLEANUP_COMPENSATION;
       default -> NULL_VAL;
     };
   }

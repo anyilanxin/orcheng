@@ -73,7 +73,9 @@ public final class IntermediateThrowEventTransformer
         applyMessageThrowDefinition(
             element, context, throwEvent, def, messageDefinition, isPrimary, isMultiple);
       } else if (eventDefinition instanceof final LinkEventDefinition linkDefinition) {
-        final var link = context.getLink(linkDefinition.getName());
+        final var link =
+            context.getLink(
+                linkDefinition.getScope().getAttributeValue("id"), linkDefinition.getName());
         def.setLink(link);
         def.setEventType(BpmnEventType.LINK);
         if (isPrimary) {
@@ -161,17 +163,26 @@ public final class IntermediateThrowEventTransformer
       final BpmnThrowEventDefinition def,
       final CompensateEventDefinition eventDefinition,
       final boolean isPrimary) {
-    final BpmnCompensation compensation = new BpmnCompensation(eventDefinition.getId());
-    final Activity activityRef = eventDefinition.getActivity();
-    if (activityRef != null) {
-      compensation.setReferencedCompensationActivity(
-          context.getCurrentProcess().getElementById(activityRef.getId(), BpmnActivity.class));
-    }
+    final BpmnCompensation compensation = createThrowCompensation(eventDefinition, context);
     def.setCompensation(compensation);
     def.setEventType(BpmnEventType.COMPENSATION);
     if (isPrimary) {
       executableElement.setCompensation(compensation);
       executableElement.setEventType(BpmnEventType.COMPENSATION);
     }
+  }
+
+  static BpmnCompensation createThrowCompensation(
+      final CompensateEventDefinition eventDefinition, final BpmnTransformContext context) {
+    final BpmnCompensation compensation = new BpmnCompensation(eventDefinition.getId());
+    // BPMN 2.0.2 §10.4.5：waitForCompletion 缺省语义为 true（xml-model 无 XSD default 会返回 false）
+    final String rawWait = eventDefinition.getAttributeValue("waitForCompletion");
+    compensation.setWaitForCompletion(rawWait == null || Boolean.parseBoolean(rawWait));
+    final Activity activityRef = eventDefinition.getActivity();
+    if (activityRef != null) {
+      compensation.setReferencedCompensationActivity(
+          context.getCurrentProcess().getElementById(activityRef.getId(), BpmnActivity.class));
+    }
+    return compensation;
   }
 }

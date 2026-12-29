@@ -20,11 +20,13 @@ import com.anyilanxin.orcheng.broker.client.business.client.JobClient;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.job.request.JobBatchActivateRequest;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.job.request.JobCompleteRequest;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.job.request.JobFailRequest;
+import com.anyilanxin.orcheng.broker.client.business.commandapi.job.request.JobThrowErrorRequest;
 import com.anyilanxin.orcheng.broker.client.core.BrokerClient;
 import com.anyilanxin.orcheng.broker.client.core.BrokerResponse;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.job.activate.JobBatchActivateResponseRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.job.complete.JobCompleteResponseRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.job.fail.JobFailResponseRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.job.throwerror.JobThrowErrorResponseRecord;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -49,6 +51,12 @@ public class DefaultJobClient implements JobClient {
   @Override
   public CompletableFuture<BrokerResponse<JobFailResponseRecord>> failJob(
       final JobFailRequest request) {
+    return brokerClient.sendRequestWithRetry(request);
+  }
+
+  @Override
+  public CompletableFuture<BrokerResponse<JobThrowErrorResponseRecord>> throwError(
+      final JobThrowErrorRequest request) {
     return brokerClient.sendRequestWithRetry(request);
   }
 

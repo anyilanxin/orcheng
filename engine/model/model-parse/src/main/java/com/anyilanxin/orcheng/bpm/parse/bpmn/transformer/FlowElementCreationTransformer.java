@@ -43,6 +43,7 @@ import com.anyilanxin.orcheng.bpm.model.bpmn.instance.ServiceTask;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.StartEvent;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.SubProcess;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.Task;
+import com.anyilanxin.orcheng.bpm.model.bpmn.instance.Transaction;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.UserTask;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.orcheng.OrchengAddition;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.orcheng.OrchengDynamicAdditions;
@@ -119,6 +120,7 @@ public final class FlowElementCreationTransformer implements ElementTransformer<
     factories.put(ServiceTask.class, BpmnJobWorkerTask::new);
     factories.put(StartEvent.class, BpmnStartEvent::new);
     factories.put(SubProcess.class, BpmnContainer::new);
+    factories.put(Transaction.class, BpmnContainer::new);
     factories.put(Task.class, BpmnActivity::new);
     factories.put(UserTask.class, BpmnUserTask::new);
     ELEMENT_FACTORIES = factories;

@@ -12,7 +12,6 @@
  */
 package com.anyilanxin.orcheng.bpm.model.bpmn.validation.orcheng;
 
-import static com.anyilanxin.orcheng.bpm.model.bpmn.impl.BpmnModelConstants.BPMN_ATTRIBUTE_WAIT_FOR_COMPLETION;
 import static com.anyilanxin.orcheng.bpm.model.bpmn.util.ModelUtil.validateExecutionListenersDefinitionForElement;
 
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.*;
@@ -33,7 +32,8 @@ public class EndEventValidator implements ModelElementValidator<EndEvent> {
           TerminateEventDefinition.class,
           SignalEventDefinition.class,
           EscalationEventDefinition.class,
-          CompensateEventDefinition.class);
+          CompensateEventDefinition.class,
+          CancelEventDefinition.class);
 
   @Override
   public Class<EndEvent> getElementType() {
@@ -61,15 +61,20 @@ public class EndEventValidator implements ModelElementValidator<EndEvent> {
               .findFirst()
               .ifPresent(
                   eventDefinition -> {
-                    if (eventDefinition instanceof ErrorEventDefinition) {
+                    if (eventDefinition instanceof ErrorEventDefinition
+                        || eventDefinition instanceof CancelEventDefinition) {
                       final boolean endExecutionListenersDefined =
                           listeners.stream()
                               .map(OrchengExecutionListener::getEventType)
                               .anyMatch(OrchengExecutionListenerEventType.end::equals);
                       if (endExecutionListenersDefined) {
+                        final String typeName =
+                            eventDefinition instanceof ErrorEventDefinition ? "error" : "cancel";
                         validationResultCollector.addError(
                             0,
-                            "Execution listeners of type 'end' are not supported by [error] end events");
+                            String.format(
+                                "Execution listeners of type 'end' are not supported by [%s] end events",
+                                typeName));
                       }
                     }
                   });
@@ -89,17 +94,13 @@ public class EndEventValidator implements ModelElementValidator<EndEvent> {
           if (SUPPORTED_EVENT_DEFINITIONS.stream().noneMatch(type -> type.isInstance(def))) {
             validationResultCollector.addError(
                 0,
-                "End events must be one of: none, error, message, terminate, signal, escalation or compensation");
+                "End events must be one of: none, error, message, terminate, signal, escalation, compensation or cancel");
           }
 
-          if (def instanceof CompensateEventDefinition) {
-            final String waitForCompletion =
-                def.getAttributeValue(BPMN_ATTRIBUTE_WAIT_FOR_COMPLETION);
-            if (waitForCompletion != null && !Boolean.parseBoolean(waitForCompletion)) {
-              validationResultCollector.addError(
-                  0,
-                  "A compensation end event waitForCompletion attribute must be true or not present");
-            }
+          if (def instanceof CancelEventDefinition
+              && !(element.getScope() instanceof Transaction)) {
+            validationResultCollector.addError(
+                0, "A cancel end event is only allowed inside a transaction subprocess");
           }
         });
   }
