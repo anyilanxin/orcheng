@@ -28,6 +28,7 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.Busine
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionLeaveShardTransferRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionShardRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.command.DispatchExecutionState;
+import com.anyilanxin.orcheng.protocol.admin.record.command.DispatchPlanState;
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionExecutionType;
 import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDispatchPlanExecutionLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDispatchPlanLifeCycle;
@@ -64,6 +65,18 @@ public class BusinessDispatchExecutionAcknowledgeProcessor
   @Override
   public void processRecord(final AdminLogRecord<BusinessDispatchPlanExecutionRecord> record) {
     final BusinessDispatchPlanExecutionRecord value = record.getValue();
+    final BusinessDispatchPlanRecord activePlan =
+        repositoryBusiness.getDispatchPlan(value.getDispatchPlanId());
+    if (activePlan == null
+        || activePlan.getDispatchState() == DispatchPlanState.SUCCEED
+        || activePlan.getDispatchState() == DispatchPlanState.FAILED
+        || activePlan.getDispatchState() == DispatchPlanState.CANCELED) {
+      LOGGER.info(
+          "业务面调度计划不存在或已终态，跳过迟到 ack。plan id:{}，execution id:{}",
+          value.getDispatchPlanId(),
+          value.getDispatchPlanExecutionId());
+      return;
+    }
     // 幂等：明细已到达终态说明是重复 ack（成员重启重放调度后会再次 ack），直接跳过
     final BusinessDispatchPlanExecutionRecord stored =
         repositoryBusiness.getDispatchPlanExecution(

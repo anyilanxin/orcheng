@@ -24,6 +24,7 @@ import com.anyilanxin.orcheng.protocol.admin.impl.eventlog.AdminLogRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.admin.AdminDispatchPlanExecutionRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.admin.AdminDispatchPlanRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.command.DispatchExecutionState;
+import com.anyilanxin.orcheng.protocol.admin.record.command.DispatchPlanState;
 import com.anyilanxin.orcheng.protocol.admin.record.command.admin.AdminDispatchPlanExecutionLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.record.command.admin.AdminDispatchPlanLifeCycle;
 import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
@@ -53,6 +54,18 @@ public class AdminDispatchExecutionAcknowledgeProcessor
   @Override
   public void processRecord(final AdminLogRecord<AdminDispatchPlanExecutionRecord> record) {
     final AdminDispatchPlanExecutionRecord value = record.getValue();
+    final AdminDispatchPlanRecord activePlan = repositoryAdmin.getDispatchPlan();
+    if (activePlan == null
+        || activePlan.getDispatchPlanId() != value.getDispatchPlanId()
+        || activePlan.getDispatchState() == DispatchPlanState.SUCCEED
+        || activePlan.getDispatchState() == DispatchPlanState.FAILED
+        || activePlan.getDispatchState() == DispatchPlanState.CANCELED) {
+      LOGGER.info(
+          "管理面调度计划不存在、已被覆盖或已终态，跳过迟到 ack。plan id:{}，execution id:{}",
+          value.getDispatchPlanId(),
+          value.getDispatchPlanExecutionId());
+      return;
+    }
     // 幂等：明细已到达终态说明是重复 ack（成员重启重放调度后会再次 ack），直接跳过
     final AdminDispatchPlanExecutionRecord stored =
         repositoryAdmin.getDispatchPlanExecution(value.getDispatchPlanExecutionId());

@@ -22,7 +22,11 @@ import com.anyilanxin.orcheng.cluster.dispatch.api.ClusterDispatchClient;
 import com.anyilanxin.orcheng.cluster.dispatch.command.business.execution.AbstractBusinessDispatchExecutionProcessor;
 import com.anyilanxin.orcheng.protocol.admin.impl.eventlog.AdminLogRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.BusinessDispatchPlanExecutionRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.BusinessDispatchPlanRecord;
+import com.anyilanxin.orcheng.protocol.admin.record.command.DispatchExecutionState;
+import com.anyilanxin.orcheng.protocol.admin.record.command.DispatchPlanState;
 import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDispatchPlanExecutionLifeCycle;
+import com.anyilanxin.orcheng.store.admin.modules.business.BusinessStore;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.slf4j.Logger;
 
@@ -36,18 +40,52 @@ public class BusinessDispatchExecutionExecutingProcessor
     extends AbstractBusinessDispatchExecutionProcessor {
   protected final LogEventWriter writer;
   private final ClusterDispatchClient dispatchClient;
+  private final BusinessStore repositoryBusiness;
   public static final Logger LOGGER = ClusterDispatchLoggers.CLUSTER_DISPATCH;
 
   public BusinessDispatchExecutionExecutingProcessor(final LogEventWriter writer) {
     super(writer);
     this.writer = writer;
     dispatchClient = writer.getDispatchClient();
+    repositoryBusiness = writer.getRepository().businessRepository();
   }
 
   @Override
   public void processRecord(final AdminLogRecord<BusinessDispatchPlanExecutionRecord> record) {
     final BusinessDispatchPlanExecutionRecord value = record.getValue();
+    final BusinessDispatchPlanRecord dispatchPlan =
+        repositoryBusiness.getDispatchPlan(value.getDispatchPlanId());
+    if (dispatchPlan == null
+        || dispatchPlan.getDispatchState() == DispatchPlanState.SUCCEED
+        || dispatchPlan.getDispatchState() == DispatchPlanState.FAILED
+        || dispatchPlan.getDispatchState() == DispatchPlanState.CANCELED) {
+      LOGGER.info(
+          "业务面调度计划不存在或已终态，跳过明细下发。plan id:{}，execution id:{}",
+          value.getDispatchPlanId(),
+          value.getDispatchPlanExecutionId());
+      return;
+    }
+    final BusinessDispatchPlanExecutionRecord stored =
+        repositoryBusiness.getDispatchPlanExecution(
+            value.getDispatchPlanId(), value.getDispatchPlanExecutionId());
+    if (stored == null) {
+      LOGGER.warn(
+          "收到未知业务面执行明细下发命令，跳过。plan id:{}，execution id:{}",
+          value.getDispatchPlanId(),
+          value.getDispatchPlanExecutionId());
+      return;
+    }
+    if (stored.getDispatchExecutionState() == DispatchExecutionState.SUCCEED
+        || stored.getDispatchExecutionState() == DispatchExecutionState.FAILED) {
+      LOGGER.info(
+          "业务面执行明细已到达终态，跳过重复下发。plan id:{}，execution id:{}，state:{}",
+          value.getDispatchPlanId(),
+          value.getDispatchPlanExecutionId(),
+          stored.getDispatchExecutionState());
+      return;
+    }
     final long requestId = record.getRequestId();
+    value.setDispatchExecutionState(DispatchExecutionState.EXECUTED);
     value.setDispatchStartTime(writer.millis());
     writer.addEvent(
         value.getDispatchPlanExecutionId(),

@@ -99,8 +99,18 @@ public class DelayedTriggerProcessor extends AbstractDelayedProcessor {
         dispatchPlan);
   }
 
-  /** 管理执行明细级触发：已到达终态说明 ack 已回流，仅淘汰过期看门狗；否则重新下发 EXECUTING 重试 */
+  /** 管理执行明细级触发：所属计划终态或明细已到达终态时仅淘汰过期看门狗；否则重新下发 EXECUTING 重试 */
   private void processAdminPlanExecution(final long requestId, final DelayedRecord record) {
+    final AdminDispatchPlanRecord dispatchPlan = repositoryAdmin.getDispatchPlan();
+    if (dispatchPlan == null
+        || dispatchPlan.getDispatchPlanId() != record.getDispatchPlanId()
+        || isTerminal(dispatchPlan.getDispatchState())) {
+      LOGGER.info(
+          "延迟任务触发时管理面调度计划不存在、已被覆盖或已终态，跳过看门狗。plan id:{}，execution id:{}",
+          record.getDispatchPlanId(),
+          record.getDispatchPlanExecutionId());
+      return;
+    }
     final AdminDispatchPlanExecutionRecord execution =
         repositoryAdmin.getDispatchPlanExecution(record.getDispatchPlanExecutionId());
     if (execution == null) {
@@ -156,8 +166,17 @@ public class DelayedTriggerProcessor extends AbstractDelayedProcessor {
         dispatchPlan);
   }
 
-  /** 执行明细级触发：已到达终态说明 ack 已回流，仅淘汰过期看门狗；否则重新下发 EXECUTING 重试 */
+  /** 执行明细级触发：所属计划终态或明细已到达终态时仅淘汰过期看门狗；否则重新下发 EXECUTING 重试 */
   private void processBusinessPlanExecution(final long requestId, final DelayedRecord record) {
+    final BusinessDispatchPlanRecord dispatchPlan =
+        repositoryBusiness.getDispatchPlan(record.getDispatchPlanId());
+    if (dispatchPlan == null || isTerminal(dispatchPlan.getDispatchState())) {
+      LOGGER.info(
+          "延迟任务触发时业务面调度计划不存在或已终态，跳过看门狗。plan id:{}，execution id:{}",
+          record.getDispatchPlanId(),
+          record.getDispatchPlanExecutionId());
+      return;
+    }
     final BusinessDispatchPlanExecutionRecord execution =
         repositoryBusiness.getDispatchPlanExecution(
             record.getDispatchPlanId(), record.getDispatchPlanExecutionId());
@@ -187,5 +206,11 @@ public class DelayedTriggerProcessor extends AbstractDelayedProcessor {
         BusinessDispatchPlanExecutionLifeCycle.EXECUTING,
         requestId,
         execution);
+  }
+
+  private static boolean isTerminal(final DispatchPlanState state) {
+    return state == DispatchPlanState.SUCCEED
+        || state == DispatchPlanState.FAILED
+        || state == DispatchPlanState.CANCELED;
   }
 }

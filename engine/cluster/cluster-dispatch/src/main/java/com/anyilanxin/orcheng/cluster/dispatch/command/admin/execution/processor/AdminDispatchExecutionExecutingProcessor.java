@@ -22,7 +22,9 @@ import com.anyilanxin.orcheng.cluster.dispatch.api.ClusterDispatchClient;
 import com.anyilanxin.orcheng.cluster.dispatch.command.admin.execution.AbstractAdminDispatchExecutionProcessor;
 import com.anyilanxin.orcheng.protocol.admin.impl.eventlog.AdminLogRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.admin.AdminDispatchPlanExecutionRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.admin.AdminDispatchPlanRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.command.DispatchExecutionState;
+import com.anyilanxin.orcheng.protocol.admin.record.command.DispatchPlanState;
 import com.anyilanxin.orcheng.protocol.admin.record.command.admin.AdminDispatchPlanExecutionLifeCycle;
 import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
 import com.anyilanxin.orcheng.store.admin.modules.admin.AdminDomainStore;
@@ -53,6 +55,18 @@ public class AdminDispatchExecutionExecutingProcessor
   @Override
   public void processRecord(final AdminLogRecord<AdminDispatchPlanExecutionRecord> record) {
     final AdminDispatchPlanExecutionRecord value = record.getValue();
+    final AdminDispatchPlanRecord dispatchPlan = repositoryAdmin.getDispatchPlan();
+    if (dispatchPlan == null
+        || dispatchPlan.getDispatchPlanId() != value.getDispatchPlanId()
+        || dispatchPlan.getDispatchState() == DispatchPlanState.SUCCEED
+        || dispatchPlan.getDispatchState() == DispatchPlanState.FAILED
+        || dispatchPlan.getDispatchState() == DispatchPlanState.CANCELED) {
+      LOGGER.info(
+          "管理面调度计划不存在、已被覆盖或已终态，跳过明细下发。plan id:{}，execution id:{}",
+          value.getDispatchPlanId(),
+          value.getDispatchPlanExecutionId());
+      return;
+    }
     // 终态守卫（对齐 ack 处理器）：看门狗重下发与 ack 回流存在在途竞态——ack 先落日志、EXECUTING 重下发命令后到时，
     // 无守卫会用 EXECUTED 事件把终态打回执行中（状态回退），后续重复 ack 还会二次推进后继明细；终态一律跳过
     final AdminDispatchPlanExecutionRecord stored =
