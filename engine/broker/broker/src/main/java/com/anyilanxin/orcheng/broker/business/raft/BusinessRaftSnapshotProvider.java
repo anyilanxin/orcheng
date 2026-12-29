@@ -37,7 +37,6 @@ import com.anyilanxin.orcheng.store.business.core.rocksdb.DefaultRocksdbFactory;
 import com.anyilanxin.orcheng.store.business.core.rocksdb.RocksdbFactory;
 import com.anyilanxin.orcheng.utils.FileUtil;
 import io.micrometer.core.instrument.MeterRegistry;
-import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.Objects;
@@ -71,6 +70,9 @@ public class BusinessRaftSnapshotProvider
 
   /** 在途 recover（分区 transition 链打开业务库的 future）：合并镜像早于库打开到达时等待其完成。 */
   private volatile ActorFuture<KvStore> pendingRecover;
+
+  /** 串行化快照拍摄、恢复、合并与关闭/删目录，防止快照 IO 线程与 transition 关闭线程竞态。 */
+  private final Object dbLifecycleLock = new Object();
 
   /** 拆分镜像拍摄参数键：值为分片 id，由拉取方随拍摄命令带给本端（扩容资源拆分，见 cluster-dispatch-design 技能 03 号文档 §5）。 */
   public static final String SHARD_ID_PARAMETER = "shardId";
@@ -110,21 +112,26 @@ public class BusinessRaftSnapshotProvider
 
   @Override
   public Map<String, Object> takeSnapshot(final Path snapshotDirectory) {
-    try {
-      FileUtil.deleteTreeIfExists(snapshotDirectory);
-    } catch (final Exception e) {
-      LOG.debug("Failed to delete snapshot directory when closing", e);
+    synchronized (dbLifecycleLock) {
+      if (rocksdbDb == null) {
+        throw new IllegalStateException("Cannot take snapshot: business RocksDB is not open");
+      }
+      try {
+        FileUtil.deleteTreeIfExists(snapshotDirectory);
+      } catch (final Exception e) {
+        LOG.debug("Failed to delete snapshot directory when closing", e);
+      }
+      // 线性化顺序：先读单调递增水位，再拍 RocksDB 检查点，保证落盘快照水位恒 >= 记录值（防 GC 误删快照未覆盖的流水）
+      final long snapshotDistWatermark = distWatermarkSupplier.get();
+      rocksdbDb.createSnapshot(snapshotDirectory.toFile());
+      lastPersistedDistSeq = Math.max(lastPersistedDistSeq, snapshotDistWatermark);
+      return Map.of(
+          PROCESS_POSITION, processPositionSupplier.get(),
+          SINK_POSITION, sinkPositionSupplier.get(),
+          COMPACTION_POSITION, getCompactionFloorPosition(),
+          SNAPSHOT_TIME, timerClock.millis(),
+          DIST_WATERMARK, snapshotDistWatermark);
     }
-    // 线性化顺序：先读单调递增水位，再拍 RocksDB 检查点，保证落盘快照水位恒 >= 记录值（防 GC 误删快照未覆盖的流水）
-    final long snapshotDistWatermark = distWatermarkSupplier.get();
-    rocksdbDb.createSnapshot(snapshotDirectory.toFile());
-    lastPersistedDistSeq = Math.max(lastPersistedDistSeq, snapshotDistWatermark);
-    return Map.of(
-        PROCESS_POSITION, processPositionSupplier.get(),
-        SINK_POSITION, sinkPositionSupplier.get(),
-        COMPACTION_POSITION, getCompactionFloorPosition(),
-        SNAPSHOT_TIME, timerClock.millis(),
-        DIST_WATERMARK, snapshotDistWatermark);
   }
 
   /**
@@ -194,26 +201,51 @@ public class BusinessRaftSnapshotProvider
 
   @Override
   public ActorFuture<KvStore> recover() {
-    final ActorFuture<KvStore> future = concurrencyControl.createFuture();
-    pendingRecover = future;
-    concurrencyControl.run(() -> recoverInternal(future));
-    return future;
+    synchronized (dbLifecycleLock) {
+      final ActorFuture<KvStore> existing = pendingRecover;
+      if (existing != null && !existing.isDone()) {
+        return existing;
+      }
+      final ActorFuture<KvStore> future = concurrencyControl.createFuture();
+      pendingRecover = future;
+      concurrencyControl.run(() -> recoverInternal(future));
+      return future;
+    }
   }
 
   private void recoverInternal(final ActorFuture<KvStore> future) {
-    try {
-      FileUtil.deleteTreeIfExists(runtimeDirectory);
-    } catch (final IOException e) {
-      future.completeExceptionally(
-          new RuntimeException(
-              "Failed to delete runtime folder. Cannot recover from snapshot.", e));
+    synchronized (dbLifecycleLock) {
+      try {
+        if (rocksdbDb != null) {
+          future.complete(rocksdbDb);
+          return;
+        }
+        FileUtil.deleteTreeIfExists(runtimeDirectory);
+        final var latestSnapshot = snapshotStore.getLatestSnapshot();
+        if (latestSnapshot.isPresent()) {
+          recoverFromSnapshot(latestSnapshot.get());
+        }
+        rocksdbDb =
+            rocksdbFactory.createDb(
+                runtimeDirectory.toFile().getPath(),
+                registry,
+                partition.id().id(),
+                rocksdbConfiguration,
+                BusinessRepositoryColumnFamilies.DEFAULT);
+        LOG.debug("Opened database from '{}'.", runtimeDirectory);
+        future.complete(rocksdbDb);
+      } catch (final Exception e) {
+        future.completeExceptionally(
+            new KvStoreException("Failed to recover business database from snapshot", e));
+      } finally {
+        if (pendingRecover == future) {
+          pendingRecover = null;
+        }
+      }
     }
-    snapshotStore.getLatestSnapshot().ifPresent(snapshot -> recoverFromSnapshot(future, snapshot));
-    openDb(future);
   }
 
-  private void recoverFromSnapshot(
-      final ActorFuture<KvStore> future, final PersistedSnapshot snapshot) {
+  private void recoverFromSnapshot(final PersistedSnapshot snapshot) {
     LOG.debug("Recovering state from available snapshot: {}", snapshot.getMetadata().snapshotId());
     final String distWmStr = snapshot.getMetadata().metaInfo().get(DIST_WATERMARK);
     if (distWmStr != null && !distWmStr.isBlank()) {
@@ -232,44 +264,27 @@ public class BusinessRaftSnapshotProvider
             snapshot.getPath().toString(), BusinessRepositoryColumnFamilies.DEFAULT)) {
       db.createSnapshot(runtimeDirectory.toFile());
     } catch (final Exception e) {
-      future.completeExceptionally(
-          new KvStoreException(
-              String.format(
-                  "Failed to recover from snapshot %s", snapshot.getMetadata().snapshotId()),
-              e));
-    }
-  }
-
-  private void openDb(final ActorFuture<KvStore> future) {
-    try {
-      if (rocksdbDb == null) {
-        rocksdbDb =
-            rocksdbFactory.createDb(
-                runtimeDirectory.toFile().getPath(),
-                registry,
-                partition.id().id(),
-                rocksdbConfiguration,
-                BusinessRepositoryColumnFamilies.DEFAULT);
-        LOG.debug("Opened database from '{}'.", runtimeDirectory);
-        future.complete(rocksdbDb);
-      }
-    } catch (final Exception error) {
-      future.completeExceptionally(new RuntimeException("Failed to open database", error));
+      throw new KvStoreException(
+          String.format("Failed to recover from snapshot %s", snapshot.getMetadata().snapshotId()),
+          e);
     }
   }
 
   private void closeDbInternal(final ActorFuture<Void> future) {
-    try {
-      if (rocksdbDb != null) {
-        final var dbToClose = rocksdbDb;
-        rocksdbDb = null;
-        dbToClose.close();
-        LOG.debug("Closed database from '{}'.", runtimeDirectory);
+    synchronized (dbLifecycleLock) {
+      try {
+        pendingRecover = null;
+        if (rocksdbDb != null) {
+          final var dbToClose = rocksdbDb;
+          rocksdbDb = null;
+          dbToClose.close();
+          LOG.debug("Closed database from '{}'.", runtimeDirectory);
+        }
+        tryDeletingRuntimeDirectory();
+        future.complete(null);
+      } catch (final Exception e) {
+        future.completeExceptionally(e);
       }
-      tryDeletingRuntimeDirectory();
-      future.complete(null);
-    } catch (final Exception e) {
-      future.completeExceptionally(e);
     }
   }
 
@@ -283,8 +298,14 @@ public class BusinessRaftSnapshotProvider
 
   @Override
   public void close() {
+    closeAsync();
+  }
+
+  /** 异步关闭业务 RocksDB 并清理运行期目录，供 {@code onInactive()} 真正等待关闭完成。 */
+  public ActorFuture<Void> closeAsync() {
     final ActorFuture<Void> future = concurrencyControl.createFuture();
     concurrencyControl.run(() -> closeDbInternal(future));
+    return future;
   }
 
   @Override
@@ -322,10 +343,17 @@ public class BusinessRaftSnapshotProvider
 
   private void doMerge(final PersistedSnapshot received, final ActorFuture<Void> future) {
     final Path checksumPath = received.getPath();
-    rocksdbDb.merge(
-        checksumPath,
-        BusinessRepositoryColumnFamilies.migrationFamilies(),
-        ColumnCopyType.VIRTUAL_FAMILY);
+    synchronized (dbLifecycleLock) {
+      if (rocksdbDb == null) {
+        future.completeExceptionally(
+            new IllegalStateException("Cannot merge snapshot: business RocksDB is not open"));
+        return;
+      }
+      rocksdbDb.merge(
+          checksumPath,
+          BusinessRepositoryColumnFamilies.migrationFamilies(),
+          ColumnCopyType.VIRTUAL_FAMILY);
+    }
     partition
         .triggerFollowerSnapshotInstall()
         .whenComplete(
@@ -344,42 +372,44 @@ public class BusinessRaftSnapshotProvider
   @Override
   public Map<String, Object> takeBootstrapSnapshot(
       final Path snapshotDirectory, final Map<String, String> parameters) {
-    try {
-      FileUtil.deleteTreeIfExists(snapshotDirectory);
-    } catch (final Exception e) {
-      LOG.debug("Failed to delete snapshot directory when closing", e);
-    }
-    final var latestSnapshot = snapshotStore.getLatestSnapshot();
-    if (latestSnapshot.isPresent()) {
-      rocksdbDb.createCopy(
-          latestSnapshot.get().getPath(),
-          snapshotDirectory,
-          Set.of(BusinessRepositoryColumnFamilies.DEPLOYMENT),
-          ColumnCopyType.FAMILY);
-    } else if (rocksdbDb != null) {
-      // 尚未拍过首个 Raft 快照：从运行库拍临时一致性检查点，再导出 GLOBAL_COLUMN_FAMILY（含 GLOBAL_DIST_WATERMARK）
-      final Path tempCheckpoint =
-          snapshotDirectory.resolveSibling(snapshotDirectory.getFileName() + "-tmp");
+    synchronized (dbLifecycleLock) {
       try {
-        FileUtil.deleteTreeIfExists(tempCheckpoint);
-        rocksdbDb.createSnapshot(tempCheckpoint.toFile());
+        FileUtil.deleteTreeIfExists(snapshotDirectory);
+      } catch (final Exception e) {
+        LOG.debug("Failed to delete snapshot directory when closing", e);
+      }
+      final var latestSnapshot = snapshotStore.getLatestSnapshot();
+      if (latestSnapshot.isPresent()) {
         rocksdbDb.createCopy(
-            tempCheckpoint,
+            latestSnapshot.get().getPath(),
             snapshotDirectory,
             Set.of(BusinessRepositoryColumnFamilies.DEPLOYMENT),
             ColumnCopyType.FAMILY);
-      } catch (final Exception e) {
-        throw new KvStoreException("Failed to export bootstrap snapshot from live db", e);
-      } finally {
+      } else if (rocksdbDb != null) {
+        // 尚未拍过首个 Raft 快照：从运行库拍临时一致性检查点，再导出 GLOBAL_COLUMN_FAMILY（含 GLOBAL_DIST_WATERMARK）
+        final Path tempCheckpoint =
+            snapshotDirectory.resolveSibling(snapshotDirectory.getFileName() + "-tmp");
         try {
           FileUtil.deleteTreeIfExists(tempCheckpoint);
-        } catch (final Exception ignored) {
-          LOG.debug("Failed to clean temp bootstrap checkpoint {}", tempCheckpoint, ignored);
+          rocksdbDb.createSnapshot(tempCheckpoint.toFile());
+          rocksdbDb.createCopy(
+              tempCheckpoint,
+              snapshotDirectory,
+              Set.of(BusinessRepositoryColumnFamilies.DEPLOYMENT),
+              ColumnCopyType.FAMILY);
+        } catch (final Exception e) {
+          throw new KvStoreException("Failed to export bootstrap snapshot from live db", e);
+        } finally {
+          try {
+            FileUtil.deleteTreeIfExists(tempCheckpoint);
+          } catch (final Exception ignored) {
+            LOG.debug("Failed to clean temp bootstrap checkpoint {}", tempCheckpoint, ignored);
+          }
         }
       }
-    }
 
-    return Map.of("timestamp", System.currentTimeMillis());
+      return Map.of("timestamp", System.currentTimeMillis());
+    }
   }
 
   @Override
@@ -395,24 +425,29 @@ public class BusinessRaftSnapshotProvider
   @Override
   public Map<String, Object> takeMergeSnapshot(
       final Path snapshotDirectory, final Map<String, String> parameters) {
-    final String shardIdText = parameters.get(SHARD_ID_PARAMETER);
-    if (shardIdText != null) {
-      // 拆分镜像：仅写指定资源的数据（访问器遍历运行库；调用点在分区冻结窗口内，库静止——见 03 号文档 §5）
-      Objects.requireNonNull(businessRepositorySupplier, "business repository supplier not wired")
-          .get()
-          .writeShardData(Integer.parseInt(shardIdText), snapshotDirectory);
+    synchronized (dbLifecycleLock) {
+      if (rocksdbDb == null) {
+        throw new IllegalStateException("Cannot take merge snapshot: business RocksDB is not open");
+      }
+      final String shardIdText = parameters.get(SHARD_ID_PARAMETER);
+      if (shardIdText != null) {
+        // 拆分镜像：仅写指定资源的数据（访问器遍历运行库；调用点在分区冻结窗口内，库静止——见 03 号文档 §5）
+        Objects.requireNonNull(businessRepositorySupplier, "business repository supplier not wired")
+            .get()
+            .writeShardData(Integer.parseInt(shardIdText), snapshotDirectory);
+        return Map.of();
+      }
+      snapshotStore
+          .getLatestSnapshot()
+          .ifPresent(
+              snapshot -> {
+                rocksdbDb.createCopy(
+                    snapshot.getPath(),
+                    snapshotDirectory,
+                    BusinessRepositoryColumnFamilies.migrationFamilies(),
+                    ColumnCopyType.VIRTUAL_FAMILY);
+              });
       return Map.of();
     }
-    snapshotStore
-        .getLatestSnapshot()
-        .ifPresent(
-            snapshot -> {
-              rocksdbDb.createCopy(
-                  snapshot.getPath(),
-                  snapshotDirectory,
-                  BusinessRepositoryColumnFamilies.migrationFamilies(),
-                  ColumnCopyType.VIRTUAL_FAMILY);
-            });
-    return Map.of();
   }
 }
