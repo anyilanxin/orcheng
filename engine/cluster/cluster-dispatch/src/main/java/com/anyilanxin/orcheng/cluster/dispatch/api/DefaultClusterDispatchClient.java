@@ -74,14 +74,15 @@ public class DefaultClusterDispatchClient extends Actor implements ClusterDispat
         recordValue.getPartitionType(),
         recordValue.getExecutionType());
     final ActorFuture<Void> future = actor.createFuture();
-    sendWithRetry(memberId, topic, encode, 0, future);
+    actor.run(() -> sendWithRetry(memberId, topic, encode, 0, future));
     return future;
   }
 
   @Override
   public ActorFuture<Void> send(final MemberId memberId, final int nodeUniqueId) {
+    final byte[] payload = SERIALIZER.encode(nodeUniqueId);
     final ActorFuture<Void> future = actor.createFuture();
-    sendWithRetry(memberId, NODE_SOURCE_TOPIC, SERIALIZER.encode(nodeUniqueId), 0, future);
+    actor.run(() -> sendWithRetry(memberId, NODE_SOURCE_TOPIC, payload, 0, future));
     return future;
   }
 
@@ -89,7 +90,7 @@ public class DefaultClusterDispatchClient extends Actor implements ClusterDispat
   public ActorFuture<Void> ack(final PartitionExecutionAckRecord data) {
     final byte[] encode = encode(data);
     final ActorFuture<Void> future = actor.createFuture();
-    ackWithRetry(encode, 0, future);
+    actor.run(() -> ackWithRetry(encode, 0, future));
     return future;
   }
 
@@ -114,19 +115,21 @@ public class DefaultClusterDispatchClient extends Actor implements ClusterDispat
     messagingService
         .sendAsync(member.address(), topic, payload)
         .whenComplete(
-            (_, throwable) -> {
-              if (throwable == null) {
-                result.complete(null);
-                return;
-              }
-              retryOrGiveUp(
-                  attempt,
-                  result,
-                  "Send dispatch to member {} failed",
-                  memberId,
-                  "send dispatch to member " + memberId,
-                  () -> sendWithRetry(memberId, topic, payload, attempt + 1, result));
-            });
+            (_, throwable) ->
+                actor.run(
+                    () -> {
+                      if (throwable == null) {
+                        result.complete(null);
+                        return;
+                      }
+                      retryOrGiveUp(
+                          attempt,
+                          result,
+                          "Send dispatch to member {} failed",
+                          memberId,
+                          "send dispatch to member " + memberId,
+                          () -> sendWithRetry(memberId, topic, payload, attempt + 1, result));
+                    }));
   }
 
   /** Leader 可能尚未选出或正在切换，带退避重试 */
@@ -146,19 +149,21 @@ public class DefaultClusterDispatchClient extends Actor implements ClusterDispat
     messagingService
         .sendAsync(leaderAddress, CLUSTER_DISPATCH_TOPIC_ACK, payload)
         .whenComplete(
-            (_, throwable) -> {
-              if (throwable == null) {
-                result.complete(null);
-                return;
-              }
-              retryOrGiveUp(
-                  attempt,
-                  result,
-                  "Ack dispatch failed",
-                  null,
-                  "ack dispatch",
-                  () -> ackWithRetry(payload, attempt + 1, result));
-            });
+            (_, throwable) ->
+                actor.run(
+                    () -> {
+                      if (throwable == null) {
+                        result.complete(null);
+                        return;
+                      }
+                      retryOrGiveUp(
+                          attempt,
+                          result,
+                          "Ack dispatch failed",
+                          null,
+                          "ack dispatch",
+                          () -> ackWithRetry(payload, attempt + 1, result));
+                    }));
   }
 
   /** 未达重试上限则延迟重试（重新进入带空值守卫的重试方法），否则放弃并完成 future */
