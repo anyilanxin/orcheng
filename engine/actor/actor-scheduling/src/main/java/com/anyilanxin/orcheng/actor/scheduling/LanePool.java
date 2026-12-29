@@ -118,12 +118,35 @@ public final class LanePool<L> {
         .thenApply(ignored -> null);
   }
 
-  /** 关闭所有车道 actor，并聚合各关闭 future；关闭开始后不再重建失败车道。 */
+  /** 关闭所有车道 actor，并聚合各关闭 future；关闭开始后不再重建失败车道，已失败车道容错完成避免拉垮停机链。 */
   public ActorFuture<Void> shutdown(final ConcurrencyControl cc) {
     shuttingDown = true;
     return actors.values().stream()
         .map(AtomicReference::get)
-        .map(LaneActor::closeAsync)
+        .map(
+            laneActor -> {
+              final ActorFuture<Void> wrapped = cc.createFuture();
+              laneActor
+                  .closeAsync()
+                  .onComplete(
+                      (ignored, error) -> {
+                        if (error != null) {
+                          if (laneActor.isActorClosed()) {
+                            LOG.warn(
+                                "Lane actor already failed during shutdown; continuing. [lane: {}]",
+                                laneActor.getName(),
+                                error);
+                            wrapped.complete(null);
+                          } else {
+                            wrapped.completeExceptionally(error);
+                          }
+                        } else {
+                          wrapped.complete(null);
+                        }
+                      },
+                      cc);
+              return wrapped;
+            })
         .collect(new ActorFutureCollector<>(cc))
         .thenApply(ignored -> null);
   }
@@ -134,6 +157,9 @@ public final class LanePool<L> {
 
   // 失败 actor 的载体线程上调用; 必须非阻塞
   private void onLaneFailed(final LaneActor<L> failed) {
+    if (shuttingDown) {
+      return;
+    }
     final ExecutionLane lane = failed.lane();
     LOG.error(
         "Lane actor failed and will be rebuilt; scheduled entries on it are lost and will "
@@ -185,20 +211,29 @@ public final class LanePool<L> {
       rebuilt.closeAsync();
       return;
     }
-    pool.submitActor(rebuilt, lane.schedulingHints())
-        .onComplete(
-            (ignored, error) -> {
-              if (error != null) {
-                LOG.error("Failed to submit rebuilt lane actor. [lane: {}]", lane, error);
-                return;
-              }
-              LOG.info("Lane actor rebuilt successfully. [lane: {}]", rebuilt.getName());
-              final var currentListener = failureListener;
-              if (currentListener != null) {
-                currentListener.onLaneRecovered(lane);
-              }
-            },
-            Runnable::run);
+    try {
+      pool.submitActor(rebuilt, lane.schedulingHints())
+          .onComplete(
+              (ignored, error) -> {
+                if (error != null) {
+                  LOG.error("Failed to submit rebuilt lane actor. [lane: {}]", lane, error);
+                  return;
+                }
+                if (shuttingDown) {
+                  rebuilt.closeAsync();
+                  return;
+                }
+                LOG.info("Lane actor rebuilt successfully. [lane: {}]", rebuilt.getName());
+                final var currentListener = failureListener;
+                if (currentListener != null) {
+                  currentListener.onLaneRecovered(lane);
+                }
+              },
+              Runnable::run);
+    } catch (final RuntimeException e) {
+      LOG.error("Synchronous failure submitting rebuilt lane actor. [lane: {}]", lane, e);
+      return;
+    }
     // 关闭并发复查：若提交瞬间 shutdown 已抢先遍历旧引用，立即补关重建实例避免泄漏
     if (shuttingDown) {
       rebuilt.closeAsync();
