@@ -405,7 +405,7 @@ public final class SinkService extends Actor implements HealthMonitorable, Recor
 
   private void initSlots() throws Exception {
     for (final var slot : slots) {
-      slot.init(actor, metrics, state, phase);
+      slot.init(actor, metrics, state, phase, this::refreshSinkSnapshot);
       slot.initializeSink();
     }
     entryFilter =
@@ -684,7 +684,7 @@ public final class SinkService extends Actor implements HealthMonitorable, Recor
 
     final var slot =
         new SinkSlot(descriptor, partitionId, initInfo, meterRegistry, clock, queryRepository);
-    slot.init(actor, metrics, state, phase);
+    slot.init(actor, metrics, state, phase, this::refreshSinkSnapshot);
     try {
       slot.initializeSink();
     } catch (final Exception e) {
