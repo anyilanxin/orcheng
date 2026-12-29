@@ -38,6 +38,8 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.usertask.
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.usertask.delete.UserTaskDeleteResponseRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.usertask.own.UserTaskOwnRequestRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.usertask.own.UserTaskOwnResponseRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.usertask.unclaim.UserTaskUnclaimRequestRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.usertask.unclaim.UserTaskUnclaimResponseRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.usertask.update.UserTaskUpdateRequestRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.usertask.update.UserTaskUpdateResponseRecord;
 import com.anyilanxin.orcheng.protocol.business.record.RecordValueMapperRegister;
@@ -80,6 +82,10 @@ public class UserTaskApiRecordRegister {
             CommandApiUserTaskValueLifeCycle.DELETE_RESPONSE, UserTaskDeleteResponseRecord::new)
         .register(CommandApiUserTaskValueLifeCycle.OWN_REQUEST, UserTaskOwnRequestRecord::new)
         .register(CommandApiUserTaskValueLifeCycle.OWN_RESPONSE, UserTaskOwnResponseRecord::new)
+        .register(
+            CommandApiUserTaskValueLifeCycle.UNCLAIM_REQUEST, UserTaskUnclaimRequestRecord::new)
+        .register(
+            CommandApiUserTaskValueLifeCycle.UNCLAIM_RESPONSE, UserTaskUnclaimResponseRecord::new)
         .register(CommandApiUserTaskValueLifeCycle.UPDATE_REQUEST, UserTaskUpdateRequestRecord::new)
         .register(
             CommandApiUserTaskValueLifeCycle.UPDATE_RESPONSE, UserTaskUpdateResponseRecord::new)
