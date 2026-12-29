@@ -763,14 +763,14 @@ public final class AeronTransport {
   private final class TransportAgent implements Agent {
     private final ArrayDeque<SendTask> pending = new ArrayDeque<>();
     private final ArrayDeque<BroadcastTask> pendingBroadcasts = new ArrayDeque<>();
-    private final HashMap<String, ExclusivePublication> publications = new HashMap<>();
+    private final HashMap<ChannelKey, ExclusivePublication> publications = new HashMap<>();
     private final HashMap<Integer, ExclusivePublication> broadcastPublications = new HashMap<>();
 
     /** streamId → (目的地通道 URI → 最近使用 nanoTime)；代理线程访问。 */
     private final HashMap<Integer, HashMap<String, Long>> broadcastDestinations = new HashMap<>();
 
-    /** 单播通道 URI → 最近使用 nanoTime；代理线程访问 */
-    private final HashMap<String, Long> publicationLastUseNs = new HashMap<>();
+    /** (channelUri, streamId) → 最近使用 nanoTime；代理线程访问 */
+    private final HashMap<ChannelKey, Long> publicationLastUseNs = new HashMap<>();
 
     private long lastDestinationSweepNs;
     private long lastPublicationSweepNs;
@@ -950,9 +950,10 @@ public final class AeronTransport {
     }
 
     private ExclusivePublication publication(final SendTask task) {
-      ExclusivePublication publication = publications.get(task.channelUri);
+      final ChannelKey key = new ChannelKey(task.channelUri, task.streamId);
+      ExclusivePublication publication = publications.get(key);
       if (publication != null && !publication.isClosed()) {
-        publicationLastUseNs.put(task.channelUri, System.nanoTime());
+        publicationLastUseNs.put(key, System.nanoTime());
         return publication;
       }
       if (publication != null) {
@@ -961,12 +962,13 @@ public final class AeronTransport {
       publication = aeron.addExclusivePublication(task.channelUri, task.streamId);
       // 按需重建与空闲驱逐同属常态循环, 不刷 INFO
       LOGGER.debug(
-          "发布通道已创建: {} termLength={} maxMessageLength={}",
+          "发布通道已创建: {} streamId={} termLength={} maxMessageLength={}",
           task.channelUri,
+          task.streamId,
           publication.termBufferLength(),
           publication.maxMessageLength());
-      publications.put(task.channelUri, publication);
-      publicationLastUseNs.put(task.channelUri, System.nanoTime());
+      publications.put(key, publication);
+      publicationLastUseNs.put(key, System.nanoTime());
       return publication;
     }
 
@@ -1123,10 +1125,10 @@ public final class AeronTransport {
         return;
       }
       lastPublicationSweepNs = nowNs;
-      final Iterator<java.util.Map.Entry<String, ExclusivePublication>> it =
+      final Iterator<java.util.Map.Entry<ChannelKey, ExclusivePublication>> it =
           publications.entrySet().iterator();
       while (it.hasNext()) {
-        final java.util.Map.Entry<String, ExclusivePublication> entry = it.next();
+        final java.util.Map.Entry<ChannelKey, ExclusivePublication> entry = it.next();
         final long lastUseNs = publicationLastUseNs.getOrDefault(entry.getKey(), nowNs);
         if (nowNs - lastUseNs >= UNICAST_PUBLICATION_TTL_NS) {
           it.remove();
