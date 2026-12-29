@@ -22,20 +22,22 @@ import io.grpc.Metadata;
 import io.grpc.ServerCall;
 import io.grpc.ServerCallHandler;
 import io.grpc.ServerInterceptor;
+import io.grpc.Status;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.Map;
 
 /**
- * 授权元数据拦截器：把请求头身份转换成授权元数据 Map 放进调用 {@link Context}。两路输入（元数据头优先）：
+ * 授权元数据拦截器：把请求头身份转换成授权元数据 Map 放进调用 {@link Context}。
  *
- * <ol>
- *   <li>{@code x-authorization-metadata}：JSON map，直接解析；
- *   <li>{@code Authorization: Bearer <jwt>}：解码 JWT payload claims（sub→userId 标准键对齐）。
- * </ol>
+ * <p>安全边界（ENG-P0-33）：
  *
- * <p>Bearer token 转换优先级：自定义授权拦截器（外部 jar 挂载，orcheng.gateway.authorization.interceptor.*）> 内置 OIDC
- * 验签解析（jwks 配置）> 免验签 claims 解码（信任边界假设上游已认证）。 网关是引擎身份的信任边界，引擎只认从这里转写进命令字段的值。
+ * <ul>
+ *   <li>当挂载了自定义授权拦截器或启用了内置 OIDC 验签（{@code customInterceptor != null || oidcResolver != null}）时，
+ *       严禁信任客户端传入的 {@code x-authorization-metadata} 请求头（携带即以 {@code UNAUTHENTICATED} 拒绝），
+ *       身份仅允许从验签后的 Bearer token 派生；缺少 Bearer token 亦以 {@code UNAUTHENTICATED} 拒绝。
+ *   <li>仅当两者均未启用（内网信任上游网关模式）时，才接受 {@code x-authorization-metadata} 或免验签 Bearer JWT payload。
+ * </ul>
  *
  * @author zxuanhong
  * @since 2026.9.0
@@ -46,7 +48,7 @@ public final class AuthorizationMetadataInterceptor implements ServerInterceptor
 
   /**
    * @param customInterceptor 自定义授权拦截器（token→授权元数据统一转换）；null 表示未挂载
-   * @param oidcResolver 内置 OAuth2 验签解析器；null 表示未启用（Bearer 免验签解码）
+   * @param oidcResolver 内置 OAuth2 验签解析器；null 表示未启用
    */
   public AuthorizationMetadataInterceptor(
       final AuthorizationInterceptor customInterceptor, final OidcTokenResolver oidcResolver) {
@@ -59,30 +61,51 @@ public final class AuthorizationMetadataInterceptor implements ServerInterceptor
       final ServerCall<ReqT, RespT> call,
       final Metadata headers,
       final ServerCallHandler<ReqT, RespT> next) {
+    final Map<String, Object> metadata;
+    try {
+      metadata = extractMetadata(headers);
+    } catch (final Exception e) {
+      call.close(Status.UNAUTHENTICATED.withDescription(e.getMessage()), new Metadata());
+      return new ServerCall.Listener<>() {};
+    }
     final Context context =
-        Context.current()
-            .withValue(
-                AuthorizationMetadataContext.AUTHORIZATION_METADATA, extractMetadata(headers));
+        Context.current().withValue(AuthorizationMetadataContext.AUTHORIZATION_METADATA, metadata);
     return Contexts.interceptCall(context, call, headers, next);
   }
 
   private Map<String, Object> extractMetadata(final Metadata headers) {
+    final boolean authEnabled = customInterceptor != null || oidcResolver != null;
     final String metadataJson =
         headers.get(AuthorizationMetadataContext.AUTHORIZATION_METADATA_HEADER);
-    if (metadataJson != null && !metadataJson.isBlank()) {
-      return AuthorizationMetadataContext.parseJson(metadataJson);
-    }
-    final String authorization = headers.get(AuthorizationMetadataContext.AUTHORIZATION_HEADER);
-    if (authorization != null
-        && authorization.regionMatches(true, 0, "Bearer ", 0, "Bearer ".length())) {
-      final String token = authorization.substring("Bearer ".length()).trim();
+    if (authEnabled) {
+      if (metadataJson != null && !metadataJson.isBlank()) {
+        throw new IllegalArgumentException(
+            "x-authorization-metadata header is rejected when gateway authentication is enabled");
+      }
+      final String token = extractBearerToken(headers);
+      if (token == null) {
+        throw new IllegalArgumentException("Missing Authorization Bearer token");
+      }
       if (customInterceptor != null) {
         final Map<String, Object> metadata = customInterceptor.toAuthorizationMetadata(token);
         return metadata == null ? Map.of() : metadata;
       }
-      return oidcResolver == null ? jwtClaims(token) : oidcResolver.resolve(token);
+      return oidcResolver.resolve(token);
     }
-    return Map.of();
+    if (metadataJson != null && !metadataJson.isBlank()) {
+      return AuthorizationMetadataContext.parseJson(metadataJson);
+    }
+    final String token = extractBearerToken(headers);
+    return token == null ? Map.of() : jwtClaims(token);
+  }
+
+  private static String extractBearerToken(final Metadata headers) {
+    final String authorization = headers.get(AuthorizationMetadataContext.AUTHORIZATION_HEADER);
+    if (authorization != null
+        && authorization.regionMatches(true, 0, "Bearer ", 0, "Bearer ".length())) {
+      return authorization.substring("Bearer ".length()).trim();
+    }
+    return null;
   }
 
   /** 解码 JWT payload claims（不校验签名）：格式非法直接失败，不做静默降级 */
