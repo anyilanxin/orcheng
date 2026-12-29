@@ -158,4 +158,68 @@ class SqliteAdminStoreTest {
       assertThat(count).isEqualTo(1L);
     }
   }
+
+  @Test
+  void concurrentReaderNeverSeesRolledBackDelayedRowsAndSnapshotSucceeds() throws Exception {
+    try (var store = SqliteAdminStore.open(directory)) {
+      final var delayed = store.delayedRepository();
+      final var dirtySeen = new java.util.concurrent.atomic.AtomicBoolean(false);
+      final var errors = new java.util.concurrent.CopyOnWriteArrayList<Throwable>();
+      final var stop = new java.util.concurrent.atomic.AtomicBoolean(false);
+
+      final Thread reader =
+          new Thread(
+              () -> {
+                while (!stop.get()) {
+                  try {
+                    delayed.processDelayBefore(
+                        Long.MAX_VALUE,
+                        record -> {
+                          dirtySeen.set(true);
+                          return true;
+                        });
+                  } catch (final Throwable t) {
+                    errors.add(t);
+                  }
+                }
+              });
+      reader.start();
+
+      final var snapshotFile = directory.resolve("snapshot.db");
+      for (int i = 0; i < 40; i++) {
+        final long id = i + 1L;
+        try {
+          store.runInTransaction(
+              () -> {
+                final var record =
+                    new com.anyilanxin.orcheng.protocol.admin.impl.record.command.delayed
+                            .DelayedRecord()
+                        .setDelayedId(id)
+                        .setPartitionType(
+                            com.anyilanxin.orcheng.protocol.admin.record.command.PartitionType
+                                .ADMIN)
+                        .setDueDate(10L)
+                        .setDelayedType(
+                            com.anyilanxin.orcheng.protocol.admin.record.command.delayed.DelayedType
+                                .ADMIN_PLAN)
+                        .setDispatchPlanId(1L)
+                        .setDispatchPlanExecutionId(1L);
+                delayed.save(id, record);
+                throw new RuntimeException("rollback-dirty-row");
+              });
+        } catch (final RuntimeException expected) {
+          // 预期回滚
+        }
+        if (i == 20) {
+          store.snapshotInto(snapshotFile);
+        }
+      }
+      stop.set(true);
+      reader.join(5_000);
+
+      assertThat(errors).isEmpty();
+      assertThat(dirtySeen.get()).isFalse();
+      assertThat(snapshotFile).exists();
+    }
+  }
 }

@@ -33,15 +33,26 @@ public final class PositionStore {
           + "ON CONFLICT(id) DO UPDATE SET last_position = excluded.last_position";
 
   private final JdbcTemplate jdbc;
+  private final JdbcTemplate readJdbc;
+  private final Object readLock;
 
   public PositionStore(final SqliteAdminStore store) {
     this.jdbc = store.jdbc();
+    this.readJdbc = store.readJdbc();
+    this.readLock = store.readLock();
   }
 
-  /** 无记录时返回 -1（未处理任何事件）。 */
+  /** 无记录时返回 -1（未处理任何事件）；走独立只读连接读取 WAL 已提交快照，避免跨线程脏读与事务冲突。 */
   public long getLastSuccessfulProcessedRecordPosition() {
-    final var positions = jdbc.queryForList(SELECT, Long.class);
+    final var positions =
+        synchronizedRead(() -> readJdbc.queryForList(SELECT, Long.class));
     return positions.isEmpty() ? NO_EVENTS_PROCESSED : positions.getFirst();
+  }
+
+  private <T> T synchronizedRead(final java.util.function.Supplier<T> action) {
+    synchronized (readLock) {
+      return action.get();
+    }
   }
 
   public void markAsProcessed(final long position) {
