@@ -29,6 +29,11 @@ import java.util.List;
  */
 public record ProcessDefinitionPageVo(List<Row> rows, Long nextCursor) implements PagedResult {
 
+  @Override
+  public boolean isEmpty() {
+    return rows == null || rows.isEmpty();
+  }
+
   /**
    * 流程定义列表行。
    *

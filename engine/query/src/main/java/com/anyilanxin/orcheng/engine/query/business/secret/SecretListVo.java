@@ -29,6 +29,11 @@ import java.util.List;
  */
 public record SecretListVo(List<Row> rows, String nextCursor) implements PagedResult {
 
+  @Override
+  public boolean isEmpty() {
+    return rows == null || rows.isEmpty();
+  }
+
   /**
    * 密钥列表行。
    *

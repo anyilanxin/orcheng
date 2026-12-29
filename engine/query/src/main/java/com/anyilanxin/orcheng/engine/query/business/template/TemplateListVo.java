@@ -26,6 +26,11 @@ import java.util.Map;
  */
 public record TemplateListVo(List<Row> rows, Long nextCursor) implements PagedResult {
 
+  @Override
+  public boolean isEmpty() {
+    return rows == null || rows.isEmpty();
+  }
+
   /**
    * 已部署模版行。
    *

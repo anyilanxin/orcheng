@@ -22,6 +22,11 @@ import java.util.List;
 /** 决策需求定义分页查询响应。 */
 public record DecisionRequirementPageVo(List<Row> rows, Long nextCursor) implements PagedResult {
 
+  @Override
+  public boolean isEmpty() {
+    return rows == null || rows.isEmpty();
+  }
+
   public record Row(
       long id,
       String key,

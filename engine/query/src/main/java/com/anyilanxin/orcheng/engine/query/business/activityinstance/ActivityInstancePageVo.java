@@ -29,6 +29,11 @@ import java.util.List;
  */
 public record ActivityInstancePageVo(List<Row> rows, Long nextCursor) implements PagedResult {
 
+  @Override
+  public boolean isEmpty() {
+    return rows == null || rows.isEmpty();
+  }
+
   /**
    * 活动实例行（非终态）。
    *

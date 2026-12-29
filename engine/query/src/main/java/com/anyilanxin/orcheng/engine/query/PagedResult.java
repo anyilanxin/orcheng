@@ -30,4 +30,7 @@ public interface PagedResult {
    * @return 游标值
    */
   Object nextCursor();
+
+  /** 当前页是否无任何数据行（用于全分区滚动时区分“可跳过的空末页”与“必须返回给调用方的非空末页”）。 */
+  boolean isEmpty();
 }

@@ -195,10 +195,15 @@ public final class EngineQueryClient {
       if (page.nextCursor() != null) {
         return new ScrollPage<>(page, new PartitionCursor(partitionId, page.nextCursor()));
       }
-      index++;
-      if (index >= partitions.size()) {
+      if (index + 1 >= partitions.size()) {
         return new ScrollPage<>(page, null);
       }
+      final int nextPartitionId = partitions.get(index + 1);
+      if (!page.isEmpty()) {
+        // 本分区末页非空时必须先交还调用方，下次续扫从下一分区首页开始
+        return new ScrollPage<>(page, new PartitionCursor(nextPartitionId, null));
+      }
+      index++;
       after = null;
     }
   }
