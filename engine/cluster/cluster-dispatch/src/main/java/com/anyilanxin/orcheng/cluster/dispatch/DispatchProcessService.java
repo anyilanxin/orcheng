@@ -453,6 +453,7 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
     if (processing || !logStreamReader.hasNext()) {
       return;
     }
+    boolean yielded = false;
     try {
       processing = true;
       int processed = 0;
@@ -482,14 +483,17 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
           // 处理/跳过即释放: 推进流控在途水位（释放窗口占位与在途环槽位）
           logStream.getFlowControl().onProcessed(processPosition);
         }
-        // 预算让位：finally 重排续跑，控制指令（关闭/暂停等）不再被长积压饿死
+        // 预算让位：finally 通过 runBehind 重排续跑，控制指令（关闭/暂停等）不再被长积压饿死
         if (++processed >= PROCESS_BATCH_LIMIT) {
+          yielded = true;
           break;
         }
       }
     } finally {
       processing = false;
-      actor.submit(this::processNextEvent);
+      if (yielded) {
+        actor.runBehind(this::processNextEvent);
+      }
     }
   }
 
