@@ -412,6 +412,13 @@ public class TimerDueDateChecker implements SchedulerCheckerAware<ValueLifeCycle
       if (overflowFloor < coldFloorDueDate) {
         coldFloorDueDate = overflowFloor;
       }
+      // Dekker 双向复检：若开闸线程在车道线程读取关闸后置位，拉回滞留的 heldStartTimerFloor 防止开始定时器永久丢失
+      if (startTimerGateOpen) {
+        final long strayHeld = heldStartTimerFloor.getAndSet(Long.MAX_VALUE);
+        if (strayHeld < coldFloorDueDate) {
+          coldFloorDueDate = strayHeld;
+        }
+      }
 
       // 3. 仅当冷层水位落入热窗地平线内、热窗低于高水位、且接近到期或低于低水位时才做纯索引补窗（常态零 RocksDB 读）
       if (coldFloorDueDate != Long.MAX_VALUE
@@ -465,8 +472,11 @@ public class TimerDueDateChecker implements SchedulerCheckerAware<ValueLifeCycle
         final long timerId = hotIndex.peekTimerId();
         if (!startTimerGateOpen && repositoryTimer.isStartTimer(timerId)) {
           heldStartTimerFloor.accumulateAndGet(dueDate, Math::min);
-          hotIndex.popMin();
-          continue;
+          if (!startTimerGateOpen) {
+            hotIndex.popMin();
+            continue;
+          }
+          heldStartTimerFloor.set(Long.MAX_VALUE);
         }
         if (output.isPending(TimerLifeCycle.TRIGGER, timerId)) {
           // 已在途：出堆避免重复提交；若最终回滚由 onTriggerAborted 重新投入
@@ -571,7 +581,10 @@ public class TimerDueDateChecker implements SchedulerCheckerAware<ValueLifeCycle
               }
               if (!startTimerGateOpen && dueDate <= now && repositoryTimer.isStartTimer(timerId)) {
                 heldStartTimerFloor.accumulateAndGet(dueDate, Math::min);
-                return true;
+                if (!startTimerGateOpen) {
+                  return true;
+                }
+                heldStartTimerFloor.set(Long.MAX_VALUE);
               }
               return hotIndex.add(dueDate, timerId) || hotIndex.contains(timerId);
             });
@@ -615,7 +628,10 @@ public class TimerDueDateChecker implements SchedulerCheckerAware<ValueLifeCycle
               }
               if (!startTimerGateOpen && repositoryTimer.isStartTimer(timerId)) {
                 heldStartTimerFloor.accumulateAndGet(dueDate, Math::min);
-                return true;
+                if (!startTimerGateOpen) {
+                  return true;
+                }
+                heldStartTimerFloor.set(Long.MAX_VALUE);
               }
               if (!appendMinimalTrigger(output, timerId, dueDate)) {
                 stoppedByAppend[0] = true;

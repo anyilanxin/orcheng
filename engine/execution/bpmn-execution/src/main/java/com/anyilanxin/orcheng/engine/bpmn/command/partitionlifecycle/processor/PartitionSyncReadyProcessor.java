@@ -64,8 +64,12 @@ public class PartitionSyncReadyProcessor extends AbstractPartitionLifecycleProce
         "Partition={} distribution sync ready at distSeq={}; opening start timer gate",
         writer.getPartitionId(),
         localWm);
-    writer.timerChecker().openStartTimerGate();
-    writer.stopPartitionSyncChecker();
+    writer.addSideEffect(
+        () -> {
+          writer.timerChecker().openStartTimerGate();
+          writer.stopPartitionSyncChecker();
+          return true;
+        });
   }
 
   @Override
