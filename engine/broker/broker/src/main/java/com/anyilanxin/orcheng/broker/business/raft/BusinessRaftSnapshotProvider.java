@@ -373,6 +373,10 @@ public class BusinessRaftSnapshotProvider
   public Map<String, Object> takeBootstrapSnapshot(
       final Path snapshotDirectory, final Map<String, String> parameters) {
     synchronized (dbLifecycleLock) {
+      if (rocksdbDb == null) {
+        throw new IllegalStateException(
+            "Cannot take bootstrap snapshot: business RocksDB is not open");
+      }
       try {
         FileUtil.deleteTreeIfExists(snapshotDirectory);
       } catch (final Exception e) {
@@ -385,7 +389,7 @@ public class BusinessRaftSnapshotProvider
             snapshotDirectory,
             Set.of(BusinessRepositoryColumnFamilies.DEPLOYMENT),
             ColumnCopyType.FAMILY);
-      } else if (rocksdbDb != null) {
+      } else {
         // 尚未拍过首个 Raft 快照：从运行库拍临时一致性检查点，再导出 GLOBAL_COLUMN_FAMILY（含 GLOBAL_DIST_WATERMARK）
         final Path tempCheckpoint =
             snapshotDirectory.resolveSibling(snapshotDirectory.getFileName() + "-tmp");
