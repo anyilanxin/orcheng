@@ -63,6 +63,10 @@ public class IntermediateCatchEventValidator
           validationResultCollector.addError(
               0, "Intermediate timer catch event must have either a time duration or a time date.");
         }
+      } else if (eventDefinition instanceof LinkEventDefinition
+          && !element.getIncoming().isEmpty()) {
+        validationResultCollector.addError(
+            0, "Link intermediate catch events must not have incoming sequence flows.");
       }
     }
   }

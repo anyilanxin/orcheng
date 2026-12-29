@@ -20,6 +20,10 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.job.activ
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.job.activate.JobBatchActivateResponseRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.job.complete.JobCompleteRequestRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.job.complete.JobCompleteResponseRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.job.fail.JobFailRequestRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.job.fail.JobFailResponseRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.job.throwerror.JobThrowErrorRequestRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.job.throwerror.JobThrowErrorResponseRecord;
 import com.anyilanxin.orcheng.protocol.business.record.RecordValueMapperRegister;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.job.CommandApiJobBatchValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.job.CommandApiJobValueLifeCycle;
@@ -38,6 +42,11 @@ public class JobApiRecordRegister {
     valueMapper
         .register(CommandApiJobValueLifeCycle.COMPLETE_REQUEST, JobCompleteRequestRecord::new)
         .register(CommandApiJobValueLifeCycle.COMPLETE_RESPONSE, JobCompleteResponseRecord::new)
+        .register(CommandApiJobValueLifeCycle.FAIL_REQUEST, JobFailRequestRecord::new)
+        .register(CommandApiJobValueLifeCycle.FAIL_RESPONSE, JobFailResponseRecord::new)
+        .register(CommandApiJobValueLifeCycle.THROW_ERROR_REQUEST, JobThrowErrorRequestRecord::new)
+        .register(
+            CommandApiJobValueLifeCycle.THROW_ERROR_RESPONSE, JobThrowErrorResponseRecord::new)
         .register(
             CommandApiJobBatchValueLifeCycle.ACTIVATE_REQUEST, JobBatchActivateRequestRecord::new)
         .register(

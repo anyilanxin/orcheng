@@ -21,6 +21,7 @@ import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.commandapi.job.processor.JobBatchActivateApiProcessor;
 import com.anyilanxin.orcheng.engine.bpmn.commandapi.job.processor.JobCompletingApiProcessor;
 import com.anyilanxin.orcheng.engine.bpmn.commandapi.job.processor.JobFailingApiProcessor;
+import com.anyilanxin.orcheng.engine.bpmn.commandapi.job.processor.JobThrowErrorApiProcessor;
 
 /**
  * job API 处理器注册器。
@@ -35,6 +36,7 @@ public final class JobApiProcessorRegister {
     processors
         .onCommand(new JobBatchActivateApiProcessor(writer))
         .onCommand(new JobCompletingApiProcessor(writer))
-        .onCommand(new JobFailingApiProcessor(writer));
+        .onCommand(new JobFailingApiProcessor(writer))
+        .onCommand(new JobThrowErrorApiProcessor(writer));
   }
 }

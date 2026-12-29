@@ -29,6 +29,9 @@ public final class BpmnCompensation extends BpmnFlowElement {
   /** 补偿抛出事件经 activityRef 引用的活动，未引用为 null */
   private BpmnActivity referencedCompensationActivity;
 
+  /** 补偿抛出事件是否同步等待补偿处理器完成（BPMN 2.0.2 §10.4.5 默认 {@code true}） */
+  private boolean waitForCompletion = true;
+
   /**
    * 以补偿事件定义 id 构造补偿。
    *
@@ -69,5 +72,19 @@ public final class BpmnCompensation extends BpmnFlowElement {
   /** 是否引用了补偿活动。 */
   public boolean hasReferenceActivity() {
     return referencedCompensationActivity != null;
+  }
+
+  /** 是否同步等待补偿处理器完成。 */
+  public boolean isWaitForCompletion() {
+    return waitForCompletion;
+  }
+
+  /**
+   * 设置是否同步等待补偿处理器完成。
+   *
+   * @param waitForCompletion 是否等待完成
+   */
+  public void setWaitForCompletion(final boolean waitForCompletion) {
+    this.waitForCompletion = waitForCompletion;
   }
 }

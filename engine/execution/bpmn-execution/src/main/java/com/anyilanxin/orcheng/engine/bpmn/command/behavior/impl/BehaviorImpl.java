@@ -19,7 +19,19 @@ package com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl;
 import com.anyilanxin.orcheng.engine.bpmn.InterPartitionCommandSender;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.Behavior;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.compensation.CompensationBehavior;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.propagation.ScopeEventPropagationBehavior;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.throwevent.CancelThrowEventHandler;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.throwevent.CompensationThrowEventHandler;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.throwevent.ErrorThrowEventHandler;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.throwevent.EscalationThrowEventHandler;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.throwevent.LinkThrowEventHandler;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.throwevent.MessageThrowEventHandler;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.throwevent.MultipleThrowEventHandler;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.throwevent.SignalThrowEventHandler;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.throwevent.ThrowEventDispatcher;
 import com.anyilanxin.orcheng.engine.bpmn.command.timer.TimerDueDateChecker;
+import java.util.List;
 
 /**
  * BPMN 元素行为默认实现。
@@ -43,6 +55,9 @@ public class BehaviorImpl implements Behavior {
   private final InterPartitionCommandSender interPartitionCommandSender;
   private final TimerDueDateChecker timerChecker;
   private final CatchEventBehavior catchEventBehavior;
+  private final ThrowEventDispatcher throwEventDispatcher;
+  private final ScopeEventPropagationBehavior scopeEventPropagationBehavior;
+  private final CompensationBehavior compensationBehavior;
   private final BpmnJobDeliveryBehavior activationBehavior;
   private final HistoryCleanupBehavior historyCleanupBehavior;
   private final InputOutputBehavior inputOutputBehavior;
@@ -64,12 +79,28 @@ public class BehaviorImpl implements Behavior {
     catchEventBehavior =
         new CatchEventBehavior(writer, variableBehavior, timerChecker, jobBehavior);
     incidentBehavior = new IncidentBehavior(writer);
-    activityInstanceBehavior = new ActivityInstanceBehavior(jobBehavior, writer, incidentBehavior);
+    batchBehavior = new BatchBehavior(writer);
+    compensationBehavior = new CompensationBehavior(writer, variableBehavior, batchBehavior);
+    scopeEventPropagationBehavior =
+        new ScopeEventPropagationBehavior(writer, variableBehavior, incidentBehavior);
+    throwEventDispatcher =
+        new ThrowEventDispatcher(
+            List.of(
+                new MessageThrowEventHandler(catchEventBehavior, jobBehavior),
+                new SignalThrowEventHandler(catchEventBehavior),
+                new LinkThrowEventHandler(writer),
+                new MultipleThrowEventHandler(catchEventBehavior),
+                new ErrorThrowEventHandler(scopeEventPropagationBehavior, variableBehavior),
+                new EscalationThrowEventHandler(scopeEventPropagationBehavior, variableBehavior),
+                new CompensationThrowEventHandler(compensationBehavior, variableBehavior),
+                new CancelThrowEventHandler(
+                    writer.getRepository().instanceRepository(), batchBehavior)));
+    activityInstanceBehavior =
+        new ActivityInstanceBehavior(jobBehavior, writer, incidentBehavior, compensationBehavior);
     sequenceFlowBehavior =
         new SequenceFlowBehavior(writer, activityInstanceBehavior, variableBehavior);
     userTaskBehavior = new UserTaskBehavior(writer, variableBehavior);
     addSignBehavior = new AddSignBehavior(writer, variableBehavior);
-    batchBehavior = new BatchBehavior(writer);
     processDefinitionBehavior = new ProcessDefinitionBehavior(writer, catchEventBehavior);
     delayBehavior = new DelayBehavior(writer);
     historyCleanupBehavior = new HistoryCleanupBehavior(writer);
@@ -156,6 +187,21 @@ public class BehaviorImpl implements Behavior {
   @Override
   public CatchEventBehavior catchEvent() {
     return catchEventBehavior;
+  }
+
+  @Override
+  public ThrowEventDispatcher throwEventDispatcher() {
+    return throwEventDispatcher;
+  }
+
+  @Override
+  public ScopeEventPropagationBehavior scopeEventPropagationBehavior() {
+    return scopeEventPropagationBehavior;
+  }
+
+  @Override
+  public CompensationBehavior compensationBehavior() {
+    return compensationBehavior;
   }
 
   @Override

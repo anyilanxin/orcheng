@@ -109,17 +109,21 @@ public class ModelUtil {
 
   public static List<EventDefinition> getEventDefinitionsForLinkCatchEvents(
       final ModelElementInstance element) {
-    final List<EventDefinition> definitions =
-        element.getChildElementsByType(IntermediateCatchEvent.class).stream()
-            .flatMap(i -> i.getEventDefinitions().stream())
-            .filter(e -> e instanceof LinkEventDefinition)
-            .collect(Collectors.toList());
+    final List<EventDefinition> definitions = getDirectLinkCatchEventDefinitions(element);
 
     element.getChildElementsByType(SubProcess.class).stream()
         .map(ModelUtil::getEventDefinitionsForLinkCatchEvents)
         .forEach(definitions::addAll);
 
     return definitions;
+  }
+
+  private static List<EventDefinition> getDirectLinkCatchEventDefinitions(
+      final ModelElementInstance element) {
+    return element.getChildElementsByType(IntermediateCatchEvent.class).stream()
+        .flatMap(i -> i.getEventDefinitions().stream())
+        .filter(e -> e instanceof LinkEventDefinition)
+        .collect(Collectors.toList());
   }
 
   public static List<EventDefinition> getEventDefinitionsForLinkThrowEvents(
@@ -138,6 +142,8 @@ public class ModelUtil {
     verifyNoDuplicatedEventDefinition(definitions, errorCollector);
     verifyNoDuplicatedEscalationHandler(definitions, errorCollector);
     verifyNoDuplicatedErrorHandler(definitions, errorCollector);
+    verifyNoDuplicatedCancelHandler(definitions, errorCollector);
+    verifyNoDuplicatedCompensationBoundaryHandler(definitions, errorCollector);
   }
 
   public static void verifyNoDuplicateSignalStartEvents(
@@ -159,8 +165,8 @@ public class ModelUtil {
   public static void verifyLinkIntermediateEvents(
       final ModelElementInstance element, final Consumer<String> errorCollector) {
 
-    // get link catch events definition
-    final List<EventDefinition> linkCatchEvents = getEventDefinitionsForLinkCatchEvents(element);
+    // 仅校验当前作用域直属的 link 事件，不同子流程允许声明同名 link（BPMN 2.0.2 §10.4.3）
+    final List<EventDefinition> linkCatchEvents = getDirectLinkCatchEventDefinitions(element);
 
     verifyNoDuplicatedEventDefinition(linkCatchEvents, errorCollector);
 
@@ -213,6 +219,8 @@ public class ModelUtil {
             definition -> {
               if (definition instanceof EscalationEventDefinition) {
                 verifyEscalationBoundaryEvent(boundaryEvent, errorCollector);
+              } else if (definition instanceof CancelEventDefinition) {
+                verifyCancelBoundaryEvent(boundaryEvent, errorCollector);
               }
               verifyEventDefinition(definition, boundaryEvent.cancelActivity(), errorCollector);
             });
@@ -236,6 +244,7 @@ public class ModelUtil {
     verifyNoDuplicatedEventDefinition(definitions, errorCollector);
     verifyNoDuplicatedEscalationHandler(definitions, errorCollector);
     verifyNoDuplicatedErrorHandler(definitions, errorCollector);
+    verifyNoDuplicatedCompensationEventSubprocess(definitions, errorCollector);
   }
 
   public static void verifyNoDuplicatedEventDefinition(
@@ -403,6 +412,41 @@ public class ModelUtil {
       if (timerEventDefinition.getTimeCycle() != null) {
         errorCollector.accept("Interrupting timer event with time cycle is not allowed.");
       }
+    }
+  }
+
+  private static void verifyNoDuplicatedCancelHandler(
+      final List<EventDefinition> definitions, final Consumer<String> errorCollector) {
+    final long cancelCount = getEventDefinition(definitions, CancelEventDefinition.class).count();
+    if (cancelCount > 1) {
+      errorCollector.accept(
+          "A transaction subprocess must not have more than one cancel boundary event.");
+    }
+  }
+
+  private static void verifyNoDuplicatedCompensationBoundaryHandler(
+      final List<EventDefinition> definitions, final Consumer<String> errorCollector) {
+    final long compensationCount =
+        getEventDefinition(definitions, CompensateEventDefinition.class).count();
+    if (compensationCount > 1) {
+      errorCollector.accept("An activity must not have more than one compensation boundary event.");
+    }
+  }
+
+  private static void verifyNoDuplicatedCompensationEventSubprocess(
+      final List<EventDefinition> definitions, final Consumer<String> errorCollector) {
+    final long compensationCount =
+        getEventDefinition(definitions, CompensateEventDefinition.class).count();
+    if (compensationCount > 1) {
+      errorCollector.accept(
+          "The same scope can not contain more than one compensation event subprocess.");
+    }
+  }
+
+  private static void verifyCancelBoundaryEvent(
+      final BoundaryEvent element, final Consumer<String> errorCollector) {
+    if (!(element.getAttachedTo() instanceof Transaction)) {
+      errorCollector.accept("A cancel boundary event should only be attached to a transaction.");
     }
   }
 

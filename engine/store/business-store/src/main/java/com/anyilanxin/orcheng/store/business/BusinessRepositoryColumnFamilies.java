@@ -154,6 +154,21 @@ public enum BusinessRepositoryColumnFamilies implements ColumnFamilies {
   CONDITIONAL_SUBSCRIPTION_PROCESS_INSTANCE_INDEX(LOCAL_COLUMN_FAMILY, 139),
   /** 本地条件订阅活动实例索引：key = (activityInstanceId, conditionalSubscriptionId) -> 空 */
   CONDITIONAL_SUBSCRIPTION_ACTIVITY_INSTANCE_INDEX(LOCAL_COLUMN_FAMILY, 140),
+
+  /** 本地补偿订阅主表：key = compensationSubscriptionId -> CompensationSubscriptionEntity */
+  COMPENSATION_SUBSCRIPTION(LOCAL_COLUMN_FAMILY, 141),
+  /**
+   * 本地补偿订阅 LIFO 逆序索引：key = (scopeActivityInstanceId, Long.MAX_VALUE - completionSeq,
+   * compensationSubscriptionId) -> 空
+   */
+  COMPENSATION_SUBSCRIPTION_SCOPE_INDEX(LOCAL_COLUMN_FAMILY, 142),
+  /** 本地补偿订阅流程实例清理索引：key = (processInstanceId, compensationSubscriptionId) -> 空 */
+  COMPENSATION_SUBSCRIPTION_PROCESS_INSTANCE_INDEX(LOCAL_COLUMN_FAMILY, 143),
+  /**
+   * 本地补偿订阅在途处理器索引：key = compensationActivityInstanceId -> subscriptionId（O(1) 活动收口拦截，仅 TRIGGERED
+   * 存在）
+   */
+  COMPENSATION_SUBSCRIPTION_HANDLER_INDEX(LOCAL_COLUMN_FAMILY, 144),
   ;
   private final PredefinedColumnFamily family;
   private final int virtualFamily;

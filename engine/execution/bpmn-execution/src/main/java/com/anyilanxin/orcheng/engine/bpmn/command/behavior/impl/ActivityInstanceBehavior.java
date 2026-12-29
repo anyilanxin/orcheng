@@ -20,6 +20,7 @@ import com.anyilanxin.orcheng.bpm.model.bpmn.instance.orcheng.OrchengExecutionLi
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnFlowNode;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnSequenceFlow;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.compensation.CompensationBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.ActivityContent;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinstance.ActivityInstanceRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.processinstance.ProcessInstanceRecord;
@@ -43,16 +44,26 @@ public class ActivityInstanceBehavior {
   private final ImmutableActivityInstanceRepository activityInstance;
   private final JobBehavior jobBehavior;
   private final IncidentBehavior incidentBehavior;
+  private final CompensationBehavior compensationBehavior;
 
   public ActivityInstanceBehavior(
       final JobBehavior jobBehavior,
       final LogEventWriter writer,
       final IncidentBehavior incidentBehavior) {
+    this(jobBehavior, writer, incidentBehavior, null);
+  }
+
+  public ActivityInstanceBehavior(
+      final JobBehavior jobBehavior,
+      final LogEventWriter writer,
+      final IncidentBehavior incidentBehavior,
+      final CompensationBehavior compensationBehavior) {
     this.writer = writer;
     processInstanceState = writer.getRepository().processInstanceRepository();
     activityInstance = writer.getRepository().instanceRepository();
     this.jobBehavior = jobBehavior;
     this.incidentBehavior = incidentBehavior;
+    this.compensationBehavior = compensationBehavior;
   }
 
   /** 处理onActivating */
@@ -179,6 +190,9 @@ public class ActivityInstanceBehavior {
         ActivityInstanceLifeCycle.COMPLETED,
         activityContext.getRequestId(),
         newInstanceRecord);
+    if (compensationBehavior != null) {
+      compensationBehavior.registerIfCompensable(activityContext);
+    }
   }
 
   /** 处理toTerminated */
@@ -227,6 +241,10 @@ public class ActivityInstanceBehavior {
   /** 尝试触发父级任务Completing */
   public void tryToParentCompleting(
       final BpmnFlowNode flowNode, final ActivityContent activityContext) {
+    if (compensationBehavior != null
+        && compensationBehavior.handleIfCompensationHandlerCompleted(activityContext)) {
+      return;
+    }
     final List<BpmnSequenceFlow> outgoing = flowNode.getOutgoing();
     if (outgoing.isEmpty()) {
       // 尝试完结

@@ -20,6 +20,7 @@ import com.anyilanxin.orcheng.bpm.common.BpmnElementType;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnIntermediateThrowEvent;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.Behavior;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.throwevent.ThrowEventDispatcher;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.*;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.ActivityContent;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.BpmnActivityElementProcessor;
@@ -36,7 +37,7 @@ public class IntermediateThrowEventProcessor
     implements BpmnActivityElementProcessor<BpmnIntermediateThrowEvent> {
   private final LogEventWriter writer;
   private final ActivityInstanceBehavior activityInstanceBehavior;
-  private final CatchEventBehavior catchEventBehavior;
+  private final ThrowEventDispatcher throwEventDispatcher;
   private final VariableBehavior variableBehavior;
   private final SequenceFlowBehavior sequenceFlowBehavior;
   private final BatchBehavior batchBehavior;
@@ -47,7 +48,7 @@ public class IntermediateThrowEventProcessor
     this.writer = writer;
     final Behavior behavior = writer.behavior();
     activityInstanceBehavior = behavior.activityInstanceBehavior();
-    catchEventBehavior = behavior.catchEvent();
+    throwEventDispatcher = behavior.throwEventDispatcher();
     variableBehavior = behavior.variableBehavior();
     sequenceFlowBehavior = behavior.sequenceFlowBehavior();
     batchBehavior = behavior.batchBehavior();
@@ -81,8 +82,8 @@ public class IntermediateThrowEventProcessor
   @Override
   public void onActivated(
       final BpmnIntermediateThrowEvent element, final ActivityContent activityContext) {
-    catchEventBehavior
-        .handleThrowEvent(element, activityContext)
+    throwEventDispatcher
+        .dispatchIntermediateThrow(element, activityContext)
         .ifRightOrLeft(
             right -> {
               activityInstanceBehavior.onActivated(element, activityContext);
@@ -112,8 +113,13 @@ public class IntermediateThrowEventProcessor
         .createActivityOutput(element, activityContext)
         .ifRight(
             _ -> {
-              sequenceFlowBehavior.onTaking(
-                  element, activityContext, activityInstanceBehavior::onCompleted);
+              if (element.isLinkThrowEvent()) {
+                // 链接抛出事件跳转到配对捕获事件，不走自身顺序流且不触发父容器收口
+                activityInstanceBehavior.onCompleted(activityContext);
+              } else {
+                sequenceFlowBehavior.onTaking(
+                    element, activityContext, activityInstanceBehavior::onCompleted);
+              }
               variableBehavior.variableHistory(activityContext);
             });
   }

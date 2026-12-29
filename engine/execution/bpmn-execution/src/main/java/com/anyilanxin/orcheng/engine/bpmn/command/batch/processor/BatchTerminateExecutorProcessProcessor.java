@@ -18,6 +18,7 @@ package com.anyilanxin.orcheng.engine.bpmn.command.batch.processor;
 
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.command.batch.AbstractBatchProcessor;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.compensation.CompensationBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.BatchBehavior;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinstance.ActivityInstanceRecord;
@@ -26,6 +27,7 @@ import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.
 import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.ProcessInstanceBatchState;
 import com.anyilanxin.orcheng.store.business.modules.batch.ImmutableBatchRepository;
 import java.util.List;
+import java.util.function.LongPredicate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -39,10 +41,12 @@ public class BatchTerminateExecutorProcessProcessor extends AbstractBatchProcess
   private static final Logger LOG =
       LoggerFactory.getLogger(BatchTerminateExecutorProcessProcessor.class);
   private final ImmutableBatchRepository batch;
+  private final CompensationBehavior compensationBehavior;
 
   public BatchTerminateExecutorProcessProcessor(final LogEventWriter writer) {
     super(writer);
     batch = writer.getRepository().batchRepository();
+    compensationBehavior = writer.behavior().compensationBehavior();
   }
 
   @Override
@@ -57,16 +61,25 @@ public class BatchTerminateExecutorProcessProcessor extends AbstractBatchProcess
         BatchBehavior.isEventSubProcessInterruptBatch(value)
             ? value.getBatchAfterBusinessId()
             : -1L;
+    final LongPredicate extraExclude =
+        BatchBehavior.isTransactionCancelBatch(value, activityInstance)
+            ? childId ->
+                compensationBehavior.isCompensationHandlerExecution(
+                    value.getBatchBusinessId(), childId)
+            : null;
     final List<Long> childRecord =
         activityInstance.getChildRecord(
             value.getBatchBusinessId(),
             2,
-            v ->
-                (v.getLifeCycle() == ActivityInstanceLifeCycle.ACTIVATED
-                        || v.getLifeCycle() == ActivityInstanceLifeCycle.ACTIVATING
-                        || v.getLifeCycle() == ActivityInstanceLifeCycle.TAKING)
-                    && v.getActivityInstanceId() != excludeId
-                    && v.getActivityInstanceId() > value.getCurrentExecutionId());
+            v -> {
+              final long id = v.getActivityInstanceId();
+              return (v.getLifeCycle() == ActivityInstanceLifeCycle.ACTIVATED
+                      || v.getLifeCycle() == ActivityInstanceLifeCycle.ACTIVATING
+                      || v.getLifeCycle() == ActivityInstanceLifeCycle.TAKING)
+                  && id != excludeId
+                  && (extraExclude == null || !extraExclude.test(id))
+                  && id > value.getCurrentExecutionId();
+            });
     LOG.debug("childRecord size {}", childRecord.size());
     if (!childRecord.isEmpty()) {
       // 4. 触发直接子任务终止
@@ -88,7 +101,7 @@ public class BatchTerminateExecutorProcessProcessor extends AbstractBatchProcess
             record.getRequestId(),
             value);
       }
-    } else if (!BatchBehavior.hasRemainingChildren(activityInstance, value)) {
+    } else if (!BatchBehavior.hasRemainingChildren(activityInstance, value, extraExclude)) {
       writer.addCommand(
           value.getBatchId(),
           ProcessInstanceBatchState.BATCH_COMPLETE,

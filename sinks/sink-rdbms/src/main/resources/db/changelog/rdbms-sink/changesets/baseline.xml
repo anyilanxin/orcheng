@@ -407,6 +407,38 @@
     </createIndex>
   </changeSet>
 
+  <changeSet id="create-compensation-subscription" author="anyilanxin">
+    <createTable tableName="${table.compensation_subscription}" remarks="BPMN 2.0.2 补偿订阅">
+      <column name="compensation_subscription_id" type="BIGINT">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="process_instance_id" type="BIGINT"/>
+      <column name="process_definition_id" type="BIGINT"/>
+      <column name="process_definition_key" type="VARCHAR(255)"/>
+      <column name="scope_activity_instance_id" type="BIGINT"/>
+      <column name="compensable_activity_instance_id" type="BIGINT"/>
+      <column name="compensable_activity_definition_key" type="VARCHAR(255)"/>
+      <column name="compensation_handler_id" type="VARCHAR(255)"/>
+      <column name="handler_type" type="VARCHAR(32)"/>
+      <column name="throw_activity_instance_id" type="BIGINT"/>
+      <column name="compensation_activity_instance_id" type="BIGINT"/>
+      <column name="completion_seq" type="BIGINT"/>
+      <column name="wait_for_completion" type="BOOLEAN"/>
+      <column name="cancel_rollback" type="BOOLEAN"/>
+      <column name="variables_json" type="${text.type}"/>
+      <column name="tenant_id" type="VARCHAR(255)"/>
+      <column name="state" type="VARCHAR(32)"/>
+      <column name="shard_id" type="INT"/>
+    </createTable>
+    <createIndex tableName="${table.compensation_subscription}" indexName="${table.idx_comp_instance}">
+      <column name="process_instance_id"/>
+    </createIndex>
+    <createIndex tableName="${table.compensation_subscription}" indexName="${table.idx_comp_scope}">
+      <column name="scope_activity_instance_id"/>
+      <column name="completion_seq"/>
+    </createIndex>
+  </changeSet>
+
   <changeSet id="create-user-task-candidate" author="anyilanxin">
     <createTable tableName="${table.user_task_candidate}" remarks="任务候选链接(一行一个候选)">
       <column name="task_id" type="BIGINT">

@@ -58,6 +58,8 @@ public class BpmnActivity extends BpmnFlowNode {
   public void attach(final BpmnBoundaryEvent boundaryEvent) {
     if (boundaryEvents == null) {
       boundaryEvents = new ArrayList<>(2);
+    }
+    if (catchEvents == null) {
       catchEvents = new ArrayList<>(2);
     }
     boundaryEvents.add(boundaryEvent);

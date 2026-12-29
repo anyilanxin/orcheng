@@ -41,6 +41,7 @@ public enum TableName {
   MESSAGE_SUBSCRIPTION("table.message_subscription", "message_subscription"),
   SIGNAL_SUBSCRIPTION("table.signal_subscription", "signal_subscription"),
   CONDITIONAL_SUBSCRIPTION("table.conditional_subscription", "conditional_subscription"),
+  COMPENSATION_SUBSCRIPTION("table.compensation_subscription", "compensation_subscription"),
   // sink 自身的导出位置表（不走 RowChange 路由，由 RdbmsSink 直接读写）
   POSITION("table.position", "position"),
   // changelog 索引（逻辑名须与 changesets 保持同步）
@@ -69,6 +70,8 @@ public enum TableName {
   IDX_SS_NAME("table.idx_ss_name", "idx_ss_name"),
   IDX_CS_INSTANCE("table.idx_cs_instance", "idx_cs_instance"),
   IDX_CS_DEF("table.idx_cs_def", "idx_cs_def"),
+  IDX_COMP_INSTANCE("table.idx_comp_instance", "idx_comp_instance"),
+  IDX_COMP_SCOPE("table.idx_comp_scope", "idx_comp_scope"),
   // Liquibase 簿记表（不进 changelog，名称经 SchemaMigration 设置到 liquibase Database）
   DATABASECHANGELOG("table.databasechangelog", "databasechangelog"),
   DATABASECHANGELOGLOCK("table.databasechangeloglock", "databasechangeloglock");

@@ -29,7 +29,8 @@ public class SubProcessValidator implements ModelElementValidator<SubProcess> {
           ErrorEventDefinition.class,
           SignalEventDefinition.class,
           EscalationEventDefinition.class,
-          ConditionalEventDefinition.class);
+          ConditionalEventDefinition.class,
+          CompensateEventDefinition.class);
 
   @Override
   public Class<SubProcess> getElementType() {
@@ -78,7 +79,7 @@ public class SubProcessValidator implements ModelElementValidator<SubProcess> {
     if (eventDefinitions.isEmpty()) {
       validationResultCollector.addError(
           0,
-          "Start events in event subprocesses must be one of: message, timer, error, signal, escalation or conditional");
+          "Start events in event subprocesses must be one of: message, timer, error, signal, escalation, conditional or compensation");
     }
 
     if (eventDefinitions.stream().anyMatch(CompensateEventDefinition.class::isInstance)
@@ -92,7 +93,7 @@ public class SubProcessValidator implements ModelElementValidator<SubProcess> {
           if (SUPPORTED_START_TYPES.stream().noneMatch(type -> type.isInstance(def))) {
             validationResultCollector.addError(
                 0,
-                "Start events in event subprocesses must be one of: message, timer, error, signal, escalation or conditional");
+                "Start events in event subprocesses must be one of: message, timer, error, signal, escalation, conditional or compensation");
           }
         });
 

@@ -80,6 +80,9 @@ public enum ValueType {
   CONDITIONAL_EVALUATE((short) 59),
   CONDITIONAL_API((short) 60),
   CONDITIONAL_START_EVALUATE((short) 61),
+
+  // 补偿订阅域（BPMN 2.0.2 Compensation Events & Transaction SubProcess）
+  COMPENSATION_SUBSCRIPTION((short) 62),
   ;
 
   private final short value;

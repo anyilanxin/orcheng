@@ -34,6 +34,7 @@ import com.anyilanxin.orcheng.store.business.modules.batch.ImmutableBatchReposit
 import com.anyilanxin.orcheng.store.business.modules.processinstance.ImmutableProcessInstanceRepository;
 import com.anyilanxin.orcheng.store.business.modules.usertask.ImmutableUserTaskRepository;
 import java.util.Optional;
+import java.util.function.LongPredicate;
 
 /**
  * 批量操作行为：批量元素的处理语义。
@@ -149,13 +150,118 @@ public class BatchBehavior {
   public static boolean hasRemainingChildren(
       final ImmutableActivityInstanceRepository activityInstance,
       final ProcessInstanceBatchRecord record) {
-    if (!isEventSubProcessInterruptBatch(record)) {
+    return hasRemainingChildren(activityInstance, record, null);
+  }
+
+  /** 判断批处理目标父容器下是否仍有未终止子节点，支持自定义排除谓词（如事务 Cancel 批排除在途异步补偿处理器）。 */
+  public static boolean hasRemainingChildren(
+      final ImmutableActivityInstanceRepository activityInstance,
+      final ProcessInstanceBatchRecord record,
+      final LongPredicate extraExclude) {
+    if (!isEventSubProcessInterruptBatch(record) && extraExclude == null) {
       return activityInstance.haveChildRecord(record.getBatchBusinessId());
     }
-    final long excludeId = record.getBatchAfterBusinessId();
+    final long excludeId =
+        isEventSubProcessInterruptBatch(record) ? record.getBatchAfterBusinessId() : -1L;
     return !activityInstance
-        .getChildRecord(record.getBatchBusinessId(), 1, v -> v.getActivityInstanceId() != excludeId)
+        .getChildRecord(
+            record.getBatchBusinessId(),
+            1,
+            v -> {
+              final long id = v.getActivityInstanceId();
+              return id != excludeId && (extraExclude == null || !extraExclude.test(id));
+            })
         .isEmpty();
+  }
+
+  /** 事务 Cancel 终止批：终止事务内普通活跃子活动（排除在途异步补偿处理器），完成后回调事务 {@code COMPLETING_AFTER} 启动同步 LIFO 补偿。 */
+  public void createTransactionCancelBatch(
+      final ActivityInstanceRecord transactionRecord, final long requestId) {
+    final ProcessInstanceBatchRecord batchRecord = new ProcessInstanceBatchRecord();
+    batchRecord.setBatchId(writer.nextShardKey(transactionRecord.getProcessInstanceId()));
+    batchRecord.setRequestId(requestId);
+    batchRecord.setBatchValueType(ValueType.ACTIVITY);
+    batchRecord.setBatchLifeCycle(ActivityInstanceLifeCycle.TERMINATING);
+    batchRecord.setBatchBusinessId(transactionRecord.getActivityInstanceId());
+    batchRecord.setBatchType(BatchBusinessType.ACTIVITY_INSTANCE);
+    batchRecord.setBatchAfterValueType(ValueType.ACTIVITY);
+    batchRecord.setBatchAfterLifeCycle(ActivityInstanceLifeCycle.COMPLETING_AFTER);
+    batchRecord.setBatchAfterBusinessId(transactionRecord.getActivityInstanceId());
+    batchRecord.setBatchAfterType(BatchBusinessType.ACTIVITY_INSTANCE);
+    batchRecord.setBatchAfterBatchOperationReference(-1);
+    batchRecord.setBatchAfterOperationReference(-1);
+    batchRecord.setTenantId(transactionRecord.getTenantIdBuffer());
+    writer.addCommand(
+        batchRecord.getBatchId(),
+        ProcessInstanceBatchState.ACTIVATE_TERMINATE,
+        requestId,
+        batchRecord);
+  }
+
+  /** 是否为事务 Cancel 触发的子活动终止批（校对宿主活动类型为 TRANSACTION，避免与多实例提前完成批签名撞车）。 */
+  public static boolean isTransactionCancelBatch(
+      final ProcessInstanceBatchRecord record,
+      final ImmutableActivityInstanceRepository activityInstance) {
+    if (record.getBatchValueType() != ValueType.ACTIVITY
+        || record.getBatchLifeCycle() != ActivityInstanceLifeCycle.TERMINATING
+        || record.getBatchAfterType() != BatchBusinessType.ACTIVITY_INSTANCE
+        || record.getBatchAfterLifeCycle() != ActivityInstanceLifeCycle.COMPLETING_AFTER) {
+      return false;
+    }
+    final ActivityInstanceRecord target = activityInstance.getRecord(record.getBatchBusinessId());
+    return target != null
+        && target.getActivityDefinitionType()
+            == com.anyilanxin.orcheng.bpm.common.BpmnElementType.TRANSACTION;
+  }
+
+  /** 异步补偿批（{@code waitForCompletion=false}）：携带作用域 id、可选 {@code activityRef} 过滤与载荷，逐条推进防止 OOM。 */
+  public void createAsyncCompensationBatch(
+      final long processInstanceId,
+      final long scopeId,
+      final String activityRef,
+      final org.agrona.DirectBuffer variablesBuffer,
+      final org.agrona.DirectBuffer tenantIdBuffer,
+      final long requestId) {
+    final ProcessInstanceBatchRecord batchRecord = new ProcessInstanceBatchRecord();
+    batchRecord.setBatchId(writer.nextShardKey(processInstanceId));
+    batchRecord.setRequestId(requestId);
+    batchRecord.setBatchValueType(ValueType.COMPENSATION_SUBSCRIPTION);
+    batchRecord.setBatchLifeCycle(
+        com.anyilanxin.orcheng.protocol.business.record.command.compensation
+            .CompensationSubscriptionLifeCycle.TRIGGERED);
+    batchRecord.setBatchBusinessId(scopeId);
+    batchRecord.setBatchType(BatchBusinessType.ACTIVITY_INSTANCE);
+    batchRecord.setCurrentExecutionId(-1L);
+    batchRecord.setTenantId(tenantIdBuffer);
+    if (activityRef != null && !activityRef.isBlank()) {
+      batchRecord.setTargetActivityDefinitionKey(activityRef);
+    }
+    if (variablesBuffer != null && variablesBuffer.capacity() > 0) {
+      batchRecord.setVariables(variablesBuffer);
+    }
+    writer.addCommand(
+        batchRecord.getBatchId(),
+        ProcessInstanceBatchState.ACTIVATE_COMPENSATION_ASYNC,
+        requestId,
+        batchRecord);
+  }
+
+  /** 根流程终态残留补偿订阅有界分批清理批。 */
+  public void createCompensationCleanupBatch(final long processInstanceId, final long requestId) {
+    final ProcessInstanceBatchRecord batchRecord = new ProcessInstanceBatchRecord();
+    batchRecord.setBatchId(writer.nextShardKey(processInstanceId));
+    batchRecord.setRequestId(requestId);
+    batchRecord.setBatchValueType(ValueType.COMPENSATION_SUBSCRIPTION);
+    batchRecord.setBatchLifeCycle(
+        com.anyilanxin.orcheng.protocol.business.record.command.compensation
+            .CompensationSubscriptionLifeCycle.CANCELED);
+    batchRecord.setBatchBusinessId(processInstanceId);
+    batchRecord.setBatchType(BatchBusinessType.PROCESS_INSTANCE);
+    writer.addCommand(
+        batchRecord.getBatchId(),
+        ProcessInstanceBatchState.CLEANUP_COMPENSATION,
+        requestId,
+        batchRecord);
   }
 
   public void createActivityDirectTerminatedBatch(

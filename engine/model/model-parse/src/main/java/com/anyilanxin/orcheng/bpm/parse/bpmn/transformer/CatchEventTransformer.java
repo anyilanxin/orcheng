@@ -18,6 +18,7 @@ package com.anyilanxin.orcheng.bpm.parse.bpmn.transformer;
 
 import com.anyilanxin.orcheng.bpm.common.BpmnEventType;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.Association;
+import com.anyilanxin.orcheng.bpm.model.bpmn.instance.CancelEventDefinition;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.CatchEvent;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.CompensateEventDefinition;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.Condition;
@@ -91,6 +92,11 @@ public final class CatchEventTransformer implements ElementTransformer<CatchEven
           instanceof final ConditionalEventDefinition conditionalDefinition) {
         applyConditionalDefinition(
             context, executableElement, def, conditionalDefinition, isPrimary);
+      } else if (eventDefinition instanceof CancelEventDefinition) {
+        def.setEventType(BpmnEventType.CANCEL);
+        if (isPrimary) {
+          executableElement.setEventType(BpmnEventType.CANCEL);
+        }
       }
       executableElement.addEventDefinition(def);
       index++;
@@ -214,7 +220,7 @@ public final class CatchEventTransformer implements ElementTransformer<CatchEven
     final BpmnLink link = new BpmnLink(linkEventDefinition.getId());
     link.setName(linkEventDefinition.getName());
     link.setCatchEvent(executableElement);
-    context.addLink(link);
+    context.addLink(linkEventDefinition.getScope().getAttributeValue("id"), link);
   }
 
   private void applyCompensationDefinition(

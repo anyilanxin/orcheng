@@ -15,6 +15,7 @@ package com.anyilanxin.orcheng.sink.rdbms.write;
 import com.anyilanxin.orcheng.sink.rdbms.mapper.TableSpec;
 import com.anyilanxin.orcheng.sink.rdbms.mapper.Tables;
 import com.anyilanxin.orcheng.sink.rdbms.model.ActivityInstanceDbModel;
+import com.anyilanxin.orcheng.sink.rdbms.model.CompensationSubscriptionDbModel;
 import com.anyilanxin.orcheng.sink.rdbms.model.ConditionalSubscriptionDbModel;
 import com.anyilanxin.orcheng.sink.rdbms.model.IncidentDbModel;
 import com.anyilanxin.orcheng.sink.rdbms.model.JobDbModel;
@@ -151,6 +152,27 @@ final class RowChangeMerger {
       t.setState(s.getState());
       if (s.getLastEvaluated() != null) {
         t.setLastEvaluated(s.getLastEvaluated());
+      }
+      return true;
+    }
+    if (table == Tables.COMPENSATION_SUBSCRIPTION) {
+      final var t = (CompensationSubscriptionDbModel) targetInsert;
+      final var s = (CompensationSubscriptionDbModel) incoming;
+      t.setState(s.getState());
+      if (s.getThrowActivityInstanceId() != null) {
+        t.setThrowActivityInstanceId(s.getThrowActivityInstanceId());
+      }
+      if (s.getCompensationActivityInstanceId() != null) {
+        t.setCompensationActivityInstanceId(s.getCompensationActivityInstanceId());
+      }
+      if (s.getWaitForCompletion() != null) {
+        t.setWaitForCompletion(s.getWaitForCompletion());
+      }
+      if (s.getCancelRollback() != null) {
+        t.setCancelRollback(s.getCancelRollback());
+      }
+      if (s.getVariablesJson() != null) {
+        t.setVariablesJson(s.getVariablesJson());
       }
       return true;
     }

@@ -17,11 +17,13 @@
 package com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.container.eventsubprocess;
 
 import com.anyilanxin.orcheng.bpm.common.BpmnElementType;
+import com.anyilanxin.orcheng.bpm.common.BpmnEventType;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.orcheng.OrchengExecutionListenerEventType;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnContainer;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnStartEvent;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.Behavior;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.compensation.CompensationBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.ActivityInstanceBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.BatchBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.CatchEventBehavior;
@@ -51,6 +53,7 @@ public class EventSubProcessElementProcessor
   private final CatchEventBehavior catchEventBehavior;
   private final InputOutputBehavior inputOutputBehavior;
   private final ActivityInstanceBehavior activityInstanceBehavior;
+  private final CompensationBehavior compensationBehavior;
   private final BatchBehavior batchBehavior;
   private final IncidentBehavior incidentBehavior;
   private final ImmutableActivityInstanceRepository activityInstance;
@@ -63,6 +66,7 @@ public class EventSubProcessElementProcessor
     catchEventBehavior = behavior.catchEvent();
     inputOutputBehavior = behavior.inputOutputBehavior();
     activityInstanceBehavior = behavior.activityInstanceBehavior();
+    compensationBehavior = behavior.compensationBehavior();
     batchBehavior = behavior.batchBehavior();
     incidentBehavior = behavior.incidentBehavior();
     final ImmutableBusinessRepository repository = writer.getRepository();
@@ -89,7 +93,7 @@ public class EventSubProcessElementProcessor
     final BpmnStartEvent startEvent = element.getStartEvents().getFirst();
     final ActivityInstanceRecord value = activityContext.getValue();
     value.setStartTime(writer.millis());
-    if (startEvent.isInterrupting()) {
+    if (startEvent.isInterrupting() && startEvent.getEventType() != BpmnEventType.COMPENSATION) {
       activityInstanceBehavior.onActivatingNoListener(element, activityContext);
       // 仅卸载同父容器下兄弟事件子流程订阅，保留父子流程自身边界事件订阅
       catchEventBehavior.unsubscribeEventSubProcesses(
@@ -184,6 +188,10 @@ public class EventSubProcessElementProcessor
     final ActivityInstanceRecord value = activityContext.getValue();
     value.setEndTime(writer.millis());
     activityInstanceBehavior.onCompleted(activityContext);
+    if (compensationBehavior.handleIfCompensationHandlerCompleted(activityContext)) {
+      variableBehavior.variableHistory(activityContext);
+      return;
+    }
     final long parentId = activityContext.getParentActivityInstanceId();
     if (parentId == activityContext.getProcessInstanceId()) {
       activityInstanceBehavior.tryCompleteProcessInstanceIfNoChildren(activityContext);

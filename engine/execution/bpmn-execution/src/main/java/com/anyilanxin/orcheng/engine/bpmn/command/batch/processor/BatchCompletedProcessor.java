@@ -18,6 +18,7 @@ package com.anyilanxin.orcheng.engine.bpmn.command.batch.processor;
 
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.command.batch.AbstractBatchProcessor;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.compensation.CompensationBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.BatchBehavior;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.processinstance.ProcessInstanceBatchRecord;
@@ -28,6 +29,7 @@ import com.anyilanxin.orcheng.store.business.modules.activityinstance.ImmutableA
 import com.anyilanxin.orcheng.store.business.modules.batch.ImmutableBatchRepository;
 import com.anyilanxin.orcheng.store.business.modules.processinstance.ImmutableProcessInstanceRepository;
 import java.util.Optional;
+import java.util.function.LongPredicate;
 
 /**
  * 取消流程实例批处理
@@ -40,6 +42,7 @@ public class BatchCompletedProcessor extends AbstractBatchProcessor {
   private final BatchBehavior batchBehavior;
   private final ImmutableProcessInstanceRepository processInstance;
   private final ImmutableActivityInstanceRepository activityInstance;
+  private final CompensationBehavior compensationBehavior;
 
   public BatchCompletedProcessor(final LogEventWriter writer) {
     super(writer);
@@ -48,6 +51,7 @@ public class BatchCompletedProcessor extends AbstractBatchProcessor {
     processInstance = repository.processInstanceRepository();
     activityInstance = repository.instanceRepository();
     batchBehavior = writer.behavior().batchBehavior();
+    compensationBehavior = writer.behavior().compensationBehavior();
   }
 
   @Override
@@ -59,7 +63,13 @@ public class BatchCompletedProcessor extends AbstractBatchProcessor {
   @SuppressWarnings("rawtypes")
   public void processRecord(final BusinessLogRecord<ProcessInstanceBatchRecord> record) {
     final ProcessInstanceBatchRecord value = record.getValue();
-    if (!BatchBehavior.hasRemainingChildren(activityInstance, value)) {
+    final LongPredicate extraExclude =
+        BatchBehavior.isTransactionCancelBatch(value, activityInstance)
+            ? childId ->
+                compensationBehavior.isCompensationHandlerExecution(
+                    value.getBatchBusinessId(), childId)
+            : null;
+    if (!BatchBehavior.hasRemainingChildren(activityInstance, value, extraExclude)) {
       final Optional<ProcessInstanceBatchRecord> query = batch.query(record.getKey());
       if (query.isPresent()) {
         writer.addEvent(

@@ -21,4 +21,5 @@ public enum TimerElementType {
   PROCESS_START_EVENT,
   ACTIVITY,
   BOUNDARY_EVENT,
+  EVENT_SUB_PROCESS,
 }

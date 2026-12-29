@@ -35,7 +35,8 @@ public class BoundaryEventValidator implements ModelElementValidator<BoundaryEve
           SignalEventDefinition.class,
           EscalationEventDefinition.class,
           CompensateEventDefinition.class,
-          ConditionalEventDefinition.class);
+          ConditionalEventDefinition.class,
+          CancelEventDefinition.class);
 
   private static final List<Class<? extends EventDefinition>> MULTIPLE_ALLOWED_DEFINITIONS =
       List.of(
@@ -137,7 +138,7 @@ public class BoundaryEventValidator implements ModelElementValidator<BoundaryEve
             if (SUPPORTED_EVENT_DEFINITIONS.stream().noneMatch(type -> type.isInstance(def))) {
               validationResultCollector.addError(
                   0,
-                  "Boundary events must be one of: timer, message, error, signal, escalation, conditional");
+                  "Boundary events must be one of: timer, message, error, signal, escalation, compensation, conditional or cancel");
             }
           });
     }

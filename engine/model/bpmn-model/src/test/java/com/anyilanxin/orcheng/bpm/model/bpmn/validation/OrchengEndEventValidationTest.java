@@ -59,8 +59,7 @@ class OrchengEndEventValidationTest {
         process,
         expect(
             END_EVENT_ID,
-            "End events must be one of: none, error, message, terminate, signal, escalation or compensation"),
-        expect(EVENT_DEFINITION_ID, "Event definition of this type is not supported"));
+            "A cancel end event is only allowed inside a transaction subprocess"));
   }
 
   @Test

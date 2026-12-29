@@ -12,19 +12,15 @@
  */
 package com.anyilanxin.orcheng.bpm.model.bpmn.validation.orcheng;
 
-import static com.anyilanxin.orcheng.bpm.model.bpmn.impl.BpmnModelConstants.BPMN_ATTRIBUTE_WAIT_FOR_COMPLETION;
-
-import com.anyilanxin.orcheng.bpm.model.bpmn.impl.QueryImpl;
-import com.anyilanxin.orcheng.bpm.model.bpmn.instance.CompensateEventDefinition;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.EventDefinition;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.IntermediateThrowEvent;
+import com.anyilanxin.orcheng.bpm.model.bpmn.instance.LinkEventDefinition;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.MessageEventDefinition;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.SignalEventDefinition;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.orcheng.OrchengTaskDefinition;
 import com.anyilanxin.orcheng.bpm.model.xml.validation.ModelElementValidator;
 import com.anyilanxin.orcheng.bpm.model.xml.validation.ValidationResultCollector;
 import java.util.Collection;
-import java.util.Optional;
 
 public class IntermediateThrowEventValidator
     implements ModelElementValidator<IntermediateThrowEvent> {
@@ -71,27 +67,11 @@ public class IntermediateThrowEventValidator
                   definition.getElementType().getInstanceType().getSimpleName()));
         }
       }
+    } else if (eventDefinitions.size() == 1
+        && eventDefinitions.iterator().next() instanceof LinkEventDefinition
+        && !element.getOutgoing().isEmpty()) {
+      validationResultCollector.addError(
+          0, "Link intermediate throw events must not have outgoing sequence flows.");
     }
-
-    final Optional<CompensateEventDefinition> compensateEventDefinitionOpt =
-        getEventDefinition(element);
-
-    if (compensateEventDefinitionOpt.isPresent()) {
-      final CompensateEventDefinition definition = compensateEventDefinitionOpt.get();
-      final String waitForCompletion =
-          definition.getAttributeValue(BPMN_ATTRIBUTE_WAIT_FOR_COMPLETION);
-      if (waitForCompletion != null && !Boolean.parseBoolean(waitForCompletion)) {
-        validationResultCollector.addError(
-            0,
-            "A compensation intermediate throwing event waitForCompletion attribute must be true or not present");
-      }
-    }
-  }
-
-  private Optional<CompensateEventDefinition> getEventDefinition(
-      final IntermediateThrowEvent event) {
-    return new QueryImpl<>(event.getEventDefinitions())
-        .filterByType(CompensateEventDefinition.class)
-        .findSingleResult();
   }
 }

@@ -22,6 +22,7 @@ import com.anyilanxin.orcheng.bpm.model.bpmn.util.time.Interval;
 import com.anyilanxin.orcheng.bpm.model.bpmn.util.time.RepeatingInterval;
 import com.anyilanxin.orcheng.bpm.model.bpmn.util.time.Timer;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnCatchEventElement;
+import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnStartEvent;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.ActivityContent;
 import com.anyilanxin.orcheng.engine.bpmn.command.timer.TimerAbstractProcessor;
@@ -34,6 +35,7 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.command.timer.TimerE
 import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceState;
 import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.ProcessInstanceLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.ProcessInstanceState;
 import com.anyilanxin.orcheng.protocol.business.record.command.timer.TimerElementType;
 import com.anyilanxin.orcheng.protocol.business.record.command.timer.TimerLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.timer.TimerState;
@@ -187,6 +189,51 @@ public final class TimerTriggerProcessor extends TimerAbstractProcessor {
       if (query.isInterrupting()) {
         return;
       }
+    } else if (timerElementType == TimerElementType.EVENT_SUB_PROCESS) {
+      final long processInstanceId = query.getProcessInstanceId();
+      final long parentId = query.getActivityInstanceId();
+      final ActivityInstanceRecord parentScope;
+      if (parentId == processInstanceId) {
+        final ProcessInstanceRecord piRecord = processInstance.getRecord(processInstanceId);
+        if (piRecord == null
+            || piRecord.getState() == ProcessInstanceState.COMPLETED
+            || piRecord.getState() == ProcessInstanceState.TERMINATING
+            || piRecord.getState() == ProcessInstanceState.TERMINATED) {
+          LOG.debug(
+              "Event subprocess timer {} triggered but process instance {} is unavailable",
+              timerId,
+              processInstanceId);
+          return;
+        }
+        parentScope =
+            new ActivityInstanceRecord()
+                .setActivityInstanceId(processInstanceId)
+                .setProcessInstanceId(processInstanceId)
+                .setRootProcessInstanceId(piRecord.getRootProcessInstanceId())
+                .setProcessDefinitionId(piRecord.getProcessDefinitionId())
+                .setProcessDefinitionKey(piRecord.getProcessDefinitionKeyBuffer())
+                .setTenantId(piRecord.getTenantIdBuffer());
+      } else {
+        parentScope = activityInstance.getRecord(parentId);
+        if (parentScope == null || parentScope.getState() != ActivityInstanceState.ACTIVE) {
+          LOG.debug(
+              "Event subprocess timer {} triggered but container {} is no longer ACTIVE",
+              timerId,
+              parentId);
+          return;
+        }
+      }
+      final boolean interrupting = query.isInterrupting();
+      if (interrupting) {
+        // 中断型定时事件子流程触发：先同步卸载同父容器下全部兄弟事件子流程订阅
+        // 注意：unsubscribeEventSubProcesses 会复用仓储 recordBuffer 覆盖 query，必须先快照 interrupting
+        catchEventBehavior.unsubscribeEventSubProcesses(parentId, record.getRequestId());
+      }
+      catchEventBehavior.triggerEventSubProcess(
+          new ActivityContent(parentScope, record.getRequestId()), (BpmnStartEvent) catchEvent);
+      if (interrupting) {
+        return;
+      }
     }
     if (shouldReschedule(query)) {
       rescheduleTimer(query, catchEvent, timerElementType, record.getRequestId());
@@ -254,6 +301,12 @@ public final class TimerTriggerProcessor extends TimerAbstractProcessor {
         || timerElementType == TimerElementType.BOUNDARY_EVENT) {
       return variableBehavior.scriptContext(
           record.getProcessInstanceId(), record.getActivityInstanceId());
+    } else if (timerElementType == TimerElementType.EVENT_SUB_PROCESS) {
+      final long scopeId =
+          record.getActivityInstanceId() == record.getProcessInstanceId()
+              ? -1L
+              : record.getActivityInstanceId();
+      return variableBehavior.scriptContext(record.getProcessInstanceId(), scopeId);
     } else {
       return Map::of;
     }

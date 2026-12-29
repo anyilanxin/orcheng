@@ -54,8 +54,11 @@ public final class BpmnTransformContext {
   /** 已转换升级注册表（升级 id -> 升级） */
   private final Map<String, BpmnEscalation> escalations = new HashMap<>(8);
 
-  /** 已转换链接注册表（链接名 -> 链接） */
-  private final Map<String, BpmnLink> links = new HashMap<>(8);
+  /** 链接作用域键：不同子流程允许声明同名 link（BPMN 2.0.2 §10.4.3） */
+  private record LinkKey(String scopeId, String name) {}
+
+  /** 已转换链接注册表（(scopeId, linkName) -> 链接） */
+  private final Map<LinkKey, BpmnLink> links = new HashMap<>(8);
 
   /** 表达式缓存（源文本 -> 已解析表达式） */
   private final Map<String, ScriptExpression> expressionCache = new HashMap<>(32);
@@ -181,22 +184,24 @@ public final class BpmnTransformContext {
   }
 
   /**
-   * 注册已转换的链接（以链接名为键，供链接抛出事件按名反查捕获事件）。
+   * 按作用域注册已转换的链接（以 {@code (scopeId, linkName)} 为键，供同作用域链接抛出事件按名反查捕获事件）。
    *
+   * @param scopeId 所属容器作用域 id（Process 或 SubProcess/Transaction）
    * @param link 已转换的链接
    */
-  public void addLink(final BpmnLink link) {
-    links.put(link.getName(), link);
+  public void addLink(final String scopeId, final BpmnLink link) {
+    links.put(new LinkKey(scopeId, link.getName()), link);
   }
 
   /**
-   * 按链接名获取已转换的链接。
+   * 按作用域与链接名获取已转换的链接。
    *
+   * @param scopeId 所属容器作用域 id（Process 或 SubProcess/Transaction）
    * @param name 链接名
    * @return 对应链接，不存在时返回 null
    */
-  public BpmnLink getLink(final String name) {
-    return links.get(name);
+  public BpmnLink getLink(final String scopeId, final String name) {
+    return links.get(new LinkKey(scopeId, name));
   }
 
   /** 获取表达式编译引擎。 */

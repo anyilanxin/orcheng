@@ -21,12 +21,11 @@ import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnEndEvent;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.Loggers;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.Behavior;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.throwevent.ThrowEventDispatcher;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.ActivityInstanceBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.BatchBehavior;
-import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.CatchEventBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.IncidentBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.InputOutputBehavior;
-import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.JobBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.VariableBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.ActivityContent;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.activities.BpmnActivityElementProcessor;
@@ -49,8 +48,7 @@ public class EndEventElementProcessor implements BpmnActivityElementProcessor<Bp
   private final InputOutputBehavior inputOutputBehavior;
   private final BatchBehavior batchBehavior;
   private final VariableBehavior variableBehavior;
-  private final CatchEventBehavior catchEventBehavior;
-  private final JobBehavior jobBehavior;
+  private final ThrowEventDispatcher throwEventDispatcher;
   private final IncidentBehavior incidentBehavior;
 
   public EndEventElementProcessor(final LogEventWriter writer) {
@@ -60,8 +58,7 @@ public class EndEventElementProcessor implements BpmnActivityElementProcessor<Bp
     inputOutputBehavior = behavior.inputOutputBehavior();
     batchBehavior = behavior.batchBehavior();
     variableBehavior = behavior.variableBehavior();
-    catchEventBehavior = behavior.catchEvent();
-    jobBehavior = behavior.jobBehavior();
+    throwEventDispatcher = behavior.throwEventDispatcher();
     incidentBehavior = behavior.incidentBehavior();
   }
 
@@ -89,36 +86,17 @@ public class EndEventElementProcessor implements BpmnActivityElementProcessor<Bp
 
   @Override
   public void onActivated(final BpmnEndEvent element, final ActivityContent activityContext) {
-    if (element.isMessageEndEvent()) {
-      if (element.getJobProperties() != null) {
-        final Either<String, Boolean> job =
-            jobBehavior.createActivityJob(element.getJobProperties(), activityContext);
-        if (job.isLeft()) {
-          incidentBehavior.createActivityIncident(
-              activityContext, ActivityInstanceLifeCycle.ACTIVATED, job.getLeft());
-          return;
-        }
-        activityInstanceBehavior.onActivated(element, activityContext);
-        return;
-      }
-      final Either<String, Boolean> published =
-          catchEventBehavior.publishMessage(element.getMessagePublishProperties(), activityContext);
-      if (published.isLeft()) {
-        incidentBehavior.createActivityIncident(
-            activityContext, ActivityInstanceLifeCycle.ACTIVATED, published.getLeft());
-        return;
-      }
-    } else if (element.isSignalEndEvent()) {
-      final Either<String, Boolean> thrown =
-          catchEventBehavior.throwSignal(element.getSignal(), activityContext);
-      if (thrown.isLeft()) {
-        incidentBehavior.createActivityIncident(
-            activityContext, ActivityInstanceLifeCycle.ACTIVATED, thrown.getLeft());
-        return;
-      }
+    final Either<String, Boolean> dispatched =
+        throwEventDispatcher.dispatchEndThrow(element, activityContext);
+    if (dispatched.isLeft()) {
+      incidentBehavior.createActivityIncident(
+          activityContext, ActivityInstanceLifeCycle.ACTIVATED, dispatched.getLeft());
+      return;
     }
     activityInstanceBehavior.onActivated(element, activityContext);
-    activityInstanceBehavior.toCompleting(activityContext);
+    if (Boolean.TRUE.equals(dispatched.get())) {
+      activityInstanceBehavior.toCompleting(activityContext);
+    }
   }
 
   @Override

@@ -71,15 +71,12 @@ class EventSubprocessValidationTest {
         ProcessValidationUtil.assertThatProcessHasViolations(
                 process,
                 expect(
-                        SUBPROCESS_ID,
-                        "Start events in event subprocesses must be one of: message, timer, error, signal, escalation or conditional"),
-                expect(
                         SUBPROCESS_ID, "A compensation event subprocess is not allowed on the process level"));
     }
 
     @Test
     @DisplayName(
-            "An event subprocess with a compensation start event should not be valid inside a subprocess")
+            "An event subprocess with a compensation start event should be valid inside a subprocess")
     void compensationStartEventInsideSubprocess() {
         // given
         final Consumer<EventSubProcessBuilder> eventSubprocessBuilder =
@@ -100,11 +97,7 @@ class EventSubprocessValidationTest {
                         .done();
 
         // when/then
-        ProcessValidationUtil.assertThatProcessHasViolations(
-                process,
-                expect(
-                        SUBPROCESS_ID,
-                        "Start events in event subprocesses must be one of: message, timer, error, signal, escalation or conditional"));
+        ProcessValidationUtil.assertThatProcessIsValid(process);
     }
 
     @Test

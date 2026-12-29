@@ -23,6 +23,7 @@ import com.anyilanxin.orcheng.broker.client.business.client.BusinessCommandClien
 import com.anyilanxin.orcheng.broker.client.business.client.JobClient;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.job.request.JobCompleteRequest;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.job.request.JobFailRequest;
+import com.anyilanxin.orcheng.broker.client.business.commandapi.job.request.JobThrowErrorRequest;
 import com.anyilanxin.orcheng.gateway.grpc.service.JobServiceOuterClass.PullRequest;
 import com.anyilanxin.orcheng.gateway.grpc.service.JobServiceOuterClass.PullResponse;
 import com.anyilanxin.orcheng.gateway.job.GatewayJobHub;
@@ -96,7 +97,9 @@ public class JobServiceImpl implements JobService {
   @Override
   public Mono<Void> throwError(
       final long jobKey, final String errorCode, final String errorMessage) {
-    return Mono.error(new NotImplementedException("throwError：协议侧尚无支撑"));
+    final JobThrowErrorRequest request =
+        new JobThrowErrorRequest(jobKey, errorCode).setErrorMessage(errorMessage);
+    return awaitAck(job.throwError(request));
   }
 
   @Override

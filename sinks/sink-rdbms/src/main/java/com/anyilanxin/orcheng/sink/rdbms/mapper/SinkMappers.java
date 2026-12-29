@@ -35,6 +35,7 @@ public record SinkMappers(
     MessageSubscriptionMapper messageSubscription,
     SignalSubscriptionMapper signalSubscription,
     ConditionalSubscriptionMapper conditionalSubscription,
+    CompensationSubscriptionMapper compensationSubscription,
     SinkPositionMapper sinkPosition) {
 
   /**
@@ -55,6 +56,7 @@ public record SinkMappers(
         MessageSubscriptionMapper.class,
         SignalSubscriptionMapper.class,
         ConditionalSubscriptionMapper.class,
+        CompensationSubscriptionMapper.class,
         SinkPositionMapper.class);
   }
 
@@ -81,6 +83,7 @@ public record SinkMappers(
         session.getMapper(MessageSubscriptionMapper.class),
         session.getMapper(SignalSubscriptionMapper.class),
         session.getMapper(ConditionalSubscriptionMapper.class),
+        session.getMapper(CompensationSubscriptionMapper.class),
         session.getMapper(SinkPositionMapper.class));
   }
 }

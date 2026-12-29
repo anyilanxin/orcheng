@@ -18,6 +18,7 @@ package com.anyilanxin.orcheng.protocol.business.impl.record.command;
 
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinstance.ActivityInstanceRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.async.AsyncRequestRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.compensation.CompensationSubscriptionRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.conditional.ConditionalEvaluateRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.conditional.ConditionalStartEvaluateRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.conditional.ConditionalSubscriptionRecord;
@@ -43,6 +44,7 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.command.variable.Var
 import com.anyilanxin.orcheng.protocol.business.record.RecordValueMapperRegister;
 import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.async.AsyncRequestLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.compensation.CompensationSubscriptionLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.conditional.ConditionalEvaluateLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.conditional.ConditionalStartEvaluateLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.conditional.ConditionalSubscriptionLifeCycle;
@@ -109,6 +111,7 @@ public class CommandRecordRegister {
         .register(PartitionLifecycleLifeCycle.NULL_VAL, PartitionLifecycleRecord::new)
         .register(ConditionalSubscriptionLifeCycle.NULL_VAL, ConditionalSubscriptionRecord::new)
         .register(ConditionalEvaluateLifeCycle.NULL_VAL, ConditionalEvaluateRecord::new)
-        .register(ConditionalStartEvaluateLifeCycle.NULL_VAL, ConditionalStartEvaluateRecord::new);
+        .register(ConditionalStartEvaluateLifeCycle.NULL_VAL, ConditionalStartEvaluateRecord::new)
+        .register(CompensationSubscriptionLifeCycle.NULL_VAL, CompensationSubscriptionRecord::new);
   }
 }
