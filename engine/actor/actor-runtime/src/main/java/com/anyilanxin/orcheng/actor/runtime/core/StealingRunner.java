@@ -88,8 +88,12 @@ public final class StealingRunner implements CellRunner {
     try {
       while (!stopping) {
         callbacks.drain();
-        if (clock.update() && !timers.isEmpty()) {
-          timers.pollExpired(clock.getTimeMillis(), ActorCell::wakeSignal);
+        clock.update();
+        if (!timers.isEmpty()) {
+          final long now = clock.getTimeMillis();
+          if (timers.nextDeadline() <= now) {
+            timers.pollExpired(now, ActorCell::wakeSignal);
+          }
         }
         ActorCell cell = queue.poll();
         if (cell == null) {

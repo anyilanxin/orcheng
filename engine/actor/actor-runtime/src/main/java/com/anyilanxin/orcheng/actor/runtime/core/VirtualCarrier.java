@@ -89,8 +89,12 @@ public final class VirtualCarrier implements CellRunner, Runnable {
     try {
       while (!stopping) {
         callbacks.drain();
-        if (clock.update() && !timers.isEmpty()) {
-          timers.pollExpired(clock.getTimeMillis(), ActorCell::wakeSignal);
+        clock.update();
+        if (!timers.isEmpty()) {
+          final long now = clock.getTimeMillis();
+          if (timers.nextDeadline() <= now) {
+            timers.pollExpired(now, ActorCell::wakeSignal);
+          }
         }
         final int gate = cell.getGate().state();
         if (gate == SchedulingGate.WAKING_UP && cell.claimedBy(this)) {
