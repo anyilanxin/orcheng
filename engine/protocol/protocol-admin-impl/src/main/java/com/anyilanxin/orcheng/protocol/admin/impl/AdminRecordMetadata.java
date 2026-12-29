@@ -52,7 +52,7 @@ public final class AdminRecordMetadata implements BufferWriter, BufferReader {
   private final AdminRecordMetadataDecoder decoder = new AdminRecordMetadataDecoder();
   private RecordType recordType = RecordType.NULL_VAL;
   private AdminValueType valueType = AdminValueType.UNKNOW;
-  private AdminValueLifeCycle valueLifeCycle = AdminValueLifeCycle.UnknownState.UNKNOWN;
+  private AdminValueLifeCycle valueLifeCycle = AdminValueLifeCycle.UNKNOWN;
   private long requestId;
   private final UnsafeBuffer rejectionType = new UnsafeBuffer(0, 0);
   private final UnsafeBuffer rejectionReason = new UnsafeBuffer(0, 0);
@@ -264,7 +264,7 @@ public final class AdminRecordMetadata implements BufferWriter, BufferReader {
     protocolVersion = 6;
     recordType = RecordType.NULL_VAL;
     valueType = AdminValueType.UNKNOW;
-    valueLifeCycle = AdminValueLifeCycle.UnknownState.UNKNOWN;
+    valueLifeCycle = AdminValueLifeCycle.UNKNOWN;
     rejectionType.wrap(0, 0);
     rejectionReason.wrap(0, 0);
     brokerVersion = CURRENT_BROKER_VERSION;

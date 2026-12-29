@@ -93,10 +93,11 @@ class DefaultRecordValueMapperTest {
     assertThatThrownBy(() -> mapper.getValue(null)).isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> mapper.getCacheValue(null))
         .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> mapper.getValue(ValueLifeCycle.UnknownState.UNKNOWN))
+    assertThat(ValueLifeCycle.UNKNOWN).isNotNull();
+    assertThatThrownBy(() -> mapper.getValue(ValueLifeCycle.UNKNOWN))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("UNKNOWN");
-    assertThatThrownBy(() -> mapper.getCacheValue(ValueLifeCycle.UnknownState.UNKNOWN))
+    assertThatThrownBy(() -> mapper.getCacheValue(ValueLifeCycle.UNKNOWN))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("UNKNOWN");
     assertThatThrownBy(() -> mapper.getCacheValue(FormDefinitionState.CREATED))
