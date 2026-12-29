@@ -47,6 +47,7 @@ public class PartitionSyncChecker implements SchedulerCheckerAware<ValueLifeCycl
   private final TimerDueDateChecker timerChecker;
 
   private volatile boolean running;
+  private volatile boolean paused;
   private volatile TimerScheduler.TimerHandle checkHandle;
   private volatile SchedulerContext<ValueLifeCycle> schedulerContext;
 
@@ -85,11 +86,13 @@ public class PartitionSyncChecker implements SchedulerCheckerAware<ValueLifeCycl
 
   @Override
   public void onPaused() {
+    paused = true;
     stop();
   }
 
   @Override
   public void onResumed() {
+    paused = false;
     final SchedulerContext<ValueLifeCycle> context = schedulerContext;
     if (context != null && !timerChecker.isStartTimerGateOpen()) {
       stop();
@@ -100,7 +103,7 @@ public class PartitionSyncChecker implements SchedulerCheckerAware<ValueLifeCycl
   @Override
   public void rearm() {
     final SchedulerContext<ValueLifeCycle> context = schedulerContext;
-    if (context != null && !timerChecker.isStartTimerGateOpen()) {
+    if (!paused && context != null && !timerChecker.isStartTimerGateOpen()) {
       stop();
       onRecovered(context);
     }

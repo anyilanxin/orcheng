@@ -62,21 +62,27 @@ public final class JobTimeoutChecker implements SchedulerCheckerAware<ValueLifeC
     stopScan();
   }
 
+  private volatile boolean paused;
+
   @Override
   public void onPaused() {
+    paused = true;
     stopScan();
   }
 
   @Override
   public void onResumed() {
+    paused = false;
     stopScan();
     startScan();
   }
 
   @Override
   public void rearm() {
-    stopScan();
-    startScan();
+    if (!paused) {
+      stopScan();
+      startScan();
+    }
   }
 
   private void startScan() {

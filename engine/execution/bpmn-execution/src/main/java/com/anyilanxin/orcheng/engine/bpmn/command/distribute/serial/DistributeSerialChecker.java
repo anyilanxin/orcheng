@@ -69,13 +69,17 @@ public class DistributeSerialChecker implements SchedulerCheckerAware<ValueLifeC
     stop();
   }
 
+  private volatile boolean paused;
+
   @Override
   public void onPaused() {
+    paused = true;
     stop();
   }
 
   @Override
   public void onResumed() {
+    paused = false;
     final SchedulerContext<ValueLifeCycle> context = schedulerContext;
     if (context != null) {
       stop();
@@ -86,7 +90,7 @@ public class DistributeSerialChecker implements SchedulerCheckerAware<ValueLifeC
   @Override
   public void rearm() {
     final SchedulerContext<ValueLifeCycle> context = schedulerContext;
-    if (context != null) {
+    if (!paused && context != null) {
       stop();
       onRecovered(context);
     }
