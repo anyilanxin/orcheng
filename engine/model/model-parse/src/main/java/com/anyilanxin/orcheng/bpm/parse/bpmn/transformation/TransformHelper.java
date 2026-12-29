@@ -56,11 +56,19 @@ public final class TransformHelper {
               if (result.isLeft()) {
                 return Either.left(result.getLeft());
               }
-              final Interval interval = toInterval(result.get());
-              if (interval == null) {
-                return Either.left("Unsupported timer type: " + content);
+              final Object value = result.get();
+              if (value == null || (value instanceof final String s && s.isBlank())) {
+                return Either.left("Timer duration expression evaluated to null or blank: " + content);
               }
-              return Either.right(new RepeatingInterval(content, 1, interval));
+              try {
+                final Interval interval = toInterval(value);
+                if (interval == null) {
+                  return Either.left("Unsupported timer type: " + content);
+                }
+                return Either.right(new RepeatingInterval(content, 1, interval));
+              } catch (final DateTimeParseException | IllegalArgumentException e) {
+                return Either.left("Invalid timer duration '" + value + "': " + e.getMessage());
+              }
             });
   }
 
@@ -83,13 +91,16 @@ public final class TransformHelper {
                 return Either.left(result.getLeft());
               }
               final String text = result.get();
-              if (text.startsWith("R")) {
-                return Either.right(RepeatingInterval.parse(text));
+              if (text == null || text.isBlank()) {
+                return Either.left("Timer cycle expression evaluated to null or blank: " + content);
               }
               try {
+                if (text.startsWith("R")) {
+                  return Either.right(RepeatingInterval.parse(text));
+                }
                 return Either.right(CronTimer.parse(text));
-              } catch (final DateTimeParseException e) {
-                return Either.left(e.getMessage());
+              } catch (final DateTimeParseException | IllegalArgumentException e) {
+                return Either.left("Invalid timer cycle '" + text + "': " + e.getMessage());
               }
             });
   }
@@ -113,7 +124,11 @@ public final class TransformHelper {
               if (result.isLeft()) {
                 return Either.left(result.getLeft());
               }
-              return Either.right(new TimeDateTimer(result.get()));
+              final ZonedDateTime dateTime = result.get();
+              if (dateTime == null) {
+                return Either.left("Timer date expression evaluated to null: " + content);
+              }
+              return Either.right(new TimeDateTimer(dateTime));
             });
   }
 
