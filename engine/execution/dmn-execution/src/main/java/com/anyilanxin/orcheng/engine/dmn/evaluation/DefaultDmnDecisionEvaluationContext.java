@@ -191,6 +191,9 @@ public class DefaultDmnDecisionEvaluationContext {
         }
         throw e;
       } catch (final DmnHitPolicyException e) {
+        if (e.getFailedDecisionKey() == null) {
+          throw new DmnHitPolicyException(current.getKey(), e.getMessage(), e);
+        }
         throw e;
       } catch (final DmnEngineException e) {
         throw new DmnEvaluationException(current.getKey(), e.getMessage(), e);

@@ -18,7 +18,6 @@
 package com.anyilanxin.orcheng.engine.dmn.hitpolicy;
 
 import com.anyilanxin.orcheng.bpm.model.dmn.BuiltinAggregator;
-import com.anyilanxin.orcheng.bpm.parse.dmn.element.DmnDecision;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.decision.decisiontable.DmnDecisionTableImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.type.TypedValue;
 import com.anyilanxin.orcheng.engine.dmn.DmnLogger;
@@ -69,12 +68,10 @@ public abstract class AbstractCollectHitPolicyHandler implements DmnHitPolicyHan
         return outputEntries.values().iterator().next().getOutputName();
       }
     }
-    final DmnDecision decision = decisionTableEvaluationEvent.getDecision();
-    if (decision != null && decision.isDecisionTable()) {
-      final DmnDecisionTableImpl decisionTable = (DmnDecisionTableImpl) decision.getDecisionLogic();
-      if (decisionTable.getOutputs().size() == 1) {
-        return decisionTable.getOutputs().getFirst().getOutputName();
-      }
+    final DmnDecisionTableImpl decisionTable =
+        decisionTableEvaluationEvent.getDecisionTableLogic();
+    if (decisionTable != null && decisionTable.getOutputs().size() == 1) {
+      return decisionTable.getOutputs().getFirst().getOutputName();
     }
     return null;
   }

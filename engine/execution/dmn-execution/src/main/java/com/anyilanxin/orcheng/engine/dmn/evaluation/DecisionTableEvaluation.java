@@ -116,6 +116,7 @@ public class DecisionTableEvaluation implements DmnDecisionEvaluation {
       final ScriptContext scriptContext) {
     final DmnDecisionTableEvaluationEventImpl evaluationResult =
         new DmnDecisionTableEvaluationEventImpl();
+    evaluationResult.setDecisionTableLogic(decisionTable);
     evaluationResult.setExecutedDecisionElements(calculateExecutedDecisionElements(decisionTable));
     evaluateDecisionTable(ownerKey, decisionTable, scriptContext, evaluationResult);
     return evaluationResult;
