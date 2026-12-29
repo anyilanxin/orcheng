@@ -63,6 +63,7 @@ final class AeronFrameCodec {
   private static final int REPLY_FIXED = BitUtil.SIZE_OF_BYTE * 3 + BitUtil.SIZE_OF_LONG;
   private static final int UNICAST_FIXED =
       BitUtil.SIZE_OF_BYTE * 2 + BitUtil.SIZE_OF_SHORT + BitUtil.SIZE_OF_INT + BitUtil.SIZE_OF_INT;
+  private static final int MAX_SUBJECT_BYTES = 64 * 1024;
 
   private AeronFrameCodec() {}
 
@@ -156,50 +157,77 @@ final class AeronFrameCodec {
   }
 
   private static IncomingFrame decodeRequest(final DirectBuffer frame) {
+    requireRemaining(frame, 0, REQUEST_FIXED, "REQUEST 固定头");
     int cursor = BitUtil.SIZE_OF_BYTE * 2;
     final long correlationId = frame.getLong(cursor);
     cursor += BitUtil.SIZE_OF_LONG;
-    final Address sender = readAddress(frame, cursor);
-    cursor += BitUtil.SIZE_OF_SHORT + (frame.getShort(cursor) & 0xFFFF) + BitUtil.SIZE_OF_INT;
-    final String subject = readSubject(frame, cursor);
-    cursor += BitUtil.SIZE_OF_INT + frame.getInt(cursor);
-    return IncomingFrame.request(correlationId, sender, subject, readPayload(frame, cursor));
+    final AddressResult sender = readAddress(frame, cursor);
+    cursor = sender.nextCursor();
+    final SubjectResult subject = readSubject(frame, cursor);
+    cursor = subject.nextCursor();
+    return IncomingFrame.request(
+        correlationId, sender.address(), subject.subject(), readPayload(frame, cursor));
   }
 
   private static IncomingFrame decodeReply(final DirectBuffer frame) {
+    requireRemaining(frame, 0, REPLY_FIXED, "REPLY 固定头");
     int cursor = BitUtil.SIZE_OF_BYTE * 2;
     final long correlationId = frame.getLong(cursor);
     cursor += BitUtil.SIZE_OF_LONG;
     final byte status = frame.getByte(cursor);
     cursor += BitUtil.SIZE_OF_BYTE;
-    final byte[] payload = new byte[frame.capacity() - cursor];
-    frame.getBytes(cursor, payload);
-    return IncomingFrame.reply(correlationId, status, payload);
+    return IncomingFrame.reply(correlationId, status, readPayload(frame, cursor));
   }
 
   private static IncomingFrame decodeUnicast(final DirectBuffer frame) {
+    requireRemaining(frame, 0, UNICAST_FIXED, "UNICAST 固定头");
     int cursor = BitUtil.SIZE_OF_BYTE * 2;
-    final Address sender = readAddress(frame, cursor);
-    cursor += BitUtil.SIZE_OF_SHORT + (frame.getShort(cursor) & 0xFFFF) + BitUtil.SIZE_OF_INT;
-    final String subject = readSubject(frame, cursor);
-    cursor += BitUtil.SIZE_OF_INT + frame.getInt(cursor);
-    return IncomingFrame.unicast(sender, subject, readPayload(frame, cursor));
+    final AddressResult sender = readAddress(frame, cursor);
+    cursor = sender.nextCursor();
+    final SubjectResult subject = readSubject(frame, cursor);
+    cursor = subject.nextCursor();
+    return IncomingFrame.unicast(sender.address(), subject.subject(), readPayload(frame, cursor));
   }
 
-  private static Address readAddress(final DirectBuffer buffer, final int cursor) {
+  private static AddressResult readAddress(final DirectBuffer buffer, final int cursor) {
+    requireRemaining(buffer, cursor, BitUtil.SIZE_OF_SHORT, "hostLength");
     final int hostLength = buffer.getShort(cursor) & 0xFFFF;
+    final int hostStart = cursor + BitUtil.SIZE_OF_SHORT;
+    requireRemaining(buffer, hostStart, hostLength + BitUtil.SIZE_OF_INT, "host + port");
     final byte[] host = new byte[hostLength];
-    buffer.getBytes(cursor + BitUtil.SIZE_OF_SHORT, host);
-    final int port = buffer.getInt(cursor + BitUtil.SIZE_OF_SHORT + hostLength);
-    return Address.from(new String(host, StandardCharsets.UTF_8), port);
+    buffer.getBytes(hostStart, host);
+    final int port = buffer.getInt(hostStart + hostLength);
+    return new AddressResult(
+        Address.from(new String(host, StandardCharsets.UTF_8), port),
+        hostStart + hostLength + BitUtil.SIZE_OF_INT);
   }
 
-  private static String readSubject(final DirectBuffer buffer, final int cursor) {
+  private static SubjectResult readSubject(final DirectBuffer buffer, final int cursor) {
+    requireRemaining(buffer, cursor, BitUtil.SIZE_OF_INT, "subjectLength");
     final int subjectLength = buffer.getInt(cursor);
+    if (subjectLength < 0 || subjectLength > MAX_SUBJECT_BYTES) {
+      throw new IllegalArgumentException("非法 subject 长度: " + subjectLength);
+    }
+    final int subjectStart = cursor + BitUtil.SIZE_OF_INT;
+    requireRemaining(buffer, subjectStart, subjectLength, "subject");
     final byte[] subject = new byte[subjectLength];
-    buffer.getBytes(cursor + BitUtil.SIZE_OF_INT, subject);
-    return new String(subject, StandardCharsets.UTF_8);
+    buffer.getBytes(subjectStart, subject);
+    return new SubjectResult(
+        new String(subject, StandardCharsets.UTF_8), subjectStart + subjectLength);
   }
+
+  private static void requireRemaining(
+      final DirectBuffer frame, final int cursor, final int needed, final String field) {
+    if (cursor < 0 || needed < 0 || needed > frame.capacity() - cursor) {
+      throw new IllegalArgumentException(
+          "帧截断或长度非法(" + field + "): cursor=" + cursor + ", needed=" + needed + ", cap="
+              + frame.capacity());
+    }
+  }
+
+  private record AddressResult(Address address, int nextCursor) {}
+
+  private record SubjectResult(String subject, int nextCursor) {}
 
   private static byte[] readPayload(final DirectBuffer frame, final int cursor) {
     // 帧尾即载荷，读到有界视图末尾

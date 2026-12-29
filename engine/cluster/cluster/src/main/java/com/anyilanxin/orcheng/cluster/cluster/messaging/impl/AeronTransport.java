@@ -736,16 +736,25 @@ public final class AeronTransport {
     return task.wireFrame;
   }
 
-  /** 接收分派：加密信封先解密（失败即丢弃该帧），明文帧（0x01 版本字节）原样放行以支持滚动升级。 */
+  /** 接收分派：加密信封先解密（失败即丢弃该帧）；启用加密且未允许明文时拒绝非 0xAE 明文帧。 */
   private void dispatchFrame(
       final FrameListener listener, final DirectBuffer buffer, final int offset, final int length) {
-    if (crypto != null && AeronFrameCrypto.isEncryptedFrame(buffer, offset)) {
-      final UnsafeBuffer plain = crypto.decrypt(buffer, offset, length);
-      if (plain == null) {
+    if (length <= 0) {
+      return;
+    }
+    if (crypto != null) {
+      if (AeronFrameCrypto.isEncryptedFrame(buffer, offset)) {
+        final UnsafeBuffer plain = crypto.decrypt(buffer, offset, length);
+        if (plain == null) {
+          return;
+        }
+        listener.onFrame(plain, 0, plain.capacity());
         return;
       }
-      listener.onFrame(plain, 0, plain.capacity());
-      return;
+      if (!config.isCryptoAllowPlaintext()) {
+        LOGGER.warn("拒绝明文 Aeron 帧(已启用加密且 cryptoAllowPlaintext=false): length={}", length);
+        return;
+      }
     }
     listener.onFrame(buffer, offset, length);
   }

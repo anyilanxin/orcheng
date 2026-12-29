@@ -139,6 +139,9 @@ public class AeronMessagingConfig implements Config {
   /** 发送方标识（用于按发送方派生 AES 密钥）；null 时由 AtomixCluster 自动填充成员 ID， 仍未设置则回退为绑定地址。 */
   private @Nullable String cryptoSenderId;
 
+  /** 启用加密后是否允许接收明文帧（0x01）：默认 false 严格拒明文；仅滚动升级窗口显式置 true。 */
+  private boolean cryptoAllowPlaintext = false;
+
   /**
    * 本机自寻址消息（目的地=本节点绑定地址）是否短路走 {@code aeron:ipc} 共享内存通道。
    *
@@ -331,6 +334,15 @@ public class AeronMessagingConfig implements Config {
 
   public AeronMessagingConfig setCryptoSenderId(final String cryptoSenderId) {
     this.cryptoSenderId = cryptoSenderId;
+    return this;
+  }
+
+  public boolean isCryptoAllowPlaintext() {
+    return cryptoAllowPlaintext;
+  }
+
+  public AeronMessagingConfig setCryptoAllowPlaintext(final boolean cryptoAllowPlaintext) {
+    this.cryptoAllowPlaintext = cryptoAllowPlaintext;
     return this;
   }
 
