@@ -75,13 +75,13 @@ public final class AuthorizationWebFilter implements WebFilter {
               .getBytes(StandardCharsets.UTF_8);
       return response.writeWith(Mono.just(response.bufferFactory().wrap(body)));
     }
-    RequestAuthorizationHolder.set(metadata);
-    try {
-      return chain.filter(exchange).doFinally(ignored -> RequestAuthorizationHolder.clear());
-    } catch (final RuntimeException e) {
-      RequestAuthorizationHolder.clear();
-      throw e;
+    RequestAuthorizationHolder.ensureRegistered();
+    if (metadata.isEmpty()) {
+      return chain.filter(exchange).contextWrite(ctx -> ctx.delete(RequestAuthorizationHolder.CONTEXT_KEY));
     }
+    return chain
+        .filter(exchange)
+        .contextWrite(ctx -> ctx.put(RequestAuthorizationHolder.CONTEXT_KEY, metadata));
   }
 
   private static AuthorizationInterceptor mountCustomInterceptor(final GatewayAuthorizationCfg cfg) {
