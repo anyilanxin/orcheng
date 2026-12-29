@@ -12,16 +12,12 @@ orcheng:
     gateway:
       webapp:
         enabled: true
-        # 控制台登录用户（password 支持 {noop}/{bcrypt} 前缀）
-        users:
-          - username: admin
-            password: "{noop}admin123"
-            roles:
-              - ADMIN
+        # 生产环境必须通过外部配置或环境变量注入控制台登录用户（password 支持 {bcrypt}/{noop} 前缀）
+        users: []
     authorization:
       enabled: true
-      admin-groups:
-        - 1314235356968173568
+      # 生产环境请通过外部配置显式指定 admin-groups
+      admin-groups: []
     raft:
       partitioning:
         partitions-count: 1

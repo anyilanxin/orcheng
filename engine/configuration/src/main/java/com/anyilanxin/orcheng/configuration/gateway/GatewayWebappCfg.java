@@ -55,7 +55,7 @@ public class GatewayWebappCfg {
   @EqualsAndHashCode
   public static class GatewayWebappUser {
     private String username;
-    private String password;
+    @ToString.Exclude private String password;
     private Set<String> roles = new LinkedHashSet<>();
   }
 }

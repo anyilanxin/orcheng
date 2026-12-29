@@ -88,6 +88,11 @@ public final class ClusterConfigFactory {
    */
   public MessagingConfig businessMessagingConfig(final BrokerCfg broker) {
     final BrokerNetworkCfg network = broker.getNetwork();
+    if (network.getSecurity() != null && network.getSecurity().isEnabled()) {
+      throw new UnsupportedOperationException(
+          "Broker business-plane TLS is not yet supported on Aeron transport; refusing to"
+              + " downgrade to plaintext");
+    }
     final var messaging =
         new MessagingConfig()
             .setCompressionAlgorithm(network.getMessageCompression())
@@ -154,16 +159,10 @@ public final class ClusterConfigFactory {
       messaging.setSocketReceiveBuffer(toIntBytes(membershipNetwork.getSocketReceiveBuffer()));
     }
 
-    if (membershipNetwork.getSecurity().isEnabled()) {
-      final var security = membershipNetwork.getSecurity();
-
-      messaging
-          .setTlsEnabled(true)
-          .configureTls(
-              security.getKeyStore().getFilePath(),
-              security.getKeyStore().getPassword(),
-              security.getPrivateKeyPath(),
-              security.getCertificateChainPath());
+    if (membershipNetwork.getSecurity() != null && membershipNetwork.getSecurity().isEnabled()) {
+      throw new UnsupportedOperationException(
+          "Cluster membership TLS is not yet supported on Aeron transport; refusing to"
+              + " downgrade to plaintext");
     }
     return messaging;
   }
