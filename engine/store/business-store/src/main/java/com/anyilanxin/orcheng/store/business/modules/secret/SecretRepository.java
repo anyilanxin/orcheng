@@ -17,6 +17,7 @@
 package com.anyilanxin.orcheng.store.business.modules.secret;
 
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.secret.SecretRecord;
+import com.anyilanxin.orcheng.protocol.common.TenantOwned;
 import com.anyilanxin.orcheng.store.business.BusinessRepositoryColumnFamilies;
 import com.anyilanxin.orcheng.store.business.core.ColumnFamily;
 import com.anyilanxin.orcheng.store.business.core.KvStore;
@@ -85,7 +86,7 @@ public final class SecretRepository implements MutableSecretRepository {
   @Override
   public SecretListPage listSecrets(
       final String tenantId, final String startAfterName, final int limit) {
-    tenantIdDbKey.wrapString(tenantId);
+    tenantIdDbKey.wrapString(normalizeTenantId(tenantId));
     // 起点键（tenant + afterName）：行存在时首访即游标本行（跳过），不存在则从字典序后继起步
     final var afterDbName = new StringType();
     afterDbName.wrapString(startAfterName == null ? "" : startAfterName);
@@ -142,8 +143,14 @@ public final class SecretRepository implements MutableSecretRepository {
   }
 
   private void wrapKey(final String tenantId, final String secretName) {
-    tenantIdDbKey.wrapString(tenantId);
+    tenantIdDbKey.wrapString(normalizeTenantId(tenantId));
     secretNameDbKey.wrapString(secretName);
+  }
+
+  private static String normalizeTenantId(final String tenantId) {
+    return tenantId == null || tenantId.isBlank()
+        ? TenantOwned.DEFAULT_TENANT_IDENTIFIER
+        : tenantId;
   }
 
   @Override

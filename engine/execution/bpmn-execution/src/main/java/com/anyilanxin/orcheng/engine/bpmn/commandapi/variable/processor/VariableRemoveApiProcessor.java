@@ -17,9 +17,13 @@
 package com.anyilanxin.orcheng.engine.bpmn.commandapi.variable.processor;
 
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
+import com.anyilanxin.orcheng.engine.bpmn.authorization.AuthorizationDeniedException;
+import com.anyilanxin.orcheng.engine.bpmn.authorization.AuthorizationHandler;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.VariableBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.commandapi.variable.VariableApiAbstractProcessor;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinstance.ActivityInstanceRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.processinstance.ProcessInstanceRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.usertask.UserTaskRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.variable.VariableRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.variable.remove.VariableRemoveRequestRecord;
@@ -38,12 +42,14 @@ import java.util.Map;
 public class VariableRemoveApiProcessor
     extends VariableApiAbstractProcessor<VariableRemoveRequestRecord> {
   final LogEventWriter writer;
+  private final AuthorizationHandler authorization;
   private final VariableRecord variableRecord;
   private final VariableRemoveResponseRecord response;
 
   public VariableRemoveApiProcessor(final LogEventWriter writer) {
     super(writer);
     this.writer = writer;
+    authorization = new AuthorizationHandler(writer);
     response = new VariableRemoveResponseRecord();
     variableRecord = new VariableRecord();
   }
@@ -52,17 +58,40 @@ public class VariableRemoveApiProcessor
   public void processRecord(final BusinessLogRecord<VariableRemoveRequestRecord> record) {
     final VariableRemoveRequestRecord value = record.getValue();
     variableRecord.reset();
+    final String resourceTenantId;
     if (value.getTaskId() > 0) {
       final UserTaskRecord userTaskRecord = userTask.getRecord(value.getTaskId());
       if (userTaskRecord == null) {
         writer.adErrorResponse(record.getRequestId(), -1, "用户任务不存在:" + value.getTaskId());
         return;
       }
+      resourceTenantId = userTaskRecord.getTenantId();
       variableRecord.setScopId(userTaskRecord.getActivityInstanceId());
     } else if (value.getActivityInstanceId() > 0) {
+      final ActivityInstanceRecord activityRecord =
+          writer.getRepository().instanceRepository().getRecord(value.getActivityInstanceId());
+      if (activityRecord == null) {
+        writer.adErrorResponse(record.getRequestId(), -1, "活动实例不存在:" + value.getActivityInstanceId());
+        return;
+      }
+      resourceTenantId = activityRecord.getTenantId();
       variableRecord.setScopId(value.getActivityInstanceId());
     } else {
+      final ProcessInstanceRecord piRecord =
+          writer.getRepository().processInstanceRepository().getRecord(value.getProcessInstanceId());
+      if (piRecord == null) {
+        writer.adErrorResponse(record.getRequestId(), -1, "流程实例不存在:" + value.getProcessInstanceId());
+        return;
+      }
+      resourceTenantId = piRecord.getTenantId();
       variableRecord.setScopId(value.getProcessInstanceId());
+    }
+    try {
+      authorization.checkTenantMatch(resourceTenantId, "删除变量");
+    } catch (final AuthorizationDeniedException e) {
+      writer.adErrorResponse(
+          record.getRequestId(), AuthorizationDeniedException.CODE, e.getMessage());
+      return;
     }
     if (value.isRemoveAll()) {
       // 整删作用域含引擎保留变量（MI 集合快照/加签展开载荷）时拒绝：删掉快照会打断批处理/串行链取元素
