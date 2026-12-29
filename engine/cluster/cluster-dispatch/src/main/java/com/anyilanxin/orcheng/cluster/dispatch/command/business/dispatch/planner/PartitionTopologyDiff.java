@@ -130,7 +130,7 @@ public final class PartitionTopologyDiff {
     return operations;
   }
 
-  /** 构建移除指定成员后的分区拓扑记录副本（分区标识、目标优先级与主成员保持不变） */
+  /** 构建移除指定成员后的分区拓扑记录副本（原主成员未被移除时保持不变；若被移除且仍有剩余成员，按 priority 降序、memberId 升序重选主成员并对齐 targetPriority） */
   public static PartitionInfoMetaRecord removeMembers(
       final PartitionInfoMetaRecord source, final Set<String> removedMemberIds) {
     final PartitionInfoMetaRecord removed =
@@ -139,6 +139,8 @@ public final class PartitionTopologyDiff {
             .setPartitionId(source.getPartitionId())
             .setTargetPriority(source.getTargetPriority())
             .setPrimaryMemberId(source.getPrimaryMemberId());
+    final String[] newPrimary = {null};
+    final int[] maxPriority = {Integer.MIN_VALUE};
     source
         .members()
         .forEach(
@@ -149,8 +151,18 @@ public final class PartitionTopologyDiff {
                     .add()
                     .setMemberId(member.getMemberId())
                     .setPriority(member.getPriority());
+                if (newPrimary[0] == null
+                    || member.getPriority() > maxPriority[0]
+                    || (member.getPriority() == maxPriority[0]
+                        && member.getMemberId().compareTo(newPrimary[0]) < 0)) {
+                  newPrimary[0] = member.getMemberId();
+                  maxPriority[0] = member.getPriority();
+                }
               }
             });
+    if (removedMemberIds.contains(source.getPrimaryMemberId()) && newPrimary[0] != null) {
+      removed.setPrimaryMemberId(newPrimary[0]).setTargetPriority(maxPriority[0]);
+    }
     return removed;
   }
 

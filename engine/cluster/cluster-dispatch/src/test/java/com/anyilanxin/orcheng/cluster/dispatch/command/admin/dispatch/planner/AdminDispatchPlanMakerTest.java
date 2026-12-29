@@ -178,6 +178,34 @@ class AdminDispatchPlanMakerTest {
   }
 
   @Test
+  void downReplicationRemovingOriginalPrimaryShouldReselectPrimaryAndTargetPriority() {
+    // primary=member-0(p=3)，但运行 Leader=member-1(p=2)，3->2 缩容移除 member-0
+    final AdminDispatchPlanRecord planRecord =
+        planRecord(22L).setOldReplicationFactor(3).setExpectReplicationFactor(2);
+    partition(planRecord, "member-0", "member-0", "member-1", "member-2");
+
+    final ClusterTopologyService topologyService = mock(ClusterTopologyService.class);
+    when(topologyService.getPartitionLeader(any(PartitionId.class)))
+        .thenReturn(MemberId.from("member-1"));
+
+    final AdminDispatchPlanRecord plan =
+        maker(topologyService)
+            .createPlan(
+                planRecord,
+                Set.of(member("member-0"), member("member-1"), member("member-2")));
+
+    assertOrderAndIds(plan, 1);
+    final PartitionLeaveRecord leave = payload(plan, 0, PartitionExecutionType.LEAVE);
+    assertThat(leave.executionMemberId()).isEqualTo("member-0");
+
+    final PartitionInfoMetaRecord finalMeta = plan.getMeta();
+    assertThat(memberIds(finalMeta)).containsExactly("member-1", "member-2");
+    assertThat(finalMeta.getPrimaryMemberId()).isEqualTo("member-1");
+    assertThat(finalMeta.getPrimaryMemberId()).isNotEqualTo("member-0");
+    assertThat(finalMeta.getTargetPriority()).isEqualTo(2);
+  }
+
+  @Test
   void downReplicationShouldRejectWhenLeaderUnknown() {
     final AdminDispatchPlanRecord planRecord =
         planRecord(21L).setOldReplicationFactor(3).setExpectReplicationFactor(1);
