@@ -226,6 +226,7 @@ public class ObjectValue extends BaseValue {
 
   @Override
   public void read(final PackerReader reader) {
+    reset();
     if (declaredProperties.isEmpty()) {
       readPassthroughFrame(reader);
       return;
@@ -309,6 +310,7 @@ public class ObjectValue extends BaseValue {
    * 校验失败的坏帧同样早失败，与具体类型解析的损坏检测一致。
    */
   private void readPassthroughFrame(final PackerReader reader) {
+    reset();
     final int start = reader.getOffset();
     final int magic1 = reader.readByte();
     final int magic2 = reader.readByte();
