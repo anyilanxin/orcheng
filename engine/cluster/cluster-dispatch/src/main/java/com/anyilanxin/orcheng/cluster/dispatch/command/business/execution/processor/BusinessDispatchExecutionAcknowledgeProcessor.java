@@ -25,6 +25,7 @@ import com.anyilanxin.orcheng.cluster.dispatch.command.business.execution.Abstra
 import com.anyilanxin.orcheng.protocol.admin.impl.eventlog.AdminLogRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.BusinessDispatchPlanExecutionRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.BusinessDispatchPlanRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionBootstrapShardTransferRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionLeaveShardTransferRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionShardRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.command.DispatchExecutionState;
@@ -158,6 +159,29 @@ public class BusinessDispatchExecutionAcknowledgeProcessor
       }
       writer.addCommand(
           -1, PartitionShardLifeCycle.TRANSFERRING_ADD, record.getRequestId(), resourceRecord);
+    } else if (value.getExecutionType() == PartitionExecutionType.BOOTSTRAP) {
+      final var bootstrap =
+          (com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionBootstrapRecord)
+              decode(stored.getPlanData(), PartitionExecutionType.BOOTSTRAP);
+      if (bootstrap.isBootstrapSnapshot()) {
+        final var targetMeta = bootstrap.getTargetMeta();
+        final var applied =
+            new PartitionShardRecord()
+                .setPartitionGroup(targetMeta.getPartitionGroup())
+                .setPartitionId(targetMeta.getPartitionId())
+                .setShardId(bootstrap.getShardId());
+        writer.addEvent(PartitionShardLifeCycle.APPLIED, record.getRequestId(), applied);
+      }
+    } else if (value.getExecutionType() == PartitionExecutionType.BOOTSTRAP_SHARD_TRANSFER) {
+      final PartitionBootstrapShardTransferRecord transfer =
+          decode(stored.getPlanData(), PartitionExecutionType.BOOTSTRAP_SHARD_TRANSFER);
+      final var donatorRemove =
+          new PartitionShardRecord()
+              .setPartitionGroup(transfer.getPartitionGroup())
+              .setPartitionId(transfer.getPartitionId())
+              .setShardId(transfer.getShardId());
+      writer.addEvent(
+          PartitionShardLifeCycle.TRANSFERRED_REMOVE, record.getRequestId(), donatorRemove);
     }
     final BusinessDispatchPlanExecutionRecord nextDispatchPlanExecution =
         repositoryBusiness.getNextDispatchPlanExecution(value.getDispatchPlanId());

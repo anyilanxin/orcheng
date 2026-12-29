@@ -54,7 +54,9 @@ import com.anyilanxin.orcheng.store.admin.modules.partition.PartitionShardStore;
 import com.anyilanxin.orcheng.structpack.value.IntegerValue;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.LongSupplier;
 import org.slf4j.Logger;
 
@@ -184,6 +186,7 @@ public class BusinessDispatchClusterExecutingProcessor extends AbstractBusinessD
     Integer pendingScaleUpPartitionId = null;
     long pendingScaleUpPlanId = -1L;
 
+    final Set<Integer> claimedProxiedShards = new HashSet<>();
     final List<BusinessDispatchPlanExecutionRecord> rebuilt = new ArrayList<>();
     for (final BusinessDispatchPlanExecutionRecord executionRecord : dispatchPlan.executionPlan()) {
       if (executionRecord.getExecutionType() != PartitionExecutionType.BOOTSTRAP) {
@@ -211,20 +214,7 @@ public class BusinessDispatchClusterExecutingProcessor extends AbstractBusinessD
             new BusinessDispatchPlanExecutionRecord();
         copyInto(executionRecord, planExecutionRecord);
         rebuilt.add(planExecutionRecord);
-        if (executionRecord.getExecutionType() == PartitionExecutionType.LEAVE_SHARD_TRANSFER) {
-          final byte[] planData = executionRecord.getPlanData();
-          final PartitionLeaveShardTransferRecord leaveResourceTransferRecord =
-              decode(planData, PartitionExecutionType.LEAVE_SHARD_TRANSFER);
-          final PartitionShardRecord value = new PartitionShardRecord();
-          value.setSourcePartitionId(leaveResourceTransferRecord.getSourcePartitionId());
-          value.setSourcePartitionGroup(leaveResourceTransferRecord.getSourcePartitionGroup());
-          value.setPartitionGroup(leaveResourceTransferRecord.getPartitionGroup());
-          value.setPartitionId(leaveResourceTransferRecord.getPartitionId());
-          for (final IntegerValue proxiedShardId : leaveResourceTransferRecord.proxiedShardIds()) {
-            value.proxiedShardIds().add().setValue(proxiedShardId.getValue());
-          }
-          writer.addEvent(PartitionShardLifeCycle.TRANSFERRED_ADD, requestId, value);
-        }
+        // TRANSFERRED_ADD 仅由 AcknowledgeProcessor 在 LEAVE_SHARD_TRANSFER SUCCEED ACK 后落账，严禁在计划启动期提前修改台账
       } else {
         if (pendingScaleUpPartitionId != null) {
           appendExecution(
@@ -284,7 +274,8 @@ public class BusinessDispatchClusterExecutingProcessor extends AbstractBusinessD
                     true));
             scaleUpGcPinned = true;
           }
-          final PartitionShardRecord transferPartitionShard = nextTransfer(targetMeta, requestId);
+          final PartitionShardRecord transferPartitionShard =
+              nextTransfer(targetMeta, claimedProxiedShards);
           if (transferPartitionShard != null) {
             final BusinessDispatchPlanExecutionRecord planExecutionRecord =
                 fillBootstrapShard(executionRecord, bootstrapRecord, transferPartitionShard);
@@ -338,36 +329,53 @@ public class BusinessDispatchClusterExecutingProcessor extends AbstractBusinessD
   }
 
   /**
-   * 选取可迁移代理分片数量最多的分区，取其首个代理分片升格为引导分区自身 shardId：发 APPLIED 事件落库新分区分片， 发 TRANSFERRED_REMOVE
-   * 事件从捐赠分区分片记录中移除该分片，返回指向捐赠分区的分片记录；无可用分片返回 null
+   * 选取可迁移代理分片数量最多的分区，取其首个未被本计划认领的代理分片作为引导分区目标 shardId；不在启动期提前落库 APPLIED /
+   * TRANSFERRED_REMOVE（延后至 BOOTSTRAP 与 BOOTSTRAP_SHARD_TRANSFER SUCCEED ACK 分别提交），避免取消/失败损坏台账。
    */
   private PartitionShardRecord nextTransfer(
-      final PartitionInfoMetaRecord targetMeta, final long requestId) {
+      final PartitionInfoMetaRecord targetMeta, final Set<Integer> claimedProxiedShards) {
     final PartitionShardRecord partitionShardRecord =
         partitionShardRepository.getPartitionProxiedShards().stream()
-            .max(Comparator.comparingInt(resource -> resource.getProxiedShardIds().size()))
+            .filter(
+                resource -> {
+                  for (final IntegerValue id : resource.proxiedShardIds()) {
+                    if (!claimedProxiedShards.contains(id.getValue())) {
+                      return true;
+                    }
+                  }
+                  return false;
+                })
+            .max(
+                Comparator.comparingLong(
+                    resource -> {
+                      long count = 0;
+                      for (final IntegerValue id : resource.proxiedShardIds()) {
+                        if (!claimedProxiedShards.contains(id.getValue())) {
+                          count++;
+                        }
+                      }
+                      return count;
+                    }))
             .orElse(null);
     if (partitionShardRecord == null) {
       return null;
     }
-    final IntegerValue proxiedShardIdValue = partitionShardRecord.proxiedShardIds().get(0);
-    final int proxiedShardId = proxiedShardIdValue.getValue();
-    final PartitionShardRecord partitionShard =
-        new PartitionShardRecord()
-            .setPartitionGroup(targetMeta.getPartitionGroup())
-            .setPartitionId(targetMeta.getPartitionId())
-            .setShardId(proxiedShardId)
-            .setSourcePartitionGroup(partitionShardRecord.getPartitionGroup())
-            .setSourcePartitionId(partitionShardRecord.getPartitionId());
-    // 标记捐赠分区该代理分片已被迁出，应用侧从捐赠分区分片记录中移除
-    final PartitionShardRecord donatorRemove =
-        new PartitionShardRecord()
-            .setPartitionGroup(partitionShardRecord.getPartitionGroup())
-            .setPartitionId(partitionShardRecord.getPartitionId())
-            .setShardId(proxiedShardId);
-    writer.addEvent(PartitionShardLifeCycle.APPLIED, requestId, partitionShard);
-    writer.addEvent(PartitionShardLifeCycle.TRANSFERRED_REMOVE, requestId, donatorRemove);
-    return partitionShard;
+    int proxiedShardId = -1;
+    for (final IntegerValue candidate : partitionShardRecord.proxiedShardIds()) {
+      if (claimedProxiedShards.add(candidate.getValue())) {
+        proxiedShardId = candidate.getValue();
+        break;
+      }
+    }
+    if (proxiedShardId < 0) {
+      return null;
+    }
+    return new PartitionShardRecord()
+        .setPartitionGroup(targetMeta.getPartitionGroup())
+        .setPartitionId(targetMeta.getPartitionId())
+        .setShardId(proxiedShardId)
+        .setSourcePartitionGroup(partitionShardRecord.getPartitionGroup())
+        .setSourcePartitionId(partitionShardRecord.getPartitionId());
   }
 
   /** 无迁移分片可复用时自动申请新分片：分片标识符从全局元数据递增分配 */
