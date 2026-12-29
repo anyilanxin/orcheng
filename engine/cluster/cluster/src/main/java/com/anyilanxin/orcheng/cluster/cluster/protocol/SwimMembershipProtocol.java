@@ -418,7 +418,18 @@ public class SwimMembershipProtocol
       swimMember.setMetadataVersion(member.metadataVersion());
     }
     if (inlinePropertiesChanged(member.properties(), swimMember.properties())) {
-      swimMember.properties().putAll(member.properties());
+      final Properties cached = swimMember.properties();
+      final Properties wire = member.properties();
+      synchronized (cached) {
+        for (final String name : config.getInlinePropertyNames()) {
+          final String value = wire.getProperty(name);
+          if (value == null) {
+            cached.remove(name);
+          } else {
+            cached.setProperty(name, value);
+          }
+        }
+      }
       LOGGER.debug("{} - Member inline metadata changed {}", localMember.id(), swimMember);
       post(new GroupMembershipEvent(GroupMembershipEvent.Type.METADATA_CHANGED, swimMember.copy()));
     }
@@ -1030,10 +1041,20 @@ public class SwimMembershipProtocol
       return true;
     }
     final Properties metadata = data.getValue();
-    if (metadata != null && !Objects.equals(metadata, member.properties())) {
-      member.properties().putAll(metadata);
-      LOGGER.debug("{} - Member metadata pulled {}", localMember.id(), member);
-      post(new GroupMembershipEvent(GroupMembershipEvent.Type.METADATA_CHANGED, member.copy()));
+    if (metadata != null) {
+      final Properties props = member.properties();
+      final boolean changed;
+      synchronized (props) {
+        changed = !Objects.equals(metadata, props);
+        if (changed) {
+          props.clear();
+          props.putAll(metadata);
+        }
+      }
+      if (changed) {
+        LOGGER.debug("{} - Member metadata pulled {}", localMember.id(), member);
+        post(new GroupMembershipEvent(GroupMembershipEvent.Type.METADATA_CHANGED, member.copy()));
+      }
     }
     member.setPulledMetadataVersion(data.getKey());
     return true;
@@ -1056,10 +1077,7 @@ public class SwimMembershipProtocol
       return ImmutablePair.of(0L, new Properties());
     }
     return ImmutablePair.of(
-        member.pulledMetadataVersion() > 0
-            ? member.pulledMetadataVersion()
-            : member.metadataVersion(),
-        (Properties) member.properties().clone());
+        member.pulledMetadataVersion(), (Properties) member.properties().clone());
   }
 
   /**
