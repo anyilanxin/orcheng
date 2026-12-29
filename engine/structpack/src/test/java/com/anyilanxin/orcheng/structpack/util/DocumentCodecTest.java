@@ -19,6 +19,9 @@ package com.anyilanxin.orcheng.structpack.util;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -222,5 +225,33 @@ class DocumentCodecTest {
     assertThatThrownBy(() -> DocumentCodec.unpack(bytes("dd 80 00 00 00")))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("32 位长度非法");
+  }
+
+  @Test
+  @DisplayName("BigDecimal/BigInteger 无损保真编码往返与未知 ext/null 键拒绝")
+  void highPrecisionAndNullKey() {
+    final BigDecimal decimal = new BigDecimal("99.95");
+    final BigDecimal scaledInt = new BigDecimal("42.00");
+    final BigDecimal small = new BigDecimal("0.3");
+    final BigDecimal hugeDecimal = new BigDecimal("123456789012345678901234567890.0001");
+    final BigInteger hugeInteger = new BigInteger("999999999999999999999999999999999");
+
+    assertThat(DocumentCodec.unpack(DocumentCodec.pack(small))).isEqualTo(small);
+    assertThat(DocumentCodec.unpack(DocumentCodec.pack(decimal))).isEqualTo(decimal);
+    assertThat(DocumentCodec.unpack(DocumentCodec.pack(scaledInt))).isEqualTo(scaledInt);
+    assertThat(DocumentCodec.unpack(DocumentCodec.pack(hugeDecimal))).isEqualTo(hugeDecimal);
+    assertThat(DocumentCodec.unpack(DocumentCodec.pack(hugeInteger))).isEqualTo(hugeInteger);
+
+    // 未知 ext 类型码拒绝
+    assertThatThrownBy(() -> DocumentCodec.unpack(bytes("c7 01 7f 00")))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("不支持的 msgpack ext 类型");
+
+    // null Map 键抛受控 IllegalArgumentException（非 NPE）
+    final Map<String, Object> withNullKey = new HashMap<>();
+    withNullKey.put(null, "v");
+    assertThatThrownBy(() -> DocumentCodec.pack(withNullKey))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("null");
   }
 }

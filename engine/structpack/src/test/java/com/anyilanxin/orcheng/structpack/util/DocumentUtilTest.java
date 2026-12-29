@@ -22,7 +22,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.anyilanxin.orcheng.structpack.JsonSerializable;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -202,5 +205,30 @@ class DocumentUtilTest {
   void byteArrayFallback() {
     final byte[] msgpack = DocumentUtil.convertToMsgPack((Object) new byte[] {1, 2, 3});
     assertThat(DocumentUtil.convertToJson(msgpack)).isEqualTo("\"AQID\"");
+  }
+
+  @Test
+  @DisplayName("BigDecimal/BigInteger 经 DocumentUtil 往返不截断，null Map 键抛受控异常")
+  void highPrecisionRoundTripAndNullKeyRejected() {
+    final Map<String, Object> map = new LinkedHashMap<>();
+    map.put("d1", new BigDecimal("0.3"));
+    map.put("d2", new BigDecimal("99.95"));
+    map.put("d3", new BigDecimal("42.00"));
+    map.put("bigInt", new BigInteger("123456789012345678901234567890"));
+    final byte[] msgpack = DocumentUtil.convertToMsgPack(map);
+    assertThat(DocumentUtil.convertToJson(msgpack))
+        .isEqualTo(
+            "{\"d1\":0.3,\"d2\":99.95,\"d3\":42.00,\"bigInt\":123456789012345678901234567890}");
+
+    final Map<String, Object> withNullKey = new HashMap<>();
+    withNullKey.put(null, 1);
+    assertThatThrownBy(() -> DocumentUtil.convertToMsgPack(withNullKey))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("null");
+
+    // JSON 超 64 位整数（Jackson 反序列化为 BigInteger）往返无损
+    final String bigJson = "{\"huge\":99999999999999999999999999}";
+    assertThat(DocumentUtil.convertToJson(DocumentUtil.convertToMsgPack(bigJson)))
+        .isEqualTo(bigJson);
   }
 }
