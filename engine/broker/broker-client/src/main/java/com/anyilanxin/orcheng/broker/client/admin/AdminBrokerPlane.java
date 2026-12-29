@@ -48,7 +48,7 @@ public class AdminBrokerPlane implements BrokerPlane {
   public Destination resolve(final BrokerRequest<?> request) throws BrokerException {
     final Address address = leaderFoundService.getLeaderAddress();
     if (address == null) {
-      throw new BrokerException(10, "not found leader");
+      throw new BrokerException(BrokerException.LEADER_UNRESOLVABLE, "not found leader");
     }
     // 管理面按集群管理地址寻址，拿不到分区 leader 身份：这类请求不参与 leader 变更核对
     return new Destination(TopicUtils.getTopicName(), address, null);
