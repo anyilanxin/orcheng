@@ -24,6 +24,7 @@ import com.anyilanxin.connector.generator.java.annotation.TemplateProperty.Prope
 import com.anyilanxin.connector.generator.java.annotation.TemplateProperty.PropertyType;
 import com.anyilanxin.connector.generator.java.annotation.TemplateSubType;
 import com.anyilanxin.connector.http.client.authentication.OAuthConstants;
+import com.anyilanxin.connector.http.client.hostvalidator.VerifiedHost;
 import jakarta.validation.constraints.NotEmpty;
 import java.util.HashMap;
 import java.util.Map;
@@ -44,7 +45,7 @@ public record OAuthAuthentication(
                         @Pattern(
                             value = "^(=|(http://|https://|secrets|\\{\\{).*$)",
                             message = "Must be a http(s) URL")))
-        @NotEmpty String oauthTokenEndpoint,
+        @NotEmpty @VerifiedHost(isUri = true) String oauthTokenEndpoint,
     @TemplateProperty(
             label = "Client ID",
             description = "Your application's client ID from the OAuth client",

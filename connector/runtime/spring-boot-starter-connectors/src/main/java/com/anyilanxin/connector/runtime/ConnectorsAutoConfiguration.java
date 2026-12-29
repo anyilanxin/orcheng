@@ -25,6 +25,7 @@ import com.anyilanxin.connector.http.client.authentication.OAuthTokenCache;
 import com.anyilanxin.connector.http.client.authentication.OAuthTokenCacheHolder;
 import com.anyilanxin.connector.http.client.authentication.cacheimpl.CaffeineOAuthTokenCache;
 import com.anyilanxin.connector.http.client.hostvalidator.CidrRange;
+import com.anyilanxin.connector.http.client.hostvalidator.HostIpValidatorConfigHolder;
 import com.anyilanxin.connector.http.client.hostvalidator.VerifiedHostValidator;
 import com.anyilanxin.connector.jackson.ConnectorsObjectMapperSupplier;
 import com.anyilanxin.connector.runtime.annotation.ConnectorsObjectMapper;
@@ -239,6 +240,7 @@ public class ConnectorsAutoConfiguration {
             denyRanges,
             validation.hosts().unsafeAllowPrivateRanges(),
             validation.hosts().unsafeAllowLoopback());
+    HostIpValidatorConfigHolder.set(config);
     return new VerifiedHostValidator(config);
   }
 

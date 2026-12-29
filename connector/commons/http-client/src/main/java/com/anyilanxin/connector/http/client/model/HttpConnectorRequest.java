@@ -17,6 +17,7 @@ import com.anyilanxin.connector.generator.java.annotation.TemplateProperty;
 import com.anyilanxin.connector.generator.java.annotation.TemplateProperty.PropertyCondition;
 import com.anyilanxin.connector.generator.java.annotation.TemplateProperty.PropertyConstraints;
 import com.anyilanxin.connector.generator.java.annotation.TemplateProperty.PropertyType;
+import com.anyilanxin.connector.http.client.hostvalidator.VerifiedHost;
 import com.anyilanxin.connector.http.client.model.auth.HttpAuthentication;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -42,6 +43,7 @@ public class HttpConnectorRequest {
   private HttpMethod method;
 
   @NotBlank @Pattern(regexp = "^(=|(http://|https://|secrets|\\{\\{).*$)", message = "Must be a http(s) URL")
+  @VerifiedHost(isUri = true)
   @TemplateProperty(
       group = "endpoint",
       label = "URL",
