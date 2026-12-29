@@ -12,6 +12,7 @@
  */
 package com.anyilanxin.orcheng.client.command.signal.correlation;
 
+import com.anyilanxin.orcheng.client.AuthorizationHeaders;
 import com.anyilanxin.orcheng.client.OrchengClientConfiguration;
 import com.anyilanxin.orcheng.client.command.*;
 import com.anyilanxin.orcheng.gateway.grpc.service.SignalServiceGrpc;
@@ -85,7 +86,7 @@ public final class SignalCorrelationCommandImpl
   private void sendGrpcRequest(
       final SignalServiceOuterClass.SignalCorrelationRequest request,
       final StreamObserver<SignalServiceOuterClass.SignalCorrelationResponse> streamObserver) {
-    asyncStub
+    AuthorizationHeaders.attach(asyncStub, null, null, config)
         .withDeadlineAfter(requestTimeout.toMillis(), TimeUnit.MILLISECONDS)
         .signalCorrelation(request, streamObserver);
   }
