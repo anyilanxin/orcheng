@@ -19,6 +19,7 @@ package com.anyilanxin.orcheng.engine.script.impl.qlexpress;
 import com.alibaba.qlexpress4.Express4Runner;
 import com.alibaba.qlexpress4.QLOptions;
 import com.alibaba.qlexpress4.QLResult;
+import com.alibaba.qlexpress4.api.parsecache.LoadedParseCache;
 import com.alibaba.qlexpress4.exception.QLRuntimeException;
 import com.alibaba.qlexpress4.exception.lsp.Diagnostic;
 import com.anyilanxin.orcheng.engine.script.EvaluationResult;
@@ -47,6 +48,7 @@ public final class QlExpressExpression extends ScriptAbstractExpression {
   private final BeanFactory beanFactory;
   final Express4Runner express4Runner;
   private Set<String> outVarNames;
+  private LoadedParseCache compiledCache;
 
   public QlExpressExpression(
       final Express4Runner express4Runner, final String expression, final BeanFactory beanFactory) {
@@ -57,6 +59,9 @@ public final class QlExpressExpression extends ScriptAbstractExpression {
       parsedText = expression;
       sourceText = expression;
       outVarNames = express4Runner.getOutVarNames(parsedText);
+      // 实例级编译解析缓存：随模型 Caffeine 缓存有界回收，避免热路径重复 ANTLR 解析（ENG-P1-39）
+      compiledCache =
+          express4Runner.loadSerializableCache(express4Runner.parseToSerializableCache(parsedText));
       isValid = true;
     } catch (final Exception e) {
       failureMessage = e.getMessage();
@@ -64,6 +69,7 @@ public final class QlExpressExpression extends ScriptAbstractExpression {
       parsedText = "";
       sourceText = expression;
       outVarNames = new HashSet<>();
+      compiledCache = null;
     }
   }
 
@@ -110,7 +116,7 @@ public final class QlExpressExpression extends ScriptAbstractExpression {
     final QLSpringContext context =
         new QLSpringContext(outVarNames, scriptContext.getVariable(), null, true);
     try {
-      final QLResult execute = express4Runner.execute(parsedText, context, boundedOptions());
+      final QLResult execute = express4Runner.execute(compiledCache, context, boundedOptions());
       final Object result = execute.getResult();
       if (result == null && context.isMissingVarEncountered()) {
         return Either.right(false);
@@ -165,7 +171,7 @@ public final class QlExpressExpression extends ScriptAbstractExpression {
       final QLSpringContext context =
           new QLSpringContext(outVarNames, scriptContext.getVariable(), null);
       try {
-        final QLResult execute = express4Runner.execute(parsedText, context, boundedOptions());
+        final QLResult execute = express4Runner.execute(compiledCache, context, boundedOptions());
         final Object result = execute.getResult();
         evaluationResult.setFailure(false);
         evaluationResult.setResult(result);
