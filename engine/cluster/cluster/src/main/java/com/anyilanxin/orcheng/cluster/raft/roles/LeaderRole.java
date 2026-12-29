@@ -113,19 +113,13 @@ public final class LeaderRole extends ActiveRole implements LogAppender {
       // §6).
       commitInitialEntriesFuture.whenComplete(
           (v, err) -> {
-            if (err != null) {
+            if (err != null || !isRunning() || (!jointConsensus() && !forcedConfiguration())) {
               return;
             }
-            raft.getThreadContext()
-                .execute(
-                    () -> {
-                      if (!isRunning() || (!jointConsensus() && !forcedConfiguration())) {
-                        return;
-                      }
-                      final var currentMembers = raft.getCluster().getConfiguration().newMembers();
-                      ongoingReconfigurationRequestFuture = new CompletableFuture<>();
-                      leaveJointConsensus(currentMembers, raft.getCluster().getConfiguration());
-                    });
+            // commitInitialEntries 已在 Raft 线程同步完成，直接退出联合共识/强制配置消除被抢占窗口
+            final var currentMembers = raft.getCluster().getConfiguration().newMembers();
+            ongoingReconfigurationRequestFuture = new CompletableFuture<>();
+            leaveJointConsensus(currentMembers, raft.getCluster().getConfiguration());
           });
     }
 
@@ -184,7 +178,7 @@ public final class LeaderRole extends ActiveRole implements LogAppender {
     }
 
     // If another configuration change is already under way, reject the configuration.
-    if (configuring() || jointConsensus()) {
+    if (configuring() || jointConsensus() || forcedConfiguration()) {
       /*
        If the request is a duplicate, return the current future. This is essential for completing
        the join of a second member into a single-member cluster. During a join retry, if the
@@ -192,7 +186,7 @@ public final class LeaderRole extends ActiveRole implements LogAppender {
        cases, the reconfiguration request cannot complete because the joining member might already
        be part of the quorum and must be active to commit the configuration change.
       */
-      if (isDuplicateReconfigureRequest(request)) {
+      if (ongoingReconfigurationRequestFuture != null && isDuplicateReconfigureRequest(request)) {
         return ongoingReconfigurationRequestFuture;
       }
       appender.retryRejectedPromotion(request);
@@ -577,7 +571,11 @@ public final class LeaderRole extends ActiveRole implements LogAppender {
    * @return Indicates whether a reconfiguration must wait.
    */
   boolean reconfigurationBlocked() {
-    return initializing() || isPausedForTransfer() || configuring() || jointConsensus();
+    return initializing()
+        || isPausedForTransfer()
+        || configuring()
+        || jointConsensus()
+        || forcedConfiguration();
   }
 
   /**
