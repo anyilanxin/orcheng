@@ -354,13 +354,15 @@ public class BrokerClientImpl extends Actor implements BrokerClient {
             requestContext.data(),
             requestContext.requestTimeout())
         .whenComplete(
-            (bytes, throwable) -> {
-              if (throwable != null) {
-                failOrRetry(call, throwable);
-              } else {
-                handleResponse(call, bytes);
-              }
-            });
+            (bytes, throwable) ->
+                actor.run(
+                    () -> {
+                      if (throwable != null) {
+                        failOrRetry(call, throwable);
+                      } else {
+                        handleResponse(call, bytes);
+                      }
+                    }));
   }
 
   private <Request extends RequestRecordValue, Response extends ResponseRecordValue>
