@@ -52,20 +52,26 @@ public final class ProcessInstancePageProcessor implements QueryProcessor<Proces
     final List<ProcessInstancePageVo.Row> rows = new ArrayList<>(limit);
     final long[] lastId = {0};
     final boolean[] more = {false};
+    final int[] scanned = {0};
     if (query.completed()) {
       repository
           .historyArchiveRepository()
           .whileInstanceReverse(
               query.afterInstanceId(),
               (id, record) -> {
+                if (scanned[0] >= QueryLimits.MAX_SCAN_ROWS) {
+                  more[0] = true;
+                  return false;
+                }
+                scanned[0]++;
                 if (matches(query, state, record)) {
                   if (rows.size() == limit) {
                     more[0] = true;
                     return false;
                   }
                   rows.add(toRow(id, record));
-                  lastId[0] = id;
                 }
+                lastId[0] = id;
                 return true;
               });
     } else {
@@ -74,14 +80,19 @@ public final class ProcessInstancePageProcessor implements QueryProcessor<Proces
           .whileRecordReverse(
               query.afterInstanceId(),
               (id, record) -> {
+                if (scanned[0] >= QueryLimits.MAX_SCAN_ROWS) {
+                  more[0] = true;
+                  return false;
+                }
+                scanned[0]++;
                 if (matches(query, state, record)) {
                   if (rows.size() == limit) {
                     more[0] = true;
                     return false;
                   }
                   rows.add(toRow(id, record));
-                  lastId[0] = id;
                 }
+                lastId[0] = id;
                 return true;
               });
     }

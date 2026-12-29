@@ -30,6 +30,12 @@ public final class QueryLimits {
   /** 页大小上限 */
   public static final int MAX_LIMIT = 200;
 
+  /** 单次分页遍历最大扫描行数（防止归档表大跨度过滤放大查询延迟） */
+  public static final int MAX_SCAN_ROWS = 10_000;
+
+  /** 单次实例详情最多收集的变量作用域/活动/用户任务条数（超出设置 truncated=true） */
+  public static final int MAX_DETAIL_ITEMS = 2_000;
+
   private QueryLimits() {}
 
   /** 页大小归一：0 → 默认；&lt;0 或 &gt; 上限抛 IllegalArgumentException */

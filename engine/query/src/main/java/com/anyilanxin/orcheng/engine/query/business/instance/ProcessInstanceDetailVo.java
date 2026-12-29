@@ -52,7 +52,8 @@ public record ProcessInstanceDetailVo(
     String tenantId,
     List<VariableScope> variables,
     List<Activity> activities,
-    List<UserTask> userTasks) {
+    List<UserTask> userTasks,
+    boolean truncated) {
 
   /**
    * 作用域变量快照。

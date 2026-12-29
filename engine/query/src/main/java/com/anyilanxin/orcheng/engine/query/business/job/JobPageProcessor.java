@@ -52,19 +52,25 @@ public final class JobPageProcessor implements QueryProcessor<JobQueryVo> {
     final List<JobPageVo.Row> rows = new ArrayList<>(limit);
     final long[] lastId = {0};
     final boolean[] more = {false};
+    final int[] scanned = {0};
     repository
         .jobRepository()
         .whileRecordReverse(
             query.afterJobId(),
             (id, record) -> {
+              if (scanned[0] >= QueryLimits.MAX_SCAN_ROWS) {
+                more[0] = true;
+                return false;
+              }
+              scanned[0]++;
               if (matches(query, state, record)) {
                 if (rows.size() == limit) {
                   more[0] = true;
                   return false;
                 }
                 rows.add(toRow(id, record));
-                lastId[0] = id;
               }
+              lastId[0] = id;
               return true;
             });
     return new JobPageVo(rows, more[0] ? lastId[0] : null);
