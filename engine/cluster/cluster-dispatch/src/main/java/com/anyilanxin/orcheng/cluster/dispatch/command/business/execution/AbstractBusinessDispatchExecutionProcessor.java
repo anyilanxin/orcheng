@@ -73,6 +73,11 @@ public abstract class AbstractBusinessDispatchExecutionProcessor
         .setDueDate(writer.millis() + DISPATCH_PLAN_TIME);
     writer.addEvent(
         delayedRecord.getDelayedId(), DelayedLifeCycle.CREATED, requestId, delayedRecord);
-    delayChecker.schedule(delayedRecord.getDueDate());
+    final long dueDate = delayedRecord.getDueDate();
+    writer.addSideEffect(
+        () -> {
+          delayChecker.schedule(dueDate);
+          return true;
+        });
   }
 }

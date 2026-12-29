@@ -26,6 +26,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -33,6 +34,7 @@ import com.anyilanxin.orcheng.actor.runtime.Actor;
 import com.anyilanxin.orcheng.actor.runtime.ActorControl;
 import com.anyilanxin.orcheng.actor.runtime.ActorSchedulingService;
 import com.anyilanxin.orcheng.broker.client.admin.commandapi.AdminCommandApiHandle;
+import com.anyilanxin.orcheng.broker.client.core.BrokerResponseWriter;
 import com.anyilanxin.orcheng.cluster.cluster.ClusterMembershipService;
 import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
 import com.anyilanxin.orcheng.cluster.cluster.messaging.ClusterCommunicationService;
@@ -40,6 +42,7 @@ import com.anyilanxin.orcheng.cluster.cluster.messaging.MessagingService;
 import com.anyilanxin.orcheng.cluster.config.ClusterMetaStore;
 import com.anyilanxin.orcheng.cluster.config.topology.cluster.ClusterTopologyService;
 import com.anyilanxin.orcheng.cluster.dispatch.api.ClusterDispatchClient;
+import com.anyilanxin.orcheng.cluster.dispatch.command.business.execution.processor.BusinessDispatchExecutionExecutingProcessor;
 import com.anyilanxin.orcheng.cluster.raft.partition.RaftPartitionShards;
 import com.anyilanxin.orcheng.configuration.broker.BrokerCfg;
 import com.anyilanxin.orcheng.eventlog.AppendEntry;
@@ -49,18 +52,25 @@ import com.anyilanxin.orcheng.eventlog.EventLogWriter;
 import com.anyilanxin.orcheng.eventlog.LoggedEntry;
 import com.anyilanxin.orcheng.eventlog.WriteContext;
 import com.anyilanxin.orcheng.protocol.admin.impl.AdminRecordMetadata;
+import com.anyilanxin.orcheng.protocol.admin.impl.eventlog.AdminLogRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.BusinessDispatchPlanExecutionRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.node.NodeOrdinalMetaRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.RecordType;
+import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionExecutionRecordValue;
 import com.anyilanxin.orcheng.protocol.admin.record.command.node.NodeOrdinalMetaLifeCycle;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
 import com.anyilanxin.orcheng.store.admin.AdminStoreAppliers;
 import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
+import com.anyilanxin.orcheng.store.admin.modules.delayed.DelayedStore;
+import com.anyilanxin.orcheng.store.admin.modules.key.KeyStore;
 import com.anyilanxin.orcheng.store.admin.modules.position.PositionStore;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
 import java.time.InstantSource;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mockito;
 
@@ -188,6 +198,176 @@ class DispatchProcessServiceAppendOrderTest {
 
     verify(actorControl).fail(any(IllegalStateException.class));
     verify(collect, never()).sendResponse();
+  }
+
+  @Test
+  void rejectedTryAppendNeverSendsDispatchOrAnnounces() throws Exception {
+    final var store = mock(SqliteAdminStore.class);
+    final var writer = mock(EventLogWriter.class);
+    final var engine = mock(ClusterDispatchEngine.class);
+    final var positionStore = mock(PositionStore.class);
+    final var actorControl = mock(ActorControl.class);
+    final var dispatchClient = mock(ClusterDispatchClient.class);
+    final var broadcaster = mock(DispatchEventBroadcaster.class);
+    final var commandApiHandle = mock(AdminCommandApiHandle.class);
+    when(commandApiHandle.newResponse(any(), anyLong()))
+        .thenReturn(mock(BrokerResponseWriter.class));
+    when(store.getAppliers()).thenReturn(mock(AdminStoreAppliers.class));
+    when(store.delayedRepository()).thenReturn(mock(DelayedStore.class));
+    final var keyStore = mock(KeyStore.class);
+    when(keyStore.getAsLong()).thenReturn(100L);
+    when(store.keyRepository()).thenReturn(keyStore);
+    doAnswer(
+            inv -> {
+              ((Runnable) inv.getArgument(0)).run();
+              return null;
+            })
+        .when(store)
+        .runInTransaction(any(Runnable.class));
+
+    final var collect = new BatchProcessingCollect(commandApiHandle, store.getAppliers(), 1);
+    final var collectSupplier = new ProcessingCollectSupplier();
+    collectSupplier.setCollect(collect);
+    final var logEventWriter =
+        new LogEventWriter(
+            store,
+            com.anyilanxin.orcheng.actor.scheduling.TimerClock.passthrough(InstantSource.system()),
+            store,
+            collectSupplier,
+            mock(RaftPartitionShards.class),
+            new SimpleMeterRegistry(),
+            mock(ClusterMetaStore.class),
+            mock(ClusterMembershipService.class),
+            dispatchClient,
+            new BrokerCfg(),
+            mock(ClusterTopologyService.class),
+            broadcaster);
+    final var processor = new BusinessDispatchExecutionExecutingProcessor(logEventWriter);
+
+    final byte[] payload = "orig-plan-data".getBytes(StandardCharsets.UTF_8);
+    final BusinessDispatchPlanExecutionRecord execRecord =
+        new BusinessDispatchPlanExecutionRecord()
+            .setDispatchPlanId(77L)
+            .setDispatchPlanExecutionId(88L)
+            .setPlanData(payload);
+    final AdminLogRecord<BusinessDispatchPlanExecutionRecord> logRecord = mock(AdminLogRecord.class);
+    when(logRecord.getValue()).thenReturn(execRecord);
+    when(logRecord.getRequestId()).thenReturn(202L);
+
+    doAnswer(
+            inv -> {
+              processor.processRecord(logRecord);
+              logEventWriter.announceDispatch(DispatchEventBroadcaster.BUSINESS, 77L);
+              return null;
+            })
+        .when(engine)
+        .processEvent(any(), any());
+
+    when(writer.tryAppend(any(WriteContext.class), anyList()))
+        .thenReturn(new AppendResult.Rejected(AppendResult.RejectionReason.STORAGE_FAILURE));
+
+    final var service = newService(store);
+    setField(service, "logStreamWriter", writer);
+    setField(service, "bpmnEngine", engine);
+    setField(service, "processingCollect", collect);
+    setField(service, "mutableRepositoryPosition", positionStore);
+    setField(service, "processPosition", 10L);
+    setActorField(service, actorControl);
+    setMetadata(service, 202L);
+
+    service.processEvent(mockEntry());
+
+    verify(dispatchClient, never()).send(any(PartitionExecutionRecordValue.class), any());
+    verify(broadcaster, never()).announce(anyString(), anyLong());
+  }
+
+  @Test
+  void postCommitSendsIsolatedSnapshotAfterOriginalRecordMutation() throws Exception {
+    final var store = mock(SqliteAdminStore.class);
+    final var writer = mock(EventLogWriter.class);
+    final var engine = mock(ClusterDispatchEngine.class);
+    final var positionStore = mock(PositionStore.class);
+    final var dispatchClient = mock(ClusterDispatchClient.class);
+    final var broadcaster = mock(DispatchEventBroadcaster.class);
+    final var commandApiHandle = mock(AdminCommandApiHandle.class);
+    when(store.getAppliers()).thenReturn(mock(AdminStoreAppliers.class));
+    when(store.delayedRepository()).thenReturn(mock(DelayedStore.class));
+    final var keyStore = mock(KeyStore.class);
+    when(keyStore.getAsLong()).thenReturn(100L);
+    when(store.keyRepository()).thenReturn(keyStore);
+    doAnswer(
+            inv -> {
+              ((Runnable) inv.getArgument(0)).run();
+              return null;
+            })
+        .when(store)
+        .runInTransaction(any(Runnable.class));
+
+    final var collect = new BatchProcessingCollect(commandApiHandle, store.getAppliers(), 1);
+    final var collectSupplier = new ProcessingCollectSupplier();
+    collectSupplier.setCollect(collect);
+    final var logEventWriter =
+        new LogEventWriter(
+            store,
+            com.anyilanxin.orcheng.actor.scheduling.TimerClock.passthrough(InstantSource.system()),
+            store,
+            collectSupplier,
+            mock(RaftPartitionShards.class),
+            new SimpleMeterRegistry(),
+            mock(ClusterMetaStore.class),
+            mock(ClusterMembershipService.class),
+            dispatchClient,
+            new BrokerCfg(),
+            mock(ClusterTopologyService.class),
+            broadcaster);
+    final var processor = new BusinessDispatchExecutionExecutingProcessor(logEventWriter);
+
+    final byte[] payload = "orig-plan-data".getBytes(StandardCharsets.UTF_8);
+    final BusinessDispatchPlanExecutionRecord execRecord =
+        new BusinessDispatchPlanExecutionRecord()
+            .setDispatchPlanId(77L)
+            .setDispatchPlanExecutionId(88L)
+            .setPlanData(payload);
+    final AdminLogRecord<BusinessDispatchPlanExecutionRecord> logRecord = mock(AdminLogRecord.class);
+    when(logRecord.getValue()).thenReturn(execRecord);
+    when(logRecord.getRequestId()).thenReturn(203L);
+
+    doAnswer(
+            inv -> {
+              processor.processRecord(logRecord);
+              // 模拟批内后续复用缓冲篡改原 Record 与字节数组
+              payload[0] = 'X';
+              execRecord.setDispatchPlanExecutionId(999L);
+              logEventWriter.announceDispatch(DispatchEventBroadcaster.BUSINESS, 77L);
+              return null;
+            })
+        .when(engine)
+        .processEvent(any(), any());
+
+    when(writer.tryAppend(any(WriteContext.class), anyList()))
+        .thenReturn(new AppendResult.Appended(1L, 1L));
+
+    final var service = newService(store);
+    setField(service, "logStreamWriter", writer);
+    setField(service, "bpmnEngine", engine);
+    setField(service, "processingCollect", collect);
+    setField(service, "mutableRepositoryPosition", positionStore);
+    setField(service, "processPosition", 10L);
+    setMetadata(service, 203L);
+
+    service.processEvent(mockEntry());
+
+    final ArgumentCaptor<PartitionExecutionRecordValue> recordCaptor =
+        ArgumentCaptor.forClass(PartitionExecutionRecordValue.class);
+    final ArgumentCaptor<byte[]> bytesCaptor = ArgumentCaptor.forClass(byte[].class);
+    final InOrder inOrder = Mockito.inOrder(writer, positionStore, dispatchClient, broadcaster);
+    inOrder.verify(writer).tryAppend(any(WriteContext.class), anyList());
+    inOrder.verify(positionStore).markAsProcessed(10L);
+    inOrder.verify(dispatchClient, times(1)).send(recordCaptor.capture(), bytesCaptor.capture());
+    inOrder.verify(broadcaster).announce(DispatchEventBroadcaster.BUSINESS, 77L);
+    assertThat(recordCaptor.getValue().getDispatchPlanExecutionId()).isEqualTo(88L);
+    assertThat(new String(bytesCaptor.getValue(), StandardCharsets.UTF_8))
+        .isEqualTo("orig-plan-data");
   }
 
   private static DispatchProcessService newService(final SqliteAdminStore store) {

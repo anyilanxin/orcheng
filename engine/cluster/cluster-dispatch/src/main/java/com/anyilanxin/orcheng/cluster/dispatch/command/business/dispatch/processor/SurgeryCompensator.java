@@ -104,15 +104,17 @@ final class SurgeryCompensator {
               PartitionId.from(freeze.getPartitionGroup(), freeze.getPartitionId());
           if (!resumedPartitions.contains(partitionId)
               && !stoppedPartitions.contains(partitionId)) {
+            final String memberId = execution.executionMemberId();
             final PartitionResumeRecord resume =
-                ExecutionRecordFactory.resume(
-                    planId, writer.nextKey(), execution.executionMemberId(), partitionId);
-            dispatchClient.send(resume, encode(resume));
-            LOGGER.warn(
-                "计划 {} 取消/失败补偿：分区 {} 已冻结未恢复，补发 RESUME 至 {}",
-                planId,
-                partitionId,
-                execution.executionMemberId());
+                ExecutionRecordFactory.resume(planId, writer.nextKey(), memberId, partitionId);
+            final byte[] encodedResume = encode(resume);
+            writer.addSideEffect(
+                () -> {
+                  dispatchClient.send(resume, encodedResume);
+                  LOGGER.warn(
+                      "计划 {} 取消/失败补偿：分区 {} 已冻结未恢复，补发 RESUME 至 {}", planId, partitionId, memberId);
+                  return true;
+                });
           }
         }
         case LEAVE -> {
@@ -122,18 +124,21 @@ final class SurgeryCompensator {
               PartitionId.from(leave.getPartitionGroup(), leave.getPartitionId());
           if (!rejoinedMembers.contains(execution.executionMemberId() + ":" + partitionId)
               && !stoppedPartitions.contains(partitionId)) {
+            final String memberId = execution.executionMemberId();
             final PartitionJoinRecord join =
                 ExecutionRecordFactory.join(
-                    planId,
-                    writer.nextKey(),
-                    execution.executionMemberId(),
-                    findMeta(plan, partitionId));
-            dispatchClient.send(join, encode(join));
-            LOGGER.warn(
-                "计划 {} 取消/失败补偿：分区 {} 的 follower {} 已摘除未回归，补发 re-JOIN",
-                planId,
-                partitionId,
-                execution.executionMemberId());
+                    planId, writer.nextKey(), memberId, findMeta(plan, partitionId));
+            final byte[] encodedJoin = encode(join);
+            writer.addSideEffect(
+                () -> {
+                  dispatchClient.send(join, encodedJoin);
+                  LOGGER.warn(
+                      "计划 {} 取消/失败补偿：分区 {} 的 follower {} 已摘除未回归，补发 re-JOIN",
+                      planId,
+                      partitionId,
+                      memberId);
+                  return true;
+                });
           }
         }
         default -> {}

@@ -26,6 +26,7 @@ import com.anyilanxin.orcheng.protocol.admin.record.command.DispatchExecutionSta
 import com.anyilanxin.orcheng.protocol.admin.record.command.admin.AdminDispatchPlanExecutionLifeCycle;
 import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
 import com.anyilanxin.orcheng.store.admin.modules.admin.AdminDomainStore;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.slf4j.Logger;
 
 /**
@@ -81,9 +82,18 @@ public class AdminDispatchExecutionExecutingProcessor
         value.getExecutionOrder(),
         value.getDispatchPlanExecutionId(),
         value.getExecutionType());
-    // 发出调度消息的同时注册 ack 看门狗：到期无响应由延迟任务重新下发
+    // 发出调度消息的同时注册 ack 看门狗：到期无响应由延迟任务重新下发；网络下发延后至日志追加与本地事务提交后执行
     scheduleExecutionRetry(requestId, value);
-    dispatchClient.send(value, value.getPlanData());
+    final AdminDispatchPlanExecutionRecord snapshot = new AdminDispatchPlanExecutionRecord();
+    final UnsafeBuffer snapshotBuffer = new UnsafeBuffer(new byte[value.getLength()]);
+    value.write(snapshotBuffer, 0);
+    snapshot.wrap(snapshotBuffer, 0, snapshotBuffer.capacity());
+    final byte[] planData = snapshot.getPlanData();
+    writer.addSideEffect(
+        () -> {
+          dispatchClient.send(snapshot, planData);
+          return true;
+        });
   }
 
   @Override
