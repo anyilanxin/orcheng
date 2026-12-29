@@ -168,12 +168,22 @@ public class DefaultManageClusterLeaderFoundService implements ManageClusterLead
       future.completeExceptionally(new IllegalStateException("Leader found service is stopped"));
       return;
     }
-    pendingLeaderFutures.add(future);
-    future.whenComplete((result, error) -> pendingLeaderFutures.remove(future));
+    // 仅首次入队时注册单次清理回调，避免无 Leader 期间重复叠加 whenComplete 链
+    if (pendingLeaderFutures.add(future)) {
+      future.whenComplete((result, error) -> pendingLeaderFutures.remove(future));
+    }
     try {
       final Scheduled timer =
-          threadContext.schedule(Duration.ofMillis(400), () -> getLeader(future));
-      future.whenComplete((result, error) -> timer.cancel());
+          threadContext.schedule(
+              Duration.ofMillis(400),
+              () -> {
+                if (!future.isDone()) {
+                  getLeader(future);
+                }
+              });
+      if (future.isDone()) {
+        timer.cancel();
+      }
     } catch (final RejectedExecutionException e) {
       // 与 stop() 竞态：executor 已关闭，重试无法继续，直接以异常完成
       future.completeExceptionally(e);
@@ -203,11 +213,19 @@ public class DefaultManageClusterLeaderFoundService implements ManageClusterLead
           if (leader == null || !leader.memberId().equals(subject.id())) {
             final MemberId id = subject.id();
             final Member member = membershipService.getMember(id);
+            if (member == null) {
+              return;
+            }
             final Address address = member.address();
             leader = new LeaderInfo(member.id(), address);
             notices(leader, false);
             LOGGER.debug("[{}]发现集群领导:{}", localMember.id().id(), id.id());
           }
+        } else if (leader != null && leader.memberId().equals(subject.id())) {
+          final LeaderInfo oldLeader = leader;
+          leader = null;
+          LOGGER.debug("[{}]集群领导退位:{}", localMember.id().id(), oldLeader.memberId().id());
+          notices(oldLeader, true);
         }
       }
       default -> {
