@@ -97,7 +97,8 @@ import org.graalvm.polyglot.io.IOAccess;
 public class ScriptEvaluator {
 
   private static final long DEFAULT_TIMEOUT_MS = 5_000L;
-  private static final long DEFAULT_JSR223_TIMEOUT_MS = 15_000L;
+  private static final long DEFAULT_JSR223_TIMEOUT_MS = 30_000L;
+  private static final Set<String> KOTLIN_LANGUAGES = Set.of("kotlin", "kts", "kt");
   private static final String TIMEOUT_PROP_CONNECTOR = "orcheng.connector.script.timeout-ms";
   private static final String TIMEOUT_PROP_ENGINE = "orcheng.script.timeout-ms";
 
@@ -416,10 +417,19 @@ public class ScriptEvaluator {
             () -> {
               final ScriptEngine scriptEngine;
               try {
-                scriptEngine =
-                    cachedScriptEngines
-                        .get()
-                        .computeIfAbsent(language, scriptEngineManager::getEngineByName);
+                final Map<String, ScriptEngine> engineMap = cachedScriptEngines.get();
+                ScriptEngine cached = engineMap.get(language);
+                if (cached == null) {
+                  cached = scriptEngineManager.getEngineByName(language);
+                  if (cached != null && isKotlinLanguage(language)) {
+                    // Kotlin JSR-223 编译器懒初始化：预热在超时计时开始前完成，避免冷启误触发脚本超时
+                    cached.eval("1");
+                  }
+                  if (cached != null) {
+                    engineMap.put(language, cached);
+                  }
+                }
+                scriptEngine = cached;
               } finally {
                 // 引擎首次冷启（如 Kotlin 编译器初始化）不计入单次脚本执行超时预算
                 engineReady.countDown();
@@ -448,6 +458,10 @@ public class ScriptEvaluator {
       Thread.currentThread().interrupt();
       throw new RuntimeException(language + " execution interrupted", e);
     }
+  }
+
+  private static boolean isKotlinLanguage(final String language) {
+    return language != null && KOTLIN_LANGUAGES.contains(language.trim().toLowerCase(Locale.ROOT));
   }
 
   private boolean hasJsr223Engine(final String language) {
