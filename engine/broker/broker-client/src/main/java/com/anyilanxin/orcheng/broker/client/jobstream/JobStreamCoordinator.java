@@ -444,7 +444,7 @@ public final class JobStreamCoordinator extends Actor {
 
   /** 单类型 job-ready 广播节流状态 */
   private static final class AnnounceState {
-    final AtomicLong lastSentNs = new AtomicLong(0L);
+    final AtomicLong lastSentNs = new AtomicLong(System.nanoTime() - ANNOUNCE_COALESCE_NANOS);
     final AtomicBoolean trailingScheduled = new AtomicBoolean(false);
   }
 }
