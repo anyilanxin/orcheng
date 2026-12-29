@@ -55,9 +55,10 @@ public class GenericTypeConcurrencyTest {
     assertThatThrownBy(
             () ->
                 ((ModelImpl) sharedModel)
-                    .declareAlternativeNamespace("http://alt.example.com", MODEL_NAMESPACE))
+                    .registerType(baselineBaseType, ModelElementInstance.class))
         .isInstanceOf(IllegalStateException.class);
 
+    final String extNs = "http://example.com/ext";
     final TestModelParser parser = new TestModelParser();
     final int threads = 8;
     final int iterationsPerThread = 200;
@@ -73,20 +74,23 @@ public class GenericTypeConcurrencyTest {
                 final String xml =
                     "<animals xmlns=\""
                         + MODEL_NAMESPACE
-                        + "\"><"
+                        + "\" xmlns:ext=\""
+                        + extNs
+                        + "\"><ext:"
                         + tag
-                        + " id=\"e1\" gender=\"Unknown\" species=\"x\"/></animals>";
+                        + "/></animals>";
                 final ModelInstanceImpl instance =
                     (ModelInstanceImpl)
                         parser.parseModelFromStream(
                             new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
-                final ModelElementInstance element = instance.getModelElementById("e1");
+                final ModelElementInstance element =
+                    instance.getDocumentElement().getUniqueChildElementByNameNs(extNs, tag);
                 assertThat(element).isNotNull();
                 assertThat(element.getElementType().getTypeName()).isEqualTo(tag);
                 assertThat(instance.getModel().getType(ModelElementInstance.class))
                     .isSameAs(baselineBaseType);
                 // 同一实例内重复获取复用缓存
-                final ModelElementType again = instance.registerGenericType(MODEL_NAMESPACE, tag);
+                final ModelElementType again = instance.registerGenericType(extNs, tag);
                 assertThat(again).isSameAs(element.getElementType());
               }
               return null;

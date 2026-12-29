@@ -24,6 +24,7 @@ import com.anyilanxin.orcheng.bpm.model.xml.impl.util.QName;
 import com.anyilanxin.orcheng.bpm.model.xml.instance.ModelElementInstance;
 import com.anyilanxin.orcheng.bpm.model.xml.type.ModelElementType;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * A model contains all defined types and the relationship between them.
@@ -37,8 +38,8 @@ public class ModelImpl implements Model {
       new HashMap<>();
   private final String modelName;
 
-  protected Map<String, Set<String>> actualNsToAlternative = new HashMap<>();
-  protected Map<String, String> alternativeNsToActual = new HashMap<String, String>();
+  protected final Map<String, Set<String>> actualNsToAlternative = new ConcurrentHashMap<>();
+  protected final Map<String, String> alternativeNsToActual = new ConcurrentHashMap<>();
 
   private boolean frozen;
 
@@ -53,13 +54,6 @@ public class ModelImpl implements Model {
     }
     typesByName = Collections.unmodifiableMap(new HashMap<>(typesByName));
     typesByClass = Collections.unmodifiableMap(new HashMap<>(typesByClass));
-    final Map<String, Set<String>> frozenAltMap = new HashMap<>();
-    for (final Map.Entry<String, Set<String>> entry : actualNsToAlternative.entrySet()) {
-      frozenAltMap.put(
-          entry.getKey(), Collections.unmodifiableSet(new LinkedHashSet<>(entry.getValue())));
-    }
-    actualNsToAlternative = Collections.unmodifiableMap(frozenAltMap);
-    alternativeNsToActual = Collections.unmodifiableMap(new HashMap<>(alternativeNsToActual));
     frozen = true;
   }
 
@@ -89,25 +83,23 @@ public class ModelImpl implements Model {
    *     has an alternative
    */
   public void declareAlternativeNamespace(final String alternativeNs, final String actualNs) {
-    checkNotFrozen();
-    Set<String> alternativeNamespaces = actualNsToAlternative.get(actualNs);
-    if (alternativeNamespaces == null) {
-      // linked hash set for consistent iteration order
-      alternativeNamespaces = new LinkedHashSet<String>();
-      actualNsToAlternative.put(actualNs, alternativeNamespaces);
-    }
-
-    alternativeNamespaces.add(alternativeNs);
+    actualNsToAlternative
+        .computeIfAbsent(actualNs, ignored -> ConcurrentHashMap.newKeySet())
+        .add(alternativeNs);
     alternativeNsToActual.put(alternativeNs, actualNs);
   }
 
   public void undeclareAlternativeNamespace(final String alternativeNs) {
-    checkNotFrozen();
-    if (!alternativeNsToActual.containsKey(alternativeNs)) {
+    final String actual = alternativeNsToActual.remove(alternativeNs);
+    if (actual == null) {
       return;
     }
-    final String actual = alternativeNsToActual.remove(alternativeNs);
-    actualNsToAlternative.remove(actual);
+    actualNsToAlternative.computeIfPresent(
+        actual,
+        (key, set) -> {
+          set.remove(alternativeNs);
+          return set.isEmpty() ? null : set;
+        });
   }
 
   @Override
