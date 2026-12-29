@@ -139,9 +139,12 @@ public final class AeronTransport {
   /** 在途积压总计数（含 sendQueue + pending），严格不超 sendQueueCapacity，避免慢对端拖垮内存。 */
   private final int pendingCapacity;
 
+  /** 单目标通道 (channelUri, streamId) 在途积压上限，防止单个死对端耗尽总配额饿死健康对端。 */
+  private final int perChannelPendingCapacity;
+
   private final AtomicInteger totalPendingSends = new AtomicInteger();
   private final AtomicInteger totalPendingBroadcasts = new AtomicInteger();
-  private final ConcurrentHashMap<ChannelKey, AtomicInteger> pendingByChannel =
+  private final ConcurrentHashMap<ChannelKey, Integer> pendingByChannel =
       new ConcurrentHashMap<>();
 
   private record ChannelKey(String channelUri, int streamId) {}
@@ -163,6 +166,7 @@ public final class AeronTransport {
     this.bindEndpoint = endpoint(bindAddress);
     this.bindChannel = "aeron:udp?endpoint=" + bindEndpoint + tuningParams();
     this.pendingCapacity = config.getSendQueueCapacity();
+    this.perChannelPendingCapacity = Math.max(1, this.pendingCapacity / 2);
     this.sendQueue = new ManyToOneConcurrentArrayQueue<>(this.pendingCapacity);
     this.broadcastQueue = new ManyToOneConcurrentArrayQueue<>(this.pendingCapacity);
   }
@@ -298,14 +302,12 @@ public final class AeronTransport {
       return;
     }
     final ChannelKey key = new ChannelKey(task.channelUri, task.streamId);
-    final AtomicInteger channelCounter =
-        pendingByChannel.computeIfAbsent(key, ignored -> new AtomicInteger());
     if (!tryAcquireSlot(totalPendingSends, pendingCapacity)) {
       warnQueueFullThrottled(task.channelUri);
       task.fail(new IllegalStateException("发送队列已满(背压): " + task.channelUri));
       return;
     }
-    if (!tryAcquireSlot(channelCounter, pendingCapacity)) {
+    if (!tryAcquireChannelSlot(key)) {
       decrementNonNegative(totalPendingSends);
       warnQueueFullThrottled(task.channelUri);
       task.fail(new IllegalStateException("发送队列已满(背压): " + task.channelUri));
@@ -361,13 +363,25 @@ public final class AeronTransport {
     }
   }
 
+  private boolean tryAcquireChannelSlot(final ChannelKey key) {
+    final boolean[] acquired = {false};
+    pendingByChannel.compute(
+        key,
+        (ignored, current) -> {
+          final int count = current == null ? 0 : current;
+          if (count >= perChannelPendingCapacity) {
+            return current;
+          }
+          acquired[0] = true;
+          return count + 1;
+        });
+    return acquired[0];
+  }
+
   private void releaseSendSlot(final SendTask task) {
     decrementNonNegative(totalPendingSends);
     final ChannelKey key = new ChannelKey(task.channelUri, task.streamId);
-    final AtomicInteger channelCounter = pendingByChannel.get(key);
-    if (channelCounter != null && decrementNonNegative(channelCounter) == 0) {
-      pendingByChannel.remove(key, channelCounter);
-    }
+    pendingByChannel.computeIfPresent(key, (ignored, current) -> current <= 1 ? null : current - 1);
   }
 
   private static int decrementNonNegative(final AtomicInteger counter) {
