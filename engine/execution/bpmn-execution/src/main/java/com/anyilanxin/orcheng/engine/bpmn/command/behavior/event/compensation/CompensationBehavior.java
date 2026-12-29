@@ -189,16 +189,28 @@ public final class CompensationBehavior {
       }
       return true;
     }
-    // 2) 容器作用域：若宿主事务已进入 CANCEL_ROLLBACK（COMPLETING_AFTER），继续推进回滚而非正常提交
+    // 2) 容器作用域：若原容器已完成删行（异步补偿挂到流程根或存活祖先），回溯推进外层收口；若宿主事务处于 CANCEL_ROLLBACK 继续回滚
     final ActivityInstanceRecord parentRecord = activityInstance.getRecord(scopeId);
-    if (parentRecord != null
-        && parentRecord.getActivityDefinitionType() == BpmnElementType.TRANSACTION
+    if (parentRecord == null) {
+      final long processInstanceId = completedActivity.getProcessInstanceId();
+      if (!activityInstance.getProcessInstanceChildCount(processInstanceId)) {
+        final ProcessInstanceRecord procRecord = processInstance.getRecord(processInstanceId);
+        if (procRecord != null) {
+          procRecord.setEndActivityInstanceId(completedActivity.getActivityInstanceId());
+          procRecord.setEndActivityDefinitionKey(completedActivity.getActivityDefinitionKey());
+          writer.addCommand(
+              processInstanceId, ProcessInstanceLifeCycle.COMPLETING, requestId, procRecord);
+        }
+      }
+      return true;
+    }
+    if (parentRecord.getActivityDefinitionType() == BpmnElementType.TRANSACTION
         && parentRecord.getLifeCycle() == ActivityInstanceLifeCycle.COMPLETING_AFTER) {
       advanceTransactionCancel(
           scopeId, scopeId, sub.getProcessInstanceId(), sub.getProcessDefinitionId(), requestId);
       return true;
     }
-    if (parentRecord != null && !activityInstance.haveChildRecord(scopeId)) {
+    if (!activityInstance.haveChildRecord(scopeId)) {
       writer.addCommand(scopeId, ActivityInstanceLifeCycle.COMPLETING, requestId, parentRecord);
     }
     return true;
@@ -540,6 +552,9 @@ public final class CompensationBehavior {
         process.getElementById(sub.getCompensationHandlerId(), BpmnFlowElement.class);
     final long handlerActivityInstanceId = writer.nextShardKey(sub.getProcessInstanceId());
     final long scopeId = sub.getScopeActivityInstanceId();
+    // 原容器（如已完成子流程/多实例体）删行后，将补偿处理器物理 parentActivityInstanceId 挂至存活祖先或流程根，维持树连通
+    final long physicalParentId =
+        resolveLivePhysicalParentId(scopeId, sub.getProcessInstanceId());
     final ActivityInstanceRecord handlerRecord =
         new ActivityInstanceRecord()
             .setActivityInstanceId(handlerActivityInstanceId)
@@ -548,7 +563,7 @@ public final class CompensationBehavior {
             .setProcessDefinitionId(sub.getProcessDefinitionId())
             .setProcessDefinitionKey(sub.getProcessDefinitionKeyBuffer())
             .setTenantId(sub.getTenantIdBuffer())
-            .setParentActivityInstanceId(scopeId)
+            .setParentActivityInstanceId(physicalParentId)
             .setStartActivityInstanceId(sub.getCompensableActivityInstanceId())
             .setStartActivityDefinitionKey(sub.getCompensableActivityDefinitionKeyBuffer())
             .setActivityDefinitionKey(handlerElement.getId())
@@ -573,6 +588,13 @@ public final class CompensationBehavior {
         sub);
     writer.addCommand(
         handlerActivityInstanceId, ActivityInstanceLifeCycle.ACTIVATING, requestId, handlerRecord);
+  }
+
+  private long resolveLivePhysicalParentId(final long scopeId, final long processInstanceId) {
+    if (scopeId == processInstanceId) {
+      return processInstanceId;
+    }
+    return activityInstance.getRecord(scopeId) != null ? scopeId : processInstanceId;
   }
 
   private void completeSubscription(
