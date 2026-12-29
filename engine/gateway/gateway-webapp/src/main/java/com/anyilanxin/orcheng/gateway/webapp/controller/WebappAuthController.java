@@ -66,7 +66,7 @@ public class WebappAuthController {
   /** 当前用户信息（filingInfo 为控制台底栏备案信息，空则前端不显示） */
   public record MeResponse(String username, List<String> roles, String filingInfo) {}
 
-  /** 登录：认证通过后安全上下文写入 session（cookie 会话），认证失败（账号不存在/密码错误）回 401 信封 */
+  /** 登录：认证通过后先轮换 Session ID 再写入安全上下文（防会话固定），认证失败回 401 信封 */
   @PostMapping(value = "/login", consumes = MediaType.APPLICATION_JSON_VALUE)
   public Mono<WebappResult<MeResponse>> login(
       @RequestBody final LoginRequest request, final ServerWebExchange exchange) {
@@ -76,8 +76,12 @@ public class WebappAuthController {
                 request.username(), request.password()))
         .flatMap(
             authentication ->
-                securityContextRepository
-                    .save(exchange, new SecurityContextImpl(authentication))
+                exchange
+                    .getSession()
+                    .flatMap(org.springframework.web.server.WebSession::changeSessionId)
+                    .then(
+                        securityContextRepository.save(
+                            exchange, new SecurityContextImpl(authentication)))
                     .thenReturn(me(authentication)))
         .map(WebappResult::ok)
         .onErrorResume(
@@ -85,12 +89,12 @@ public class WebappAuthController {
             e -> Mono.just(WebappResult.fail(401, "用户名或密码错误")));
   }
 
-  /** 登出：session 失效即全端下线（服务器会话无 token） */
+  /** 登出：session 失效即全端下线（服务器会话无 token；flatMap 订阅冷 Mono 真正销毁会话） */
   @PostMapping("/logout")
   public Mono<WebappResult<Void>> logout(final ServerWebExchange exchange) {
     return exchange
         .getSession()
-        .doOnNext(session -> session.invalidate())
+        .flatMap(org.springframework.web.server.WebSession::invalidate)
         .thenReturn(WebappResult.ok());
   }
 

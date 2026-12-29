@@ -21,6 +21,7 @@ import com.anyilanxin.orcheng.gateway.webapp.ConditionalOnWebappEnabled;
 import java.nio.charset.StandardCharsets;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.ReactiveAuthenticationManager;
@@ -35,6 +36,7 @@ import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.server.SecurityWebFilterChain;
 import org.springframework.security.web.server.context.WebSessionServerSecurityContextRepository;
+import org.springframework.security.web.server.csrf.CookieServerCsrfTokenRepository;
 import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatchers;
 import reactor.core.publisher.Mono;
 
@@ -64,6 +66,10 @@ public class WebappSecurityConfiguration {
                     .permitAll()
                     .pathMatchers("/webapp/**")
                     .permitAll()
+                    .pathMatchers(HttpMethod.POST, "/api/*/webapp/dispatch/**")
+                    .hasRole("ADMIN")
+                    .pathMatchers(HttpMethod.DELETE, "/api/*/webapp/business/instances/*/history")
+                    .hasRole("ADMIN")
                     .anyExchange()
                     .authenticated())
         .securityContextRepository(new WebSessionServerSecurityContextRepository())
@@ -74,7 +80,15 @@ public class WebappSecurityConfiguration {
         .httpBasic(ServerHttpSecurity.HttpBasicSpec::disable)
         .formLogin(ServerHttpSecurity.FormLoginSpec::disable)
         .logout(ServerHttpSecurity.LogoutSpec::disable)
-        .csrf(ServerHttpSecurity.CsrfSpec::disable)
+        .csrf(
+            csrf ->
+                csrf.csrfTokenRepository(
+                        CookieServerCsrfTokenRepository.withHttpOnlyFalse())
+                    .requireCsrfProtectionMatcher(
+                        ServerWebExchangeMatchers.pathMatchers(
+                            HttpMethod.POST,
+                            "/api/*/webapp/dispatch/**",
+                            "/api/*/webapp/logout")))
         .build();
   }
 
@@ -120,5 +134,13 @@ public class WebappSecurityConfiguration {
         new UserDetailsRepositoryReactiveAuthenticationManager(userDetailsService);
     manager.setPasswordEncoder(passwordEncoder);
     return manager;
+  }
+
+  /** 会话 Cookie 策略：显式设置 SameSite=Lax + HttpOnly，收紧跨站请求携带边界 */
+  @Bean
+  org.springframework.web.server.session.WebSessionIdResolver webappWebSessionIdResolver() {
+    final var resolver = new org.springframework.web.server.session.CookieWebSessionIdResolver();
+    resolver.addCookieInitializer(builder -> builder.sameSite("Lax").httpOnly(true));
+    return resolver;
   }
 }

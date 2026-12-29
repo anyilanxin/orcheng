@@ -33,12 +33,34 @@ export class ApiError extends Error {
   }
 }
 
+/** 读取浏览器 Cookie 值（用于 CSRF XSRF-TOKEN 回传）。 */
+function readCookie(name: string): string | null {
+  if (typeof document === 'undefined' || !document.cookie) {
+    return null;
+  }
+  const prefix = `${encodeURIComponent(name)}=`;
+  for (const part of document.cookie.split(';')) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(prefix)) {
+      return decodeURIComponent(trimmed.slice(prefix.length));
+    }
+  }
+  return null;
+}
+
 /** webapp API 请求：统一信封解包；401 抛 ApiError(401) 由上层转登录页；请求头携带当前语言（i18n 值域与后端 LanguageType tag 一致） */
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const xsrf = readCookie('XSRF-TOKEN');
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'x-orcheng-language': i18n.language,
+    ...(xsrf ? { 'X-XSRF-TOKEN': xsrf } : {}),
+    ...((init?.headers as Record<string, string>) ?? {}),
+  };
   const response = await fetch(`/api/v1/webapp${path}`, {
     credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', 'x-orcheng-language': i18n.language },
     ...init,
+    headers,
   });
   const body = (await response.json()) as Envelope<T>;
   if (!body.success) {
