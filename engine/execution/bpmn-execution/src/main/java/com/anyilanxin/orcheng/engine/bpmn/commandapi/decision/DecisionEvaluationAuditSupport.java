@@ -59,27 +59,40 @@ public final class DecisionEvaluationAuditSupport {
     return json;
   }
 
-  /** 有界序列化决策求值跟踪：超过 256 KB 时从尾部裁剪并置 {@code truncated=true}。 */
+  /** 有界序列化决策求值跟踪：超过 256 KB 时反向单趟 O(N) 优先保留目标决策（尾元素）并置 {@code truncated=true}。 */
   public static BoundedJson serializeTraceBounded(
       final List<EvaluatedDecisionTrace> traces, final boolean upstreamTruncated) {
     if (traces == null || traces.isEmpty()) {
       return new BoundedJson("[]", upstreamTruncated);
     }
-    final String fullJson = OBJECT_MAPPER.writeValueAsString(traces);
-    if (fullJson.getBytes(StandardCharsets.UTF_8).length
-        <= DecisionEvaluationRecordValue.MAX_TRACE_JSON_BYTES) {
-      return new BoundedJson(fullJson, upstreamTruncated);
-    }
-    final List<EvaluatedDecisionTrace> trimmed = new ArrayList<>(traces);
-    while (!trimmed.isEmpty()) {
-      trimmed.remove(trimmed.size() - 1);
-      final String candidate = OBJECT_MAPPER.writeValueAsString(trimmed);
-      if (candidate.getBytes(StandardCharsets.UTF_8).length
-          <= DecisionEvaluationRecordValue.MAX_TRACE_JSON_BYTES) {
-        return new BoundedJson(candidate, true);
+    final int maxBytes = DecisionEvaluationRecordValue.MAX_TRACE_JSON_BYTES;
+    final List<String> serializedReversed = new ArrayList<>(traces.size());
+    int totalBytes = 2; // "[]"
+    boolean truncated = upstreamTruncated;
+    for (int i = traces.size() - 1; i >= 0; i--) {
+      final String itemJson = OBJECT_MAPPER.writeValueAsString(traces.get(i));
+      final int itemBytes =
+          itemJson.getBytes(StandardCharsets.UTF_8).length + (serializedReversed.isEmpty() ? 0 : 1);
+      if (totalBytes + itemBytes > maxBytes) {
+        truncated = true;
+        break;
       }
+      serializedReversed.add(itemJson);
+      totalBytes += itemBytes;
     }
-    return new BoundedJson("[]", true);
+    if (serializedReversed.isEmpty()) {
+      return new BoundedJson("[]", true);
+    }
+    final StringBuilder sb = new StringBuilder(totalBytes);
+    sb.append('[');
+    for (int i = serializedReversed.size() - 1; i >= 0; i--) {
+      if (i < serializedReversed.size() - 1) {
+        sb.append(',');
+      }
+      sb.append(serializedReversed.get(i));
+    }
+    sb.append(']');
+    return new BoundedJson(sb.toString(), truncated);
   }
 
   /** 截断异常消息至协议上限（4096 字符）。 */
