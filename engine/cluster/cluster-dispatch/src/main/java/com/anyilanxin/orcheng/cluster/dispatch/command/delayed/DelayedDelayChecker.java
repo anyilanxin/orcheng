@@ -128,7 +128,12 @@ public class DelayedDelayChecker implements SchedulerCheckerAware<AdminValueLife
 
   @Override
   public void onPaused() {
-    stopScheduling();
+    shouldRescheduleChecker = false;
+    blockedOnDelayedId = NO_BLOCKED_ID;
+    final RetargetableTimerHandle handle = slotHandle;
+    if (handle != null) {
+      handle.disarm();
+    }
   }
 
   @Override

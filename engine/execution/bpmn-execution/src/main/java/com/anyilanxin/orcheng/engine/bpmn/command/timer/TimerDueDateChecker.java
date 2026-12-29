@@ -328,7 +328,12 @@ public class TimerDueDateChecker implements SchedulerCheckerAware<ValueLifeCycle
 
   @Override
   public void onPaused() {
-    stopScheduling();
+    shouldRescheduleChecker = false;
+    throttledByInFlight = false;
+    final RetargetableTimerHandle handle = slotHandle;
+    if (handle != null) {
+      handle.disarm();
+    }
   }
 
   @Override
