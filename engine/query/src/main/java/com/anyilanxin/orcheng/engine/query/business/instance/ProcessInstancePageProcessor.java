@@ -50,8 +50,10 @@ public final class ProcessInstancePageProcessor implements QueryProcessor<Proces
     final int limit = QueryLimits.normalize(query.limit());
     final ProcessInstanceState state = parseStateFilter(query.state());
     final List<ProcessInstancePageVo.Row> rows = new ArrayList<>(limit);
-    final long[] lastId = {0};
+    final long[] lastMatchedId = {0};
+    final long[] lastScannedId = {0};
     final boolean[] more = {false};
+    final boolean[] scanCapped = {false};
     final int[] scanned = {0};
     if (query.completed()) {
       repository
@@ -61,17 +63,19 @@ public final class ProcessInstancePageProcessor implements QueryProcessor<Proces
               (id, record) -> {
                 if (scanned[0] >= QueryLimits.MAX_SCAN_ROWS) {
                   more[0] = true;
+                  scanCapped[0] = true;
                   return false;
                 }
                 scanned[0]++;
+                lastScannedId[0] = id;
                 if (matches(query, state, record)) {
                   if (rows.size() == limit) {
                     more[0] = true;
                     return false;
                   }
                   rows.add(toRow(id, record));
+                  lastMatchedId[0] = id;
                 }
-                lastId[0] = id;
                 return true;
               });
     } else {
@@ -82,21 +86,24 @@ public final class ProcessInstancePageProcessor implements QueryProcessor<Proces
               (id, record) -> {
                 if (scanned[0] >= QueryLimits.MAX_SCAN_ROWS) {
                   more[0] = true;
+                  scanCapped[0] = true;
                   return false;
                 }
                 scanned[0]++;
+                lastScannedId[0] = id;
                 if (matches(query, state, record)) {
                   if (rows.size() == limit) {
                     more[0] = true;
                     return false;
                   }
                   rows.add(toRow(id, record));
+                  lastMatchedId[0] = id;
                 }
-                lastId[0] = id;
                 return true;
               });
     }
-    return new ProcessInstancePageVo(rows, more[0] ? lastId[0] : null);
+    return new ProcessInstancePageVo(
+        rows, more[0] ? (scanCapped[0] ? lastScannedId[0] : lastMatchedId[0]) : null);
   }
 
   private static ProcessInstanceState parseStateFilter(final String state) {
