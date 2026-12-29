@@ -28,6 +28,7 @@ import com.anyilanxin.orcheng.gateway.rest.controller.dto.ProcessInstanceCreateD
 import com.anyilanxin.orcheng.gateway.rest.core.NotImplementedException;
 import com.anyilanxin.orcheng.gateway.rest.service.ProcessInstanceService;
 import com.anyilanxin.orcheng.gateway.rest.service.vo.ProcessInstanceVo;
+import com.anyilanxin.orcheng.protocol.common.TenantOwned;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
 
@@ -63,7 +64,11 @@ public class ProcessInstanceServiceImpl implements ProcessInstanceService {
       request.setProcessDefinitionKey(
           dto.processDefinitionKey(), dto.version() == null ? -1 : dto.version());
     }
-    request.setVariable(ensureJsonSet(dto.variable())).setTenantId(dto.tenantId());
+    final String tenantId =
+        dto.tenantId() == null || dto.tenantId().isBlank()
+            ? TenantOwned.DEFAULT_TENANT_IDENTIFIER
+            : dto.tenantId();
+    request.setVariable(ensureJsonSet(dto.variable())).setTenantId(tenantId);
     return awaitValue(processInstance.createProcessInstance(request), ProcessInstanceVo::of);
   }
 
