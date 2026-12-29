@@ -28,6 +28,7 @@ import com.anyilanxin.orcheng.configuration.broker.FlowControlCfg;
 import com.anyilanxin.orcheng.configuration.broker.backpressure.SinkBackpressureCfg;
 import com.anyilanxin.orcheng.eventlog.EventLog;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.nio.file.Path;
 import java.util.function.LongSupplier;
 import org.agrona.concurrent.IdGenerator;
 
@@ -37,7 +38,8 @@ import org.agrona.concurrent.IdGenerator;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public class CommandApiServiceImpl extends Actor implements CommandApiService {
+public class CommandApiServiceImpl extends Actor
+    implements CommandApiService, DiskSpaceUsageListener {
   private final CommandApiHandleImpl handle;
   private final BrokerCfg brokerCfg;
   private final MeterRegistry meterRegistry;
@@ -64,12 +66,24 @@ public class CommandApiServiceImpl extends Actor implements CommandApiService {
   @Override
   public void onPausedResource(final int shardId) {}
 
-  /** 磁盘不可用时暂停命令写入（可用性事件源由空闲空间水位需求接入，届时按 {@link DiskSpaceUsageListener} 接线） */
+  @Override
+  public Path monitoredDirectory() {
+    return Path.of(brokerCfg.getData().getDirectory());
+  }
+
+  @Override
+  public String directoryKind() {
+    return "command-api";
+  }
+
+  /** 磁盘不可用时暂停命令写入（由 {@link DiskSpaceUsageListener} 回调触发） */
+  @Override
   public void onDiskSpaceNotAvailable() {
     actor.run(handle::onDiskSpaceNotAvailable);
   }
 
   /** 磁盘恢复后继续命令写入 */
+  @Override
   public void onDiskSpaceAvailable() {
     actor.run(handle::onDiskSpaceAvailable);
   }

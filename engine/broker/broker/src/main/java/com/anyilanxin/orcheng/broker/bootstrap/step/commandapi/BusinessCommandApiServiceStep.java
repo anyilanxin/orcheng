@@ -53,6 +53,10 @@ public final class BusinessCommandApiServiceStep extends AbstractBrokerStartupSt
         brokerStartupContext.getActorSchedulingService().submitActor(service),
         proceed(
             () -> {
+              final var diskMonitor = brokerStartupContext.getDiskDirectoryMonitor();
+              if (diskMonitor != null) {
+                diskMonitor.register(service);
+              }
               brokerStartupContext.setBusinessCommandApiService(service);
               startupFuture.complete(brokerStartupContext);
             },
@@ -68,6 +72,10 @@ public final class BusinessCommandApiServiceStep extends AbstractBrokerStartupSt
     if (service == null) {
       shutdownFuture.complete(brokerShutdownContext);
       return;
+    }
+    final var diskMonitor = brokerShutdownContext.getDiskDirectoryMonitor();
+    if (diskMonitor != null) {
+      diskMonitor.unregister(service);
     }
     concurrencyControl.runOnCompletion(
         service.closeAsync(),
