@@ -39,6 +39,7 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 
 /**
  * 指标绑定（前缀 {@code eventlog.}，registry 为 null 时全部 no-op——测试零依赖）。 指标名/类型/描述的单一事实源见 {@link
@@ -55,6 +56,7 @@ public final class EventLogMetrics implements AutoCloseable {
 
   private final MeterRegistry registry;
   private final String logTag;
+  private final String partitionTag;
 
   private final Counter appended;
   private final Counter rejectedWindow;
@@ -63,10 +65,13 @@ public final class EventLogMetrics implements AutoCloseable {
   private final Counter burned;
   private final Counter commitCount;
   private final Counter evicted;
-  // 按 WriteContext / RejectionReason ordinal 索引的定长数组（零 CHM 查找与字符串拼接）
-  private final Counter[] contextAppended = new Counter[CONTEXT_COUNT];
-  private final Counter[] contextEntries = new Counter[CONTEXT_COUNT];
-  private final Counter[][] contextRejected = new Counter[CONTEXT_COUNT][REASON_COUNT];
+  // 按 WriteContext / RejectionReason ordinal 索引的定长原子引用数组（满足 JMM 安全发布且零 CHM 查找）
+  private final AtomicReferenceArray<Counter> contextAppended =
+      new AtomicReferenceArray<>(CONTEXT_COUNT);
+  private final AtomicReferenceArray<Counter> contextEntries =
+      new AtomicReferenceArray<>(CONTEXT_COUNT);
+  private final AtomicReferenceArray<Counter> contextRejected =
+      new AtomicReferenceArray<>(CONTEXT_COUNT * REASON_COUNT);
   private final Gauge[] gauges = new Gauge[6];
   private final AtomicLong lastWritten = new AtomicLong();
   private final AtomicLong lastCommitted = new AtomicLong();
@@ -83,6 +88,7 @@ public final class EventLogMetrics implements AutoCloseable {
       final MeterRegistry registry, final String logName, final int partitionId) {
     this.registry = registry;
     this.logTag = logName;
+    this.partitionTag = String.valueOf(partitionId);
     if (registry == null) {
       appended =
           rejectedWindow = rejectedBytes = rejectedInvalid = burned = commitCount = evicted = null;
@@ -115,7 +121,7 @@ public final class EventLogMetrics implements AutoCloseable {
   private Gauge gauge(
       final com.anyilanxin.orcheng.eventlog.impl.EventLogMetricsDoc doc, final AtomicLong value) {
     return Gauge.builder(doc.getName(), value, AtomicLong::doubleValue)
-        .tags("log", logTag)
+        .tags("log", logTag, "partition", partitionTag)
         .description(doc.getDescription())
         .register(registry);
   }
@@ -144,27 +150,27 @@ public final class EventLogMetrics implements AutoCloseable {
       return;
     }
     final int idx = context.ordinal();
-    Counter countCounter = contextAppended[idx];
-    Counter entriesCounter = contextEntries[idx];
+    Counter countCounter = contextAppended.get(idx);
+    Counter entriesCounter = contextEntries.get(idx);
     if (countCounter == null || entriesCounter == null) {
       synchronized (contextAppended) {
-        countCounter = contextAppended[idx];
+        countCounter = contextAppended.get(idx);
         if (countCounter == null) {
           countCounter =
               Counter.builder(APPEND_CONTEXT_COUNT.getName())
-                  .tags("log", logTag, "context", context.name())
+                  .tags("log", logTag, "partition", partitionTag, "context", context.name())
                   .description(APPEND_CONTEXT_COUNT.getDescription())
                   .register(registry);
-          contextAppended[idx] = countCounter;
+          contextAppended.set(idx, countCounter);
         }
-        entriesCounter = contextEntries[idx];
+        entriesCounter = contextEntries.get(idx);
         if (entriesCounter == null) {
           entriesCounter =
               Counter.builder(APPEND_CONTEXT_ENTRIES.getName())
-                  .tags("log", logTag, "context", context.name())
+                  .tags("log", logTag, "partition", partitionTag, "context", context.name())
                   .description(APPEND_CONTEXT_ENTRIES.getDescription())
                   .register(registry);
-          contextEntries[idx] = entriesCounter;
+          contextEntries.set(idx, entriesCounter);
         }
       }
     }
@@ -177,19 +183,26 @@ public final class EventLogMetrics implements AutoCloseable {
     if (registry == null) {
       return;
     }
-    final int cIdx = context.ordinal();
-    final int rIdx = reason.ordinal();
-    Counter counter = contextRejected[cIdx][rIdx];
+    final int flatIdx = context.ordinal() * REASON_COUNT + reason.ordinal();
+    Counter counter = contextRejected.get(flatIdx);
     if (counter == null) {
       synchronized (contextRejected) {
-        counter = contextRejected[cIdx][rIdx];
+        counter = contextRejected.get(flatIdx);
         if (counter == null) {
           counter =
               Counter.builder(APPEND_CONTEXT_REJECTED.getName())
-                  .tags("log", logTag, "context", context.name(), "reason", reason.name())
+                  .tags(
+                      "log",
+                      logTag,
+                      "partition",
+                      partitionTag,
+                      "context",
+                      context.name(),
+                      "reason",
+                      reason.name())
                   .description(APPEND_CONTEXT_REJECTED.getDescription())
                   .register(registry);
-          contextRejected[cIdx][rIdx] = counter;
+          contextRejected.set(flatIdx, counter);
         }
       }
     }
