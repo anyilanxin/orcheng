@@ -58,6 +58,8 @@ public final class SnapshotTransferServer {
   private final int maxBatchSize;
   // transferId → 拉取会话
   private final Map<String, PullSession> sessions = new ConcurrentHashMap<>();
+  private final Object sessionLock = new Object();
+  private boolean registered;
 
   public SnapshotTransferServer(
       final ClusterCommunicationService communicator,
@@ -79,14 +81,20 @@ public final class SnapshotTransferServer {
 
   /** 注册本分区的分片拉取处理器（分区 leader 角色时调用）。 */
   public void register() {
+    synchronized (sessionLock) {
+      registered = true;
+    }
     communicator.replyTo(subject, IDENTITY, this::serve, IDENTITY);
   }
 
   /** 注销拉取处理器（分区停止或离开 leader 时调用）。 */
   public void unregister() {
     communicator.unsubscribe(subject);
-    sessions.values().forEach(PullSession::closeBatcher);
-    sessions.clear();
+    synchronized (sessionLock) {
+      registered = false;
+      sessions.values().forEach(PullSession::closeBatcher);
+      sessions.clear();
+    }
   }
 
   private CompletableFuture<byte[]> serve(final byte[] payload) {
@@ -108,7 +116,13 @@ public final class SnapshotTransferServer {
 
   private byte[] servePull(final String transferId) {
     evictExpiredSessions();
-    final var session = sessions.computeIfAbsent(transferId, id -> newSession());
+    final PullSession session;
+    synchronized (sessionLock) {
+      if (!registered) {
+        throw new SnapshotException("Snapshot transfer server is unregistered");
+      }
+      session = sessions.computeIfAbsent(transferId, id -> newSession());
+    }
     synchronized (session) {
       session.touch();
       if (!session.infoSent) {
@@ -132,16 +146,18 @@ public final class SnapshotTransferServer {
 
   private void evictExpiredSessions() {
     final long now = System.nanoTime();
-    sessions
-        .entrySet()
-        .removeIf(
-            entry -> {
-              if (now - entry.getValue().lastAccessNanos > SESSION_IDLE_TTL_NANOS) {
-                entry.getValue().closeBatcher();
-                return true;
-              }
-              return false;
-            });
+    synchronized (sessionLock) {
+      sessions
+          .entrySet()
+          .removeIf(
+              entry -> {
+                if (now - entry.getValue().lastAccessNanos > SESSION_IDLE_TTL_NANOS) {
+                  entry.getValue().closeBatcher();
+                  return true;
+                }
+                return false;
+              });
+    }
   }
 
   /** 拉取会话：镜像 id + 装批器 + 信息分片是否已发。 */

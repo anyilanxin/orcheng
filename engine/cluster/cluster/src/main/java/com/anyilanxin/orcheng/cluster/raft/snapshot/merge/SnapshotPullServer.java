@@ -110,15 +110,23 @@ public final class SnapshotPullServer {
     communicator.replyTo(resultSubject, IDENTITY, this::serveResult, IDENTITY);
   }
 
-  /** 注销处理器并关闭全部会话读取器（离开 leader 或分区停止时调用；镜像删除由 RELEASE/关闭流程负责）。 */
+  /** 注销处理器并关闭全部会话读取器（离开 leader 或分区停止时调用；引用归零镜像立即删盘）。 */
   public void unregister() {
     communicator.unsubscribe(subject);
     communicator.unsubscribe(resultSubject);
+    final java.util.Set<SnapshotId> orphaned = new java.util.HashSet<>();
     synchronized (sessionLock) {
       registered = false;
-      sessions.values().forEach(PullSession::closeBatcher);
+      sessions
+          .values()
+          .forEach(
+              session -> {
+                session.closeBatcher();
+                orphaned.add(session.snapshotId);
+              });
       sessions.clear();
     }
+    orphaned.forEach(mergeSnapshotStore::deleteSnapshot);
   }
 
   private CompletableFuture<byte[]> serve(final byte[] payload) {
@@ -160,23 +168,31 @@ public final class SnapshotPullServer {
         return CompletableFuture.completedFuture(infoChunk(existing.snapshotId.asString()));
       }
     }
-    final long commitIndex = commitIndexSupplier.getAsLong();
-    final long term = termSupplier.getAsLong();
-    if (commitIndex <= 0) {
-      return CompletableFuture.failedFuture(
-          new SnapshotException("No committed data on partition; cannot take merge snapshot"));
-    }
-    // 拍摄合并镜像前先拍一次 raft 正式镜像（一致视图来源）
+    // 拍摄合并镜像前先拍一次 raft 正式镜像（拍完后再采样 commitIndex/term，保证位点与快照一致）
     final CompletableFuture<Void> preTake =
         partition == null
             ? CompletableFuture.completedFuture(null)
             : partition.takeSnapshot().toCompletableFuture();
     return preTake
         .thenCompose(
-            ignored ->
-                mergeSnapshotStore
-                    .takeMergeSnapshot(commitIndex, term, parameters)
-                    .toCompletableFuture())
+            ignored -> {
+              synchronized (sessionLock) {
+                if (!registered) {
+                  return CompletableFuture.failedFuture(
+                      new SnapshotException("Snapshot pull server unregistered mid-take"));
+                }
+              }
+              final long commitIndex = commitIndexSupplier.getAsLong();
+              final long term = termSupplier.getAsLong();
+              if (commitIndex <= 0) {
+                return CompletableFuture.failedFuture(
+                    new SnapshotException(
+                        "No committed data on partition; cannot take merge snapshot"));
+              }
+              return mergeSnapshotStore
+                  .takeMergeSnapshot(commitIndex, term, parameters)
+                  .toCompletableFuture();
+            })
         .thenApply(
             snapshot -> {
               final PullSession session = newSession(snapshot);
@@ -314,6 +330,8 @@ public final class SnapshotPullServer {
 
   private void evictExpiredSessions() {
     final long now = System.nanoTime();
+    final java.util.List<SnapshotId> evicted = new java.util.ArrayList<>();
+    final java.util.Set<SnapshotId> activeIds = new java.util.HashSet<>();
     synchronized (sessionLock) {
       sessions
           .entrySet()
@@ -321,10 +339,17 @@ public final class SnapshotPullServer {
               entry -> {
                 if (now - entry.getValue().lastAccessNanos > SESSION_IDLE_TTL_NANOS) {
                   entry.getValue().closeBatcher();
+                  evicted.add(entry.getValue().snapshotId);
                   return true;
                 }
+                activeIds.add(entry.getValue().snapshotId);
                 return false;
               });
+    }
+    for (final SnapshotId snapshotId : evicted) {
+      if (!activeIds.contains(snapshotId)) {
+        mergeSnapshotStore.deleteSnapshot(snapshotId);
+      }
     }
   }
 
