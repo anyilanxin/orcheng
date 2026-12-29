@@ -24,9 +24,9 @@ import java.util.*;
 /**
  * 标准 msgpack 文档编解码（自研实现, 零外部依赖）。
  *
- * <p>仅覆盖文档(流程变量)所需的动态树子集：nil/boolean/integer/float/string/binary/array/map，以及用于
- * {@link BigDecimal}/{@link BigInteger} 无损保真编码的 ext8/ext16/ext32（type=1/2）；其余 ext/fixext
- * 与保留字节 0xC1 拒绝。写侧采用最小编码, 与官方 msgpack-java 默认 packer 字节完全一致——存量数据、gateway/job API 零迁移。
+ * <p>仅覆盖文档(流程变量)所需的动态树子集：nil/boolean/integer/float/string/binary/array/map，以及用于 {@link
+ * BigDecimal}/{@link BigInteger} 无损保真编码的 ext8/ext16/ext32（type=1/2）；其余 ext/fixext 与保留字节 0xC1
+ * 拒绝。写侧采用最小编码, 与官方 msgpack-java 默认 packer 字节完全一致——存量数据、gateway/job API 零迁移。
  *
  * <p>类型映射：null/Boolean/Long/Double/BigDecimal/BigInteger/String/byte[]/List/Map（读侧 Integer 一律回读为
  * {@link Long}, Float 一律回读为 {@link Double}, 键序用 {@link LinkedHashMap} 保持）。

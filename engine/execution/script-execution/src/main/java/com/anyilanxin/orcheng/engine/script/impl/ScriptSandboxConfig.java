@@ -42,7 +42,8 @@ public final class ScriptSandboxConfig {
   public static final ScheduledExecutorService TIMEOUT_WATCHDOG =
       Executors.newSingleThreadScheduledExecutor(
           r -> {
-            final Thread t = new Thread(r, "orcheng-script-watchdog-" + WATCHDOG_SEQ.incrementAndGet());
+            final Thread t =
+                new Thread(r, "orcheng-script-watchdog-" + WATCHDOG_SEQ.incrementAndGet());
             t.setDaemon(true);
             return t;
           });

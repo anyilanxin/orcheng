@@ -1275,8 +1275,8 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
   }
 
   /**
-   * tryAppend 已成功但 markAsProcessed/commit 失败：严禁静默回滚继续消费造成主从状态分叉，
-   * 立即置失败标记并触发 actor.fail 迫使分区卸任重启由 Raft 重放恢复一致性。
+   * tryAppend 已成功但 markAsProcessed/commit 失败：严禁静默回滚继续消费造成主从状态分叉， 立即置失败标记并触发 actor.fail 迫使分区卸任重启由
+   * Raft 重放恢复一致性。
    */
   private void failPartitionAfterAppend(final Throwable error) {
     processingFailed = true;

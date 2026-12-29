@@ -85,8 +85,8 @@ import org.graalvm.polyglot.io.IOAccess;
  * <ul>
  *   <li>完全移除全局 {@code synchronized} 与共享 {@code ENGINE_SCOPE} Bindings，每次调用使用独立变量上下文，并发零串扰、零变量泄漏；
  *   <li>JavaScript / ECMAScript 改为 GraalVM Polyglot 共享 {@link Engine} + 每调用新建全封闭 {@link Context}
- *       （禁止 Host/IO/Native/Thread/Process/Env/Polyglot 访问，拦截 {@code polyglot.*} 键，JSON
- *       传参，watchdog 强制超时关闭）；
+ *       （禁止 Host/IO/Native/Thread/Process/Env/Polyglot 访问，拦截 {@code polyglot.*} 键，JSON 传参，watchdog
+ *       强制超时关闭）；
  *   <li>Groovy 使用 {@link SecureASTCustomizer} + AST 表达式白/黑名单校验 + 独立 {@link Binding} + 有界超时执行；
  *   <li>Kotlin 及其他 JSR-223 引擎使用静态高危模式拦截 + 每调用独立 {@link SimpleBindings} + 有界超时执行。
  * </ul>
@@ -264,7 +264,8 @@ public class ScriptEvaluator {
       Executors.newFixedThreadPool(
           Math.max(4, Runtime.getRuntime().availableProcessors()),
           r -> {
-            final Thread t = new Thread(r, "connector-script-worker-" + WORKER_SEQ.incrementAndGet());
+            final Thread t =
+                new Thread(r, "connector-script-worker-" + WORKER_SEQ.incrementAndGet());
             t.setDaemon(true);
             return t;
           });
@@ -304,8 +305,7 @@ public class ScriptEvaluator {
   private Object evalWithSandbox(String language, String script, Map<String, Object> variables) {
     try {
       final String normalized = language == null ? "" : language.trim().toLowerCase(Locale.ROOT);
-      final Map<String, Object> safeVars =
-          variables == null ? Map.of() : new HashMap<>(variables);
+      final Map<String, Object> safeVars = variables == null ? Map.of() : new HashMap<>(variables);
 
       if (JS_LANGUAGES.contains(normalized)) {
         return evalJavaScript(script, safeVars);
@@ -367,18 +367,14 @@ public class ScriptEvaluator {
           continue;
         }
         final Object raw = entry.getValue();
-        final Value jsValue =
-            raw == null
-                ? context.asValue(null)
-                : jsonParse.execute(toJson(raw));
+        final Value jsValue = raw == null ? context.asValue(null) : jsonParse.execute(toJson(raw));
         bindings.putMember(key, jsValue);
       }
       final Value result = context.eval(source);
       return toJavaValue(result);
     } catch (Exception e) {
       if (timedOut[0]) {
-        throw new RuntimeException(
-            "JavaScript execution timed out after " + timeoutMs + " ms", e);
+        throw new RuntimeException("JavaScript execution timed out after " + timeoutMs + " ms", e);
       }
       throw e;
     } finally {
@@ -570,9 +566,7 @@ public class ScriptEvaluator {
         new CompilationCustomizer(CompilePhase.CONVERSION) {
           @Override
           public void call(
-              final SourceUnit source,
-              final GeneratorContext context,
-              final ClassNode classNode) {
+              final SourceUnit source, final GeneratorContext context, final ClassNode classNode) {
             final ModuleNode astModule = source.getAST();
             if (astModule == null) {
               return;

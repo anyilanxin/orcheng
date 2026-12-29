@@ -44,8 +44,7 @@ public final class PositionStore {
 
   /** 无记录时返回 -1（未处理任何事件）；走独立只读连接读取 WAL 已提交快照，避免跨线程脏读与事务冲突。 */
   public long getLastSuccessfulProcessedRecordPosition() {
-    final var positions =
-        synchronizedRead(() -> readJdbc.queryForList(SELECT, Long.class));
+    final var positions = synchronizedRead(() -> readJdbc.queryForList(SELECT, Long.class));
     return positions.isEmpty() ? NO_EVENTS_PROCESSED : positions.getFirst();
   }
 

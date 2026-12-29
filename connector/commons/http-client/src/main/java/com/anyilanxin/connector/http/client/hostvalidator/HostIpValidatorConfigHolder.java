@@ -19,8 +19,8 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * 静态配置持有器，参照 {@link com.anyilanxin.connector.http.client.authentication.OAuthTokenCacheHolder}
- * 模式，将 Spring 管理的 {@code orcheng.connector.validation.hosts.*} 配置桥接至无 Spring 依赖的 HTTP 客户端与连接器。
+ * 静态配置持有器，参照 {@link com.anyilanxin.connector.http.client.authentication.OAuthTokenCacheHolder} 模式，将
+ * Spring 管理的 {@code orcheng.connector.validation.hosts.*} 配置桥接至无 Spring 依赖的 HTTP 客户端与连接器。
  */
 public final class HostIpValidatorConfigHolder {
 

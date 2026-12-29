@@ -45,7 +45,8 @@ public record OAuthAuthentication(
                         @Pattern(
                             value = "^(=|(http://|https://|secrets|\\{\\{).*$)",
                             message = "Must be a http(s) URL")))
-        @NotEmpty @VerifiedHost(isUri = true) String oauthTokenEndpoint,
+        @NotEmpty @VerifiedHost(isUri = true)
+        String oauthTokenEndpoint,
     @TemplateProperty(
             label = "Client ID",
             description = "Your application's client ID from the OAuth client",

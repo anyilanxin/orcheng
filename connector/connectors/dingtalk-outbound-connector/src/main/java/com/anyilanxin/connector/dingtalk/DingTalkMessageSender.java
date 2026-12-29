@@ -40,7 +40,9 @@ import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Sends a message through a DingTalk group chat robot webhook with SSRF, timeout, and body guards. */
+/**
+ * Sends a message through a DingTalk group chat robot webhook with SSRF, timeout, and body guards.
+ */
 public class DingTalkMessageSender {
 
   private static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(10);
@@ -125,7 +127,9 @@ public class DingTalkMessageSender {
         throw new ConnectorExceptionBuilder()
             .errorCode("dingtalk:http")
             .message(
-                "DingTalk webhook returned HTTP " + status + (snippet.isBlank() ? "" : ": " + snippet))
+                "DingTalk webhook returned HTTP "
+                    + status
+                    + (snippet.isBlank() ? "" : ": " + snippet))
             .build();
       }
       response = OBJECT_MAPPER.readValue(bodyText, DingTalkResponse.class);

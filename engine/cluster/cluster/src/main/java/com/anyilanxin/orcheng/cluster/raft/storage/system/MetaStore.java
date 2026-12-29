@@ -196,9 +196,7 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
     }
   }
 
-  /**
-   * 正常单调递增热路径免 fsync；仅在水位回退或重置为空值时强制落盘，确保段删除前已持久化降低/清空后的水位。
-   */
+  /** 正常单调递增热路径免 fsync；仅在水位回退或重置为空值时强制落盘，确保段删除前已持久化降低/清空后的水位。 */
   static boolean requiresDurableLastFlushedFlush(final long previousIndex, final long newIndex) {
     final long nullValue = MetaEncoder.lastFlushedIndexNullValue();
     return newIndex == nullValue || (previousIndex != nullValue && newIndex < previousIndex);

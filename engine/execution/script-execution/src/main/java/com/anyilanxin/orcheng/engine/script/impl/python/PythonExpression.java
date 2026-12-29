@@ -55,8 +55,8 @@ import org.python.core.PyTuple;
  * 隔离沙箱化的 Python（Jython）表达式（按 A2 决策保留启用，ENG-P0-29 / ENG-P0-30）：
  *
  * <ul>
- *   <li>无共享单例 {@code PyScriptEngine}：每次求值创建独立的 {@link PyStringMap} locals/globals 与空 {@code path}
- *       的 {@link PySystemState}；
+ *   <li>无共享单例 {@code PyScriptEngine}：每次求值创建独立的 {@link PyStringMap} locals/globals 与空 {@code path} 的
+ *       {@link PySystemState}；
  *   <li>静态语法校验：拦截危险双下划线属性逃逸、反射/动态执行内建及白名单外模块导入；
  *   <li>受限 {@code __builtins__}：仅暴露纯数据计算函数与白名单校验的 {@code __import__}；
  *   <li>守护线程池超时中断：默认 5000ms（{@code orcheng.script.timeout-ms}）。
@@ -212,11 +212,14 @@ public final class PythonExpression extends ScriptAbstractExpression {
           "None");
 
   private static final Pattern STRING_LITERAL_PATTERN =
-      Pattern.compile("(\"\"\"[\\s\\S]*?\"\"\"|'''[\\s\\S]*?'''|\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*')");
+      Pattern.compile(
+          "(\"\"\"[\\s\\S]*?\"\"\"|'''[\\s\\S]*?'''|\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*')");
   private static final Pattern COMMENT_PATTERN = Pattern.compile("#[^\\n]*");
   private static final Pattern IMPORT_PATTERN =
-      Pattern.compile("\\b(?:import\\s+([A-Za-z0-9_.,\\s]+)|from\\s+([A-Za-z0-9_.]+)\\s+import\\b)");
-  private static final Pattern IDENTIFIER_PATTERN = Pattern.compile("\\b([A-Za-z_][A-Za-z0-9_]*)\\b");
+      Pattern.compile(
+          "\\b(?:import\\s+([A-Za-z0-9_.,\\s]+)|from\\s+([A-Za-z0-9_.]+)\\s+import\\b)");
+  private static final Pattern IDENTIFIER_PATTERN =
+      Pattern.compile("\\b([A-Za-z_][A-Za-z0-9_]*)\\b");
 
   private final String sourceText;
   private final PyCode compiled;
@@ -395,7 +398,8 @@ public final class PythonExpression extends ScriptAbstractExpression {
     final PySystemState isolatedState = new PySystemState();
     isolatedState.path.clear();
     final PyObject originalImport = prevState.getBuiltins().__finditem__("__import__");
-    final PyStringMap restrictedBuiltins = createRestrictedBuiltins(createSafeImport(originalImport));
+    final PyStringMap restrictedBuiltins =
+        createRestrictedBuiltins(createSafeImport(originalImport));
     final PyStringMap locals = new PyStringMap();
     locals.__setitem__("__builtins__", restrictedBuiltins);
     // 预注入常用白名单模块（如 DMN 中直接写 math.sqrt(x)）

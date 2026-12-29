@@ -54,9 +54,7 @@ public final class SinkServiceTransitionStep implements TransitionStep<BusinessT
   public ActorFuture<Void> onLeader(
       final BusinessTransitionContent context, final long currentTerm) {
     final ActorFuture<Void> future = context.getConcurrencyControl().createFuture();
-    context
-        .getConcurrencyControl()
-        .run(() -> reopenSink(context, future, true));
+    context.getConcurrencyControl().run(() -> reopenSink(context, future, true));
     return future;
   }
 
@@ -64,9 +62,7 @@ public final class SinkServiceTransitionStep implements TransitionStep<BusinessT
   public ActorFuture<Void> onFollower(
       final BusinessTransitionContent context, final long currentTerm) {
     final ActorFuture<Void> future = context.getConcurrencyControl().createFuture();
-    context
-        .getConcurrencyControl()
-        .run(() -> reopenSink(context, future, false));
+    context.getConcurrencyControl().run(() -> reopenSink(context, future, false));
     return future;
   }
 

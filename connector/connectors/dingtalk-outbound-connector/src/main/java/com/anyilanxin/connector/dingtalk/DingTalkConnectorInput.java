@@ -48,7 +48,8 @@ public record DingTalkConnectorInput(
                   "Full robot webhook address "
                       + "(https://oapi.dingtalk.com/robot/send?access_token=...); "
                       + "secret values can be referenced as secrets.MY_WEBHOOK")
-          @NotBlank @VerifiedHost(isUri = true) String webhook,
+          @NotBlank @VerifiedHost(isUri = true)
+          String webhook,
       @TemplateProperty(
               group = "authentication",
               label = "Signing secret",

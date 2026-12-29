@@ -49,8 +49,7 @@ public final class OidcTokenResolver {
   private final GatewayAuthorizationCfg cfg;
   private final JWKSource<SecurityContext> jwkSource;
 
-  OidcTokenResolver(
-      final GatewayAuthorizationCfg cfg, final JWKSource<SecurityContext> jwkSource) {
+  OidcTokenResolver(final GatewayAuthorizationCfg cfg, final JWKSource<SecurityContext> jwkSource) {
     this.cfg = cfg;
     this.jwkSource = jwkSource;
   }

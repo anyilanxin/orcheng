@@ -103,7 +103,10 @@ public class BusinessRepositoryProcessService extends Actor implements RecordAva
       try {
         currentTransaction.rollback();
       } catch (final Exception e) {
-        LOG.error("Failed to rollback replay transaction while closing at position {}", processPosition, e);
+        LOG.error(
+            "Failed to rollback replay transaction while closing at position {}",
+            processPosition,
+            e);
       } finally {
         currentTransaction = null;
       }

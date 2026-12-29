@@ -113,8 +113,7 @@ public class ScriptResourceProvider {
 
   private String loadFromFile(String scriptResource) {
     if (!allowFileResources) {
-      throw new SecurityException(
-          "Loading scripts from 'file:' resources is disabled by default");
+      throw new SecurityException("Loading scripts from 'file:' resources is disabled by default");
     }
     if (allowedFileBaseDir == null) {
       throw new SecurityException(
@@ -199,8 +198,7 @@ public class ScriptResourceProvider {
           || addr.isLinkLocalAddress()
           || addr.isSiteLocalAddress()
           || addr.isMulticastAddress()) {
-        throw new SecurityException(
-            "Script URL host resolves to a restricted address: " + host);
+        throw new SecurityException("Script URL host resolves to a restricted address: " + host);
       }
     }
   }

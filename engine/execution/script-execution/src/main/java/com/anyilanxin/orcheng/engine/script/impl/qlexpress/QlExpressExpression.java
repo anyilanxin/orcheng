@@ -110,8 +110,7 @@ public final class QlExpressExpression extends ScriptAbstractExpression {
     final QLSpringContext context =
         new QLSpringContext(outVarNames, scriptContext.getVariable(), null, true);
     try {
-      final QLResult execute =
-          express4Runner.execute(parsedText, context, boundedOptions());
+      final QLResult execute = express4Runner.execute(parsedText, context, boundedOptions());
       final Object result = execute.getResult();
       if (result == null && context.isMissingVarEncountered()) {
         return Either.right(false);
@@ -166,8 +165,7 @@ public final class QlExpressExpression extends ScriptAbstractExpression {
       final QLSpringContext context =
           new QLSpringContext(outVarNames, scriptContext.getVariable(), null);
       try {
-        final QLResult execute =
-            express4Runner.execute(parsedText, context, boundedOptions());
+        final QLResult execute = express4Runner.execute(parsedText, context, boundedOptions());
         final Object result = execute.getResult();
         evaluationResult.setFailure(false);
         evaluationResult.setResult(result);

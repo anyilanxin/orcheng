@@ -144,8 +144,7 @@ public final class AeronTransport {
 
   private final AtomicInteger totalPendingSends = new AtomicInteger();
   private final AtomicInteger totalPendingBroadcasts = new AtomicInteger();
-  private final ConcurrentHashMap<ChannelKey, Integer> pendingByChannel =
-      new ConcurrentHashMap<>();
+  private final ConcurrentHashMap<ChannelKey, Integer> pendingByChannel = new ConcurrentHashMap<>();
 
   private record ChannelKey(String channelUri, int streamId) {}
 

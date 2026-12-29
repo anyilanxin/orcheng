@@ -53,8 +53,7 @@ public class CustomApacheHttpClient implements HttpClient {
   }
 
   public CustomApacheHttpClient(
-      HttpBlockListManager httpBlocklistManager,
-      VerifiedHostValidator.Config hostValidatorConfig) {
+      HttpBlockListManager httpBlocklistManager, VerifiedHostValidator.Config hostValidatorConfig) {
     this.httpBlocklistManager =
         httpBlocklistManager != null ? httpBlocklistManager : new DefaultHttpBlocklistManager();
     this.hostValidatorConfigOverride = hostValidatorConfig;

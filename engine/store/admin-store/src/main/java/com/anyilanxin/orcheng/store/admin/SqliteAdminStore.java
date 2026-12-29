@@ -100,8 +100,8 @@ public final class SqliteAdminStore implements AutoCloseable {
   }
 
   /**
-   * 打开（或续用）指定目录下的状态库：写连接采用 autoCommit=true + 显式 BEGIN IMMEDIATE/COMMIT/ROLLBACK（避免长驻隐式事务阻塞
-   * WAL checkpoint），并为跨线程只读路径（延迟扫描、快照位点查询）建立独立只读连接。
+   * 打开（或续用）指定目录下的状态库：写连接采用 autoCommit=true + 显式 BEGIN IMMEDIATE/COMMIT/ROLLBACK（避免长驻隐式事务阻塞 WAL
+   * checkpoint），并为跨线程只读路径（延迟扫描、快照位点查询）建立独立只读连接。
    *
    * @param directory 分区 runtime 目录
    * @return 已就绪的状态库实例

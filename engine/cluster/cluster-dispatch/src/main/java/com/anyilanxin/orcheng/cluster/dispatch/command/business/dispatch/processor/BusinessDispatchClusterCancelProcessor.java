@@ -107,7 +107,8 @@ public class BusinessDispatchClusterCancelProcessor extends AbstractBusinessDisp
     if (clusterMeta != null) {
       response.setClusterMeta(clusterMeta);
     }
-    writer.adResponse(BusinessDispatchApiValueLifeCycle.CHANGE_CANCEL_RESPONSE, requestId, response);
+    writer.adResponse(
+        BusinessDispatchApiValueLifeCycle.CHANGE_CANCEL_RESPONSE, requestId, response);
   }
 
   @Override
