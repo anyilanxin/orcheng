@@ -36,10 +36,8 @@ public final class SignalSubscriptionRecordHandler implements RecordModelHandler
   private static final Set<ValueLifeCycle> EXPORTABLE =
       Set.of(
           SignalSubscriptionLifeCycle.CREATED,
-          SignalSubscriptionLifeCycle.DISTRIBUTE_CREATED,
           SignalSubscriptionLifeCycle.CORRELATED,
-          SignalSubscriptionLifeCycle.CANCELED,
-          SignalSubscriptionLifeCycle.DISTRIBUTE_CANCELED);
+          SignalSubscriptionLifeCycle.CANCELED);
 
   @Override
   public ValueType valueType() {
@@ -55,8 +53,7 @@ public final class SignalSubscriptionRecordHandler implements RecordModelHandler
   public void transition(final BusinessEventRecord<?> record, final ChangeBuffer buffer) {
     final SignalSubscriptionRecordValue value = (SignalSubscriptionRecordValue) record.getValue();
     final ValueLifeCycle state = record.getValueState();
-    if (state == SignalSubscriptionLifeCycle.CREATED
-        || state == SignalSubscriptionLifeCycle.DISTRIBUTE_CREATED) {
+    if (state == SignalSubscriptionLifeCycle.CREATED) {
       final var model = new SignalSubscriptionDbModel();
       model.setSignalSubscriptionId(value.getSignalSubscriptionId());
       model.setSignalName(value.getSignalName());
