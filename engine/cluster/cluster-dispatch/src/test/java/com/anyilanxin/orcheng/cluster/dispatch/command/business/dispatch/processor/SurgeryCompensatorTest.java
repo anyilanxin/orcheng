@@ -129,6 +129,26 @@ class SurgeryCompensatorTest {
     verify(dispatchClient, times(0)).send(any(), any());
   }
 
+  @Test
+  void shouldCompensateScaleDownLeaveFromOldMetaAndWaitFreeze() {
+    final List<BusinessDispatchPlanExecutionRecord> executions = new ArrayList<>();
+    // 缩容场景：目标 meta 仅含保留分区 1，被摘除分区 9 仅存在于 oldMeta
+    executions.add(execution(leave(9, "member-9"), DispatchExecutionState.EXECUTED));
+    // 历史兼容：WAIT 态在途 FREEZE 也必须补发 RESUME
+    executions.add(execution(freeze(1, "member-1"), DispatchExecutionState.WAIT));
+
+    final BusinessDispatchPlanRecord plan = plan(executions, metaOf(1));
+    plan.setOldMeta(metaOf(1, 9));
+    SurgeryCompensator.compensate(writer, plan);
+    flushSideEffects();
+
+    final ArgumentCaptor<PartitionExecutionRecordValue> records =
+        ArgumentCaptor.forClass(PartitionExecutionRecordValue.class);
+    verify(dispatchClient, times(2)).send(records.capture(), any());
+    assertEquals(PartitionExecutionType.JOIN, records.getAllValues().get(0).getExecutionType());
+    assertEquals(PartitionExecutionType.RESUME, records.getAllValues().get(1).getExecutionType());
+  }
+
   private BusinessDispatchPlanRecord plan(
       final List<BusinessDispatchPlanExecutionRecord> executions,
       final List<PartitionInfoMetaRecord> meta) {

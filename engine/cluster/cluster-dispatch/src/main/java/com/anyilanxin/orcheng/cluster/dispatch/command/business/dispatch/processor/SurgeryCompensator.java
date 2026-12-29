@@ -91,8 +91,11 @@ final class SurgeryCompensator {
     }
     for (final BusinessDispatchPlanExecutionRecord execution : plan.executionPlan()) {
       final DispatchExecutionState state = execution.getDispatchExecutionState();
-      // EXECUTED 含在途（如刚落地的冻结），补偿宁多勿漏：RESUME/JOIN 对健康分区幂等无害
-      if (state != DispatchExecutionState.EXECUTED && state != DispatchExecutionState.SUCCEED) {
+      final boolean isFreeze = execution.getExecutionType() == PartitionExecutionType.FREEZE;
+      // EXECUTED 含在途（如刚落地的冻结）；FREEZE 同时覆盖 WAIT（兼容历史在途未标 EXECUTED 行），RESUME/JOIN 对健康分区幂等无害
+      if (state != DispatchExecutionState.EXECUTED
+          && state != DispatchExecutionState.SUCCEED
+          && !(isFreeze && state == DispatchExecutionState.WAIT)) {
         continue;
       }
       switch (execution.getExecutionType()) {
@@ -146,9 +149,15 @@ final class SurgeryCompensator {
     }
   }
 
-  /** 从计划目标拓扑中取分区条目（re-JOIN 补发的分区元数据来源）；缺失即前置不满足，直接抛出 */
+  /** 补偿目标是恢复手术前副本拓扑：优先从 oldMeta 取分区元数据（缩容被摘分区仅存于 oldMeta），未命中再查目标 meta；均缺失直接抛出 */
   private static PartitionInfoMetaRecord findMeta(
       final BusinessDispatchPlanRecord plan, final PartitionId partitionId) {
+    for (final PartitionInfoMetaRecordValue partitionMeta : plan.getOldMeta()) {
+      if (partitionMeta.getPartitionId() == partitionId.id()
+          && partitionMeta.getPartitionGroup().equals(partitionId.group())) {
+        return (PartitionInfoMetaRecord) partitionMeta;
+      }
+    }
     for (final PartitionInfoMetaRecordValue partitionMeta : plan.getMeta()) {
       if (partitionMeta.getPartitionId() == partitionId.id()
           && partitionMeta.getPartitionGroup().equals(partitionId.group())) {
@@ -156,6 +165,6 @@ final class SurgeryCompensator {
       }
     }
     throw new IllegalArgumentException(
-        "计划目标拓扑中不存在分区 %s-%d，无法补发 re-JOIN".formatted(partitionId.group(), partitionId.id()));
+        "计划手术前后拓扑中均不存在分区 %s-%d，无法补发 re-JOIN".formatted(partitionId.group(), partitionId.id()));
   }
 }

@@ -112,7 +112,8 @@ public final class BusinessStore {
   private static final String DELETE_EXECUTIONS =
       "DELETE FROM business_dispatch_plan_execution WHERE dispatch_plan_id = ?";
   private static final String CLAIM_EXECUTION =
-      "UPDATE business_dispatch_plan_execution SET in_order = 0 "
+      "UPDATE business_dispatch_plan_execution "
+          + "SET in_order = 0, dispatch_execution_state = 'EXECUTED', dispatch_start_time = ? "
           + "WHERE dispatch_plan_id = ? AND dispatch_plan_execution_id = ?";
   private static final String SELECT_NEXT_EXECUTION =
       "SELECT "
@@ -260,11 +261,12 @@ public final class BusinessStore {
     jdbc.update(UPSERT_LAST_POINTER, dispatchPlanId);
   }
 
-  /** 明细领取派发：移出串行队列（数据行不动，等价于原删除 ORDER 索引条目）。 */
+  /** 明细领取派发：移出串行队列并置 EXECUTED 与开始时间（对齐 AdminDomainStore，供取消补偿识别在途 FREEZE/LEAVE）。 */
   public void dispatchPlanExecution(
       final BusinessDispatchPlanExecutionRecord dispatchPlanExecution) {
     jdbc.update(
         CLAIM_EXECUTION,
+        dispatchPlanExecution.getDispatchStartTime(),
         dispatchPlanExecution.getDispatchPlanId(),
         dispatchPlanExecution.getDispatchPlanExecutionId());
   }
