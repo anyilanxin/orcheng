@@ -107,7 +107,11 @@ public class BoundaryEventValidator implements ModelElementValidator<BoundaryEve
     // handler is connected by an association.
     final Optional<Association> association =
         element.getModelInstance().getModelElementsByType(Association.class).stream()
-            .filter(a -> a.getSource().getId().equals(element.getId()))
+            .filter(
+                a ->
+                    a.getSource() != null
+                        && element.getId().equals(a.getSource().getId())
+                        && a.getTarget() instanceof Activity)
             .findFirst();
     return element.getOutgoing().isEmpty()
         && association.isPresent()

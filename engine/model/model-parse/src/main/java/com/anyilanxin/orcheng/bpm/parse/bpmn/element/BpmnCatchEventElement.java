@@ -119,6 +119,11 @@ public class BpmnCatchEventElement extends BpmnFlowNode {
     return condition != null;
   }
 
+  /** 是否为取消事件。 */
+  public boolean isCancel() {
+    return getEventType() == BpmnEventType.CANCEL;
+  }
+
   /** 是否为无事件定义的普通事件。 */
   public boolean isNone() {
     return !isMultiple()
@@ -129,7 +134,8 @@ public class BpmnCatchEventElement extends BpmnFlowNode {
         && !isEscalation()
         && !isSignal()
         && !isCompensation()
-        && !isConditional();
+        && !isConditional()
+        && !isCancel();
   }
 
   /** 是否为多重捕获事件（包含 ≥2 个事件定义）。 */

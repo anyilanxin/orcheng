@@ -51,7 +51,18 @@ public class StartEventValidator implements ModelElementValidator<StartEvent> {
           0, "Parallel multiple start events (parallelMultiple=true) are not supported");
     }
     final Collection<EventDefinition> eventDefinitions = element.getEventDefinitions();
-    if (eventDefinitions.size() > 1 && !element.isParallelMultiple()) {
+    final boolean inEventSubProcess =
+        element.getParentElement() instanceof final SubProcess sub && sub.triggeredByEvent();
+    if (eventDefinitions.size() == 1 && !inEventSubProcess) {
+      final EventDefinition single = eventDefinitions.iterator().next();
+      if (MULTIPLE_ALLOWED_DEFINITIONS.stream().noneMatch(type -> type.isInstance(single))) {
+        validationResultCollector.addError(
+            0,
+            String.format(
+                "Top-level start event only supports message, timer, conditional, and signal event definitions, found '%s'",
+                single.getElementType().getInstanceType().getSimpleName()));
+      }
+    } else if (eventDefinitions.size() > 1 && !element.isParallelMultiple()) {
       for (final EventDefinition def : eventDefinitions) {
         if (MULTIPLE_ALLOWED_DEFINITIONS.stream().noneMatch(type -> type.isInstance(def))) {
           validationResultCollector.addError(
@@ -61,7 +72,7 @@ public class StartEventValidator implements ModelElementValidator<StartEvent> {
                   def.getElementType().getInstanceType().getSimpleName()));
         }
       }
-      if (element.getParentElement() instanceof final SubProcess sub && sub.triggeredByEvent()) {
+      if (inEventSubProcess) {
         ModelUtil.verifyEventDefinition(
             element, error -> validationResultCollector.addError(0, error));
       }
