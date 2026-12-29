@@ -22,10 +22,13 @@ import com.anyilanxin.orcheng.utils.CloseableSilently;
 import com.anyilanxin.orcheng.utils.micrometer.CloseableTime;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.Meter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
@@ -40,11 +43,14 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class SinkMetrics {
 
+  private static final String TAG_PARTITION = "partition";
   private static final String TAG_SINK = "sink";
   private static final String TAG_ACTION = "action";
   private static final String TAG_VALUE_TYPE = "valueType";
 
   private final MeterRegistry registry;
+  private final String partitionTag;
+  private final List<Meter> registeredMeters = new ArrayList<>();
 
   private final Map<ValueType, Counter> deliveredRecords = new EnumMap<>(ValueType.class);
   private final Map<ValueType, Counter> skippedRecords = new EnumMap<>(ValueType.class);
@@ -55,16 +61,36 @@ public final class SinkMetrics {
   private final AtomicInteger phaseValue = new AtomicInteger();
 
   public SinkMetrics(final MeterRegistry registry) {
+    this(registry, -1);
+  }
+
+  public SinkMetrics(final MeterRegistry registry, final int partitionId) {
     this.registry = Objects.requireNonNull(registry, "meter registry must not be null");
+    this.partitionTag = Integer.toString(partitionId);
+  }
+
+  private <M extends Meter> M track(final M meter) {
+    registeredMeters.add(meter);
+    return meter;
+  }
+
+  /** 注销本分区全部已注册指标，防止分区切换/关闭时泄漏 Gauge。 */
+  public void close() {
+    for (final Meter meter : registeredMeters) {
+      registry.remove(meter);
+    }
+    registeredMeters.clear();
   }
 
   /** 以初始值注册阶段 gauge；服务启动时调用一次。 */
   public void initializePhase(final SinkPhase phase) {
     phaseValue.set(phaseNumber(phase));
     final var meter = SinkMetricsDoc.PHASE;
-    Gauge.builder(meter.getName(), phaseValue, Number::intValue)
-        .description(meter.getDescription())
-        .register(registry);
+    track(
+        Gauge.builder(meter.getName(), phaseValue, Number::intValue)
+            .description(meter.getDescription())
+            .tag(TAG_PARTITION, partitionTag)
+            .register(registry));
   }
 
   /** 更新阶段 gauge，例如 Sink 暂停或恢复时。 */
@@ -97,11 +123,13 @@ public final class SinkMetrics {
 
   private Counter registerRecordCounter(final String action, final ValueType valueType) {
     final var meter = SinkMetricsDoc.RECORDS;
-    return Counter.builder(meter.getName())
-        .description(meter.getDescription())
-        .tag(TAG_ACTION, action)
-        .tag(TAG_VALUE_TYPE, valueType.name())
-        .register(registry);
+    return track(
+        Counter.builder(meter.getName())
+            .description(meter.getDescription())
+            .tag(TAG_PARTITION, partitionTag)
+            .tag(TAG_ACTION, action)
+            .tag(TAG_VALUE_TYPE, valueType.name())
+            .register(registry));
   }
 
   /** 记录一条已写入的记录在被取起投递前等待了多久。 */
@@ -114,10 +142,12 @@ public final class SinkMetrics {
 
   private Timer registerPickupLatencyTimer(final ValueType valueType) {
     final var meter = SinkMetricsDoc.PICKUP_LATENCY;
-    return Timer.builder(meter.getName())
-        .description(meter.getDescription())
-        .tag(TAG_VALUE_TYPE, valueType.name())
-        .register(registry);
+    return track(
+        Timer.builder(meter.getName())
+            .description(meter.getDescription())
+            .tag(TAG_PARTITION, partitionTag)
+            .tag(TAG_VALUE_TYPE, valueType.name())
+            .register(registry));
   }
 
   /** 启动按 Sink 统计的处理耗时计时； Sink 调用返回后关闭返回的句柄。 */
@@ -131,11 +161,13 @@ public final class SinkMetrics {
 
   private Timer registerProcessTimer(final ValueType valueType, final String sinkId) {
     final var meter = SinkMetricsDoc.PROCESS_DURATION;
-    return Timer.builder(meter.getName())
-        .description(meter.getDescription())
-        .tag(TAG_SINK, sinkId)
-        .tag(TAG_VALUE_TYPE, valueType.name())
-        .register(registry);
+    return track(
+        Timer.builder(meter.getName())
+            .description(meter.getDescription())
+            .tag(TAG_PARTITION, partitionTag)
+            .tag(TAG_SINK, sinkId)
+            .tag(TAG_VALUE_TYPE, valueType.name())
+            .register(registry));
   }
 
   /** 更新某个 Sink 的已投递位置 gauge。 */
@@ -157,10 +189,12 @@ public final class SinkMetrics {
   private AtomicLong registerPositionGauge(
       final SinkMetricsDoc meter, final String sinkId, final long initialPosition) {
     final var value = new AtomicLong(initialPosition);
-    Gauge.builder(meter.getName(), value, Number::longValue)
-        .description(meter.getDescription())
-        .tag(TAG_SINK, sinkId)
-        .register(registry);
+    track(
+        Gauge.builder(meter.getName(), value, Number::longValue)
+            .description(meter.getDescription())
+            .tag(TAG_PARTITION, partitionTag)
+            .tag(TAG_SINK, sinkId)
+            .register(registry));
     return value;
   }
 }

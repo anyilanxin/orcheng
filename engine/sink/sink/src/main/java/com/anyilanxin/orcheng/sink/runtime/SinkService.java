@@ -149,7 +149,7 @@ public final class SinkService extends Actor implements HealthMonitorable, Recor
                         clock,
                         queryRepository))
             .collect(Collectors.toCollection(ArrayList::new));
-    metrics = new SinkMetrics(meterRegistry);
+    metrics = new SinkMetrics(meterRegistry, partitionId);
     metrics.initializePhase(initialPhase);
     dispatcher = new RecordDispatcher(metrics, slots, partitionId, clock);
     dispatchRetry = new BackOffRetryStrategy(actor, START_RETRY_BACKOFF);
@@ -226,6 +226,7 @@ public final class SinkService extends Actor implements HealthMonitorable, Recor
       reader = null;
     }
     eventLog.removeRecordAvailableListener(this);
+    metrics.close();
   }
 
   @Override
