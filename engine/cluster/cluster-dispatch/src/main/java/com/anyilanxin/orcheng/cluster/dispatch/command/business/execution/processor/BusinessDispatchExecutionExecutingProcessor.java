@@ -16,6 +16,11 @@
  */
 package com.anyilanxin.orcheng.cluster.dispatch.command.business.execution.processor;
 
+import static com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.ExecutionRecordSerialize.decode;
+
+import com.anyilanxin.orcheng.cluster.cluster.MemberId;
+import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
+import com.anyilanxin.orcheng.cluster.config.topology.cluster.ClusterTopologyService;
 import com.anyilanxin.orcheng.cluster.dispatch.ClusterDispatchLoggers;
 import com.anyilanxin.orcheng.cluster.dispatch.LogEventWriter;
 import com.anyilanxin.orcheng.cluster.dispatch.api.ClusterDispatchClient;
@@ -23,8 +28,17 @@ import com.anyilanxin.orcheng.cluster.dispatch.command.business.execution.Abstra
 import com.anyilanxin.orcheng.protocol.admin.impl.eventlog.AdminLogRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.BusinessDispatchPlanExecutionRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.BusinessDispatchPlanRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionFreezeRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionRegisterRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionRemoveRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionResumeRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionScaleUpRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionBootstrapShardTransferRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionLeaveShardDataTransferRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionLeaveShardTransferRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.command.DispatchExecutionState;
 import com.anyilanxin.orcheng.protocol.admin.record.command.DispatchPlanState;
+import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionExecutionType;
 import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDispatchPlanExecutionLifeCycle;
 import com.anyilanxin.orcheng.store.admin.modules.business.BusinessStore;
 import org.agrona.concurrent.UnsafeBuffer;
@@ -41,6 +55,7 @@ public class BusinessDispatchExecutionExecutingProcessor
   protected final LogEventWriter writer;
   private final ClusterDispatchClient dispatchClient;
   private final BusinessStore repositoryBusiness;
+  private final ClusterTopologyService clusterTopologyService;
   public static final Logger LOGGER = ClusterDispatchLoggers.CLUSTER_DISPATCH;
 
   public BusinessDispatchExecutionExecutingProcessor(final LogEventWriter writer) {
@@ -48,6 +63,7 @@ public class BusinessDispatchExecutionExecutingProcessor
     this.writer = writer;
     dispatchClient = writer.getDispatchClient();
     repositoryBusiness = writer.getRepository().businessRepository();
+    clusterTopologyService = writer.getClusterTopologyService();
   }
 
   @Override
@@ -85,6 +101,23 @@ public class BusinessDispatchExecutionExecutingProcessor
       return;
     }
     final long requestId = record.getRequestId();
+    // 面向分区 Leader 的控制明细下发前动态解析当前最新 Leader，避免切主/re-JOIN 后向陈旧成员死循环重试
+    final PartitionId leaderTarget = leaderTargetPartition(value);
+    if (leaderTarget != null && clusterTopologyService != null) {
+      final MemberId liveLeader = clusterTopologyService.getPartitionLeader(leaderTarget);
+      if (liveLeader == null) {
+        LOGGER.warn(
+            "目标分区 {}-{} 暂无 Leader，延迟重试明细。plan id:{}，execution id:{}，type:{}",
+            leaderTarget.group(),
+            leaderTarget.id(),
+            value.getDispatchPlanId(),
+            value.getDispatchPlanExecutionId(),
+            value.getExecutionType());
+        scheduleExecutionRetry(requestId, value);
+        return;
+      }
+      value.setExecutionMemberId(liveLeader.id());
+    }
     value.setDispatchExecutionState(DispatchExecutionState.EXECUTED);
     value.setDispatchStartTime(writer.millis());
     writer.addEvent(
@@ -114,5 +147,46 @@ public class BusinessDispatchExecutionExecutingProcessor
   @Override
   public BusinessDispatchPlanExecutionLifeCycle valueLifeCycle() {
     return BusinessDispatchPlanExecutionLifeCycle.EXECUTING;
+  }
+
+  private static PartitionId leaderTargetPartition(
+      final BusinessDispatchPlanExecutionRecord execution) {
+    final PartitionExecutionType type = execution.getExecutionType();
+    final byte[] planData = execution.getPlanData();
+    return switch (type) {
+      case PARTITION_REGISTER -> {
+        final PartitionRegisterRecord r = decode(planData, type);
+        yield PartitionId.from(r.getPartitionGroup(), r.getPartitionId());
+      }
+      case PARTITION_SCALE_UP -> {
+        final PartitionScaleUpRecord r = decode(planData, type);
+        yield PartitionId.from(r.getPartitionGroup(), r.getPartitionId());
+      }
+      case PARTITION_REMOVE -> {
+        final PartitionRemoveRecord r = decode(planData, type);
+        yield PartitionId.from(r.getPartitionGroup(), r.getPartitionId());
+      }
+      case FREEZE -> {
+        final PartitionFreezeRecord r = decode(planData, type);
+        yield PartitionId.from(r.getPartitionGroup(), r.getPartitionId());
+      }
+      case RESUME -> {
+        final PartitionResumeRecord r = decode(planData, type);
+        yield PartitionId.from(r.getPartitionGroup(), r.getPartitionId());
+      }
+      case LEAVE_SHARD_DATA_TRANSFER -> {
+        final PartitionLeaveShardDataTransferRecord r = decode(planData, type);
+        yield PartitionId.from(r.getPartitionGroup(), r.getPartitionId());
+      }
+      case LEAVE_SHARD_TRANSFER -> {
+        final PartitionLeaveShardTransferRecord r = decode(planData, type);
+        yield PartitionId.from(r.getPartitionGroup(), r.getPartitionId());
+      }
+      case BOOTSTRAP_SHARD_TRANSFER -> {
+        final PartitionBootstrapShardTransferRecord r = decode(planData, type);
+        yield PartitionId.from(r.getPartitionGroup(), r.getPartitionId());
+      }
+      default -> null;
+    };
   }
 }
