@@ -37,6 +37,8 @@ public class RepositoryActivityInstanceApplierRegister {
         .register(new RocksdbRepositoryActivityInstanceCompletingApplierImpl(repository))
         .register(new RocksdbRepositoryActivityInstanceTerminatedApplierImpl(repository))
         .register(new RocksdbRepositoryActivityInstanceTerminatingApplierImpl(repository))
+        .register(new RocksdbRepositoryActivityInstanceTakingApplierImpl(repository))
+        .register(new RocksdbRepositoryActivityInstanceTakenApplierImpl(repository))
         .register(new RocksdbRepositoryActivityInstanceUpdatingApplierImpl(repository))
         .register(new RocksdbRepositoryActivityInstanceListenerCompletedApplierImpl(repository))
         .register(new RocksdbRepositoryActivityInstanceListenerCreatedApplierImpl(repository))

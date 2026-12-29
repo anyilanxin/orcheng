@@ -72,9 +72,9 @@ public class SequenceFlowElementProcessor
 
   @Override
   public void onTaking(final BpmnSequenceFlow element, final ActivityContent activityContext) {
-    // 添加TAKING事件
+    // 添加TAKING事件（状态必须保持 TAKING 以便取消实例时批量终止在途 take 监听器）
     final ActivityInstanceRecord newInstanceRecord = activityContext.getValue();
-    newInstanceRecord.setState(ActivityInstanceState.TAKEN);
+    newInstanceRecord.setState(ActivityInstanceState.TAKING);
     newInstanceRecord.setStartTime(writer.millis());
     writer.addEvent(
         newInstanceRecord.getActivityInstanceId(),
