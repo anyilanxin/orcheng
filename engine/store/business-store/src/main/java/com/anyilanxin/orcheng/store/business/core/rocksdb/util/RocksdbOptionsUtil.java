@@ -234,8 +234,9 @@ public class RocksdbOptionsUtil {
             blockCache, closeables, familyConfiguration.getBlockSize(), rocksDbConfiguration);
 
     if (rocksDbConfiguration.isSstPartitioningEnabled()) {
-      columnFamilyOptions.setSstPartitionerFactory(
-          new SstPartitionerFixedPrefixFactory(Integer.BYTES));
+      final var partitionerFactory = new SstPartitionerFixedPrefixFactory(Integer.BYTES);
+      closeables.add(partitionerFactory);
+      columnFamilyOptions.setSstPartitionerFactory(partitionerFactory);
     }
 
     // 按列族用途选择深层（L3 及以上）压缩算法与层级容量：
@@ -462,6 +463,7 @@ public class RocksdbOptionsUtil {
     if (rocksDbConfiguration.getIoRateBytesPerSecond() > 0) {
       final RateLimiter rateLimiter =
           new RateLimiter(rocksDbConfiguration.getIoRateBytesPerSecond());
+      closeables.add(rateLimiter);
       dbOptions.setRateLimiter(rateLimiter);
     }
 

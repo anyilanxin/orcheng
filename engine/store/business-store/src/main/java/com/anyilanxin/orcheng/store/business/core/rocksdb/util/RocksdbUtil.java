@@ -144,13 +144,19 @@ public final class RocksdbUtil {
     final DefaultRocksdbFactory factory = new DefaultRocksdbFactory();
     final ColumnFamilies columnFamilies = familyTypes.iterator().next();
     try (final RocksdbReadOnlyDb oldRocksdbDb =
-        factory.createReadOnlyDb(fromPath.toString(), columnFamilies)) {
-      final RocksdbRepositoryTransaction currentTransaction = beginRepositoryTransaction(rocksdb);
-      currentTransaction.run(
-          () ->
-              copyColumnFamilies(
-                  oldRocksdbDb, rocksdb, currentTransaction.getTransaction(), familyTypes, type));
-      currentTransaction.commit();
+            factory.createReadOnlyDb(fromPath.toString(), columnFamilies);
+        final Transaction transaction = rocksdb.beginTransaction()) {
+      try {
+        copyColumnFamilies(oldRocksdbDb, rocksdb, transaction, familyTypes, type);
+        transaction.commit();
+      } catch (final Exception e) {
+        try {
+          transaction.rollback();
+        } catch (final RocksDBException rollbackError) {
+          e.addSuppressed(rollbackError);
+        }
+        throw e;
+      }
     } catch (final Exception e) {
       LOG.error("Failed to merge from {} ", fromPath, e);
       throw new RuntimeException(e);

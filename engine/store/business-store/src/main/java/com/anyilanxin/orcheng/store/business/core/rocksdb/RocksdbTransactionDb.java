@@ -89,28 +89,39 @@ public final class RocksdbTransactionDb implements KvStore {
   }
 
   /** 初始化事务数据库 */
-  public void open() {
-    // 创建数据库目录
-    final File dbDir = new File(dbPath);
-    if (!dbDir.exists() || !dbDir.isDirectory()) {
-      final boolean mkdirs = dbDir.mkdirs();
-      if (!mkdirs) {
-        throw new RuntimeException("创建数据库目录失败");
+  public synchronized void open() {
+    try {
+      // 创建数据库目录
+      final File dbDir = new File(dbPath);
+      if (!dbDir.exists() || !dbDir.isDirectory()) {
+        final boolean mkdirs = dbDir.mkdirs();
+        if (!mkdirs) {
+          throw new RuntimeException("创建数据库目录失败");
+        }
       }
-    }
-    // 配置列族选项
-    final List<ColumnFamilyDescriptor> columnFamilyDescriptors =
-        RocksdbUtil.columnFamilyDescriptors(rocksdbOptions, dbPath);
-    // 打开事务数据库
-    final List<ColumnFamilyHandle> handles = new ArrayList<>();
-    if (optimisticTransaction) {
-      initializeOptimistic(handles, rocksdbOptions, columnFamilyDescriptors);
-    } else {
-      initializeTransaction(handles, rocksdbOptions, columnFamilyDescriptors);
-    }
-    RocksdbUtil.handleInitializeResult(columnFamilyHandles, handles);
-    if (rocksdbOptions.metrics() != null) {
-      rocksdbOptions.metrics().bindDb(rocksDB);
+      // 配置列族选项
+      final List<ColumnFamilyDescriptor> columnFamilyDescriptors =
+          RocksdbUtil.columnFamilyDescriptors(rocksdbOptions, dbPath);
+      // 打开事务数据库
+      final List<ColumnFamilyHandle> handles = new ArrayList<>();
+      if (optimisticTransaction) {
+        initializeOptimistic(handles, rocksdbOptions, columnFamilyDescriptors);
+      } else {
+        initializeTransaction(handles, rocksdbOptions, columnFamilyDescriptors);
+      }
+      // 全部 open() 返回的 ColumnFamilyHandle 均须登记在 db 之后，确保逆序关闭时先关 handle 再关 db
+      closeables.addAll(handles);
+      RocksdbUtil.handleInitializeResult(columnFamilyHandles, handles);
+      if (rocksdbOptions.metrics() != null) {
+        rocksdbOptions.metrics().bindDb(rocksDB);
+      }
+    } catch (final Throwable e) {
+      try {
+        close();
+      } catch (final Exception closeError) {
+        e.addSuppressed(closeError);
+      }
+      throw e;
     }
   }
 
@@ -175,7 +186,9 @@ public final class RocksdbTransactionDb implements KvStore {
   }
 
   /** 获取指定列族的 handle，不存在时创建并登记到待关闭资源列表 */
-  public ColumnFamilyHandle createColumnFamilyHandle(final ColumnFamilies columnFamilies) {
+  public synchronized ColumnFamilyHandle createColumnFamilyHandle(
+      final ColumnFamilies columnFamilies) {
+    ensureOpen();
     var columnFamilyHandle = columnFamilyHandles[columnFamilies.entityFamily()];
     if (columnFamilyHandle == null) {
       columnFamilyHandle =
@@ -191,7 +204,8 @@ public final class RocksdbTransactionDb implements KvStore {
 
   /** 基于新开启的事务创建事务上下文 */
   @Override
-  public TransactionContext createTransactionContext() {
+  public synchronized TransactionContext createTransactionContext() {
+    ensureOpen();
     final Transaction transaction = beginTransaction();
     final RocksdbRepositoryTransaction rocksdbTransaction =
         new RocksdbRepositoryTransaction(transaction, this::beginTransaction);
@@ -290,8 +304,23 @@ public final class RocksdbTransactionDb implements KvStore {
       rocksdbOptions.metrics().unbind();
     }
     Collections.reverse(closeables);
+    Exception firstError = null;
     for (final AutoCloseable autoCloseable : closeables) {
-      autoCloseable.close();
+      if (autoCloseable == null) {
+        continue;
+      }
+      try {
+        autoCloseable.close();
+      } catch (final Exception e) {
+        if (firstError == null) {
+          firstError = e;
+        } else {
+          firstError.addSuppressed(e);
+        }
+      }
+    }
+    if (firstError != null) {
+      throw firstError;
     }
   }
 
