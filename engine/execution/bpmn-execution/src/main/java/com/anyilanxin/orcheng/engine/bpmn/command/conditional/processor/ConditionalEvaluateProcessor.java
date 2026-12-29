@@ -366,6 +366,8 @@ public class ConditionalEvaluateProcessor implements LogEventProcessor<Condition
     }
     final ProcessInstanceState state = record.getState();
     if (state == ProcessInstanceState.COMPLETED
+        || state == ProcessInstanceState.CANCEL
+        || state == ProcessInstanceState.CANCELED
         || state == ProcessInstanceState.TERMINATING
         || state == ProcessInstanceState.TERMINATED) {
       return true;
@@ -373,6 +375,8 @@ public class ConditionalEvaluateProcessor implements LogEventProcessor<Condition
     final ProcessInstanceLifeCycle lifeCycle = record.getLifeCycle();
     return lifeCycle == ProcessInstanceLifeCycle.COMPLETING
         || lifeCycle == ProcessInstanceLifeCycle.COMPLETED
+        || lifeCycle == ProcessInstanceLifeCycle.CANCEL
+        || lifeCycle == ProcessInstanceLifeCycle.CANCELED
         || lifeCycle == ProcessInstanceLifeCycle.TERMINATING
         || lifeCycle == ProcessInstanceLifeCycle.TERMINATED;
   }

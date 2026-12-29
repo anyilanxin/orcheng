@@ -19,6 +19,7 @@ package com.anyilanxin.orcheng.engine.bpmn.command.bpmn.process.processor;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnProcess;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.BatchBehavior;
+import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.CatchEventBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.command.bpmn.process.BpmnProcessElementAbstractProcessor;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.processinstance.ProcessInstanceRecord;
@@ -36,12 +37,14 @@ public class BpmnProcessElementCancelProcessor extends BpmnProcessElementAbstrac
   private final LogEventWriter writer;
   private final ImmutableActivityInstanceRepository activityInstance;
   private final BatchBehavior batchBehavior;
+  private final CatchEventBehavior catchEventBehavior;
 
   public BpmnProcessElementCancelProcessor(final LogEventWriter writer) {
     super(writer);
     this.writer = writer;
     activityInstance = writer.getRepository().instanceRepository();
     batchBehavior = writer.behavior().batchBehavior();
+    catchEventBehavior = writer.behavior().catchEvent();
   }
 
   @Override
@@ -54,6 +57,8 @@ public class BpmnProcessElementCancelProcessor extends BpmnProcessElementAbstrac
       final BpmnProcess element, final BusinessLogRecord<ProcessInstanceRecord> logRecord) {
     final ProcessInstanceRecord value = logRecord.getValue();
     writer.behavior().jobBehavior().cancelProcessJobs(value, logRecord.getRequestId());
+    catchEventBehavior.unsubscribeEventSubProcesses(
+        value.getProcessInstanceId(), logRecord.getRequestId());
     value.setState(ProcessInstanceState.CANCEL);
     value.setEndTime(writer.millis());
     writer.addEvent(
