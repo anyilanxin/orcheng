@@ -389,17 +389,19 @@ public class BrokerClientImpl extends Actor implements BrokerClient {
   }
 
   @Override
-  public void close() {
+  protected void onActorClosing() {
     if (isClosed) {
       return;
     }
-
     isClosed = true;
     topologyManager.removeTopologyListener(topologyListener);
     if (jobAvailableSubscription != null) {
       jobAvailableSubscription.close();
+      jobAvailableSubscription = null;
     }
-    super.close();
+    final IllegalStateException closedError = new IllegalStateException("BrokerClient is closed");
+    inFlightRequests.keySet().forEach(future -> future.completeExceptionally(closedError));
+    inFlightRequests.clear();
   }
 
   @Override

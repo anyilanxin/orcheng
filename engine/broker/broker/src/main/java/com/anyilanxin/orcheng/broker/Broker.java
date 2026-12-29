@@ -147,15 +147,23 @@ public final class Broker implements AutoCloseable {
     LogUtil.doWithMDC(
         diagnosticContext,
         () -> {
-          if (!isClosed && startFuture != null) {
-            startFuture
-                .thenAccept(
-                    _ -> {
-                      brokerStartupActor.stop().join();
-                      isClosed = true;
-                      LOGGER.info("Broker shut down.");
-                    })
-                .join();
+          if (isClosed) {
+            return;
+          }
+          try {
+            if (startFuture != null && !startFuture.isCompletedExceptionally()) {
+              startFuture.join();
+            }
+          } catch (final Exception e) {
+            LOGGER.warn("Broker start did not complete cleanly before shutdown", e);
+          } finally {
+            try {
+              brokerStartupActor.stop().join();
+            } catch (final Exception e) {
+              LOGGER.warn("Broker startup actor stop failed", e);
+            }
+            isClosed = true;
+            LOGGER.info("Broker shut down.");
           }
         });
   }

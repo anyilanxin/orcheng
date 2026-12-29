@@ -141,18 +141,13 @@ public final class LeaderBalanceService extends Actor {
   }
 
   @Override
-  public ActorFuture<Void> closeAsync() {
-    final ActorFuture<Void> future = actor.createFuture();
-    actor.run(
-        () -> {
-          closed = true;
-          if (tickTimer != null) {
-            tickTimer.cancel();
-          }
-          // 在途转移请求不等待（有超时上界；转移本身幂等，新管理 leader 上的均衡器会重新收敛）
-          future.complete(null);
-        });
-    return future;
+  protected void onActorClosing() {
+    closed = true;
+    if (tickTimer != null) {
+      tickTimer.cancel();
+      tickTimer = null;
+    }
+    // 在途转移请求不等待（有超时上界；转移本身幂等，新管理 leader 上的均衡器会重新收敛）
   }
 
   private void armTick() {
