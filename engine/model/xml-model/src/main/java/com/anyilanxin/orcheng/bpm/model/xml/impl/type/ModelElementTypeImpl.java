@@ -48,18 +48,38 @@ public class ModelElementTypeImpl implements ModelElementType {
 
   private ModelElementTypeImpl baseType;
 
-  private final List<ModelElementType> extendingTypes = new ArrayList<ModelElementType>();
+  private List<ModelElementType> extendingTypes = new ArrayList<ModelElementType>();
 
-  private final List<Attribute<?>> attributes = new ArrayList<Attribute<?>>();
+  private List<Attribute<?>> attributes = new ArrayList<Attribute<?>>();
 
-  private final List<ModelElementType> childElementTypes = new ArrayList<ModelElementType>();
+  private List<ModelElementType> childElementTypes = new ArrayList<ModelElementType>();
 
-  private final List<ChildElementCollection<?>> childElementCollections =
+  private List<ChildElementCollection<?>> childElementCollections =
       new ArrayList<ChildElementCollection<?>>();
 
   private ModelTypeInstanceProvider<?> instanceProvider;
 
   private boolean isAbstract;
+
+  private boolean frozen;
+
+  public void freeze() {
+    if (frozen) {
+      return;
+    }
+    extendingTypes = Collections.unmodifiableList(new ArrayList<>(extendingTypes));
+    attributes = Collections.unmodifiableList(new ArrayList<>(attributes));
+    childElementTypes = Collections.unmodifiableList(new ArrayList<>(childElementTypes));
+    childElementCollections =
+        Collections.unmodifiableList(new ArrayList<>(childElementCollections));
+    frozen = true;
+  }
+
+  private void checkNotFrozen() {
+    if (frozen) {
+      throw new IllegalStateException("Model element type is immutable after build: " + typeName);
+    }
+  }
 
   public ModelElementTypeImpl(
       final ModelImpl model,
@@ -86,12 +106,14 @@ public class ModelElementTypeImpl implements ModelElementType {
   }
 
   public void registerAttribute(final Attribute<?> attribute) {
+    checkNotFrozen();
     if (!attributes.contains(attribute)) {
       attributes.add(attribute);
     }
   }
 
   public void registerChildElementType(final ModelElementType childElementType) {
+    checkNotFrozen();
     if (!childElementTypes.contains(childElementType)) {
       childElementTypes.add(childElementType);
     }
@@ -99,12 +121,14 @@ public class ModelElementTypeImpl implements ModelElementType {
 
   public void registerChildElementCollection(
       final ChildElementCollection<?> childElementCollection) {
+    checkNotFrozen();
     if (!childElementCollections.contains(childElementCollection)) {
       childElementCollections.add(childElementCollection);
     }
   }
 
   public void registerExtendingType(final ModelElementType modelType) {
+    checkNotFrozen();
     if (!extendingTypes.contains(modelType)) {
       extendingTypes.add(modelType);
     }
@@ -136,6 +160,7 @@ public class ModelElementTypeImpl implements ModelElementType {
   }
 
   public void setTypeNamespace(final String typeNamespace) {
+    checkNotFrozen();
     this.typeNamespace = typeNamespace;
   }
 
@@ -145,6 +170,7 @@ public class ModelElementTypeImpl implements ModelElementType {
   }
 
   public void setBaseType(final ModelElementTypeImpl baseType) {
+    checkNotFrozen();
     if (this.baseType == null) {
       this.baseType = baseType;
     } else if (!this.baseType.equals(baseType)) {
@@ -159,6 +185,7 @@ public class ModelElementTypeImpl implements ModelElementType {
   }
 
   public void setInstanceProvider(final ModelTypeInstanceProvider<?> instanceProvider) {
+    checkNotFrozen();
     this.instanceProvider = instanceProvider;
   }
 
@@ -168,6 +195,7 @@ public class ModelElementTypeImpl implements ModelElementType {
   }
 
   public void setAbstract(final boolean isAbstract) {
+    checkNotFrozen();
     this.isAbstract = isAbstract;
   }
 

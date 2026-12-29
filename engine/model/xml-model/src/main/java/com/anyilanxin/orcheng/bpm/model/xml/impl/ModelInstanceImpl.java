@@ -21,7 +21,9 @@ import com.anyilanxin.orcheng.bpm.model.xml.ModelBuilder;
 import com.anyilanxin.orcheng.bpm.model.xml.ModelException;
 import com.anyilanxin.orcheng.bpm.model.xml.ModelInstance;
 import com.anyilanxin.orcheng.bpm.model.xml.impl.instance.ModelElementInstanceImpl;
+import com.anyilanxin.orcheng.bpm.model.xml.impl.type.ModelElementTypeImpl;
 import com.anyilanxin.orcheng.bpm.model.xml.impl.util.ModelUtil;
+import com.anyilanxin.orcheng.bpm.model.xml.impl.util.QName;
 import com.anyilanxin.orcheng.bpm.model.xml.impl.validation.ModelInstanceValidator;
 import com.anyilanxin.orcheng.bpm.model.xml.instance.DomDocument;
 import com.anyilanxin.orcheng.bpm.model.xml.instance.DomElement;
@@ -32,6 +34,8 @@ import com.anyilanxin.orcheng.bpm.model.xml.validation.ValidationResults;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * An instance of a model
@@ -42,8 +46,9 @@ import java.util.List;
 public class ModelInstanceImpl implements ModelInstance {
 
   protected final DomDocument document;
-  protected ModelImpl model;
+  protected final ModelImpl model;
   protected final ModelBuilder modelBuilder;
+  private final Map<QName, ModelElementType> genericTypes = new ConcurrentHashMap<>();
 
   public ModelInstanceImpl(
       final ModelImpl model, final ModelBuilder modelBuilder, final DomDocument document) {
@@ -114,12 +119,21 @@ public class ModelInstanceImpl implements ModelInstance {
   }
 
   public ModelElementType registerGenericType(final String namespaceUri, final String localName) {
-    ModelElementType elementType = model.getTypeForName(namespaceUri, localName);
-    if (elementType == null) {
-      elementType = modelBuilder.defineGenericType(localName, namespaceUri);
-      model = (ModelImpl) modelBuilder.build();
+    final ModelElementType existing = model.getTypeForName(namespaceUri, localName);
+    if (existing != null) {
+      return existing;
     }
-    return elementType;
+    final QName qName = ModelUtil.getQName(namespaceUri, localName);
+    return genericTypes.computeIfAbsent(
+        qName,
+        ignored -> {
+          final ModelElementTypeImpl genericType =
+              new ModelElementTypeImpl(model, localName, ModelElementInstance.class);
+          genericType.setTypeNamespace(namespaceUri);
+          genericType.setInstanceProvider(ModelElementInstanceImpl::new);
+          genericType.freeze();
+          return genericType;
+        });
   }
 
   @Override

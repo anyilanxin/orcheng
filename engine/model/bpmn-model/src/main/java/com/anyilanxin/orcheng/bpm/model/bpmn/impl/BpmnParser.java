@@ -61,7 +61,6 @@ public class BpmnParser extends AbstractModelParser {
 
   @Override
   protected BpmnModelInstanceImpl createModelInstance(final DomDocument document) {
-    return new BpmnModelInstanceImpl(
-        (ModelImpl) Bpmn.INSTANCE.getBpmnModel(), Bpmn.INSTANCE.getBpmnModelBuilder(), document);
+    return new BpmnModelInstanceImpl((ModelImpl) Bpmn.INSTANCE.getBpmnModel(), null, document);
   }
 }

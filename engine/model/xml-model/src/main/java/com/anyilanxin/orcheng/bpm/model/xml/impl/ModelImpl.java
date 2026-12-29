@@ -18,6 +18,7 @@ package com.anyilanxin.orcheng.bpm.model.xml.impl;
 
 import com.anyilanxin.orcheng.bpm.model.xml.Model;
 import com.anyilanxin.orcheng.bpm.model.xml.ModelException;
+import com.anyilanxin.orcheng.bpm.model.xml.impl.type.ModelElementTypeImpl;
 import com.anyilanxin.orcheng.bpm.model.xml.impl.util.ModelUtil;
 import com.anyilanxin.orcheng.bpm.model.xml.impl.util.QName;
 import com.anyilanxin.orcheng.bpm.model.xml.instance.ModelElementInstance;
@@ -31,13 +32,42 @@ import java.util.*;
  */
 public class ModelImpl implements Model {
 
-  private final Map<QName, ModelElementType> typesByName = new HashMap<>();
-  private final Map<Class<? extends ModelElementInstance>, ModelElementType> typesByClass =
+  private Map<QName, ModelElementType> typesByName = new HashMap<>();
+  private Map<Class<? extends ModelElementInstance>, ModelElementType> typesByClass =
       new HashMap<>();
   private final String modelName;
 
-  protected final Map<String, Set<String>> actualNsToAlternative = new HashMap<>();
-  protected final Map<String, String> alternativeNsToActual = new HashMap<String, String>();
+  protected Map<String, Set<String>> actualNsToAlternative = new HashMap<>();
+  protected Map<String, String> alternativeNsToActual = new HashMap<String, String>();
+
+  private boolean frozen;
+
+  public void freeze() {
+    if (frozen) {
+      return;
+    }
+    for (final ModelElementType type : typesByName.values()) {
+      if (type instanceof final ModelElementTypeImpl typeImpl) {
+        typeImpl.freeze();
+      }
+    }
+    typesByName = Collections.unmodifiableMap(new HashMap<>(typesByName));
+    typesByClass = Collections.unmodifiableMap(new HashMap<>(typesByClass));
+    final Map<String, Set<String>> frozenAltMap = new HashMap<>();
+    for (final Map.Entry<String, Set<String>> entry : actualNsToAlternative.entrySet()) {
+      frozenAltMap.put(
+          entry.getKey(), Collections.unmodifiableSet(new LinkedHashSet<>(entry.getValue())));
+    }
+    actualNsToAlternative = Collections.unmodifiableMap(frozenAltMap);
+    alternativeNsToActual = Collections.unmodifiableMap(new HashMap<>(alternativeNsToActual));
+    frozen = true;
+  }
+
+  private void checkNotFrozen() {
+    if (frozen) {
+      throw new IllegalStateException("Model is immutable after build: " + modelName);
+    }
+  }
 
   /**
    * Create a new {@link Model} with a model name.
@@ -59,6 +89,7 @@ public class ModelImpl implements Model {
    *     has an alternative
    */
   public void declareAlternativeNamespace(final String alternativeNs, final String actualNs) {
+    checkNotFrozen();
     Set<String> alternativeNamespaces = actualNsToAlternative.get(actualNs);
     if (alternativeNamespaces == null) {
       // linked hash set for consistent iteration order
@@ -71,6 +102,7 @@ public class ModelImpl implements Model {
   }
 
   public void undeclareAlternativeNamespace(final String alternativeNs) {
+    checkNotFrozen();
     if (!alternativeNsToActual.containsKey(alternativeNs)) {
       return;
     }
@@ -130,6 +162,7 @@ public class ModelImpl implements Model {
   public void registerType(
       final ModelElementType modelElementType,
       final Class<? extends ModelElementInstance> instanceType) {
+    checkNotFrozen();
     final QName qName =
         ModelUtil.getQName(modelElementType.getTypeNamespace(), modelElementType.getTypeName());
     typesByName.put(qName, modelElementType);

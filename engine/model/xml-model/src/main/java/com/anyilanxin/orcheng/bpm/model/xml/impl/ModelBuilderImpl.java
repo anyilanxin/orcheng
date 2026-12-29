@@ -39,13 +39,21 @@ public class ModelBuilderImpl extends ModelBuilder {
   private final List<ModelElementTypeBuilderImpl> typeBuilders =
       new ArrayList<ModelElementTypeBuilderImpl>();
   private final ModelImpl model;
+  private boolean built;
 
   public ModelBuilderImpl(final String modelName) {
     model = new ModelImpl(modelName);
   }
 
+  private void checkNotBuilt() {
+    if (built) {
+      throw new IllegalStateException("ModelBuilder cannot be modified after build()");
+    }
+  }
+
   @Override
   public ModelBuilder alternativeNamespace(final String alternativeNs, final String actualNs) {
+    checkNotBuilt();
     model.declareAlternativeNamespace(alternativeNs, actualNs);
     return this;
   }
@@ -53,6 +61,7 @@ public class ModelBuilderImpl extends ModelBuilder {
   @Override
   public ModelElementTypeBuilder defineType(
       final Class<? extends ModelElementInstance> modelInstanceType, final String typeName) {
+    checkNotBuilt();
     final ModelElementTypeBuilderImpl typeBuilder =
         new ModelElementTypeBuilderImpl(modelInstanceType, typeName, model);
     typeBuilders.add(typeBuilder);
@@ -61,6 +70,7 @@ public class ModelBuilderImpl extends ModelBuilder {
 
   @Override
   public ModelElementType defineGenericType(final String typeName, final String typeNamespaceUri) {
+    checkNotBuilt();
     final ModelElementTypeBuilder typeBuilder =
         defineType(ModelElementInstance.class, typeName)
             .namespaceUri(typeNamespaceUri)
@@ -78,11 +88,15 @@ public class ModelBuilderImpl extends ModelBuilder {
 
   @Override
   public Model build() {
-    for (final ModelElementTypeBuilderImpl typeBuilder : typeBuilders) {
-      typeBuilder.buildTypeHierarchy(model);
-    }
-    for (final ModelElementTypeBuilderImpl typeBuilder : typeBuilders) {
-      typeBuilder.performModelBuild(model);
+    if (!built) {
+      for (final ModelElementTypeBuilderImpl typeBuilder : typeBuilders) {
+        typeBuilder.buildTypeHierarchy(model);
+      }
+      for (final ModelElementTypeBuilderImpl typeBuilder : typeBuilders) {
+        typeBuilder.performModelBuild(model);
+      }
+      model.freeze();
+      built = true;
     }
     return model;
   }
