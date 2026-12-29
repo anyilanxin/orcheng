@@ -103,7 +103,8 @@ public final class ActorCell {
     this.jobCounters = metrics != null ? metrics.jobCounters(pool.poolName()) : null;
     phase = Phases.STARTING;
     startingFuture = new CompletableActorFuture<>();
-    offerInternal(ActorEnvelope.Kind.LIFECYCLE, actor::internalOnActorStarting, startingFuture);
+    // 不在此处将 startingFuture 绑定给 onActorStarting：统一在 advancePhase 入队 onActorStarted 之后再完成
+    offerInternal(ActorEnvelope.Kind.LIFECYCLE, actor::internalOnActorStarting, null);
     // 最后发布 pool（volatile 写）：tryWakeup 以 pool != null 为闸门，确保上述字段与 fastLane 中的 onActorStarting
     // 先于任何 runner 接管可见，避免并发早期提交抢在 onActorStarting 之前执行或并发写 ArrayDeque
     this.pool = pool;
@@ -571,10 +572,46 @@ public final class ActorCell {
     inDrainLoop = true;
     try {
       int executed = 0;
+      int fastStreak = 0;
+      boolean preferOther = false;
+      final int fastLaneLimit = 16;
       while (true) {
-        ActorEnvelope envelope = fastLane.poll();
-        if (envelope == null) {
+        if (phase == Phases.STARTING && fastLane.isEmpty() && readySubscriptions.isEmpty()) {
+          // 启动期 fastLane 与订阅均已排空即先行推进至 STARTED，防止外部任务抢跑在 onActorStarted 之前
+          inDrainLoop = false;
+          advancePhase();
+          inDrainLoop = true;
+          continue;
+        }
+        ActorEnvelope envelope = null;
+        if (phase != Phases.STARTING && (preferOther || fastStreak >= fastLaneLimit)) {
+          preferOther = false;
           envelope = submitted.poll();
+          if (envelope != null) {
+            fastStreak = 0;
+          } else {
+            final int fairSubResult = pollOneReadySubscription();
+            if (fairSubResult < 0) {
+              return;
+            }
+            if (fairSubResult > 0) {
+              fastStreak = 0;
+              if (++executed >= DRAIN_BUDGET && hasPendingWork()) {
+                yielded = true;
+                break;
+              }
+              continue;
+            }
+          }
+        }
+        if (envelope == null) {
+          envelope = fastLane.poll();
+          if (envelope != null) {
+            fastStreak++;
+          } else {
+            envelope = submitted.poll();
+            fastStreak = 0;
+          }
         }
         if (envelope != null) {
           if (phase.isTerminal() && envelope.getKind() != ActorEnvelope.Kind.LIFECYCLE) {
@@ -588,6 +625,9 @@ public final class ActorCell {
           final ExecuteOutcome outcome = execute(envelope);
           if (outcome == ExecuteOutcome.FATAL) {
             return;
+          }
+          if (outcome == ExecuteOutcome.RETAINED) {
+            preferOther = true;
           }
           if (outcome == ExecuteOutcome.EXECUTED) {
             countExecuted(envelope);
@@ -606,6 +646,7 @@ public final class ActorCell {
           return;
         }
         if (subResult > 0) {
+          fastStreak = 0;
           if (++executed >= DRAIN_BUDGET && hasPendingWork()) {
             yielded = true;
             break;
@@ -860,14 +901,14 @@ public final class ActorCell {
       if (metrics != null) {
         metrics.incActorStarted();
       }
-      if (startingFuture != null && !startingFuture.isDone()) {
-        startingFuture.complete(null);
-      }
       offerInternal(ActorEnvelope.Kind.LIFECYCLE, actor::internalOnActorStarted, null);
       if (closeRequestedBeforeStarted) {
         closeRequestedBeforeStarted = false;
         // 排在 onActorStarted 之后再触发关闭请求，避免 requestClose 清空 fastLane 误丢 onActorStarted
         offerInternal(ActorEnvelope.Kind.CLOSE_REQUEST, this::requestClose, null);
+      }
+      if (startingFuture != null && !startingFuture.isDone()) {
+        startingFuture.complete(null);
       }
     } else if (phase == Phases.CLOSE_REQUESTED) {
       phase = Phases.CLOSING;
