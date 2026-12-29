@@ -32,6 +32,7 @@ import com.anyilanxin.orcheng.bpm.model.dmn.instance.LiteralExpression;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.Output;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.OutputEntry;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.OutputValues;
+import com.anyilanxin.orcheng.bpm.model.dmn.instance.RequiredInputReference;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.Rule;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.HitPolicyType;
 import com.anyilanxin.orcheng.bpm.parse.dmn.transformation.TransformHelper;
@@ -84,14 +85,19 @@ public final class DmnValidator {
       final String ttl = decision.getOrchengHistoryTimeToLiveString();
       if (ttl != null && !ttl.isBlank()) {
         try {
-          java.time.Period.parse(ttl.trim());
-        } catch (final java.time.format.DateTimeParseException e) {
+          if (Integer.parseInt(ttl.trim()) < 0) {
+            return "Decision '"
+                + decision.getId()
+                + "' has negative historyTimeToLive '"
+                + ttl
+                + "'";
+          }
+        } catch (final NumberFormatException e) {
           return "Decision '"
               + decision.getId()
               + "' has invalid historyTimeToLive '"
               + ttl
-              + "': "
-              + e.getMessage();
+              + "': expected non-negative integer days";
         }
       }
     }
@@ -134,10 +140,10 @@ public final class DmnValidator {
             + decision.getExpression().getElementType().getTypeName();
       }
       for (final InformationRequirement req : decision.getInformationRequirements()) {
-        if (req.getRequiredDecision() == null) {
+        if (req.getRequiredDecision() == null && !hasValidRequiredInput(modelInstance, req)) {
           return "Decision '"
               + decision.getId()
-              + "' has <informationRequirement> with missing requiredDecision";
+              + "' has <informationRequirement> with missing requiredDecision/requiredInput";
         }
       }
       for (final KnowledgeRequirement req : decision.getKnowledgeRequirements()) {
@@ -382,6 +388,23 @@ public final class DmnValidator {
       }
     }
     return null;
+  }
+
+  private static boolean hasValidRequiredInput(
+      final DmnModelInstance modelInstance, final InformationRequirement req) {
+    // 规避 dmn-model 存量 InputData/InputDataReference 同名 QName 冲突导致的 getRequiredInput() ClassCastException，
+    // 直接校验 <requiredInput href="#id"/> 是否指向模型中已存在的元素。
+    final RequiredInputReference inputRef =
+        req.getUniqueChildElementByType(RequiredInputReference.class);
+    if (inputRef == null) {
+      return false;
+    }
+    final String href = inputRef.getHref();
+    if (href == null || href.isBlank()) {
+      return false;
+    }
+    final String targetId = href.startsWith("#") ? href.substring(1) : href;
+    return !targetId.isBlank() && modelInstance.getModelElementById(targetId) != null;
   }
 
   private String validateUniqueId(
