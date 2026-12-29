@@ -1220,7 +1220,8 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
               final List<AppendEntry> logAppendEntries = processingCollect.waitWrite();
               if (!logAppendEntries.isEmpty()) {
                 final AppendResult result =
-                    logStreamWriter.tryAppend(WriteContext.INTERNAL, logAppendEntries);
+                    logStreamWriter.tryAppend(
+                        WriteContext.PROCESSING_RESULT, logAppendEntries, processPosition);
                 if (!(result instanceof AppendResult.Appended)) {
                   throw new EngineErrorHandleException(
                       "Failed to append processing batch at position "

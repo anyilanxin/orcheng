@@ -67,18 +67,27 @@ public final class BatchEntryReaderImpl implements BatchEntryReader {
 
     private long sourcePosition;
     private long firstPosition;
+    private boolean consumed;
     private LoggedEntry current;
 
     void begin(final LoggedEntry head) {
       this.sourcePosition = head.getSourcePosition();
       this.firstPosition = head.getPosition();
+      this.consumed = false;
       this.current = null;
     }
 
     @Override
     public boolean hasNext() {
       final LoggedEntry peeked = reader.peekNext();
-      return peeked != null && peeked.getSourcePosition() == sourcePosition;
+      if (peeked == null) {
+        return false;
+      }
+      if (sourcePosition < 0) {
+        // 无源条目（sourcePosition == -1）互不关联，严格按单条成批，防止合并为无界批次
+        return !consumed && peeked.getPosition() == firstPosition;
+      }
+      return peeked.getSourcePosition() == sourcePosition;
     }
 
     @Override
@@ -86,6 +95,7 @@ public final class BatchEntryReaderImpl implements BatchEntryReader {
       if (!hasNext()) {
         throw new NoSuchElementException("批已读完");
       }
+      consumed = true;
       current = reader.next();
       return current;
     }
@@ -93,6 +103,7 @@ public final class BatchEntryReaderImpl implements BatchEntryReader {
     @Override
     public void head() {
       reader.seek(firstPosition);
+      consumed = false;
       current = null;
     }
 

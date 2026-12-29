@@ -520,7 +520,9 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
               if (!logAppendEntries.isEmpty()) {
                 final AppendResult result =
                     logStreamWriter.tryAppend(
-                        WriteContext.INTERNAL, new ArrayList<>(logAppendEntries));
+                        WriteContext.PROCESSING_RESULT,
+                        new ArrayList<>(logAppendEntries),
+                        processPosition);
                 if (!(result instanceof AppendResult.Appended)) {
                   throw new EngineErrorHandleException(
                       "Failed to append dispatch batch at position "

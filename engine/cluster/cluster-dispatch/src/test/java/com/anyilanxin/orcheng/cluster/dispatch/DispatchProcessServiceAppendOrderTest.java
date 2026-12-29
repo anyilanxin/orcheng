@@ -54,13 +54,17 @@ import com.anyilanxin.orcheng.eventlog.WriteContext;
 import com.anyilanxin.orcheng.protocol.admin.impl.AdminRecordMetadata;
 import com.anyilanxin.orcheng.protocol.admin.impl.eventlog.AdminLogRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.BusinessDispatchPlanExecutionRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.BusinessDispatchPlanRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.node.NodeOrdinalMetaRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.RecordType;
+import com.anyilanxin.orcheng.protocol.admin.record.command.DispatchExecutionState;
+import com.anyilanxin.orcheng.protocol.admin.record.command.DispatchPlanState;
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionExecutionRecordValue;
 import com.anyilanxin.orcheng.protocol.admin.record.command.node.NodeOrdinalMetaLifeCycle;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
 import com.anyilanxin.orcheng.store.admin.AdminStoreAppliers;
 import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
+import com.anyilanxin.orcheng.store.admin.modules.business.BusinessStore;
 import com.anyilanxin.orcheng.store.admin.modules.delayed.DelayedStore;
 import com.anyilanxin.orcheng.store.admin.modules.key.KeyStore;
 import com.anyilanxin.orcheng.store.admin.modules.position.PositionStore;
@@ -101,7 +105,7 @@ class DispatchProcessServiceAppendOrderTest {
     when(collect.stateSize()).thenReturn(0);
     when(collect.waitWrite()).thenReturn(List.of(mock(AppendEntry.class)));
     when(collect.sideEffect()).thenReturn(List.of(sideEffect));
-    when(writer.tryAppend(any(WriteContext.class), anyList()))
+    when(writer.tryAppend(any(WriteContext.class), anyList(), anyLong()))
         .thenReturn(new AppendResult.Rejected(AppendResult.RejectionReason.STORAGE_FAILURE));
 
     final var service = newService(store);
@@ -142,7 +146,7 @@ class DispatchProcessServiceAppendOrderTest {
     when(collect.hasNext()).thenReturn(true, false);
     when(collect.waitWrite()).thenReturn(List.of(mock(AppendEntry.class)));
     when(collect.sideEffect()).thenReturn(List.of(sideEffect));
-    when(writer.tryAppend(any(WriteContext.class), anyList()))
+    when(writer.tryAppend(any(WriteContext.class), anyList(), anyLong()))
         .thenReturn(new AppendResult.Appended(1L, 1L));
 
     final var service = newService(store);
@@ -156,7 +160,7 @@ class DispatchProcessServiceAppendOrderTest {
     service.processEvent(mockEntry());
 
     final InOrder inOrder = Mockito.inOrder(writer, positionStore, collect, sideEffect);
-    inOrder.verify(writer).tryAppend(any(WriteContext.class), anyList());
+    inOrder.verify(writer).tryAppend(any(WriteContext.class), anyList(), anyLong());
     inOrder.verify(positionStore).markAsProcessed(10L);
     inOrder.verify(collect).sendResponse();
     inOrder.verify(sideEffect).flush();
@@ -182,7 +186,7 @@ class DispatchProcessServiceAppendOrderTest {
 
     when(collect.hasNext()).thenReturn(true, false);
     when(collect.waitWrite()).thenReturn(List.of(mock(AppendEntry.class)));
-    when(writer.tryAppend(any(WriteContext.class), anyList()))
+    when(writer.tryAppend(any(WriteContext.class), anyList(), anyLong()))
         .thenReturn(new AppendResult.Appended(1L, 1L));
 
     final var service = newService(store);
@@ -214,6 +218,19 @@ class DispatchProcessServiceAppendOrderTest {
         .thenReturn(mock(BrokerResponseWriter.class));
     when(store.getAppliers()).thenReturn(mock(AdminStoreAppliers.class));
     when(store.delayedRepository()).thenReturn(mock(DelayedStore.class));
+    final var businessStore = mock(BusinessStore.class);
+    when(businessStore.getDispatchPlan(77L))
+        .thenReturn(
+            new BusinessDispatchPlanRecord()
+                .setDispatchPlanId(77L)
+                .setDispatchState(DispatchPlanState.EXECUTED));
+    when(businessStore.getDispatchPlanExecution(77L, 88L))
+        .thenReturn(
+            new BusinessDispatchPlanExecutionRecord()
+                .setDispatchPlanId(77L)
+                .setDispatchPlanExecutionId(88L)
+                .setDispatchExecutionState(DispatchExecutionState.WAIT));
+    when(store.businessRepository()).thenReturn(businessStore);
     final var keyStore = mock(KeyStore.class);
     when(keyStore.getAsLong()).thenReturn(100L);
     when(store.keyRepository()).thenReturn(keyStore);
@@ -263,7 +280,7 @@ class DispatchProcessServiceAppendOrderTest {
         .when(engine)
         .processEvent(any(), any());
 
-    when(writer.tryAppend(any(WriteContext.class), anyList()))
+    when(writer.tryAppend(any(WriteContext.class), anyList(), anyLong()))
         .thenReturn(new AppendResult.Rejected(AppendResult.RejectionReason.STORAGE_FAILURE));
 
     final var service = newService(store);
@@ -292,6 +309,19 @@ class DispatchProcessServiceAppendOrderTest {
     final var commandApiHandle = mock(AdminCommandApiHandle.class);
     when(store.getAppliers()).thenReturn(mock(AdminStoreAppliers.class));
     when(store.delayedRepository()).thenReturn(mock(DelayedStore.class));
+    final var businessStore = mock(BusinessStore.class);
+    when(businessStore.getDispatchPlan(77L))
+        .thenReturn(
+            new BusinessDispatchPlanRecord()
+                .setDispatchPlanId(77L)
+                .setDispatchState(DispatchPlanState.EXECUTED));
+    when(businessStore.getDispatchPlanExecution(77L, 88L))
+        .thenReturn(
+            new BusinessDispatchPlanExecutionRecord()
+                .setDispatchPlanId(77L)
+                .setDispatchPlanExecutionId(88L)
+                .setDispatchExecutionState(DispatchExecutionState.WAIT));
+    when(store.businessRepository()).thenReturn(businessStore);
     final var keyStore = mock(KeyStore.class);
     when(keyStore.getAsLong()).thenReturn(100L);
     when(store.keyRepository()).thenReturn(keyStore);
@@ -344,7 +374,7 @@ class DispatchProcessServiceAppendOrderTest {
         .when(engine)
         .processEvent(any(), any());
 
-    when(writer.tryAppend(any(WriteContext.class), anyList()))
+    when(writer.tryAppend(any(WriteContext.class), anyList(), anyLong()))
         .thenReturn(new AppendResult.Appended(1L, 1L));
 
     final var service = newService(store);
@@ -361,7 +391,7 @@ class DispatchProcessServiceAppendOrderTest {
         ArgumentCaptor.forClass(PartitionExecutionRecordValue.class);
     final ArgumentCaptor<byte[]> bytesCaptor = ArgumentCaptor.forClass(byte[].class);
     final InOrder inOrder = Mockito.inOrder(writer, positionStore, dispatchClient, broadcaster);
-    inOrder.verify(writer).tryAppend(any(WriteContext.class), anyList());
+    inOrder.verify(writer).tryAppend(any(WriteContext.class), anyList(), anyLong());
     inOrder.verify(positionStore).markAsProcessed(10L);
     inOrder.verify(dispatchClient, times(1)).send(recordCaptor.capture(), bytesCaptor.capture());
     inOrder.verify(broadcaster).announce(DispatchEventBroadcaster.BUSINESS, 77L);

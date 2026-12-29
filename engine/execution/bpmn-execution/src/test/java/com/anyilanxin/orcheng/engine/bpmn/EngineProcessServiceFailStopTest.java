@@ -96,7 +96,7 @@ class EngineProcessServiceFailStopTest {
             mock(ActorSchedulingService.class));
 
     final var logWriter = mock(EventLogWriter.class);
-    when(logWriter.tryAppend(any(WriteContext.class), anyList()))
+    when(logWriter.tryAppend(any(WriteContext.class), anyList(), org.mockito.ArgumentMatchers.anyLong()))
         .thenReturn(new AppendResult.Appended(1L, 1L));
     final var eventWriter = mock(com.anyilanxin.orcheng.engine.bpmn.LogEventWriter.class);
     final var behaviors = mock(Behavior.class);
