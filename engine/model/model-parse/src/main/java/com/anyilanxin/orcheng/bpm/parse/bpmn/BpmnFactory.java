@@ -60,7 +60,7 @@ public final class BpmnFactory {
    */
   public static BpmnValidator createValidator(
       final BeanFactory beanFactory, final int maxCollectedResults) {
-    return new BpmnValidator(maxCollectedResults);
+    return new BpmnValidator(maxCollectedResults, createExpressionLanguage(beanFactory));
   }
 
   /**
