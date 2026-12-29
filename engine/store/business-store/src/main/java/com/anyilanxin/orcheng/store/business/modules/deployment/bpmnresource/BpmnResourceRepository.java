@@ -402,7 +402,9 @@ public final class BpmnResourceRepository implements MutableBpmnResourceReposito
             .filter(v -> v.getId().equals(record.getProcessDefinitionKey()))
             .findFirst();
     if (first.isPresent()) {
-      final ProcessDefinitionRuntime runtime = new ProcessDefinitionRuntime(first.get(), record);
+      // 必须存入独立快照副本，避免复用 recordBuffer 在后续 get() 时跨租户/跨定义串改缓存内容
+      final ProcessDefinitionRecord snapshot = record.copy();
+      final ProcessDefinitionRuntime runtime = new ProcessDefinitionRuntime(first.get(), snapshot);
       cache.put(
           getProcessDefinitionIdCacheKey(record.getProcessDefinitionId(), record.getTenantId()),
           runtime);
