@@ -220,11 +220,17 @@ public class MessageEventRepository implements MutableMessageEventRepository, Ro
         tenantIdDbKey.wrapString(entityDbValue.getTenantId());
         messageNameDbKey.wrapString(entityDbValue.getMessageName());
         processDefinitionKeyDbKey.wrapString(entityDbValue.getProcessDefinitionKey());
+        // 先删主行与 processDefinitionKey 索引，最后再查关联索引并校验归属 key，防止值缓冲别名覆写 messageSubscriptionIdDbKey
         startEventSessageSubscriptionColumnFamily.delete(messageSubscriptionIdDbKey);
-        startEventSessageSubscriptionCorrelationColumnFamily.delete(
-            messageNameProcessDefinitionKeyCorrelationDbTenantAwareKey);
         startMessageTenantProcessDefinitionKeyMessageSubscriptionIdCompositeColumnFamily.delete(
             processDefinitionKeyMessageSubscriptionIdDbTenantAwareKey);
+        final LongType currentId =
+            startEventSessageSubscriptionCorrelationColumnFamily.get(
+                messageNameProcessDefinitionKeyCorrelationDbTenantAwareKey);
+        if (currentId != null && currentId.getValue() == key) {
+          startEventSessageSubscriptionCorrelationColumnFamily.delete(
+              messageNameProcessDefinitionKeyCorrelationDbTenantAwareKey);
+        }
       }
     } else {
       if (messageSubscriptionColumnFamily.get(messageSubscriptionIdDbKey) != null) {

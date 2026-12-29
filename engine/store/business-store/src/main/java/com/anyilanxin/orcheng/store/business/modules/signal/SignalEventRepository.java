@@ -214,11 +214,17 @@ public class SignalEventRepository implements MutableSignalEventRepository, Rock
         processDefinitionKeyDbKey.wrapString(entityDbValue.getProcessDefinitionKey());
         tenantIdDbKey.wrapString(entityDbValue.getTenantId());
         signalNameDbKey.wrapString(entityDbValue.getSignalName());
+        // 先删主行与 processDefinitionKey 索引，最后再查关联索引并校验归属 key，防止值缓冲别名覆写 signalIdDbKey
         startEventSignColumnFamily.delete(signalIdDbKey);
-        startEventSignalSubscriptionCorrelationColumnFamily.delete(
-            signalNameProcessDefinitionDbTenantAwareKey);
         startSignalTenantProcessDefinitionKeySignalSubscriptionIdCompositeColumnFamily.delete(
             processDefinitionKeySignalSubscriptionIdDbTenantAwareKey);
+        final LongType currentId =
+            startEventSignalSubscriptionCorrelationColumnFamily.get(
+                signalNameProcessDefinitionDbTenantAwareKey);
+        if (currentId != null && currentId.getValue() == key) {
+          startEventSignalSubscriptionCorrelationColumnFamily.delete(
+              signalNameProcessDefinitionDbTenantAwareKey);
+        }
       }
     } else {
       if (signColumnFamily.get(signalIdDbKey) != null) {
