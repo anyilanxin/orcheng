@@ -61,6 +61,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import org.springframework.stereotype.Service;
+import reactor.core.publisher.Mono;
 
 /**
  * 业务数据查询转发：经引擎查询统一通道（单一 subject 信封）单播到目标分区 leader 所在 broker（数据真身在 broker 分区
@@ -101,7 +102,7 @@ public class WebappBusinessQueryService {
    * @param query 查询请求
    * @return 当页行与下一页 cursor
    */
-  public ProcessDefinitionPageVo definitions(
+  public Mono<ProcessDefinitionPageVo> definitions(
       final ProcessDefinitionQueryVo query, final LanguageType language) {
     return query(
         QueryTypes.PROCESS_DEFINITION_PAGE,
@@ -117,7 +118,7 @@ public class WebappBusinessQueryService {
    * @param query 详情请求
    * @return 定义详情
    */
-  public ProcessDefinitionDetailVo definitionDetail(
+  public Mono<ProcessDefinitionDetailVo> definitionDetail(
       final ProcessDefinitionDetailQueryVo query, final LanguageType language) {
     return query(
         QueryTypes.PROCESS_DEFINITION_DETAIL,
@@ -133,7 +134,8 @@ public class WebappBusinessQueryService {
    * @param query 查询请求
    * @return 当页行（含模版 JSON 内容与扩展元数据）与下一页 cursor
    */
-  public TemplateListVo templates(final TemplateListQueryVo query, final LanguageType language) {
+  public Mono<TemplateListVo> templates(
+      final TemplateListQueryVo query, final LanguageType language) {
     return query(
         QueryTypes.TEMPLATE_LIST,
         Protocol.DEPLOYMENT_PARTITION,
@@ -148,7 +150,7 @@ public class WebappBusinessQueryService {
    * @param query 详情请求
    * @return 模版行（含模版 JSON 内容与扩展元数据）
    */
-  public TemplateListVo.Row templateDetail(
+  public Mono<TemplateListVo.Row> templateDetail(
       final TemplateDetailQueryVo query, final LanguageType language) {
     return query(
         QueryTypes.TEMPLATE_DETAIL,
@@ -164,7 +166,7 @@ public class WebappBusinessQueryService {
    * @param query 查询请求
    * @return 当页行与下一页 cursor
    */
-  public ProcessInstancePageVo instances(
+  public Mono<ProcessInstancePageVo> instances(
       final ProcessInstanceQueryVo query, final LanguageType language) {
     return query(
         QueryTypes.PROCESS_INSTANCE_PAGE,
@@ -180,7 +182,7 @@ public class WebappBusinessQueryService {
    * @param query 详情请求
    * @return 实例详情
    */
-  public ProcessInstanceDetailVo instanceDetail(
+  public Mono<ProcessInstanceDetailVo> instanceDetail(
       final ProcessInstanceDetailQueryVo query, final LanguageType language) {
     return query(
         QueryTypes.PROCESS_INSTANCE_DETAIL,
@@ -196,22 +198,30 @@ public class WebappBusinessQueryService {
    * @param processInstanceId 已完结流程实例 id
    * @param language 请求语言
    */
-  public void deleteInstanceHistory(final long processInstanceId, final LanguageType language) {
+  public Mono<Void> deleteInstanceHistory(
+      final long processInstanceId, final LanguageType language) {
     if (processInstanceId <= 0) {
-      throw new IllegalArgumentException("流程实例 id 必须大于 0: " + processInstanceId);
+      return Mono.error(new IllegalArgumentException("流程实例 id 必须大于 0: " + processInstanceId));
     }
     final ProcessInstanceDeleteHistoryRequest request =
         new ProcessInstanceDeleteHistoryRequest(processInstanceId);
     if (language != null && language != LanguageType.UNSET) {
       request.setLanguage(language);
     }
-    final BrokerResponse<?> response =
-        businessCommandClient.processInstance().deleteProcessInstanceHistory(request).join();
-    if (!response.isSuccess()) {
-      final String msg = response.message();
-      throw new IllegalStateException(
-          msg != null && !msg.isBlank() ? msg : "清空历史流程实例失败(" + response.code() + ")");
-    }
+    return Mono.fromFuture(
+            () -> businessCommandClient.processInstance().deleteProcessInstanceHistory(request))
+        .flatMap(
+            (final BrokerResponse<?> response) -> {
+              if (!response.isSuccess()) {
+                final String msg = response.message();
+                return Mono.error(
+                    new IllegalStateException(
+                        msg != null && !msg.isBlank()
+                            ? msg
+                            : "清空历史流程实例失败(" + response.code() + ")"));
+              }
+              return Mono.empty();
+            });
   }
 
   /**
@@ -220,7 +230,7 @@ public class WebappBusinessQueryService {
    * @param query 查询请求
    * @return 当页行与下一页 cursor
    */
-  public UserTaskPageVo userTasks(final UserTaskQueryVo query, final LanguageType language) {
+  public Mono<UserTaskPageVo> userTasks(final UserTaskQueryVo query, final LanguageType language) {
     return query(
         QueryTypes.USER_TASK_PAGE, query.partitionId(), query, UserTaskPageVo.class, language);
   }
@@ -231,7 +241,7 @@ public class WebappBusinessQueryService {
    * @param query 查询请求
    * @return 当页行与下一页 cursor
    */
-  public JobPageVo jobs(final JobQueryVo query, final LanguageType language) {
+  public Mono<JobPageVo> jobs(final JobQueryVo query, final LanguageType language) {
     return query(QueryTypes.JOB_PAGE, query.partitionId(), query, JobPageVo.class, language);
   }
 
@@ -241,7 +251,7 @@ public class WebappBusinessQueryService {
    * @param query 查询请求
    * @return 当页行与下一页 cursor
    */
-  public MessageSubscriptionPageVo messageSubscriptions(
+  public Mono<MessageSubscriptionPageVo> messageSubscriptions(
       final MessageSubscriptionQueryVo query, final LanguageType language) {
     final int targetPartition =
         query.startEvent() ? Protocol.DEPLOYMENT_PARTITION : query.partitionId();
@@ -259,7 +269,7 @@ public class WebappBusinessQueryService {
    * @param query 查询请求
    * @return 当页行与下一页 cursor
    */
-  public SignalSubscriptionPageVo signalSubscriptions(
+  public Mono<SignalSubscriptionPageVo> signalSubscriptions(
       final SignalSubscriptionQueryVo query, final LanguageType language) {
     final int targetPartition =
         query.startEvent() ? Protocol.DEPLOYMENT_PARTITION : query.partitionId();
@@ -277,7 +287,7 @@ public class WebappBusinessQueryService {
    * @param query 查询请求
    * @return 当页行与下一页 cursor
    */
-  public ConditionalSubscriptionPageVo conditionalSubscriptions(
+  public Mono<ConditionalSubscriptionPageVo> conditionalSubscriptions(
       final ConditionalSubscriptionQueryVo query, final LanguageType language) {
     final int targetPartition =
         query.startEvent() ? Protocol.DEPLOYMENT_PARTITION : query.partitionId();
@@ -295,7 +305,7 @@ public class WebappBusinessQueryService {
    * @param query 查询请求
    * @return 当页行与下一页 cursor
    */
-  public TimerPageVo timers(final TimerQueryVo query, final LanguageType language) {
+  public Mono<TimerPageVo> timers(final TimerQueryVo query, final LanguageType language) {
     return query(QueryTypes.TIMER_PAGE, query.partitionId(), query, TimerPageVo.class, language);
   }
 
@@ -305,7 +315,7 @@ public class WebappBusinessQueryService {
    * @param language 请求语言
    * @return 1 分区最新分发序号及各受管业务分区确认水位与记账队列积压统计
    */
-  public DistributionWatermarkVo distributionWatermarks(final LanguageType language) {
+  public Mono<DistributionWatermarkVo> distributionWatermarks(final LanguageType language) {
     return query(
         QueryTypes.DISTRIBUTION_WATERMARK,
         Protocol.DEPLOYMENT_PARTITION,
@@ -314,32 +324,43 @@ public class WebappBusinessQueryService {
         language);
   }
 
-  /** 统一信封查询：按类型与分区发到分区 leader 所在 broker，失败信封转异常（原因必达） */
-  private <R> R query(
+  /** 统一信封查询：异步单播发到分区 leader 所在 broker（无阻塞），失败信封转异常（原因必达） */
+  private <R> Mono<R> query(
       final String type,
       final int partitionId,
       final Object payload,
       final Class<R> dataType,
       final LanguageType language) {
-    final EngineQueryResponse response =
-        atomixCluster
-            .getCommunicationService()
-            .send(
-                EngineQueryService.SUBJECT,
-                new EngineQueryRequest(
-                    type,
-                    partitionId,
-                    language == null || language == LanguageType.UNSET ? null : language.tag(),
-                    payload),
-                WebappBusinessQueryService::encode,
-                WebappBusinessQueryService::decodeEnvelope,
-                leaderMemberOf(partitionId).id(),
-                QUERY_TIMEOUT)
-            .join();
-    if (!response.success()) {
-      throw new IllegalStateException("引擎查询失败(" + response.code() + "): " + response.message());
-    }
-    return JSON.convertValue(response.data(), dataType);
+    return Mono.defer(
+        () -> {
+          final Member leader = leaderMemberOf(partitionId);
+          return Mono.fromFuture(
+                  () ->
+                      atomixCluster
+                          .getCommunicationService()
+                          .send(
+                              EngineQueryService.SUBJECT,
+                              new EngineQueryRequest(
+                                  type,
+                                  partitionId,
+                                  language == null || language == LanguageType.UNSET
+                                      ? null
+                                      : language.tag(),
+                                  payload),
+                              WebappBusinessQueryService::encode,
+                              WebappBusinessQueryService::decodeEnvelope,
+                              leader.id(),
+                              QUERY_TIMEOUT))
+              .flatMap(
+                  response -> {
+                    if (!response.success()) {
+                      return Mono.error(
+                          new IllegalStateException(
+                              "引擎查询失败(" + response.code() + "): " + response.message()));
+                    }
+                    return Mono.just(JSON.convertValue(response.data(), dataType));
+                  });
+        });
   }
 
   /** 解析目标分区 leader 所在 broker 成员（无 leader / 成员不可达直接抛） */

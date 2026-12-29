@@ -100,14 +100,14 @@ public class WebappConsoleController {
   /** 参考控制台模型：broker 节点与分区副本快照 */
   @GetMapping("/cluster/brokers")
   public Mono<WebappResult<List<WebappConsoleService.BrokerSnapshotVo>>> brokerSnapshots() {
-    return Mono.fromSupplier(consoleService::brokerSnapshots).map(WebappResult::ok);
+    return consoleService.brokerSnapshots().map(WebappResult::ok);
   }
 
   /** 集群大屏：指标时序（broker 节点读时采样 + 内存环形缓冲，无人观看时窗口不滚动）；node 为 broker 成员 id，同进程直读、跨进程集群消息单播拉取 */
   @GetMapping("/monitoring")
   public Mono<WebappResult<MonitoringSnapshotVo>> monitoring(
       @RequestParam(required = false, name = "node") final String node) {
-    return Mono.fromSupplier(() -> monitoringService.sampleOf(node)).map(WebappResult::ok);
+    return monitoringService.sampleOf(node).map(WebappResult::ok);
   }
 
   /** 集群事件 SSE 流：membership 增删/可达性变化实时推送（15s 心跳保活），前端收到即触发刷新 */
@@ -130,7 +130,7 @@ public class WebappConsoleController {
   /** 调度查询聚合：业务面元数据+最新计划（含执行明细）+ 管理面元数据+计划 */
   @GetMapping("/dispatch")
   public Mono<WebappResult<DispatchVo>> dispatch() {
-    return Mono.fromSupplier(consoleService::dispatch).map(WebappResult::ok);
+    return consoleService.dispatch().map(WebappResult::ok);
   }
 
   /** 调度事件 SSE 流：管理分区广播的调度状态变化实时推送（15s 心跳保活），前端收到即触发刷新 */
