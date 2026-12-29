@@ -137,10 +137,12 @@ public class GatewayGrpcService extends Actor {
 
   private List<GrpcService> createGrpcServices() {
     final GrpcErrorHandle errorHandle = new GrpcErrorHandle();
-    // 业务命令统一走泛型完全确定的命令面客户端（按域拆分）；包一层语言盖章装饰器，当前调用语言随传输帧信封携带
+    // 业务命令统一走泛型完全确定的命令面客户端（按域拆分）；包语言与授权元数据双装饰器，统一自动注入信封
     final BusinessCommandClient commands =
         new DefaultBusinessCommandClient(
-            new LanguageAwareBrokerClient(brokerClient, LanguageContext::current));
+            new AuthorizationAwareBrokerClient(
+                new LanguageAwareBrokerClient(brokerClient, LanguageContext::current),
+                AuthorizationMetadataContext::authorizationMetadata));
     return List.of(
         new GrpcDeploymentServiceImpl(
             commands.deployment(), errorHandle, atomixCluster, topologyManager),
