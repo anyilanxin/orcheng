@@ -61,10 +61,10 @@ class EngineSecretProviderTest {
     assertEquals("s3cret", provider.getSecret(LIVE_SECRET, acmeContext));
     assertEquals("s3cret", provider.getSecret(LIVE_SECRET, acmeContext));
 
-    // 租户随上下文透传；无上下文回引擎默认租户（空串），不抛 NPE
+    // 租户随上下文透传；无上下文归一为引擎缺省租户 "<default>"，不抛 NPE
     assertEquals(List.of("ACME", "ACME"), requestedTenants);
     assertEquals("s3cret", provider.getSecret(LIVE_SECRET));
-    assertEquals(List.of("ACME", "ACME", ""), requestedTenants);
+    assertEquals(List.of("ACME", "ACME", "<default>"), requestedTenants);
   }
 
   @Test
