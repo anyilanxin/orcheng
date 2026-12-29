@@ -56,11 +56,11 @@ public class WebappSecurityConfiguration {
   @Bean
   SecurityWebFilterChain webappSecurityFilterChain(final ServerHttpSecurity http) {
     return http.securityMatcher(
-            ServerWebExchangeMatchers.pathMatchers("/webapp/**", "/api/v1/webapp/**"))
+            ServerWebExchangeMatchers.pathMatchers("/webapp/**", "/api/*/webapp/**"))
         .authorizeExchange(
             exchanges ->
                 exchanges
-                    .pathMatchers("/api/v1/webapp/login", "/api/v1/webapp/me")
+                    .pathMatchers("/api/*/webapp/login", "/api/*/webapp/me")
                     .permitAll()
                     .pathMatchers("/webapp/**")
                     .permitAll()

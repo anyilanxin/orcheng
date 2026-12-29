@@ -16,6 +16,7 @@
  */
 package com.anyilanxin.orcheng.gateway.rest;
 
+import java.util.regex.Pattern;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.server.PathContainer;
 import org.springframework.http.server.RequestPath;
@@ -56,14 +57,17 @@ public class WebFluxConfiguration implements WebFluxConfigurer {
         .detectSupportedVersions(true);
   }
 
-  /** 版本路径判定：第 1 段（下标 0 为 /api 前缀）以 v 开头（v1/v2/...）才进入版本协商 */
+  /** 严格版本段：仅接受 v1、v2、... 等正整数版本（拒绝 v1.0、v1.0.0、v01 或非版本段回落默认版本）。 */
+  private static final Pattern VERSION_SEGMENT = Pattern.compile("^v[1-9]\\d*$");
+
+  /** 版本路径判定：第 1 段（下标 0 为 /api 前缀）严格匹配 ^v[1-9]\d*$ 才进入版本协商 */
   static boolean looksVersioned(final RequestPath path) {
     return path.elements().stream()
         .filter(PathContainer.PathSegment.class::isInstance)
         .map(PathContainer.Element::value)
         .skip(1)
         .findFirst()
-        .map(second -> second.startsWith("v"))
+        .map(second -> VERSION_SEGMENT.matcher(second).matches())
         .orElse(false);
   }
 }
