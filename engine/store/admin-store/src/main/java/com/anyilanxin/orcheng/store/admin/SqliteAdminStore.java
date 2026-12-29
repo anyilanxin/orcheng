@@ -66,7 +66,7 @@ public final class SqliteAdminStore implements AutoCloseable {
   private final PartitionShardStore storePartitionShard;
   private final AdminStoreAppliers appliers;
 
-  private SqliteAdminStore(final Connection connection) {
+  SqliteAdminStore(final Connection connection) {
     this.connection = connection;
     final var dataSource = new SingleConnectionDataSource(connection, true);
     jdbc = new JdbcTemplate(dataSource);
@@ -88,11 +88,11 @@ public final class SqliteAdminStore implements AutoCloseable {
    * @throws IllegalStateException 打开或初始化失败（含 WAL 不可用等环境问题）
    */
   public static SqliteAdminStore open(final Path directory) {
+    Connection connection = null;
     try {
       Files.createDirectories(directory);
       final var databaseFile = directory.resolve(SqliteSchema.DB_FILE_NAME);
-      final Connection connection =
-          DriverManager.getConnection("jdbc:sqlite:" + databaseFile.toAbsolutePath());
+      connection = DriverManager.getConnection("jdbc:sqlite:" + databaseFile.toAbsolutePath());
       final var store = new SqliteAdminStore(connection);
       store.applyPragmas();
       connection.setAutoCommit(false);
@@ -100,6 +100,13 @@ public final class SqliteAdminStore implements AutoCloseable {
       LOG.debug("Opened admin store at '{}'.", databaseFile.toAbsolutePath());
       return store;
     } catch (final SQLException | IOException | RuntimeException e) {
+      if (connection != null) {
+        try {
+          connection.close();
+        } catch (final SQLException closeError) {
+          e.addSuppressed(closeError);
+        }
+      }
       throw new IllegalStateException(
           "Failed to open admin store at " + directory.toAbsolutePath(), e);
     }
@@ -120,22 +127,35 @@ public final class SqliteAdminStore implements AutoCloseable {
     return connection.getMetaData().getURL();
   }
 
-  /** 在事务中执行操作：嵌套复用同一事务，最外层正常结束提交、异常回滚并原样抛出。 */
+  /** 在事务中执行操作：嵌套复用同一事务，最外层正常结束提交、异常回滚并原样抛出；transactionDepth 仅在 finally 递减一次。 */
   public void runInTransaction(final Runnable operation) {
     transactionDepth++;
+    final boolean outermost = transactionDepth == 1;
+    boolean commitNeeded = false;
     try {
       operation.run();
-      transactionDepth--;
-      if (transactionDepth == 0) {
-        commit();
-      }
+      commitNeeded = outermost;
     } catch (final Throwable error) {
-      transactionDepth--;
-      if (transactionDepth == 0) {
+      if (outermost) {
         rollback();
       }
       throw error;
+    } finally {
+      transactionDepth--;
     }
+    if (commitNeeded) {
+      try {
+        commit();
+      } catch (final Throwable commitError) {
+        rollback();
+        throw commitError;
+      }
+    }
+  }
+
+  /** 同包测试可见：当前嵌套事务深度。 */
+  int transactionDepth() {
+    return transactionDepth;
   }
 
   /** {@link #runInTransaction(Runnable)} 的带返回值变体。 */

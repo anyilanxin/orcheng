@@ -94,4 +94,68 @@ class SqliteAdminStoreTest {
       assertThat(position).isEqualTo(42L);
     }
   }
+
+  @Test
+  void commitFailureRollsBackKeepsDepthZeroAndAllowsSubsequentCommit() throws Exception {
+    final var dbFile = directory.resolve(SqliteSchema.DB_FILE_NAME);
+    final var realConn =
+        java.sql.DriverManager.getConnection("jdbc:sqlite:" + dbFile.toAbsolutePath());
+    final var failNextCommit = new java.util.concurrent.atomic.AtomicBoolean(true);
+    final var rollbackCount = new java.util.concurrent.atomic.AtomicInteger();
+    final var proxyConn =
+        (java.sql.Connection)
+            java.lang.reflect.Proxy.newProxyInstance(
+                java.sql.Connection.class.getClassLoader(),
+                new Class<?>[] {java.sql.Connection.class},
+                (proxy, method, args) -> {
+                  if ("commit".equals(method.getName()) && failNextCommit.getAndSet(false)) {
+                    throw new java.sql.SQLException("simulated SQLITE_BUSY on commit");
+                  }
+                  if ("rollback".equals(method.getName())) {
+                    rollbackCount.incrementAndGet();
+                  }
+                  try {
+                    return method.invoke(realConn, args);
+                  } catch (final java.lang.reflect.InvocationTargetException e) {
+                    throw e.getCause();
+                  }
+                });
+
+    try (var store = new SqliteAdminStore(proxyConn)) {
+      realConn.setAutoCommit(false);
+      SqliteSchema.apply(store.jdbc());
+      realConn.commit();
+
+      assertThatThrownBy(
+              () ->
+                  store.runInTransaction(
+                      () ->
+                          store
+                              .jdbc()
+                              .update(
+                                  "INSERT INTO next_id(entity_type, next_id) VALUES(?, ?)",
+                                  "fail",
+                                  1L)))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("commit");
+
+      assertThat(rollbackCount.get()).isEqualTo(1);
+      assertThat(store.transactionDepth()).isEqualTo(0);
+
+      // 后续正常事务必须能提交并持久化
+      store.runInTransaction(
+          () ->
+              store
+                  .jdbc()
+                  .update("INSERT INTO next_id(entity_type, next_id) VALUES(?, ?)", "ok", 2L));
+      assertThat(store.transactionDepth()).isEqualTo(0);
+    }
+
+    try (var reopened = SqliteAdminStore.open(directory)) {
+      final var count =
+          reopened.callInTransaction(
+              () -> reopened.jdbc().queryForObject(COUNT_NEXT_ID, Long.class));
+      assertThat(count).isEqualTo(1L);
+    }
+  }
 }
