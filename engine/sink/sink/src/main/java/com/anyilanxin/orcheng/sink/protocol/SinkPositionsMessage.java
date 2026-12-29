@@ -17,6 +17,7 @@
 package com.anyilanxin.orcheng.sink.protocol;
 
 import com.anyilanxin.orcheng.structpack.util.BufferUtil;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 import org.agrona.DirectBuffer;
@@ -90,7 +91,7 @@ public final class SinkPositionsMessage
                 SinkPositionsEncoder.EntryEncoder.positionEncodingLength()
                     + SinkPositionsEncoder.EntryEncoder.sinkIdHeaderLength()
                     + SinkPositionsEncoder.EntryEncoder.metadataHeaderLength()
-                    + id.length()
+                    + id.getBytes(StandardCharsets.UTF_8).length
                     + state.metadata().capacity()));
     return total.get();
   }
@@ -124,7 +125,8 @@ public final class SinkPositionsMessage
       entry.getMetadata(metadata, 0, metadata.length);
 
       positions.put(
-          new String(sinkId), new SinkPosition(entry.position(), new UnsafeBuffer(metadata)));
+          new String(sinkId, StandardCharsets.UTF_8),
+          new SinkPosition(entry.position(), new UnsafeBuffer(metadata)));
     }
   }
 }
