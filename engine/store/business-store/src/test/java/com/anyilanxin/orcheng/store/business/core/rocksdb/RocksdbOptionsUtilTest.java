@@ -230,8 +230,9 @@ class RocksdbOptionsUtilTest {
   void manifestOptionsTrackingIsAppliedByDefault() {
     final var options = prepare(new RocksdbConfiguration());
 
-    // OPTIONS 提交号入 MANIFEST 默认开启（引擎最优值）
+    // OPTIONS 提交号入 MANIFEST 默认开启（引擎最优值），且 atomic_flush 开启保证 4 物理列族一致性
     assertThat(options.dbOptions().trackOptionsFileNumberInManifest()).isTrue();
+    assertThat(options.dbOptions().atomicFlush()).isTrue();
   }
 
   @Test

@@ -428,6 +428,8 @@ public class RocksdbOptionsUtil {
             .setErrorIfExists(false)
             .setCreateIfMissing(true)
             .setParanoidChecks(true)
+            // 保证 4 物理列族（default/local/global/history）并发 flush 与 Checkpoint 原子点一致
+            .setAtomicFlush(true)
             .setMaxOpenFiles(rocksDbConfiguration.getMaxOpenFiles())
             // 默认按 CPU 自适应，除非用户通过 broker.rocksdb.max-background-jobs 覆盖
             // （0 为哨兵值 → max(4, cores/2)）
