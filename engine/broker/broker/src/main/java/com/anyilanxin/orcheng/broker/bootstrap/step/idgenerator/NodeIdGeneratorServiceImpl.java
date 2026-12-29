@@ -48,7 +48,7 @@ import org.slf4j.Logger;
 public class NodeIdGeneratorServiceImpl
     implements NodeIdGeneratorService, ClusterLeaderChangeListener {
   private static final long TIMESTAMP_OFFSET_2023 = 1672531200000L;
-  IdGenerator idGenerator;
+  volatile IdGenerator idGenerator;
   private final ClusterMetaStore clusterMetaStore;
   private final ConcurrencyControl concurrencyControl;
   private final MessagingService messagingService;
@@ -127,19 +127,37 @@ public class NodeIdGeneratorServiceImpl
   public void foundLeader(final LeaderInfo memberId) {
     LOGGER.info("\n\n----------------->Cluster leader Found<-----------------\n");
     if (!initialized.get()) {
-      concurrencyControl.run(
-          () ->
-              concurrencyControl.schedule(
-                  Duration.ofSeconds(3),
-                  () -> {
-                    final NodeOrdinalApplyRecord record = new NodeOrdinalApplyRecord();
-                    record.setMemberId(localMember.id().id());
-                    LOGGER.info("\n\n----------------->Send Apply Node Source<-----------------\n");
-                    final byte[] encode = encode(record);
-                    messagingService.sendAndReceive(
-                        memberId.address(), CLUSTER_NODE_SOURCE_TOPIC, encode);
-                  }));
+      scheduleApplyNodeOrdinal(memberId, 0);
     }
+  }
+
+  private void scheduleApplyNodeOrdinal(final LeaderInfo memberId, final int attempt) {
+    if (initialized.get() || attempt >= 10) {
+      return;
+    }
+    final long delaySeconds = Math.min(30L, 3L * (attempt + 1));
+    concurrencyControl.run(
+        () ->
+            concurrencyControl.schedule(
+                Duration.ofSeconds(delaySeconds),
+                () -> {
+                  if (initialized.get()) {
+                    return;
+                  }
+                  final NodeOrdinalApplyRecord record = new NodeOrdinalApplyRecord();
+                  record.setMemberId(localMember.id().id());
+                  LOGGER.info("\n\n----------------->Send Apply Node Source (attempt {})<-----------------\n", attempt + 1);
+                  final byte[] encode = encode(record);
+                  messagingService
+                      .sendAsync(memberId.address(), CLUSTER_NODE_SOURCE_TOPIC, encode)
+                      .whenComplete(
+                          (unused, error) -> {
+                            if (error != null && !initialized.get()) {
+                              LOGGER.warn("Apply node ordinal failed, will retry: {}", error.getMessage());
+                              scheduleApplyNodeOrdinal(memberId, attempt + 1);
+                            }
+                          });
+                }));
   }
 
   @Override

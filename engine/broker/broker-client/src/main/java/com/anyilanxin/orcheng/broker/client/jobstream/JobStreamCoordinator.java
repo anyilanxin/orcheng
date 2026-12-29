@@ -251,10 +251,12 @@ public final class JobStreamCoordinator extends Actor {
   }
 
   private static boolean matchesTenant(final PushPoint candidate, final String tenantId) {
-    if (tenantId == null || candidate.tenantIds().isEmpty()) {
-      return true;
+    final String normalized =
+        tenantId == null || tenantId.isBlank() ? "<default>" : tenantId;
+    if (candidate.tenantIds().isEmpty()) {
+      return "<default>".equals(normalized);
     }
-    return candidate.tenantIds().contains(tenantId);
+    return candidate.tenantIds().contains(normalized);
   }
 
   private FailedTarget lookupRecentFailure(final long jobKey, final long nowNs) {
@@ -274,17 +276,22 @@ public final class JobStreamCoordinator extends Actor {
 
   private boolean isGatewayCircuitOpen(final String gatewayMemberId, final long nowNs) {
     final GatewayCircuit circuit = gatewayCircuits.get(gatewayMemberId);
-    if (circuit == null) {
+    if (circuit == null || !circuit.open.get()) {
       return false;
     }
     final long openUntil = circuit.openUntilNs.get();
-    return openUntil > nowNs;
+    if (openUntil - nowNs > 0) {
+      return true;
+    }
+    circuit.open.set(false);
+    return false;
   }
 
   private void recordGatewaySuccess(final String gatewayMemberId) {
     final GatewayCircuit circuit = gatewayCircuits.get(gatewayMemberId);
     if (circuit != null) {
       circuit.consecutiveFailures.set(0);
+      circuit.open.set(false);
       circuit.openUntilNs.set(0L);
     }
   }
@@ -294,6 +301,7 @@ public final class JobStreamCoordinator extends Actor {
         gatewayCircuits.computeIfAbsent(gatewayMemberId, k -> new GatewayCircuit());
     if (circuit.consecutiveFailures.incrementAndGet() >= GATEWAY_FAILURE_THRESHOLD) {
       circuit.openUntilNs.set(System.nanoTime() + GATEWAY_CIRCUIT_OPEN_NANOS);
+      circuit.open.set(true);
       LOG.warn(
           "网关 {} 连续推送失败 {} 次, 暂熔断 {}s",
           gatewayMemberId,
@@ -336,6 +344,9 @@ public final class JobStreamCoordinator extends Actor {
                     state.trailingScheduled.set(false);
                     state.lastSentNs.set(System.nanoTime());
                     eventService.broadcast(JobStreamSubjects.READY, jobType);
+                    if (announceStates.size() > 1024 && !byType.containsKey(jobType)) {
+                      announceStates.remove(jobType, state);
+                    }
                   }));
     }
   }
@@ -424,6 +435,7 @@ public final class JobStreamCoordinator extends Actor {
   /** 网关级熔断状态 */
   private static final class GatewayCircuit {
     final AtomicInteger consecutiveFailures = new AtomicInteger();
+    final AtomicBoolean open = new AtomicBoolean();
     final AtomicLong openUntilNs = new AtomicLong();
   }
 
