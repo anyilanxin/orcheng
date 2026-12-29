@@ -13,6 +13,7 @@
 package com.anyilanxin.orcheng.sink.rdbms.write;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -36,13 +37,13 @@ class MessageAndSignalSubscriptionHandlerTest {
 
   @Test
   @SuppressWarnings("unchecked")
-  void messageHandlerExportsDistributeLifecyclesAndCorrelationIds() {
+  void messageHandlerFiltersDistributeLifecyclesAndExportsCorrelationIds() {
     final MessageSubscriptionRecordHandler handler = new MessageSubscriptionRecordHandler();
     assertTrue(handler.accepts(MessageSubscriptionLifeCycle.CREATED));
-    assertTrue(handler.accepts(MessageSubscriptionLifeCycle.DISTRIBUTE_CREATED));
+    assertFalse(handler.accepts(MessageSubscriptionLifeCycle.DISTRIBUTE_CREATED));
     assertTrue(handler.accepts(MessageSubscriptionLifeCycle.CORRELATED));
     assertTrue(handler.accepts(MessageSubscriptionLifeCycle.CANCELED));
-    assertTrue(handler.accepts(MessageSubscriptionLifeCycle.DISTRIBUTE_CANCELED));
+    assertFalse(handler.accepts(MessageSubscriptionLifeCycle.DISTRIBUTE_CANCELED));
 
     final MessageSubscriptionRecordValue val = mock(MessageSubscriptionRecordValue.class);
     when(val.getMessageSubscriptionId()).thenReturn(11L);
@@ -51,22 +52,22 @@ class MessageAndSignalSubscriptionHandlerTest {
     when(val.getCorrelationProcessInstanceId()).thenReturn(200L);
     when(val.getCorrelationActivityInstanceId()).thenReturn(300L);
 
-    final BusinessEventRecord<MessageSubscriptionRecordValue> distCreate =
+    final BusinessEventRecord<MessageSubscriptionRecordValue> createEvent =
         mock(BusinessEventRecord.class);
-    when(distCreate.getValue()).thenReturn(val);
-    when(distCreate.getValueState()).thenReturn(MessageSubscriptionLifeCycle.DISTRIBUTE_CREATED);
-    when(distCreate.getShardId()).thenReturn(1);
+    when(createEvent.getValue()).thenReturn(val);
+    when(createEvent.getValueState()).thenReturn(MessageSubscriptionLifeCycle.CREATED);
+    when(createEvent.getShardId()).thenReturn(1);
 
-    // 1. 单独窗口：DISTRIBUTE_CREATED 生成 INSERT
+    // 1. 单独窗口：1 分区权威 CREATED 生成 INSERT
     final ChangeBuffer createBuffer = new ChangeBuffer();
-    handler.transition(distCreate, createBuffer);
+    handler.transition(createEvent, createBuffer);
     final List<RowChange> createChanges = List.copyOf(createBuffer.view());
     assertEquals(1, createChanges.size());
     assertEquals(RowChange.Kind.INSERT, createChanges.getFirst().kind());
     assertEquals(
-        "DISTRIBUTE_CREATED", ((MessageSubscriptionDbModel) createChanges.getFirst().model()).getState());
+        "CREATED", ((MessageSubscriptionDbModel) createChanges.getFirst().model()).getState());
 
-    // 2. 同窗口折叠：DISTRIBUTE_CREATED + CORRELATED 保留关联 ID
+    // 2. 同窗口折叠：CREATED + CORRELATED 保留关联 ID
     final BusinessEventRecord<MessageSubscriptionRecordValue> correlated =
         mock(BusinessEventRecord.class);
     when(correlated.getValue()).thenReturn(val);
@@ -96,31 +97,30 @@ class MessageAndSignalSubscriptionHandlerTest {
 
   @Test
   @SuppressWarnings("unchecked")
-  void signalHandlerExportsDistributeLifecycles() {
+  void signalHandlerFiltersDistributeLifecyclesAndExportsAuthoritativeCreate() {
     final SignalSubscriptionRecordHandler handler = new SignalSubscriptionRecordHandler();
     assertTrue(handler.accepts(SignalSubscriptionLifeCycle.CREATED));
-    assertTrue(handler.accepts(SignalSubscriptionLifeCycle.DISTRIBUTE_CREATED));
+    assertFalse(handler.accepts(SignalSubscriptionLifeCycle.DISTRIBUTE_CREATED));
     assertTrue(handler.accepts(SignalSubscriptionLifeCycle.CORRELATED));
     assertTrue(handler.accepts(SignalSubscriptionLifeCycle.CANCELED));
-    assertTrue(handler.accepts(SignalSubscriptionLifeCycle.DISTRIBUTE_CANCELED));
+    assertFalse(handler.accepts(SignalSubscriptionLifeCycle.DISTRIBUTE_CANCELED));
 
     final SignalSubscriptionRecordValue val = mock(SignalSubscriptionRecordValue.class);
     when(val.getSignalSubscriptionId()).thenReturn(22L);
     when(val.getSignalName()).thenReturn("s1");
     when(val.getSignalType()).thenReturn(SignalSubscriptionType.EVENT_SUB_PROCESS);
 
-    final BusinessEventRecord<SignalSubscriptionRecordValue> distCreate =
+    final BusinessEventRecord<SignalSubscriptionRecordValue> createEvent =
         mock(BusinessEventRecord.class);
-    when(distCreate.getValue()).thenReturn(val);
-    when(distCreate.getValueState()).thenReturn(SignalSubscriptionLifeCycle.DISTRIBUTE_CREATED);
-    when(distCreate.getShardId()).thenReturn(1);
+    when(createEvent.getValue()).thenReturn(val);
+    when(createEvent.getValueState()).thenReturn(SignalSubscriptionLifeCycle.CREATED);
+    when(createEvent.getShardId()).thenReturn(1);
 
     final ChangeBuffer buffer = new ChangeBuffer();
-    handler.transition(distCreate, buffer);
+    handler.transition(createEvent, buffer);
     final List<RowChange> changes = List.copyOf(buffer.view());
     assertEquals(1, changes.size());
     assertEquals(RowChange.Kind.INSERT, changes.getFirst().kind());
-    assertEquals(
-        "DISTRIBUTE_CREATED", ((SignalSubscriptionDbModel) changes.getFirst().model()).getState());
+    assertEquals("CREATED", ((SignalSubscriptionDbModel) changes.getFirst().model()).getState());
   }
 }

@@ -43,11 +43,11 @@ class ConditionalSubscriptionHandlerTest {
   void handlerCoversAllLifecyclesAndFoldsInsertPlusUpdateInWindow() {
     final ConditionalSubscriptionRecordHandler handler = new ConditionalSubscriptionRecordHandler();
     assertTrue(handler.accepts(ConditionalSubscriptionLifeCycle.CREATED));
-    assertTrue(handler.accepts(ConditionalSubscriptionLifeCycle.DISTRIBUTE_CREATED));
+    assertFalse(handler.accepts(ConditionalSubscriptionLifeCycle.DISTRIBUTE_CREATED));
     assertTrue(handler.accepts(ConditionalSubscriptionLifeCycle.UPDATED));
     assertTrue(handler.accepts(ConditionalSubscriptionLifeCycle.TRIGGERED));
     assertTrue(handler.accepts(ConditionalSubscriptionLifeCycle.CANCELED));
-    assertTrue(handler.accepts(ConditionalSubscriptionLifeCycle.DISTRIBUTE_CANCELED));
+    assertFalse(handler.accepts(ConditionalSubscriptionLifeCycle.DISTRIBUTE_CANCELED));
 
     final ConditionalSubscriptionRecordValue val = mock(ConditionalSubscriptionRecordValue.class);
     when(val.getConditionalSubscriptionId()).thenReturn(99L);
