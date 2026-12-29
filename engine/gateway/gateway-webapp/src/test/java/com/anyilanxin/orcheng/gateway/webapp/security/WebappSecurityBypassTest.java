@@ -60,15 +60,20 @@ class WebappSecurityBypassTest {
         }) {
       webClient.get().uri(path).exchange().expectStatus().isEqualTo(HttpStatus.UNAUTHORIZED);
     }
+    // 携带有效匹配的 CSRF Cookie+Header，验证未认证请求仍被鉴权链以 401 拒绝
     webClient
         .post()
         .uri("/api/bypass/webapp/dispatch/balance")
+        .cookie("XSRF-TOKEN", "test-csrf-token")
+        .header("X-XSRF-TOKEN", "test-csrf-token")
         .exchange()
         .expectStatus()
         .isEqualTo(HttpStatus.UNAUTHORIZED);
     webClient
         .delete()
         .uri("/api/bypass/webapp/business/instances/1/history")
+        .cookie("XSRF-TOKEN", "test-csrf-token")
+        .header("X-XSRF-TOKEN", "test-csrf-token")
         .exchange()
         .expectStatus()
         .isEqualTo(HttpStatus.UNAUTHORIZED);
