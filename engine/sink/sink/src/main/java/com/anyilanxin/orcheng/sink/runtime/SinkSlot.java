@@ -225,7 +225,7 @@ public final class SinkSlot implements SinkController {
    */
   void skipUpTo(final long recordPosition) {
     if (committedPosition >= lastDeliveredPosition && committedPosition < recordPosition) {
-      commitPosition(recordPosition, null);
+      commitPosition(recordPosition);
     }
   }
 
@@ -236,7 +236,11 @@ public final class SinkSlot implements SinkController {
   void resumeFromSoftPause() {
     softPaused = false;
     if (pendingPosition > committedPosition) {
-      commitPosition(pendingPosition, pendingMetadata);
+      if (pendingMetadata != null) {
+        commitPosition(pendingPosition, pendingMetadata);
+      } else {
+        commitPosition(pendingPosition);
+      }
     }
     pendingPosition = -1L;
     pendingMetadata = null;
@@ -249,15 +253,40 @@ public final class SinkSlot implements SinkController {
         && matcher.acceptsIntent(metadata.getLifeCycle());
   }
 
-  /** 提交位置（单调递增）：软暂停期间只缓冲，否则立即持久化。 */
+  /** 提交位置并保留既有检查点元数据（供 skipUpTo / updatePosition(pos) 使用，ENG-P1-63）。 */
+  void commitPosition(final long position) {
+    if (position <= committedPosition) {
+      return;
+    }
+
+    if (softPaused) {
+      if (position > pendingPosition) {
+        pendingPosition = position;
+      }
+      return;
+    }
+
+    committedPosition = position;
+    state.setSinkPosition(getId(), position);
+    metrics.recordCommittedPosition(getId(), position);
+    if (onPositionCommitted != null) {
+      onPositionCommitted.run();
+    }
+  }
+
+  /** 提交位置并显式更新检查点元数据（单调递增）：软暂停期间只缓冲，否则立即持久化。 */
   void commitPosition(final long position, final byte[] metadata) {
     if (position <= committedPosition) {
       return;
     }
 
     if (softPaused) {
-      pendingPosition = position;
-      pendingMetadata = metadata;
+      if (position > pendingPosition) {
+        pendingPosition = position;
+        pendingMetadata = metadata;
+      } else if (position == pendingPosition && metadata != null) {
+        pendingMetadata = metadata;
+      }
       return;
     }
 
@@ -274,7 +303,7 @@ public final class SinkSlot implements SinkController {
 
   @Override
   public void updatePosition(final long position) {
-    actor.run(() -> commitPosition(position, null));
+    actor.run(() -> commitPosition(position));
   }
 
   @Override
