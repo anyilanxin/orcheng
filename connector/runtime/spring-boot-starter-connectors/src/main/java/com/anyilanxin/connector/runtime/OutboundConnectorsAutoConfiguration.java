@@ -21,8 +21,16 @@ import com.anyilanxin.connector.runtime.outbound.OutboundConnectorRuntimeConfigu
 import com.anyilanxin.orcheng.client.spring.configuration.ExecutorServiceConfiguration;
 import com.anyilanxin.orcheng.client.spring.configuration.OrchengAutoConfiguration;
 import com.anyilanxin.orcheng.client.spring.jobhandling.OrchengClientExecutorService;
+import java.util.Collection;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigureBefore;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -44,9 +52,141 @@ public class OutboundConnectorsAutoConfiguration {
       havingValue = "true",
       matchIfMissing = true)
   public OrchengClientExecutorService connectorOrchengClientExecutorService() {
-    // each scheduled job-handling task runs on its own virtual thread
-    final ThreadFactory factory = Thread.ofVirtual().name("job-worker-virtual-", 0).factory();
-    final var scheduler = Executors.newSingleThreadScheduledExecutor(factory);
-    return new OrchengClientExecutorService(scheduler, true);
+    // 分离单线程定时调度器与虚拟线程执行器，避免 newSingleThreadScheduledExecutor 将并发度锁死为 1（ENG-P1-71）
+    final ThreadFactory schedulerFactory =
+        Thread.ofPlatform().daemon(true).name("connector-scheduler-", 0).factory();
+    final ScheduledExecutorService scheduler =
+        Executors.newSingleThreadScheduledExecutor(schedulerFactory);
+    final ThreadFactory workerFactory =
+        Thread.ofVirtual().name("job-worker-virtual-", 0).factory();
+    final ExecutorService virtualWorkers = Executors.newThreadPerTaskExecutor(workerFactory);
+    return new OrchengClientExecutorService(
+        new VirtualDispatchScheduledExecutorService(scheduler, virtualWorkers), true);
+  }
+
+  private static final class VirtualDispatchScheduledExecutorService
+      implements ScheduledExecutorService {
+    private final ScheduledExecutorService scheduler;
+    private final ExecutorService workers;
+
+    private VirtualDispatchScheduledExecutorService(
+        final ScheduledExecutorService scheduler, final ExecutorService workers) {
+      this.scheduler = scheduler;
+      this.workers = workers;
+    }
+
+    @Override
+    public ScheduledFuture<?> schedule(
+        final Runnable command, final long delay, final TimeUnit unit) {
+      return scheduler.schedule(() -> workers.execute(command), delay, unit);
+    }
+
+    @Override
+    public <V> ScheduledFuture<V> schedule(
+        final Callable<V> callable, final long delay, final TimeUnit unit) {
+      return scheduler.schedule(() -> workers.submit(callable).get(), delay, unit);
+    }
+
+    @Override
+    public ScheduledFuture<?> scheduleAtFixedRate(
+        final Runnable command,
+        final long initialDelay,
+        final long period,
+        final TimeUnit unit) {
+      return scheduler.scheduleAtFixedRate(
+          () -> workers.execute(command), initialDelay, period, unit);
+    }
+
+    @Override
+    public ScheduledFuture<?> scheduleWithFixedDelay(
+        final Runnable command,
+        final long initialDelay,
+        final long delay,
+        final TimeUnit unit) {
+      return scheduler.scheduleWithFixedDelay(
+          () -> workers.execute(command), initialDelay, delay, unit);
+    }
+
+    @Override
+    public void shutdown() {
+      scheduler.shutdown();
+      workers.shutdown();
+    }
+
+    @Override
+    public List<Runnable> shutdownNow() {
+      final List<Runnable> remaining = scheduler.shutdownNow();
+      workers.shutdownNow();
+      return remaining;
+    }
+
+    @Override
+    public boolean isShutdown() {
+      return scheduler.isShutdown();
+    }
+
+    @Override
+    public boolean isTerminated() {
+      return scheduler.isTerminated() && workers.isTerminated();
+    }
+
+    @Override
+    public boolean awaitTermination(final long timeout, final TimeUnit unit)
+        throws InterruptedException {
+      final long deadline = System.nanoTime() + unit.toNanos(timeout);
+      if (!scheduler.awaitTermination(timeout, unit)) {
+        return false;
+      }
+      final long remaining = Math.max(0L, deadline - System.nanoTime());
+      return workers.awaitTermination(remaining, TimeUnit.NANOSECONDS);
+    }
+
+    @Override
+    public <T> Future<T> submit(final Callable<T> task) {
+      return workers.submit(task);
+    }
+
+    @Override
+    public <T> Future<T> submit(final Runnable task, final T result) {
+      return workers.submit(task, result);
+    }
+
+    @Override
+    public Future<?> submit(final Runnable task) {
+      return workers.submit(task);
+    }
+
+    @Override
+    public <T> List<Future<T>> invokeAll(final Collection<? extends Callable<T>> tasks)
+        throws InterruptedException {
+      return workers.invokeAll(tasks);
+    }
+
+    @Override
+    public <T> List<Future<T>> invokeAll(
+        final Collection<? extends Callable<T>> tasks, final long timeout, final TimeUnit unit)
+        throws InterruptedException {
+      return workers.invokeAll(tasks, timeout, unit);
+    }
+
+    @Override
+    public <T> T invokeAny(final Collection<? extends Callable<T>> tasks)
+        throws java.util.concurrent.ExecutionException, InterruptedException {
+      return workers.invokeAny(tasks);
+    }
+
+    @Override
+    public <T> T invokeAny(
+        final Collection<? extends Callable<T>> tasks, final long timeout, final TimeUnit unit)
+        throws java.util.concurrent.ExecutionException,
+            InterruptedException,
+            java.util.concurrent.TimeoutException {
+      return workers.invokeAny(tasks, timeout, unit);
+    }
+
+    @Override
+    public void execute(final Runnable command) {
+      workers.execute(command);
+    }
   }
 }
