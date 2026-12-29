@@ -38,6 +38,7 @@ import com.anyilanxin.orcheng.bpm.parse.dmn.transformation.TransformHelper;
 import com.anyilanxin.orcheng.bpm.parse.exception.DmnParseException;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
@@ -74,6 +75,33 @@ public final class DmnValidator {
     final Collection<BusinessKnowledgeModel> bkms =
         modelInstance.getModelElementsByType(BusinessKnowledgeModel.class);
 
+    final Set<String> seenIds = new HashSet<>();
+    for (final Decision decision : decisions) {
+      final String idError = validateUniqueId(decision.getId(), "Decision", seenIds);
+      if (idError != null) {
+        return idError;
+      }
+      final String ttl = decision.getOrchengHistoryTimeToLiveString();
+      if (ttl != null && !ttl.isBlank()) {
+        try {
+          java.time.Period.parse(ttl.trim());
+        } catch (final java.time.format.DateTimeParseException e) {
+          return "Decision '"
+              + decision.getId()
+              + "' has invalid historyTimeToLive '"
+              + ttl
+              + "': "
+              + e.getMessage();
+        }
+      }
+    }
+    for (final BusinessKnowledgeModel bkm : bkms) {
+      final String idError = validateUniqueId(bkm.getId(), "BusinessKnowledgeModel", seenIds);
+      if (idError != null) {
+        return idError;
+      }
+    }
+
     final String decisionCycleError = validateDecisionCycles(decisions);
     if (decisionCycleError != null) {
       return decisionCycleError;
@@ -98,6 +126,18 @@ public final class DmnValidator {
                 literal.getExpressionLanguage(), "decision '" + decision.getId() + "' expression");
         if (langError != null) {
           return langError;
+        }
+      } else if (decision.getExpression() != null) {
+        return "Decision '"
+            + decision.getId()
+            + "' only supports decisionTable or literalExpression, found "
+            + decision.getExpression().getElementType().getTypeName();
+      }
+      for (final InformationRequirement req : decision.getInformationRequirements()) {
+        if (req.getRequiredDecision() == null) {
+          return "Decision '"
+              + decision.getId()
+              + "' has <informationRequirement> with missing requiredDecision";
         }
       }
       for (final KnowledgeRequirement req : decision.getKnowledgeRequirements()) {
@@ -254,6 +294,15 @@ public final class DmnValidator {
       if (langError != null) {
         return langError;
       }
+      if (input.getInputValues() != null) {
+        final String valuesLangError =
+            validateLanguage(
+                input.getInputValues().getExpressionLanguage(),
+                "decision '" + decisionId + "' input '" + input.getId() + "' inputValues");
+        if (valuesLangError != null) {
+          return valuesLangError;
+        }
+      }
     }
 
     if (hitPolicyType == HitPolicyType.PRIORITY || hitPolicyType == HitPolicyType.OUTPUT_ORDER) {
@@ -331,6 +380,17 @@ public final class DmnValidator {
           return langError;
         }
       }
+    }
+    return null;
+  }
+
+  private String validateUniqueId(
+      final String id, final String elementKind, final Set<String> seenIds) {
+    if (id == null || id.isBlank()) {
+      return elementKind + " id must not be null or blank";
+    }
+    if (!seenIds.add(id)) {
+      return "Duplicate " + elementKind + " id: '" + id + "'";
     }
     return null;
   }
