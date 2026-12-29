@@ -493,9 +493,11 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
     }
   }
 
-  private void processEvent(final LoggedEntry loggedEvent) {
+  /** 包可见单测入口：验证 tryAppend 拒写回滚与 Post-Commit 响应/副作用顺序。 */
+  void processEvent(final LoggedEntry loggedEvent) {
     // 初始命令的请求 id 在批处理前留存：批次失败时用于失败应答闭环
     final long requestId = metadata.getRequestId();
+    final boolean[] appended = {false};
     try (final var ignore = processingCollect) {
       try {
         repository.runInTransaction(
@@ -512,19 +514,28 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
                 if (processSize >= maxBatch || stateSize >= maxBatch) {
                   break;
                 }
-                try {
-                  bpmnEngine.processEvent(processingCollect.next(), processingCollect);
-                } catch (final Exception e) {
-                  throw e;
-                }
+                bpmnEngine.processEvent(processingCollect.next(), processingCollect);
               }
-              processingCollect.sendResponse();
               final List<AppendEntry> logAppendEntries = processingCollect.waitWrite();
               if (!logAppendEntries.isEmpty()) {
-                logStreamWriter.tryAppend(WriteContext.INTERNAL, new ArrayList<>(logAppendEntries));
+                final AppendResult result =
+                    logStreamWriter.tryAppend(
+                        WriteContext.PROCESSING_RESULT,
+                        new ArrayList<>(logAppendEntries),
+                        processPosition);
+                if (!(result instanceof AppendResult.Appended)) {
+                  throw new EngineErrorHandleException(
+                      "Failed to append dispatch batch at position "
+                          + processPosition
+                          + ": "
+                          + result);
+                }
+                appended[0] = true;
               }
               mutableRepositoryPosition.markAsProcessed(processPosition);
             });
+        // Post-Commit：仅在 tryAppend 与 SQLite commit 均成功后才发送响应与网络副作用
+        processingCollect.sendResponse();
         final List<SideEffectProducer> sideEffectProducers = processingCollect.sideEffect();
         if (!sideEffectProducers.isEmpty()) {
           sideEffectProducers.forEach(SideEffectProducer::flush);
@@ -533,9 +544,18 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
         processingCollect.sendResponse();
       } catch (final EngineErrorHandleException errorHandleException) {
         LOGGER.error("调度处理内部异常，回滚当前批次并回失败应答", errorHandleException);
+        if (appended[0]) {
+          // tryAppend 已定序但 SQLite 提交失败：禁止回滚继续消费造成状态分叉，触发分区故障切换由 Raft 重放恢复
+          actor.fail(errorHandleException);
+          return;
+        }
         rollbackFailedBatch(requestId, errorHandleException);
       } catch (final Exception e) {
         LOGGER.error("调度处理未知异常，回滚当前批次并回失败应答", e);
+        if (appended[0]) {
+          actor.fail(e);
+          return;
+        }
         rollbackFailedBatch(requestId, e);
       }
     }
@@ -563,8 +583,14 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
   }
 
   private void adminInit() {
+    // 以已复制物化的 SQLite 集群元数据作为唯一初始化守卫，禁止依赖非复制的本机 initiator 标志
+    final boolean alreadyInitialized =
+        repository.callInTransaction(() -> repository.adminRepository().getClusterMeta() != null);
+    if (alreadyInitialized) {
+      return;
+    }
     final ClusterAdminConfiguration adminConfiguration = clusterMetaStore.getAdminConfiguration();
-    if (!adminConfiguration.isInitiator()) {
+    {
       final AdminRecordMetadata nodeOrdinalMetaMetadata =
           new AdminRecordMetadata()
               .recordType(RecordType.COMMAND)

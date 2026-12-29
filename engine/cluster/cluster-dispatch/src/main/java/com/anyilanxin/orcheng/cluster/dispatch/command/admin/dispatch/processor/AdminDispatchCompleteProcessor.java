@@ -54,7 +54,7 @@ public class AdminDispatchCompleteProcessor extends AbstractAdminDispatchProcess
     final AdminClusterMetaRecord oldClusterMeta = repositoryAdmin.getClusterMeta();
     final AdminClusterMetaRecord clusterMeta =
         new AdminClusterMetaRecord()
-            .setReplicationFactor(1)
+            .setReplicationFactor(value.getExpectReplicationFactor())
             .setCurrentReplicationFactor(meta.getPartitionMembers().size())
             .setCreateTime(oldClusterMeta.getCreateTime())
             .setUpdateTime(writer.millis())

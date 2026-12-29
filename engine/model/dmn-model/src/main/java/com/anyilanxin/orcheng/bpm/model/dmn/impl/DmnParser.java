@@ -53,8 +53,7 @@ public class DmnParser extends AbstractModelParser {
 
   @Override
   protected DmnModelInstanceImpl createModelInstance(final DomDocument document) {
-    return new DmnModelInstanceImpl(
-        (ModelImpl) Dmn.INSTANCE.getDmnModel(), Dmn.INSTANCE.getDmnModelBuilder(), document);
+    return new DmnModelInstanceImpl((ModelImpl) Dmn.INSTANCE.getDmnModel(), null, document);
   }
 
   @Override

@@ -110,6 +110,24 @@ public final class AsyncTimerRouter<L> implements AsyncTimerScheduler<L> {
     return lanes.actorFor(ExecutionLane.COMPUTE).scheduler();
   }
 
+  private static final RetargetableTimerHandle NOOP_HANDLE =
+      new RetargetableTimerHandle() {
+        @Override
+        public void retargetEarlier(final long epochMilli) {}
+
+        @Override
+        public void retarget(final long epochMilli) {}
+
+        @Override
+        public void wakeNow() {}
+
+        @Override
+        public void disarm() {}
+
+        @Override
+        public void cancel() {}
+      };
+
   /** 动态绑定当前 compute 车道单槽句柄：LanePool 重建车道后自动切换至新调度器，不滞留死句柄。 */
   private final class DynamicRetargetableHandle implements RetargetableTimerHandle {
     private final TimerJob<L> job;
@@ -125,21 +143,21 @@ public final class AsyncTimerRouter<L> implements AsyncTimerScheduler<L> {
     }
 
     private RetargetableTimerHandle currentDelegate() {
-      final TimerScheduler<L> live = computeLane();
-      final TimerScheduler<L> cached = boundScheduler;
-      if (live != cached || delegate == null) {
-        synchronized (this) {
-          if (live != boundScheduler || delegate == null) {
-            final RetargetableTimerHandle old = delegate;
-            boundScheduler = live;
-            delegate = live.createRetargetable(job, minGranularityMillis);
-            if (old != null) {
-              old.cancel();
-            }
+      synchronized (this) {
+        if (cancelled) {
+          return NOOP_HANDLE;
+        }
+        final TimerScheduler<L> live = computeLane();
+        if (live != boundScheduler || delegate == null) {
+          final RetargetableTimerHandle old = delegate;
+          boundScheduler = live;
+          delegate = live.createRetargetable(job, minGranularityMillis);
+          if (old != null) {
+            old.cancel();
           }
         }
+        return delegate;
       }
-      return delegate;
     }
 
     @Override
@@ -164,11 +182,21 @@ public final class AsyncTimerRouter<L> implements AsyncTimerScheduler<L> {
     }
 
     @Override
+    public void disarm() {
+      if (!cancelled) {
+        currentDelegate().disarm();
+      }
+    }
+
+    @Override
     public void cancel() {
-      cancelled = true;
-      final RetargetableTimerHandle old = delegate;
-      if (old != null) {
-        old.cancel();
+      synchronized (this) {
+        cancelled = true;
+        final RetargetableTimerHandle old = delegate;
+        delegate = null;
+        if (old != null) {
+          old.cancel();
+        }
       }
     }
   }

@@ -68,6 +68,7 @@ public final class SinkSlot implements SinkController {
   private ActorControl actor;
   private SinkMetrics metrics;
   private MutableSinkRepository state;
+  private Runnable onPositionCommitted;
 
   SinkSlot(
       final SinkDescriptor descriptor,
@@ -94,9 +95,20 @@ public final class SinkSlot implements SinkController {
       final SinkMetrics metrics,
       final MutableSinkRepository state,
       final SinkPhase phase) {
+    init(actor, metrics, state, phase, null);
+  }
+
+  /** 接入运行时协作者并注册位点提交回调（用于同步刷新 {@link SinkService} 无锁快照）。 */
+  void init(
+      final ActorControl actor,
+      final SinkMetrics metrics,
+      final MutableSinkRepository state,
+      final SinkPhase phase,
+      final Runnable onPositionCommitted) {
     this.actor = actor;
     this.metrics = metrics;
     this.state = state;
+    this.onPositionCommitted = onPositionCommitted;
     if (phase == SinkPhase.SOFT_PAUSED) {
       softPause();
     }
@@ -253,6 +265,9 @@ public final class SinkSlot implements SinkController {
     state.setSinkState(
         getId(), position, metadata == null ? NO_METADATA : BufferUtil.wrapArray(metadata));
     metrics.recordCommittedPosition(getId(), position);
+    if (onPositionCommitted != null) {
+      onPositionCommitted.run();
+    }
   }
 
   // ---------------------------------------------------------------- SinkController 实现

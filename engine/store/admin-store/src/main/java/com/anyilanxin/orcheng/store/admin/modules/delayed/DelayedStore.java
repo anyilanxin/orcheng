@@ -49,9 +49,13 @@ public final class DelayedStore {
   private static final String DELETE = "DELETE FROM delayed_record WHERE delayed_id = ?";
 
   private final JdbcTemplate jdbc;
+  private final JdbcTemplate readJdbc;
+  private final Object readLock;
 
   public DelayedStore(final SqliteAdminStore store) {
     this.jdbc = store.jdbc();
+    this.readJdbc = store.readJdbc();
+    this.readLock = store.readLock();
   }
 
   /** 到期访问器：返回 true 表示已消费（继续下一条），false 表示未消费（停止扫描）。 */
@@ -88,7 +92,10 @@ public final class DelayedStore {
    */
   public long processDelayBefore(final long timestamp, final DispatchDelayVisitor delayVisitor) {
     long nextDueDate = -1L;
-    final List<DelayedRecordEntity> entities = jdbc.query(SELECT_ORDERED, DelayedStore::mapRow);
+    final List<DelayedRecordEntity> entities;
+    synchronized (readLock) {
+      entities = readJdbc.query(SELECT_ORDERED, DelayedStore::mapRow);
+    }
     for (final DelayedRecordEntity entity : entities) {
       if (entity.getDueDate() <= timestamp) {
         if (!delayVisitor.visit(toRecord(entity))) {

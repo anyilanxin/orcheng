@@ -82,7 +82,7 @@ public class BusinessTransitionContent implements TransitionContent {
   private RaftServer.Role currentRole;
   private EventLog eventLog;
   private BusinessRaftEventStore logStorage;
-  private SinkService sinkService;
+  private volatile SinkService sinkService;
 
   public BusinessTransitionContent(
       final RaftPartitionShards partitionShards,

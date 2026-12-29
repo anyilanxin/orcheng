@@ -48,16 +48,35 @@ public class DefaultRecordValueMapper<RECORD extends UnifiedRecordValue>
     registerInit();
   }
 
+  private int requireValidIndex(final ValueLifeCycle lifeCycle) {
+    if (lifeCycle == null) {
+      throw new IllegalArgumentException("ValueLifeCycle must not be null");
+    }
+    final int index = lifeCycle.recordIndex();
+    if (index < 0 || index >= valueSuppliers.length) {
+      throw new IllegalStateException(
+          "Record index out of bounds for value life cycle "
+              + lifeCycle.name()
+              + ": "
+              + index
+              + " (capacity="
+              + valueSuppliers.length
+              + ")");
+    }
+    return index;
+  }
+
   @Override
   public RecordValueMapperRegister register(
       final ValueLifeCycle lifeCycle, final Supplier<RECORD> recordSupplier) {
-    if (valueSuppliers[lifeCycle.recordIndex()] != null) {
+    final int index = requireValidIndex(lifeCycle);
+    if (valueSuppliers[index] != null) {
       throw new IllegalStateException(
           "Record value mapper has already been registered:"
-              + valueSuppliers[lifeCycle.recordIndex()].getClass().getName());
+              + valueSuppliers[index].getClass().getName());
     }
-    valueSuppliers[lifeCycle.recordIndex()] = recordSupplier;
-    valueCache[lifeCycle.recordIndex()] = recordSupplier.get();
+    valueSuppliers[index] = recordSupplier;
+    valueCache[index] = recordSupplier.get();
     return this;
   }
 
@@ -68,7 +87,8 @@ public class DefaultRecordValueMapper<RECORD extends UnifiedRecordValue>
 
   @Override
   public RECORD getValue(final ValueLifeCycle lifeCycle) {
-    final Supplier<RECORD> valueSupplier = valueSuppliers[lifeCycle.recordIndex()];
+    final int index = requireValidIndex(lifeCycle);
+    final Supplier<RECORD> valueSupplier = valueSuppliers[index];
     if (valueSupplier == null) {
       throw new IllegalStateException(
           "No record value supplier registered for value life cycle " + lifeCycle.name());
@@ -78,7 +98,12 @@ public class DefaultRecordValueMapper<RECORD extends UnifiedRecordValue>
 
   @Override
   public RECORD getCacheValue(final ValueLifeCycle lifeCycle) {
-    final RECORD record = valueCache[lifeCycle.recordIndex()];
+    final int index = requireValidIndex(lifeCycle);
+    final RECORD record = valueCache[index];
+    if (record == null) {
+      throw new IllegalStateException(
+          "No record value cache registered for value life cycle " + lifeCycle.name());
+    }
     record.reset();
     return record;
   }

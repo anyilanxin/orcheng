@@ -26,11 +26,11 @@ public final class GatewayConnectorImpl implements GatewayConnectorInfo {
 
   @Override
   public String getNodeId() {
-    return "";
+    return nodeId;
   }
 
   @Override
   public int getActiveConnections() {
-    return 0;
+    return tActiveConnections;
   }
 }

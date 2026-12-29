@@ -96,6 +96,9 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
   /** closeAsync 已开始：之后不再接受新的冻结（leader 转移可能在退位的同一瞬间发起） */
   private volatile boolean closing;
 
+  /** tryAppend 成功但本地 RocksDB 提交失败后置 true，立即停止继续消费避免主从状态分叉。 */
+  private volatile boolean processingFailed;
+
   private volatile boolean drainAfterQuiesce;
   private volatile TimerScheduler.TimerHandle drainPollHandle;
   private final Object freezeLock = new Object();
@@ -1116,20 +1119,21 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
   }
 
   void processNextEvent() {
-    if (processing || !logStreamReader.hasNext()) {
+    if (processing || processingFailed || !logStreamReader.hasNext()) {
       return;
     }
     boolean yielded = false;
     try {
       processing = true;
       int processedInJob = 0;
-      while (logStreamReader.hasNext()) {
+      while (logStreamReader.hasNext() && !processingFailed) {
         final LoggedEntry loggedEvent = logStreamReader.next();
         final long position = loggedEvent.getPosition();
         if (position > processPosition) {
           metadata.reset();
           loggedEvent.readMetadata(metadata);
           final RecordType recordType = metadata.getRecordType();
+          final long previousPosition = processPosition;
           processPosition = position;
           if ((recordType == RecordType.COMMAND || recordType == RecordType.COMMAND_API)
               && !loggedEvent.isSkipProcessing()) {
@@ -1153,6 +1157,10 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
                         pendingCommandRegistry.size(TimerLifeCycle.TRIGGER));
               }
             }
+            if (processingFailed) {
+              processPosition = previousPosition;
+              break;
+            }
           }
           // 处理/跳过即释放: 推进流控在途水位（释放窗口占位与在途环槽位）
           logStream.getFlowControl().onProcessed(processPosition);
@@ -1165,20 +1173,24 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
     } finally {
       processing = false;
       checkQuiesced();
-      if (yielded) {
-        // 续跑排到外部队列尾部：已排队的控制指令与其他 actor 先得到执行
-        actor.runBehind(this::processNextEvent);
-      } else {
-        actor.submit(this::processNextEvent);
+      if (!processingFailed) {
+        if (yielded) {
+          // 续跑排到外部队列尾部：已排队的控制指令与其他 actor 先得到执行
+          actor.runBehind(this::processNextEvent);
+        } else {
+          actor.submit(this::processNextEvent);
+        }
       }
     }
   }
 
-  private boolean processEvent(final LoggedEntry loggedEvent) {
+  /** 包可见单测入口：执行单条日志事件处理并追踪 tryAppend 后提交失败 fail-stop 语义。 */
+  boolean processEvent(final LoggedEntry loggedEvent) {
     // 初始命令的请求 id 在批处理前留存：批次失败时用于失败应答闭环
     final long requestId = metadata.getRequestId();
     // 批次开始清空变量快照缓存：跨批次的仓储变更不进新批次
     logEventWriter.behavior().variableBehavior().resetBatchCache();
+    final boolean[] appended = {false};
     try (final var ignore = processingCollect) {
       currentTransaction = context.getCurrentTransaction();
       try {
@@ -1203,16 +1215,13 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
                 if (processSize >= maxBatch || stateSize >= maxBatch) {
                   break;
                 }
-                try {
-                  bpmnEngine.processEvent(processingCollect.next(), processingCollect);
-                } catch (final Exception e) {
-                  throw e;
-                }
+                bpmnEngine.processEvent(processingCollect.next(), processingCollect);
               }
               final List<AppendEntry> logAppendEntries = processingCollect.waitWrite();
               if (!logAppendEntries.isEmpty()) {
                 final AppendResult result =
-                    logStreamWriter.tryAppend(WriteContext.INTERNAL, logAppendEntries);
+                    logStreamWriter.tryAppend(
+                        WriteContext.PROCESSING_RESULT, logAppendEntries, processPosition);
                 if (!(result instanceof AppendResult.Appended)) {
                   throw new EngineErrorHandleException(
                       "Failed to append processing batch at position "
@@ -1220,6 +1229,7 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
                           + ": "
                           + result);
                 }
+                appended[0] = true;
               }
               mutableProcessedPosition.markAsProcessed(processPosition);
             });
@@ -1246,14 +1256,41 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
           currentTransaction = null;
         }
       } catch (final EngineErrorHandleException errorHandleException) {
+        if (appended[0]) {
+          failPartitionAfterAppend(errorHandleException);
+          return false;
+        }
         LOGGER.error("引擎处理内部异常，回滚当前批次并回失败应答", errorHandleException);
         rollbackFailedBatch(requestId, errorHandleException);
       } catch (final Exception e) {
+        if (appended[0]) {
+          failPartitionAfterAppend(e);
+          return false;
+        }
         LOGGER.error("引擎处理未知异常，回滚当前批次并回失败应答", e);
         rollbackFailedBatch(requestId, e);
       }
       return false;
     }
+  }
+
+  /**
+   * tryAppend 已成功但 markAsProcessed/commit 失败：严禁静默回滚继续消费造成主从状态分叉， 立即置失败标记并触发 actor.fail 迫使分区卸任重启由
+   * Raft 重放恢复一致性。
+   */
+  private void failPartitionAfterAppend(final Throwable error) {
+    processingFailed = true;
+    currentTransaction = null;
+    LOGGER.error(
+        "Batch already appended to Raft log but local commit failed; failing partition {} to"
+            + " prevent state divergence",
+        partitionId,
+        error);
+    final var listener = scheduledTasksHealthListener;
+    if (listener != null) {
+      listener.onScheduledTasksHealth(false, "commit failed after Raft append: " + error);
+    }
+    actor.fail(error);
   }
 
   /**

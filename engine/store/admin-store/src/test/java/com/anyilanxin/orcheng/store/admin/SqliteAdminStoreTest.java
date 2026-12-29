@@ -94,4 +94,132 @@ class SqliteAdminStoreTest {
       assertThat(position).isEqualTo(42L);
     }
   }
+
+  @Test
+  void commitFailureRollsBackKeepsDepthZeroAndAllowsSubsequentCommit() throws Exception {
+    final var dbFile = directory.resolve(SqliteSchema.DB_FILE_NAME);
+    final var realConn =
+        java.sql.DriverManager.getConnection("jdbc:sqlite:" + dbFile.toAbsolutePath());
+    final var failNextCommit = new java.util.concurrent.atomic.AtomicBoolean(true);
+    final var rollbackCount = new java.util.concurrent.atomic.AtomicInteger();
+    final var proxyConn =
+        (java.sql.Connection)
+            java.lang.reflect.Proxy.newProxyInstance(
+                java.sql.Connection.class.getClassLoader(),
+                new Class<?>[] {java.sql.Connection.class},
+                (proxy, method, args) -> {
+                  if ("commit".equals(method.getName()) && failNextCommit.getAndSet(false)) {
+                    throw new java.sql.SQLException("simulated SQLITE_BUSY on commit");
+                  }
+                  if ("rollback".equals(method.getName())) {
+                    rollbackCount.incrementAndGet();
+                  }
+                  try {
+                    return method.invoke(realConn, args);
+                  } catch (final java.lang.reflect.InvocationTargetException e) {
+                    throw e.getCause();
+                  }
+                });
+
+    try (var store = new SqliteAdminStore(proxyConn)) {
+      realConn.setAutoCommit(false);
+      SqliteSchema.apply(store.jdbc());
+      realConn.commit();
+
+      assertThatThrownBy(
+              () ->
+                  store.runInTransaction(
+                      () ->
+                          store
+                              .jdbc()
+                              .update(
+                                  "INSERT INTO next_id(entity_type, next_id) VALUES(?, ?)",
+                                  "fail",
+                                  1L)))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("commit");
+
+      assertThat(rollbackCount.get()).isEqualTo(1);
+      assertThat(store.transactionDepth()).isEqualTo(0);
+
+      // 后续正常事务必须能提交并持久化
+      store.runInTransaction(
+          () ->
+              store
+                  .jdbc()
+                  .update("INSERT INTO next_id(entity_type, next_id) VALUES(?, ?)", "ok", 2L));
+      assertThat(store.transactionDepth()).isEqualTo(0);
+    }
+
+    try (var reopened = SqliteAdminStore.open(directory)) {
+      final var count =
+          reopened.callInTransaction(
+              () -> reopened.jdbc().queryForObject(COUNT_NEXT_ID, Long.class));
+      assertThat(count).isEqualTo(1L);
+    }
+  }
+
+  @Test
+  void concurrentReaderNeverSeesRolledBackDelayedRowsAndSnapshotSucceeds() throws Exception {
+    try (var store = SqliteAdminStore.open(directory)) {
+      final var delayed = store.delayedRepository();
+      final var dirtySeen = new java.util.concurrent.atomic.AtomicBoolean(false);
+      final var errors = new java.util.concurrent.CopyOnWriteArrayList<Throwable>();
+      final var stop = new java.util.concurrent.atomic.AtomicBoolean(false);
+
+      final Thread reader =
+          new Thread(
+              () -> {
+                while (!stop.get()) {
+                  try {
+                    delayed.processDelayBefore(
+                        Long.MAX_VALUE,
+                        record -> {
+                          dirtySeen.set(true);
+                          return true;
+                        });
+                  } catch (final Throwable t) {
+                    errors.add(t);
+                  }
+                }
+              });
+      reader.start();
+
+      final var snapshotFile = directory.resolve("snapshot.db");
+      for (int i = 0; i < 40; i++) {
+        final long id = i + 1L;
+        try {
+          store.runInTransaction(
+              () -> {
+                final var record =
+                    new com.anyilanxin.orcheng.protocol.admin.impl.record.command.delayed
+                            .DelayedRecord()
+                        .setDelayedId(id)
+                        .setPartitionType(
+                            com.anyilanxin.orcheng.protocol.admin.record.command.PartitionType
+                                .ADMIN)
+                        .setDueDate(10L)
+                        .setDelayedType(
+                            com.anyilanxin.orcheng.protocol.admin.record.command.delayed.DelayedType
+                                .ADMIN_PLAN)
+                        .setDispatchPlanId(1L)
+                        .setDispatchPlanExecutionId(1L);
+                delayed.save(id, record);
+                throw new RuntimeException("rollback-dirty-row");
+              });
+        } catch (final RuntimeException expected) {
+          // 预期回滚
+        }
+        if (i == 20) {
+          store.snapshotInto(snapshotFile);
+        }
+      }
+      stop.set(true);
+      reader.join(5_000);
+
+      assertThat(errors).isEmpty();
+      assertThat(dirtySeen.get()).isFalse();
+      assertThat(snapshotFile).exists();
+    }
+  }
 }

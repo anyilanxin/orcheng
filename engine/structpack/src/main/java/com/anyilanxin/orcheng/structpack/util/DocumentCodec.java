@@ -16,22 +16,30 @@
  */
 package com.anyilanxin.orcheng.structpack.util;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 /**
  * 标准 msgpack 文档编解码（自研实现, 零外部依赖）。
  *
- * <p>仅覆盖文档(流程变量)所需的动态树子集：nil/boolean/integer/float/string/binary/array/map； ext 扩展类型与保留字节 0xC1
+ * <p>仅覆盖文档(流程变量)所需的动态树子集：nil/boolean/integer/float/string/binary/array/map，以及用于 {@link
+ * BigDecimal}/{@link BigInteger} 无损保真编码的 ext8/ext16/ext32（type=1/2）；其余 ext/fixext 与保留字节 0xC1
  * 拒绝。写侧采用最小编码, 与官方 msgpack-java 默认 packer 字节完全一致——存量数据、gateway/job API 零迁移。
  *
- * <p>类型映射：null/Boolean/Long/Double/String/byte[]/List/Map（读侧 Integer 一律回读为 {@link Long}, Float
- * 一律回读为 {@link Double}, 键序用 {@link LinkedHashMap} 保持）。
+ * <p>类型映射：null/Boolean/Long/Double/BigDecimal/BigInteger/String/byte[]/List/Map（读侧 Integer 一律回读为
+ * {@link Long}, Float 一律回读为 {@link Double}, 键序用 {@link LinkedHashMap} 保持）。
  *
  * @author zxuanhong
  * @since 2026.9.0
  */
 public final class DocumentCodec {
+
+  /** 扩展类型码：BigDecimal / BigInteger 无损保真编码（UTF-8 十进制串，保留精度与 scale）。 */
+  private static final int EXT_BIG_DECIMAL = 1;
+
+  private static final int EXT_BIG_INTEGER = 2;
 
   private DocumentCodec() {}
 
@@ -76,14 +84,25 @@ public final class DocumentCodec {
         case final String s -> writeString(s);
         case final Double d -> writeDouble(d);
         case final Float f -> writeDouble(f.doubleValue());
-        case final Number n -> writeLong(n.longValue());
+        case final Long l -> writeLong(l);
+        case final Integer i -> writeLong(i.longValue());
+        case final Short s -> writeLong(s.longValue());
+        case final Byte b -> writeLong(b.longValue());
+        case final BigDecimal bd ->
+            writeExt(EXT_BIG_DECIMAL, bd.toString().getBytes(StandardCharsets.UTF_8));
+        case final BigInteger bi ->
+            writeExt(EXT_BIG_INTEGER, bi.toString().getBytes(StandardCharsets.UTF_8));
         case final Map<?, ?> map -> {
           writeContainerHeader(map.size(), 0x80, 0xde); // fixmap / map16 / map32
 
           for (final Map.Entry<?, ?> entry : map.entrySet()) {
-            if (!(entry.getKey() instanceof final String key)) {
+            final Object rawKey = entry.getKey();
+            if (rawKey == null) {
+              throw new IllegalArgumentException("不支持的文档类型: map 键不能为 null");
+            }
+            if (!(rawKey instanceof final String key)) {
               throw new IllegalArgumentException(
-                  "不支持的文档类型: map 键必须为 String, 实际 " + entry.getKey().getClass().getName());
+                  "不支持的文档类型: map 键必须为 String, 实际 " + rawKey.getClass().getName());
             }
             writeString(key);
             write(entry.getValue());
@@ -172,6 +191,21 @@ public final class DocumentCodec {
     void writeDouble(final double value) {
       code(0xcb);
       w64(Double.doubleToRawLongBits(value)); // float64
+    }
+
+    void writeExt(final int type, final byte[] data) {
+      if (data.length < 256) {
+        code(0xc7);
+        code(data.length);
+      } else if (data.length < 65536) {
+        code(0xc8);
+        w16(data.length);
+      } else {
+        code(0xc9);
+        w32(data.length);
+      }
+      code(type);
+      raw(data, 0, data.length);
     }
 
     void code(final int value) {
@@ -263,6 +297,9 @@ public final class DocumentCodec {
         case 0xdd -> readArray(readLength32()); // array32
         case 0xde -> readMap(readU16()); // map16
         case 0xdf -> readMap(readLength32()); // map32
+        case 0xc7 -> readExt(readU8()); // ext8（BigDecimal / BigInteger 保真）
+        case 0xc8 -> readExt(readU16()); // ext16
+        case 0xc9 -> readExt(readLength32()); // ext32
         case 0xc1 -> throw new IllegalArgumentException("非法 msgpack 字节: 0xc1 为保留值");
         default -> {
           if (code >= 0xa0 && code <= 0xbf) {
@@ -277,6 +314,16 @@ public final class DocumentCodec {
           // 0xd4-0xd8 fixext / 0xc7-0xc9 ext
           throw new IllegalArgumentException("不支持的 msgpack 类型: 0x" + Integer.toHexString(code));
         }
+      };
+    }
+
+    Object readExt(final int byteLength) {
+      final int type = readByte();
+      final byte[] payload = readBinary(byteLength);
+      return switch (type) {
+        case EXT_BIG_DECIMAL -> new BigDecimal(new String(payload, StandardCharsets.UTF_8));
+        case EXT_BIG_INTEGER -> new BigInteger(new String(payload, StandardCharsets.UTF_8));
+        default -> throw new IllegalArgumentException("不支持的 msgpack ext 类型: " + type);
       };
     }
 

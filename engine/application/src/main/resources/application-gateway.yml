@@ -12,14 +12,10 @@ springdoc:
     enabled: true
   swagger-ui:
     enabled: true
-# Web 控制台（默认开启，未配置用户时不可登录；示例：
+# Web 控制台（默认开启；未配置用户时不可登录，必须通过外部配置注入）
 orcheng:
   gateway:
     webapp:
       enabled: true
-      filing-info: 京ICP备XXXXXXXX号
-      users:
-        - username: admin
-          password: "{noop}admin123"
-          roles:
-            - ADMIN
+      filing-info: ""
+      users: []

@@ -49,16 +49,19 @@ public final class OidcTokenResolver {
   private final GatewayAuthorizationCfg cfg;
   private final JWKSource<SecurityContext> jwkSource;
 
-  private OidcTokenResolver(
-      final GatewayAuthorizationCfg cfg, final JWKSource<SecurityContext> jwkSource) {
+  OidcTokenResolver(final GatewayAuthorizationCfg cfg, final JWKSource<SecurityContext> jwkSource) {
     this.cfg = cfg;
     this.jwkSource = jwkSource;
   }
 
-  /** enabled 且 jwksUri 已配置才构造解析器；否则返回 null（Bearer 走免验签解码） */
+  /** enabled=false 返回 null；enabled=true 时 jwksUri 必填（缺失即快速失败，绝不静默降级免验签解码）。 */
   public static OidcTokenResolver of(final GatewayAuthorizationCfg cfg) {
-    if (cfg == null || !cfg.isEnabled() || cfg.getJwksUri() == null || cfg.getJwksUri().isBlank()) {
+    if (cfg == null || !cfg.isEnabled()) {
       return null;
+    }
+    if (cfg.getJwksUri() == null || cfg.getJwksUri().isBlank()) {
+      throw new IllegalStateException(
+          "OAuth2 authorization.enabled=true requires non-blank jwks-uri");
     }
     try {
       final DefaultResourceRetriever retriever = new DefaultResourceRetriever(5_000, 5_000);
@@ -98,9 +101,17 @@ public final class OidcTokenResolver {
     } catch (final com.nimbusds.jose.JOSEException e) {
       throw new IllegalArgumentException("OAuth2 token 验签异常:" + e.getMessage(), e);
     }
+    final Date now = new Date();
     final Date expiration = claims.getExpirationTime();
-    if (expiration != null && expiration.before(new Date())) {
+    if (expiration == null) {
+      throw new IllegalArgumentException("OAuth2 token 缺少 exp 声明");
+    }
+    if (expiration.before(now)) {
       throw new IllegalArgumentException("OAuth2 token 已过期");
+    }
+    final Date notBefore = claims.getNotBeforeTime();
+    if (notBefore != null && notBefore.after(now)) {
+      throw new IllegalArgumentException("OAuth2 token 尚未生效 (nbf)");
     }
     if (cfg.getIssuer() != null
         && !cfg.getIssuer().isBlank()

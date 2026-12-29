@@ -28,7 +28,8 @@ import org.slf4j.LoggerFactory;
 public class DefaultHttpBlocklistManager implements HttpBlockListManager {
   private static final Logger logger = LoggerFactory.getLogger(DefaultHttpBlocklistManager.class);
 
-  private static final String BLOCK_PREFIX = "CAMUNDA_CONNECTOR_HTTP_BLOCK_";
+  private static final List<String> BLOCK_PREFIXES =
+      List.of("ORCHENG_CONNECTOR_HTTP_BLOCK_", "CAMUNDA_CONNECTOR_HTTP_BLOCK_");
 
   private final List<Block> blockList;
 
@@ -43,14 +44,30 @@ public class DefaultHttpBlocklistManager implements HttpBlockListManager {
 
   private List<Block> loadBlocklistFromEnv(final Map<String, String> environment) {
     return environment.entrySet().stream()
-        .filter(entry -> entry.getKey().startsWith(BLOCK_PREFIX))
+        .filter(entry -> matchingPrefix(entry.getKey()) != null)
         .map(this::createBlockFromEnvEntry)
         .filter(Objects::nonNull)
         .collect(Collectors.toList());
   }
 
+  private static String matchingPrefix(final String key) {
+    if (key == null) {
+      return null;
+    }
+    for (String prefix : BLOCK_PREFIXES) {
+      if (key.startsWith(prefix)) {
+        return prefix;
+      }
+    }
+    return null;
+  }
+
   private Block createBlockFromEnvEntry(Map.Entry<String, String> entry) {
-    var remaining = entry.getKey().substring(BLOCK_PREFIX.length());
+    var prefix = matchingPrefix(entry.getKey());
+    if (prefix == null) {
+      return null;
+    }
+    var remaining = entry.getKey().substring(prefix.length());
     // Splits 'remaining' into blockType and optional blockName
     // Example: "TYPE_NAME" splits into parts[0] = "TYPE", parts[1] = "NAME"
     var parts = remaining.split("_", 2);

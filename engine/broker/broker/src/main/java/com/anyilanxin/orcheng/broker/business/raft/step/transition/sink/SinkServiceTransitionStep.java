@@ -54,17 +54,7 @@ public final class SinkServiceTransitionStep implements TransitionStep<BusinessT
   public ActorFuture<Void> onLeader(
       final BusinessTransitionContent context, final long currentTerm) {
     final ActorFuture<Void> future = context.getConcurrencyControl().createFuture();
-    context
-        .getConcurrencyControl()
-        .run(
-            () -> {
-              final SinkService sinkService = context.getSinkService();
-              if (sinkService == null) {
-                openSink(context, future, true);
-              } else {
-                future.complete(null);
-              }
-            });
+    context.getConcurrencyControl().run(() -> reopenSink(context, future, true));
     return future;
   }
 
@@ -72,18 +62,31 @@ public final class SinkServiceTransitionStep implements TransitionStep<BusinessT
   public ActorFuture<Void> onFollower(
       final BusinessTransitionContent context, final long currentTerm) {
     final ActorFuture<Void> future = context.getConcurrencyControl().createFuture();
-    context
-        .getConcurrencyControl()
-        .run(
-            () -> {
-              final SinkService sinkService = context.getSinkService();
-              if (sinkService == null) {
-                openSink(context, future, false);
+    context.getConcurrencyControl().run(() -> reopenSink(context, future, false));
+    return future;
+  }
+
+  private void reopenSink(
+      final BusinessTransitionContent context,
+      final ActorFuture<Void> future,
+      final boolean isLeader) {
+    final SinkService existing = context.getSinkService();
+    if (existing == null) {
+      openSink(context, future, isLeader);
+      return;
+    }
+    // 角色直转（如 follower -> leader 或 leader -> follower）必须先等待旧服务完全关闭，避免双实例并发读/写
+    context.setSinkService(null);
+    existing
+        .closeAsync()
+        .onComplete(
+            (unused, throwable) -> {
+              if (throwable != null) {
+                future.completeExceptionally(throwable);
               } else {
-                future.complete(null);
+                openSink(context, future, isLeader);
               }
             });
-    return future;
   }
 
   @Override

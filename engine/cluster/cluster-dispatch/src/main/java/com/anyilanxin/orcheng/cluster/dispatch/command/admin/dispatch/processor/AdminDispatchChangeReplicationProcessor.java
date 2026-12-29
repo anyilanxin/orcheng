@@ -89,7 +89,9 @@ public class AdminDispatchChangeReplicationProcessor extends AbstractAdminDispat
     value.setDispatchPlanType(AdminDispatchType.CHANGE_REPLICATION);
     value.setDispatchPlanId(writer.nextKey());
     value.setOldMeta(clusterMeta.getMeta());
-    value.setOldReplicationFactor(clusterMeta.getReplicationFactor());
+    final int currentRf = clusterMeta.getMeta().getPartitionMembers().size();
+    value.setOldReplicationFactor(
+        currentRf > 0 ? currentRf : clusterMeta.getCurrentReplicationFactor());
     writer.addCommand(
         value.getDispatchPlanId(),
         AdminDispatchPlanLifeCycle.PLAN_CREATING,

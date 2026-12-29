@@ -12,33 +12,31 @@
  * GNU Affero General Public License for more details.
  *
  * You should have received a copy of the GNU Affero General Public License
- * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 package com.anyilanxin.orcheng.engine.script.impl.javascript;
 
-import com.anyilanxin.orcheng.engine.script.Language;
 import com.anyilanxin.orcheng.engine.script.ScriptExpression;
 import com.anyilanxin.orcheng.engine.script.ScriptLanguage;
-import com.oracle.truffle.js.scriptengine.GraalJSScriptEngine;
-import javax.script.ScriptEngineManager;
+import org.graalvm.polyglot.Engine;
 
 /**
- * java script 引擎
+ * GraalJS 语言实现：使用线程安全的共享 Polyglot {@link Engine}（弃用易受 Magic Bindings 提权与全局污染的 JSR-223 {@code
+ * GraalJSScriptEngine}）；每次求值在独立受限 {@code Context} 中执行并立即关闭（ENG-P0-29 / ENG-P0-30）。
  *
  * @author zxuanhong
  * @since 2026.9.0
  */
 public final class JavaScriptLanguage implements ScriptLanguage {
-  private final GraalJSScriptEngine engine;
+  private final Engine sharedEngine;
 
-  public JavaScriptLanguage(final ScriptEngineManager engineManager) {
-    System.setProperty("polyglot.engine.WarnInterpreterOnly", "false");
-    engine =
-        (GraalJSScriptEngine) engineManager.getEngineByName(Language.JAVA_SCRIPT.getShortName());
+  public JavaScriptLanguage() {
+    this.sharedEngine =
+        Engine.newBuilder("js").option("engine.WarnInterpreterOnly", "false").build();
   }
 
   @Override
   public ScriptExpression parse(final String expression) {
-    return new JavaScriptExpression(engine, expression);
+    return new JavaScriptExpression(sharedEngine, expression);
   }
 }

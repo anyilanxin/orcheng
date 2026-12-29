@@ -278,12 +278,18 @@ public final class GatewayJobHub {
       return false;
     }
     final JobDelivery delivery = toDelivery(push);
+    final String tenantId = normalizeTenant(delivery.getTenantId());
     final DeliveryStream handle = sessions.get(push.sessionId());
-    if (handle != null && handle.worker().equals(push.worker()) && handle.tryDeliver(delivery)) {
+    if (handle != null
+        && handle.worker().equals(push.worker())
+        && tenantMatches(handle, tenantId)
+        && handle.tryDeliver(delivery)) {
       return true;
     }
     for (final DeliveryStream candidate : sessions.values()) {
-      if (candidate.worker().equals(push.worker()) && candidate.tryDeliver(delivery)) {
+      if (candidate.worker().equals(push.worker())
+          && tenantMatches(candidate, tenantId)
+          && candidate.tryDeliver(delivery)) {
         return true;
       }
     }
@@ -563,10 +569,21 @@ public final class GatewayJobHub {
     return pendingPulls.values().stream().mapToInt(ConcurrentLinkedQueue::size).sum();
   }
 
+  private static String normalizeTenant(final String tenantId) {
+    return (tenantId == null || tenantId.isBlank())
+        ? TenantOwned.DEFAULT_TENANT_IDENTIFIER
+        : tenantId;
+  }
+
+  private static boolean tenantMatches(final DeliveryStream stream, final String tenantId) {
+    return stream.tenantIds().contains(tenantId);
+  }
+
   private static List<String> normalizeTenants(final List<String> tenantIds) {
-    return (tenantIds == null || tenantIds.isEmpty())
-        ? List.of(TenantOwned.DEFAULT_TENANT_IDENTIFIER)
-        : List.copyOf(tenantIds);
+    if (tenantIds == null || tenantIds.isEmpty()) {
+      return List.of(TenantOwned.DEFAULT_TENANT_IDENTIFIER);
+    }
+    return tenantIds.stream().map(GatewayJobHub::normalizeTenant).distinct().toList();
   }
 
   // ———————— gRPC 投递映射 ————————

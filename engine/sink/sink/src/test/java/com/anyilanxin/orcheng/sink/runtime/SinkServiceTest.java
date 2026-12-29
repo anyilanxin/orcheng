@@ -100,6 +100,7 @@ class SinkServiceTest {
     sinkState = new InMemorySinkRepository();
     communication = new RecordingCommunication();
     RecordingSink.deliveredPositions.clear();
+    RecordingSink.lastController = null;
   }
 
   @AfterEach
@@ -136,6 +137,17 @@ class SinkServiceTest {
     assertThat(service.getPhase().join()).isEqualTo(SinkPhase.RUNNING);
     assertThat(RecordingSink.deliveredPositions).isEmpty();
     assertThat(service.getLowestPosition().join()).isEqualTo(5L);
+  }
+
+  @Test
+  @DisplayName("Leader 侧通过 SinkController.updatePosition 提交后无锁快照实时推进")
+  void shouldRefreshLowestSinkPositionSnapshotOnAsyncControllerUpdate() throws Exception {
+    final var service = bootService();
+    awaitTrue(() -> RecordingSink.lastController != null, service);
+
+    RecordingSink.lastController.updatePosition(42L);
+    awaitTrue(() -> service.getLowestSinkPositionSnapshot() == 42L, service);
+    assertThat(service.hasSinksSnapshot()).isTrue();
   }
 
   private SinkService bootService() {
@@ -225,6 +237,12 @@ class SinkServiceTest {
   public static final class RecordingSink implements RecordSink {
 
     static final List<Long> deliveredPositions = new CopyOnWriteArrayList<>();
+    static volatile com.anyilanxin.orcheng.sink.api.context.SinkController lastController;
+
+    @Override
+    public void start(final com.anyilanxin.orcheng.sink.api.context.SinkController controller) {
+      lastController = controller;
+    }
 
     @Override
     public void sink(final BusinessEventRecord<?> record) {

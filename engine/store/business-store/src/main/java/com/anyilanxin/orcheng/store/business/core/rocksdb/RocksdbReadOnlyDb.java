@@ -68,28 +68,39 @@ public final class RocksdbReadOnlyDb implements KvStore {
 
   /** 以只读模式打开数据库 */
   public void open() {
-    // 创建数据库目录
-    final File dbDir = new File(dbPath);
-    if (!dbDir.exists() || !dbDir.isDirectory()) {
-      final boolean mkdirs = dbDir.mkdirs();
-      if (!mkdirs) {
-        throw new RuntimeException("创建数据库目录失败");
-      }
-    }
-    // 配置列族选项
-    final List<ColumnFamilyDescriptor> columnFamilyDescriptors =
-        RocksdbUtil.columnFamilyDescriptors(rocksdbOptions, dbPath);
-    // 以只读方式打开数据库
-    final List<ColumnFamilyHandle> handles = new ArrayList<>();
     try {
-      rocksDB =
-          RocksDB.openReadOnly(
-              rocksdbOptions.dbOptions(), dbPath, columnFamilyDescriptors, handles);
-      closeables.add(rocksDB);
-    } catch (final RocksDBException e) {
-      throw new RuntimeException(e);
+      // 创建数据库目录
+      final File dbDir = new File(dbPath);
+      if (!dbDir.exists() || !dbDir.isDirectory()) {
+        final boolean mkdirs = dbDir.mkdirs();
+        if (!mkdirs) {
+          throw new RuntimeException("创建数据库目录失败");
+        }
+      }
+      // 配置列族选项
+      final List<ColumnFamilyDescriptor> columnFamilyDescriptors =
+          RocksdbUtil.columnFamilyDescriptors(rocksdbOptions, dbPath);
+      // 以只读方式打开数据库
+      final List<ColumnFamilyHandle> handles = new ArrayList<>();
+      try {
+        rocksDB =
+            RocksDB.openReadOnly(
+                rocksdbOptions.dbOptions(), dbPath, columnFamilyDescriptors, handles);
+        closeables.add(rocksDB);
+        // 全部 openReadOnly() 返回的 ColumnFamilyHandle 均须登记在 rocksDB 之后，确保逆序关闭时先关 handle 再关 db
+        closeables.addAll(handles);
+      } catch (final RocksDBException e) {
+        throw new RuntimeException(e);
+      }
+      RocksdbUtil.handleInitializeResult(columnFamilyHandles, handles);
+    } catch (final Throwable e) {
+      try {
+        close();
+      } catch (final Exception closeError) {
+        e.addSuppressed(closeError);
+      }
+      throw e;
     }
-    RocksdbUtil.handleInitializeResult(columnFamilyHandles, handles);
   }
 
   /** 获取数据库所有存活文件的校验和信息 */
@@ -177,8 +188,23 @@ public final class RocksdbReadOnlyDb implements KvStore {
     }
     closed = true;
     Collections.reverse(closeables);
+    Exception firstError = null;
     for (final AutoCloseable autoCloseable : closeables) {
-      autoCloseable.close();
+      if (autoCloseable == null) {
+        continue;
+      }
+      try {
+        autoCloseable.close();
+      } catch (final Exception e) {
+        if (firstError == null) {
+          firstError = e;
+        } else {
+          firstError.addSuppressed(e);
+        }
+      }
+    }
+    if (firstError != null) {
+      throw firstError;
     }
   }
 

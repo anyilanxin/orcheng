@@ -47,10 +47,7 @@ import reactor.core.publisher.Mono;
  * @since 2026.9.0
  */
 @RestController
-@RequestMapping(
-    value = "/{version}/webapp",
-    version = "v1",
-    produces = MediaType.APPLICATION_JSON_VALUE)
+@RequestMapping(value = "/v1/webapp", version = "v1", produces = MediaType.APPLICATION_JSON_VALUE)
 @ConditionalOnWebappEnabled
 public class WebappConsoleController {
   private final WebappConsoleService consoleService;

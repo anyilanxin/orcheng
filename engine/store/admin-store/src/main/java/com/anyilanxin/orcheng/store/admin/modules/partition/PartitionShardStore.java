@@ -91,6 +91,10 @@ public final class PartitionShardStore {
 
   /** 元数据整写：单行 + sources 行集整体重写（position 保数组序，含 proxied 子行）。 */
   public void save(final PartitionShardMetaRecord record) {
+    // 幂等保护：已存在分区分片元数据时拒绝 save() 清空既有分片台账
+    if (getPartitionShardMeta() != null) {
+      return;
+    }
     update(record);
   }
 

@@ -146,6 +146,43 @@ class BatchEntryReaderTest {
     }
   }
 
+  @Test
+  @DisplayName("连续无源条目（source=-1）按单条成批且支持 head() 回卷重放")
+  void consecutiveSourcelessEntriesAreNotMergedIntoOneBatch() {
+    final InMemoryEventStore sourcelessStore = new InMemoryEventStore();
+    final EventLog sourcelessLog =
+        EventLog.builder()
+            .withEventStore(sourcelessStore)
+            .withLogName("batch-reader-sourceless-split-test")
+            .withPartitionId(1)
+            .build();
+    try {
+      sourcelessLog.newWriter().tryAppend(WriteContext.INTERNAL, entriesOfSize(3));
+      sourcelessLog.newWriter().tryAppend(WriteContext.INTERNAL, entriesOfSize(2), 500);
+
+      try (BatchEntryReader reader = sourcelessLog.newBatchReader()) {
+        final BatchEntryReader.Batch b1 = reader.next();
+        assertThat(b1.next().getPosition()).isEqualTo(1);
+        assertThat(b1.hasNext()).isFalse();
+        b1.head();
+        assertThat(b1.hasNext()).isTrue();
+        assertThat(b1.next().getPosition()).isEqualTo(1);
+        assertThat(b1.hasNext()).isFalse();
+
+        final BatchEntryReader.Batch b2 = reader.next();
+        assertThat(count(b2)).isEqualTo(1);
+        final BatchEntryReader.Batch b3 = reader.next();
+        assertThat(count(b3)).isEqualTo(1);
+        final BatchEntryReader.Batch sourced = reader.next();
+        assertThat(count(sourced)).isEqualTo(2);
+        assertThat(reader.hasNext()).isFalse();
+      }
+    } finally {
+      sourcelessLog.close();
+      sourcelessStore.shutdown();
+    }
+  }
+
   private int count(final BatchEntryReader.Batch batch) {
     int count = 0;
     while (batch.hasNext()) {

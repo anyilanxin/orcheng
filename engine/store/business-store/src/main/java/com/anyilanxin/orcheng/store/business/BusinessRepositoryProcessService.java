@@ -97,15 +97,23 @@ public class BusinessRepositoryProcessService extends Actor implements RecordAva
   }
 
   @Override
-  public void close() {
+  protected void onActorClosing() {
     logStream.removeRecordAvailableListener(this);
     if (currentTransaction != null) {
       try {
         currentTransaction.rollback();
-        currentTransaction = null;
       } catch (final Exception e) {
-        throw new RuntimeException(e);
+        LOG.error(
+            "Failed to rollback replay transaction while closing at position {}",
+            processPosition,
+            e);
+      } finally {
+        currentTransaction = null;
       }
+    }
+    if (logStreamReader != null) {
+      logStreamReader.close();
+      logStreamReader = null;
     }
   }
 
@@ -134,29 +142,45 @@ public class BusinessRepositoryProcessService extends Actor implements RecordAva
   }
 
   void processReplayEvent(final BatchEntryReader.Batch batch) throws Exception {
+    final long[] batchLastPosition = {processPosition};
     currentTransaction = context.getCurrentTransaction();
-    currentTransaction.run(
-        () -> {
-          while (batch.hasNext()) {
-            final LoggedEntry loggedEvent = batch.next();
-            metadata.reset();
-            loggedEvent.readMetadata(metadata);
-            final ValueType valueType = metadata.getValueType();
-            final ValueLifeCycle lifeCycle = metadata.getLifeCycle();
-            final RecordType recordType = metadata.getRecordType();
-            final long key = loggedEvent.getKey();
-            if (recordType == RecordType.EVENT) {
-              final UnifiedRecordValue recordValue = valueMapper.getCacheValue(lifeCycle);
-              recordValue.reset();
-              loggedEvent.readValue(recordValue);
-              applier.applyState(key, valueType, lifeCycle, recordValue);
+    try {
+      currentTransaction.run(
+          () -> {
+            while (batch.hasNext()) {
+              final LoggedEntry loggedEvent = batch.next();
+              metadata.reset();
+              loggedEvent.readMetadata(metadata);
+              final ValueType valueType = metadata.getValueType();
+              final ValueLifeCycle lifeCycle = metadata.getLifeCycle();
+              final RecordType recordType = metadata.getRecordType();
+              final long key = loggedEvent.getKey();
+              if (recordType == RecordType.EVENT) {
+                final UnifiedRecordValue recordValue = valueMapper.getCacheValue(lifeCycle);
+                recordValue.reset();
+                loggedEvent.readValue(recordValue);
+                applier.applyState(key, valueType, lifeCycle, recordValue);
+              }
+              batchLastPosition[0] = loggedEvent.getPosition();
+              repositoryKey.setKeyIfHigher(key);
             }
-            processPosition = loggedEvent.getPosition();
-            repositoryKey.setKeyIfHigher(key);
-          }
-          repositoryPosition.markAsProcessed(processPosition);
-        });
-    currentTransaction.commit();
-    currentTransaction = null;
+            repositoryPosition.markAsProcessed(batchLastPosition[0]);
+          });
+      currentTransaction.commit();
+      currentTransaction = null;
+      processPosition = batchLastPosition[0];
+    } catch (final Exception e) {
+      if (currentTransaction != null) {
+        try {
+          currentTransaction.rollback();
+        } catch (final Exception rollbackError) {
+          e.addSuppressed(rollbackError);
+        } finally {
+          currentTransaction = null;
+        }
+      }
+      logStreamReader.seekToNextBatch(processPosition);
+      throw e;
+    }
   }
 }

@@ -8,19 +8,16 @@ management:
   server.port: 9600
   health.defaults.enabled: true
   endpoint:
-    info.access: unrestricted
-    loggers.access: unrestricted
-    prometheus.access: unrestricted
-    configprops:
-      access: unrestricted
-      show-values: always
     health:
       access: unrestricted
-      show-details: always
-    metrics.access: unrestricted
+      show-details: when_authorized
+    info:
+      access: read_only
+    prometheus:
+      access: read_only
   endpoints:
-    access.default: unrestricted
-    web.exposure.include: "*"
+    access.default: none
+    web.exposure.include: "health,info,prometheus"
   prometheus:
     metrics:
       export:

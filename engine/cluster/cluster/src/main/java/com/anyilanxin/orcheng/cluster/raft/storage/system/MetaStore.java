@@ -189,10 +189,17 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
 
     log.trace("Store last flushed index {} and commitIndex {}", index, commitIndex);
     try (final var ignored = metrics.observeLastFlushedIndexUpdate()) {
+      final boolean force = requiresDurableLastFlushedFlush(lastFlushedIndex, index);
       serializer.writeLastFlushedIndex(index);
-      writeToFile(serializer.metaByteBuffer(), metaFileChannel, false);
+      writeToFile(serializer.metaByteBuffer(), metaFileChannel, force);
       lastFlushedIndex = index;
     }
+  }
+
+  /** 正常单调递增热路径免 fsync；仅在水位回退或重置为空值时强制落盘，确保段删除前已持久化降低/清空后的水位。 */
+  static boolean requiresDurableLastFlushedFlush(final long previousIndex, final long newIndex) {
+    final long nullValue = MetaEncoder.lastFlushedIndexNullValue();
+    return newIndex == nullValue || (previousIndex != nullValue && newIndex < previousIndex);
   }
 
   @Override

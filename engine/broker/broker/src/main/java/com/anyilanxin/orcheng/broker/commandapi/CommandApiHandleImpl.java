@@ -123,7 +123,10 @@ public class CommandApiHandleImpl implements CommandApiHandle, CloseableSilently
 
   private void removePartition(final int partitionId) {
     removeRequestHandlers(partitionId);
-    backpressureGates.remove(partitionId);
+    final var gate = backpressureGates.remove(partitionId);
+    if (gate != null) {
+      gate.close();
+    }
     final var requestMap = partitionsRequestMap.remove(partitionId);
     if (requestMap != null) {
       requestMap.clear();
@@ -158,10 +161,13 @@ public class CommandApiHandleImpl implements CommandApiHandle, CloseableSilently
         () -> {
           partitionsRequestMap.computeIfAbsent(
               partitionShards.getPartitionId().id(), _ -> new Long2ObjectHashMap<>());
-          if (backpressureGate == null) {
-            backpressureGates.remove(partitionShards.getPartitionId().id());
-          } else {
-            backpressureGates.put(partitionShards.getPartitionId().id(), backpressureGate);
+          final int partitionId = partitionShards.getPartitionId().id();
+          final var previousGate =
+              backpressureGate == null
+                  ? backpressureGates.remove(partitionId)
+                  : backpressureGates.put(partitionId, backpressureGate);
+          if (previousGate != null && previousGate != backpressureGate) {
+            previousGate.close();
           }
           addRequestHandlers(partitionShards, logStreamWriter);
         });
@@ -399,6 +405,10 @@ public class CommandApiHandleImpl implements CommandApiHandle, CloseableSilently
     final int partitionId = partitionShards.getPartitionId().id();
     // 先终止在途请求再注销处理器：应答要经消息处理器送回调用方，顺序反了调用方会悬挂到超时
     failPendingRequests(partitionShards, partitionId);
+    final var gate = backpressureGates.remove(partitionId);
+    if (gate != null) {
+      gate.close();
+    }
     removeRequestHandlers(partitionId);
   }
 

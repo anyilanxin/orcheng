@@ -113,6 +113,11 @@ public final class SinkService extends Actor implements HealthMonitorable, Recor
   @SuppressWarnings("java:S3077") // 健康报告一经发布即不可变
   private volatile HealthReport healthReport;
 
+  /** 由本 Actor 线程维护的无锁快照，供快照/背压/监控线程安全读取（避免共享非线程安全 RocksDB SinkRepository）。 */
+  private volatile long lowestSinkPosition = MutableSinkRepository.VALUE_NOT_FOUND;
+
+  private volatile boolean hasSinksCached;
+
   /** 服务没有任何 Sink 时置位；actor 随之停摆，且不持有日志读取器。 */
   private boolean idle;
 
@@ -191,6 +196,7 @@ public final class SinkService extends Actor implements HealthMonitorable, Recor
       broadcaster = new PositionBroadcaster(this::applyBroadcastPosition, messaging, positionTopic);
       initSlots();
       dropStateOfRemovedSinks();
+      refreshSinkSnapshot();
     } catch (final Exception e) {
       failService(e);
       LangUtil.rethrowUnchecked(e);
@@ -351,6 +357,23 @@ public final class SinkService extends Actor implements HealthMonitorable, Recor
     return actor.call(state::getLowestPosition);
   }
 
+  /** 无锁读取全部 Sink 最低已确认位置快照（由 SinkService Actor 线程维护）。 */
+  public long getLowestSinkPositionSnapshot() {
+    return lowestSinkPosition;
+  }
+
+  /** 无锁读取当前是否配置有 Sink（由 SinkService Actor 线程维护）。 */
+  public boolean hasSinksSnapshot() {
+    return hasSinksCached;
+  }
+
+  private void refreshSinkSnapshot() {
+    final boolean hasSinks = state.hasSinks();
+    hasSinksCached = hasSinks;
+    lowestSinkPosition =
+        hasSinks ? state.getLowestPosition() : MutableSinkRepository.VALUE_NOT_FOUND;
+  }
+
   // ------------------------------------------------------------------ 健康
 
   @Override
@@ -382,7 +405,7 @@ public final class SinkService extends Actor implements HealthMonitorable, Recor
 
   private void initSlots() throws Exception {
     for (final var slot : slots) {
-      slot.init(actor, metrics, state, phase);
+      slot.init(actor, metrics, state, phase, this::refreshSinkSnapshot);
       slot.initializeSink();
     }
     entryFilter =
@@ -442,8 +465,9 @@ public final class SinkService extends Actor implements HealthMonitorable, Recor
     actor.runOnCompletion(
         startFutures,
         error -> {
-          if (state.hasSinks()) {
-            startFrom(state.getLowestPosition());
+          refreshSinkSnapshot();
+          if (hasSinksCached) {
+            startFrom(lowestSinkPosition);
           } else {
             goIdle();
           }
@@ -506,7 +530,8 @@ public final class SinkService extends Actor implements HealthMonitorable, Recor
     for (final var slot : slots) {
       slot.loadPersistedState();
     }
-    if (state.hasSinks()) {
+    refreshSinkSnapshot();
+    if (hasSinksCached) {
       broadcaster.subscribe(actor::run);
     } else {
       goIdle();
@@ -528,6 +553,7 @@ public final class SinkService extends Actor implements HealthMonitorable, Recor
       final String sinkId, final SinkPositionsMessage.SinkPosition position) {
     if (state.getSinkPosition(sinkId) < position.position()) {
       state.setSinkState(sinkId, position.position(), position.metadata());
+      refreshSinkSnapshot();
     }
   }
 
@@ -540,22 +566,26 @@ public final class SinkService extends Actor implements HealthMonitorable, Recor
     }
 
     int batch = 0;
-    while (canRead() && reader.hasNext()) {
-      final LoggedEntry entry = reader.next();
-      if (entryFilter.applies(entry)) {
-        if (!dispatchEntry(entry)) {
-          // 控制权已交出去：要么重试回调已排定（由它继续 drain），要么服务已失败（无需继续）
+    try {
+      while (canRead() && reader.hasNext()) {
+        final LoggedEntry entry = reader.next();
+        if (entryFilter.applies(entry)) {
+          if (!dispatchEntry(entry)) {
+            // 控制权已交出去：要么重试回调已排定（由它继续 drain），要么服务已失败（无需继续）
+            return;
+          }
+        } else {
+          skipEntry(entry);
+        }
+
+        if (++batch >= DRAIN_BATCH_SIZE) {
+          // 批次让位：续跑排到外部队列尾部，已排队的控制指令（pause/disableSink 等）得以先行
+          actor.runBehind(this::drain);
           return;
         }
-      } else {
-        skipEntry(entry);
       }
-
-      if (++batch >= DRAIN_BATCH_SIZE) {
-        // 批次让位：续跑排到外部队列尾部，已排队的控制指令（pause/disableSink 等）得以先行
-        actor.runBehind(this::drain);
-        return;
-      }
+    } finally {
+      refreshSinkSnapshot();
     }
   }
 
@@ -634,6 +664,7 @@ public final class SinkService extends Actor implements HealthMonitorable, Recor
     slot.close();
     slots.remove(slot);
     state.removeSinkState(sinkId);
+    refreshSinkSnapshot();
     // drain 进行到一半时槽位列表变了：强制下一条记录重新走一轮完整分发
     dispatcher.resetResumePoint();
     LOG.debug("Sink '{}' disabled", sinkId);
@@ -653,7 +684,7 @@ public final class SinkService extends Actor implements HealthMonitorable, Recor
 
     final var slot =
         new SinkSlot(descriptor, partitionId, initInfo, meterRegistry, clock, queryRepository);
-    slot.init(actor, metrics, state, phase);
+    slot.init(actor, metrics, state, phase, this::refreshSinkSnapshot);
     try {
       slot.initializeSink();
     } catch (final Exception e) {
@@ -666,6 +697,7 @@ public final class SinkService extends Actor implements HealthMonitorable, Recor
     }
     slots.add(slot);
     dispatcher.resetResumePoint();
+    refreshSinkSnapshot();
     LOG.debug("Sink '{}' enabled", sinkId);
 
     if (idle) {
@@ -687,6 +719,8 @@ public final class SinkService extends Actor implements HealthMonitorable, Recor
 
   private void goIdle() {
     idle = true;
+    hasSinksCached = false;
+    lowestSinkPosition = MutableSinkRepository.VALUE_NOT_FOUND;
     LOG.debug("No sinks configured; sink service of partition {} goes idle", partitionId);
     eventLog.removeRecordAvailableListener(this);
     if (broadcaster != null) {

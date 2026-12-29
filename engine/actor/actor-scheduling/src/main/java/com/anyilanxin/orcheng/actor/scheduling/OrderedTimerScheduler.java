@@ -535,6 +535,21 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
     }
 
     @Override
+    public void disarm() {
+      if (slotClosed) {
+        return;
+      }
+      desiredDeadline.set(Long.MAX_VALUE);
+      armedDeadline = Long.MAX_VALUE;
+      final ActorControl current = carrier;
+      if (current != null && current.isCalledFromWithinActor()) {
+        syncOnOwner();
+      } else {
+        requestSync();
+      }
+    }
+
+    @Override
     public void cancel() {
       slotClosed = true;
       desiredDeadline.set(Long.MAX_VALUE);

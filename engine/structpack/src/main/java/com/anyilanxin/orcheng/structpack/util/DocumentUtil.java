@@ -18,6 +18,8 @@ package com.anyilanxin.orcheng.structpack.util;
 
 import com.anyilanxin.orcheng.structpack.JsonSerializable;
 import java.io.InputStream;
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -137,16 +139,21 @@ public final class DocumentUtil {
         || value instanceof String
         || value instanceof Double
         || value instanceof Float
-        || value instanceof Long) {
+        || value instanceof Long
+        || value instanceof Integer
+        || value instanceof Short
+        || value instanceof Byte
+        || value instanceof BigDecimal
+        || value instanceof BigInteger) {
       return value;
     }
     switch (value) {
-      case final Number n -> {
-        return n.longValue();
-      }
       case final Map<?, ?> map -> {
         final Map<String, Object> out = new LinkedHashMap<>(Math.min(map.size(), 16));
         for (final Map.Entry<?, ?> entry : map.entrySet()) {
+          if (entry.getKey() == null) {
+            throw new IllegalArgumentException("不支持的文档类型: map 键不能为 null");
+          }
           out.put(String.valueOf(entry.getKey()), normalize(entry.getValue()));
         }
         return out;

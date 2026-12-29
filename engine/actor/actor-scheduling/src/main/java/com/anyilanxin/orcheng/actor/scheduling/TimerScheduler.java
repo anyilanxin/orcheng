@@ -108,5 +108,8 @@ public interface TimerScheduler<L> {
 
     /** 强制立即唤醒一次（绕过幻影等待，供 {@code rearm()} 等恢复路径调用）。 */
     void wakeNow();
+
+    /** 非终态撤防：清除当前待排程截止时间并从队列摘除，但不永久关闭槽位（供 pause/resume 恢复路径调用）。 */
+    void disarm();
   }
 }

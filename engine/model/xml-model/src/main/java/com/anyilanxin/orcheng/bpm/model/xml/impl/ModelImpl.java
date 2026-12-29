@@ -18,11 +18,13 @@ package com.anyilanxin.orcheng.bpm.model.xml.impl;
 
 import com.anyilanxin.orcheng.bpm.model.xml.Model;
 import com.anyilanxin.orcheng.bpm.model.xml.ModelException;
+import com.anyilanxin.orcheng.bpm.model.xml.impl.type.ModelElementTypeImpl;
 import com.anyilanxin.orcheng.bpm.model.xml.impl.util.ModelUtil;
 import com.anyilanxin.orcheng.bpm.model.xml.impl.util.QName;
 import com.anyilanxin.orcheng.bpm.model.xml.instance.ModelElementInstance;
 import com.anyilanxin.orcheng.bpm.model.xml.type.ModelElementType;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * A model contains all defined types and the relationship between them.
@@ -31,13 +33,35 @@ import java.util.*;
  */
 public class ModelImpl implements Model {
 
-  private final Map<QName, ModelElementType> typesByName = new HashMap<>();
-  private final Map<Class<? extends ModelElementInstance>, ModelElementType> typesByClass =
+  private Map<QName, ModelElementType> typesByName = new HashMap<>();
+  private Map<Class<? extends ModelElementInstance>, ModelElementType> typesByClass =
       new HashMap<>();
   private final String modelName;
 
-  protected final Map<String, Set<String>> actualNsToAlternative = new HashMap<>();
-  protected final Map<String, String> alternativeNsToActual = new HashMap<String, String>();
+  protected final Map<String, Set<String>> actualNsToAlternative = new ConcurrentHashMap<>();
+  protected final Map<String, String> alternativeNsToActual = new ConcurrentHashMap<>();
+
+  private boolean frozen;
+
+  public void freeze() {
+    if (frozen) {
+      return;
+    }
+    for (final ModelElementType type : typesByName.values()) {
+      if (type instanceof final ModelElementTypeImpl typeImpl) {
+        typeImpl.freeze();
+      }
+    }
+    typesByName = Collections.unmodifiableMap(new HashMap<>(typesByName));
+    typesByClass = Collections.unmodifiableMap(new HashMap<>(typesByClass));
+    frozen = true;
+  }
+
+  private void checkNotFrozen() {
+    if (frozen) {
+      throw new IllegalStateException("Model is immutable after build: " + modelName);
+    }
+  }
 
   /**
    * Create a new {@link Model} with a model name.
@@ -59,23 +83,23 @@ public class ModelImpl implements Model {
    *     has an alternative
    */
   public void declareAlternativeNamespace(final String alternativeNs, final String actualNs) {
-    Set<String> alternativeNamespaces = actualNsToAlternative.get(actualNs);
-    if (alternativeNamespaces == null) {
-      // linked hash set for consistent iteration order
-      alternativeNamespaces = new LinkedHashSet<String>();
-      actualNsToAlternative.put(actualNs, alternativeNamespaces);
-    }
-
-    alternativeNamespaces.add(alternativeNs);
+    actualNsToAlternative
+        .computeIfAbsent(actualNs, ignored -> ConcurrentHashMap.newKeySet())
+        .add(alternativeNs);
     alternativeNsToActual.put(alternativeNs, actualNs);
   }
 
   public void undeclareAlternativeNamespace(final String alternativeNs) {
-    if (!alternativeNsToActual.containsKey(alternativeNs)) {
+    final String actual = alternativeNsToActual.remove(alternativeNs);
+    if (actual == null) {
       return;
     }
-    final String actual = alternativeNsToActual.remove(alternativeNs);
-    actualNsToAlternative.remove(actual);
+    actualNsToAlternative.computeIfPresent(
+        actual,
+        (key, set) -> {
+          set.remove(alternativeNs);
+          return set.isEmpty() ? null : set;
+        });
   }
 
   @Override
@@ -130,6 +154,7 @@ public class ModelImpl implements Model {
   public void registerType(
       final ModelElementType modelElementType,
       final Class<? extends ModelElementInstance> instanceType) {
+    checkNotFrozen();
     final QName qName =
         ModelUtil.getQName(modelElementType.getTypeNamespace(), modelElementType.getTypeName());
     typesByName.put(qName, modelElementType);

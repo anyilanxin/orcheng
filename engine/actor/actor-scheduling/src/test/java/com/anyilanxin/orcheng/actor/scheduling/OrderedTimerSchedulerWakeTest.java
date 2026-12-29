@@ -189,6 +189,31 @@ class OrderedTimerSchedulerWakeTest {
     assertThat(rollbackCalled.await(5, TimeUnit.SECONDS)).as("append 失败必须触发 onRollback").isTrue();
   }
 
+  @Test
+  @Timeout(60)
+  @DisplayName("disarm 非终态撤防后可经 wakeNow 恢复触发")
+  void disarmRemovesEntryAndWakeNowResumesIt() throws Exception {
+    start();
+    final var ran = new CountDownLatch(1);
+    final var handle = ordered.createRetargetable(job(ran), 1L);
+    final long base = clock.getTimeMillis();
+    handle.retargetEarlier(base + 50);
+    settled();
+
+    // 暂停撤防：不得触发
+    handle.disarm();
+    settled();
+    clock.step(10);
+    settled();
+    assertThat(ran.getCount()).as("disarm 后到期不应触发").isEqualTo(1);
+
+    // 恢复唤醒：槽位未永久关闭，步进手动时钟后应立即触发
+    handle.wakeNow();
+    settled();
+    clock.step(1);
+    assertThat(ran.await(5, TimeUnit.SECONDS)).as("disarm 后 wakeNow 应恢复触发").isTrue();
+  }
+
   private void start() throws Exception {
     start(() -> null);
   }

@@ -58,7 +58,13 @@ public class NodeOrdinalApplyingProcessor extends AbstractNodeOrdinalProcessor {
       nodeOrdinalMeta.setMaxNodeOrdinal(maxNodeOrdinal + 1);
       writer.addEvent(-1, NodeOrdinalMetaLifeCycle.UPDATED, record.getRequestId(), nodeOrdinalMeta);
       writer.addEvent(-1, NodeOrdinalLifeCycle.APPLIED, record.getRequestId(), value);
-      dispatchClient.send(MemberId.from(value.getMemberId()), value.getNodeOrdinal());
+      final MemberId memberId = MemberId.from(value.getMemberId());
+      final int assignedOrdinal = value.getNodeOrdinal();
+      writer.addSideEffect(
+          () -> {
+            dispatchClient.send(memberId, assignedOrdinal);
+            return true;
+          });
     }
   }
 

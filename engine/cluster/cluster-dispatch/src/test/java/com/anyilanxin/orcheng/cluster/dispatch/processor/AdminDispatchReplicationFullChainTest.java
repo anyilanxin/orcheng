@@ -243,4 +243,32 @@ class AdminDispatchReplicationFullChainTest {
       assertEquals(3, h.sends.size(), "终态明细的过期看门狗不得重发");
     }
   }
+
+  @Test
+  void expandThenShrinkToTwoAndOneConverges() throws IOException {
+    try (var h = harness("m1", "m2", "m3")) {
+      seedClusterMeta(h, "m1");
+      submit(h, 3);
+      ackAll(h, h.admin.getDispatchPlan());
+      assertEquals(3, h.admin.getClusterMeta().getReplicationFactor(), "扩容后目标副本数应更新为 3");
+
+      // 3 → 2 缩容
+      submit(h, 2);
+      final var shrinkToTwo = h.admin.getDispatchPlan();
+      assertEquals(1, shrinkToTwo.executionPlan().size(), "3→2 应生成 1 条 LEAVE");
+      assertEquals(
+          PartitionExecutionType.LEAVE, shrinkToTwo.executionPlan().get(0).getExecutionType());
+      ackAll(h, shrinkToTwo);
+      assertEquals(2, h.admin.getClusterMeta().getReplicationFactor(), "缩容后目标副本数应更新为 2");
+      assertEquals(2, h.admin.getClusterMeta().getCurrentReplicationFactor());
+
+      // 2 → 1 缩容
+      submit(h, 1);
+      final var shrinkToOne = h.admin.getDispatchPlan();
+      assertEquals(1, shrinkToOne.executionPlan().size(), "2→1 应生成 1 条 LEAVE");
+      ackAll(h, shrinkToOne);
+      assertEquals(1, h.admin.getClusterMeta().getReplicationFactor(), "缩容后目标副本数应更新为 1");
+      assertEquals(1, h.admin.getClusterMeta().getCurrentReplicationFactor());
+    }
+  }
 }

@@ -22,6 +22,7 @@ import com.anyilanxin.orcheng.protocol.admin.impl.eventlog.AdminLogRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.admin.AdminClusterMetaRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.admin.AdminDispatchPlanRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.commandapi.admin.dispatch.AdminChangeCancelRequestRecord;
+import com.anyilanxin.orcheng.protocol.admin.record.command.DispatchPlanState;
 import com.anyilanxin.orcheng.protocol.admin.record.command.admin.AdminDispatchPlanLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.record.commandapi.admin.AdminDispatchApiValueLifeCycle;
 import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
@@ -37,13 +38,11 @@ public class AdminChangeCancelApiProcessor
     extends AbstractAdminApiProcessor<AdminChangeCancelRequestRecord> {
   private final LogEventWriter writer;
   private final AdminDomainStore repositoryAdmin;
-  private final AdminDispatchPlanRecord planRecord;
 
   public AdminChangeCancelApiProcessor(final LogEventWriter writer) {
     this.writer = writer;
     final SqliteAdminStore repository = writer.getRepository();
     repositoryAdmin = repository.adminRepository();
-    planRecord = new AdminDispatchPlanRecord();
   }
 
   @Override
@@ -53,8 +52,19 @@ public class AdminChangeCancelApiProcessor
       writer.adErrorResponse(record.getRequestId(), -1, "集群未初始化，无法调度");
       return;
     }
-    planRecord.reset();
-    writer.addCommand(-1, AdminDispatchPlanLifeCycle.CANCELING, record.getRequestId(), planRecord);
+    final AdminDispatchPlanRecord activePlan = repositoryAdmin.getDispatchPlan();
+    if (activePlan == null
+        || activePlan.getDispatchState() == DispatchPlanState.SUCCEED
+        || activePlan.getDispatchState() == DispatchPlanState.FAILED
+        || activePlan.getDispatchState() == DispatchPlanState.CANCELED) {
+      writer.adErrorResponse(record.getRequestId(), -1, "当前无活跃未终态的管理面调度计划可取消");
+      return;
+    }
+    writer.addCommand(
+        activePlan.getDispatchPlanId(),
+        AdminDispatchPlanLifeCycle.CANCELING,
+        record.getRequestId(),
+        activePlan);
   }
 
   @Override

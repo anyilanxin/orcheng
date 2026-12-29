@@ -34,12 +34,19 @@ public class ScriptResourceProviderTest {
   }
 
   @Test
-  void shouldLoadFileResource(@TempDir File directory) throws IOException {
+  void shouldLoadFileResourceOnlyWhenExplicitlyAllowed(@TempDir File directory) throws IOException {
     File scriptFile = new File(directory, "test-script.js");
     Files.writeString(scriptFile.toPath(), "a + b;");
     String scriptResource = "file:" + scriptFile;
-    ScriptResourceProvider resourceProvider = new ScriptResourceProvider();
-    String script = resourceProvider.provideScript(scriptResource);
+
+    ScriptResourceProvider defaultProvider = new ScriptResourceProvider();
+    assertThatThrownBy(() -> defaultProvider.provideScript(scriptResource))
+        .isInstanceOf(SecurityException.class)
+        .hasMessageContaining("disabled by default");
+
+    ScriptResourceProvider allowedProvider =
+        new ScriptResourceProvider(true, directory.toPath(), false);
+    String script = allowedProvider.provideScript(scriptResource);
     assertThat(script).isEqualTo("a + b;");
   }
 }

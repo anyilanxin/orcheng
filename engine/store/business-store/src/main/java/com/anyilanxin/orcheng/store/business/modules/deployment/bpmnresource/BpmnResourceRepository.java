@@ -141,24 +141,34 @@ public final class BpmnResourceRepository implements MutableBpmnResourceReposito
 
   @Override
   public void save(final long key, final ProcessDefinitionRecord record) {
-    tenantIdDbKey.wrapString(record.getTenantId());
-    processDefinitionKeyDbKey.wrapString(record.getProcessDefinitionKey());
+    final String tenantId = record.getTenantId();
+    final String processKey = record.getProcessDefinitionKey();
+    final int version = record.getProcessDefinitionVersion();
+
+    tenantIdDbKey.wrapString(tenantId);
+    processDefinitionKeyDbKey.wrapString(processKey);
     processDefinitionIdDbKey.wrapLong(key);
     entityDbValue.wrap(record);
     processDefinitionColumnFamily.put(processDefinitionIdDbKey, entityDbValue);
-    // 最新版本
-    processDefinitionVersionDbKey.wrapInt(LASTER_VERSION);
+
+    // 具体版本索引
+    processDefinitionVersionDbKey.wrapInt(version);
     processDefinitionLasterVersionColumnFamily.put(
         processDefinitionKeyVersionDbTenantAwareKey, processDefinitionIdDbKey);
 
-    // 最近版本信息
-    processDefinitionVersionDbKey.wrapInt(record.getProcessDefinitionVersion());
-    processDefinitionLasterVersionColumnFamily.put(
-        processDefinitionKeyVersionDbTenantAwareKey, processDefinitionIdDbKey);
+    // 仅当 >= 当前最高版本时更新 LATEST 指针与版本号高水位（防止乱序分发回退）
+    final IntType currentMax =
+        processDefinitionLasterLasterColumnFamily.get(
+            processDefinitionKeyLatestVersionDbTenantAwareKey);
+    if (currentMax == null || version >= currentMax.getValue()) {
+      processDefinitionVersionDbKey.wrapInt(LASTER_VERSION);
+      processDefinitionLasterVersionColumnFamily.put(
+          processDefinitionKeyVersionDbTenantAwareKey, processDefinitionIdDbKey);
+      processDefinitionVersionDbKey.wrapInt(version);
+      processDefinitionLasterLasterColumnFamily.put(
+          processDefinitionKeyLatestVersionDbTenantAwareKey, processDefinitionVersionDbKey);
+    }
 
-    // 最高版本信息
-    processDefinitionLasterLasterColumnFamily.put(
-        processDefinitionKeyLatestVersionDbTenantAwareKey, processDefinitionVersionDbKey);
     // 部署-定义关系
     deploymentAndDefinition.add(
         record.getDeploymentId(),
@@ -183,39 +193,45 @@ public final class BpmnResourceRepository implements MutableBpmnResourceReposito
   @Override
   public void delete(final long key) {
     processDefinitionIdDbKey.wrapLong(key);
-    if (processDefinitionColumnFamily.get(processDefinitionIdDbKey) != null) {
-      removeCache(get(key));
-      tenantIdDbKey.wrapString(recordBuffer.getTenantId());
-      processDefinitionKeyDbKey.wrapString(recordBuffer.getProcessDefinitionKey());
-      processDefinitionVersionDbKey.wrapInt(LASTER_VERSION);
-      // 删除版本信息
-      processDefinitionVersionDbKey.wrapInt(recordBuffer.getProcessDefinitionVersion());
+    if (processDefinitionColumnFamily.get(processDefinitionIdDbKey) == null) {
+      return;
+    }
+    // 先将主行元数据拷入局部变量，避免后续缓存失效或前缀扫描覆写复用缓冲
+    final String tenantId = entityDbValue.getTenantId();
+    final String processKey = entityDbValue.getProcessDefinitionKey();
+    final int version = entityDbValue.getProcessDefinitionVersion();
+    final long deploymentId = entityDbValue.getDeploymentId();
+
+    removeCache(key, processKey, tenantId, version);
+
+    // 删除具体版本索引、主行与部署关联（每一步均显式重设复用键）
+    tenantIdDbKey.wrapString(tenantId);
+    processDefinitionKeyDbKey.wrapString(processKey);
+    processDefinitionVersionDbKey.wrapInt(version);
+    processDefinitionLasterVersionColumnFamily.delete(processDefinitionKeyVersionDbTenantAwareKey);
+    processDefinitionIdDbKey.wrapLong(key);
+    processDefinitionColumnFamily.delete(processDefinitionIdDbKey);
+    deploymentAndDefinition.remove(deploymentId, key);
+
+    // 仅当被删除的正是当前 LATEST(-1) 指针所指版本时，才按最大剩余活跃版本重建 LATEST(-1)；
+    // 严禁回退或删除 PROCESS_DEFINITION_KEY_LASTER_VERSION 单调高水位
+    tenantIdDbKey.wrapString(tenantId);
+    processDefinitionKeyDbKey.wrapString(processKey);
+    processDefinitionVersionDbKey.wrapInt(LASTER_VERSION);
+    final LongType latestId =
+        processDefinitionLasterVersionColumnFamily.get(processDefinitionKeyVersionDbTenantAwareKey);
+    if (latestId != null && latestId.getValue() == key) {
       processDefinitionLasterVersionColumnFamily.delete(
           processDefinitionKeyVersionDbTenantAwareKey);
-
-      // 删除定义信息
-      processDefinitionColumnFamily.delete(processDefinitionIdDbKey);
-      // 删除关系
-      deploymentAndDefinition.remove(
-          recordBuffer.getDeploymentId(), recordBuffer.getProcessDefinitionId());
-
-      // 如果最新版本是当前删除的 key
-      processDefinitionVersionDbKey.wrapInt(LASTER_VERSION);
-      if (processDefinitionLasterVersionColumnFamily.get(
-              processDefinitionKeyVersionDbTenantAwareKey)
-          != null) {
-        // 1. 删除最新版本标记
-        processDefinitionLasterVersionColumnFamily.delete(
-            processDefinitionKeyVersionDbTenantAwareKey);
-        // 添加最新的最新版本信息
-        final Long maxVersionProcessDefinitionId =
-            getMaxVersionProcessDefinitionId(
-                recordBuffer.getTenantId(), recordBuffer.getProcessDefinitionKey());
-        if (maxVersionProcessDefinitionId != null) {
-          processDefinitionIdDbKey.wrapLong(maxVersionProcessDefinitionId);
-          processDefinitionLasterVersionColumnFamily.put(
-              processDefinitionKeyVersionDbTenantAwareKey, processDefinitionIdDbKey);
-        }
+      final Long maxVersionProcessDefinitionId =
+          getMaxVersionProcessDefinitionId(tenantId, processKey);
+      if (maxVersionProcessDefinitionId != null) {
+        tenantIdDbKey.wrapString(tenantId);
+        processDefinitionKeyDbKey.wrapString(processKey);
+        processDefinitionVersionDbKey.wrapInt(LASTER_VERSION);
+        processDefinitionIdDbKey.wrapLong(maxVersionProcessDefinitionId);
+        processDefinitionLasterVersionColumnFamily.put(
+            processDefinitionKeyVersionDbTenantAwareKey, processDefinitionIdDbKey);
       }
     }
   }
@@ -227,8 +243,10 @@ public final class BpmnResourceRepository implements MutableBpmnResourceReposito
       entityDbValue.unwrap(recordBuffer);
       final ResourceDefinitionRecord resourceDefinitionRecord =
           byteArrayResource.get(recordBuffer.getResourceDefinitionId());
-      final DirectBuffer resourceBuffer = resourceDefinitionRecord.getResourceBuffer();
-      recordBuffer.setResource(resourceBuffer, 0, resourceBuffer.capacity());
+      if (resourceDefinitionRecord != null) {
+        final DirectBuffer resourceBuffer = resourceDefinitionRecord.getResourceBuffer();
+        recordBuffer.setResource(resourceBuffer, 0, resourceBuffer.capacity());
+      }
       return recordBuffer;
     }
     return null;
@@ -258,15 +276,15 @@ public final class BpmnResourceRepository implements MutableBpmnResourceReposito
     final CompositeKeyType<StringType, StringType> tenantProcessDefinitionKey =
         new CompositeKeyType<>(dbTenantIdKey, dbProcessDefinitionKey);
     final AtomicLong lasterVersionProcessDefinitionId = new AtomicLong(-1);
-    final AtomicInteger lasterVersion = new AtomicInteger(Integer.MAX_VALUE);
+    final AtomicInteger lasterVersion = new AtomicInteger(-1);
     processDefinitionLasterVersionColumnFamily.whileEqualPrefix(
         tenantProcessDefinitionKey,
         (dbCompositeKeyDbTenantAwareKey, dbLong) -> {
           final CompositeKeyType<StringType, IntType> dbStringDbIntDbCompositeKey =
               dbCompositeKeyDbTenantAwareKey.wrappedKey();
-          final IntType second = dbStringDbIntDbCompositeKey.getSecond();
-          if (second.getValue() < lasterVersion.get()) {
-            lasterVersion.set(second.getValue());
+          final int candidateVersion = dbStringDbIntDbCompositeKey.getSecond().getValue();
+          if (candidateVersion > lasterVersion.get()) {
+            lasterVersion.set(candidateVersion);
             lasterVersionProcessDefinitionId.set(dbLong.getValue());
           }
         });
@@ -307,6 +325,9 @@ public final class BpmnResourceRepository implements MutableBpmnResourceReposito
   private void addShardInfo(final ProcessDefinitionRecord definitionRecord) {
     final ResourceDefinitionRecord resourceDefinitionRecord =
         byteArrayResource.get(definitionRecord.getResourceDefinitionId());
+    if (resourceDefinitionRecord == null) {
+      return;
+    }
     final DirectBuffer resourceBuffer = resourceDefinitionRecord.getResourceBuffer();
     final DirectBuffer checksumBuffer = resourceDefinitionRecord.getChecksumBuffer();
     definitionRecord.setResource(resourceBuffer, 0, resourceBuffer.capacity());
@@ -402,7 +423,9 @@ public final class BpmnResourceRepository implements MutableBpmnResourceReposito
             .filter(v -> v.getId().equals(record.getProcessDefinitionKey()))
             .findFirst();
     if (first.isPresent()) {
-      final ProcessDefinitionRuntime runtime = new ProcessDefinitionRuntime(first.get(), record);
+      // 必须存入独立快照副本，避免复用 recordBuffer 在后续 get() 时跨租户/跨定义串改缓存内容
+      final ProcessDefinitionRecord snapshot = record.copy();
+      final ProcessDefinitionRuntime runtime = new ProcessDefinitionRuntime(first.get(), snapshot);
       cache.put(
           getProcessDefinitionIdCacheKey(record.getProcessDefinitionId(), record.getTenantId()),
           runtime);
@@ -431,27 +454,21 @@ public final class BpmnResourceRepository implements MutableBpmnResourceReposito
     return null;
   }
 
-  private void removeCache(final ProcessDefinitionRecord record) {
-    if (record != null) {
-      cache.invalidate(
-          getProcessDefinitionIdCacheKey(record.getProcessDefinitionId(), record.getTenantId()));
-      cache.invalidate(
-          getProcessDefinitionKeyCacheKey(
-              record.getProcessDefinitionKey(),
-              record.getTenantId(),
-              record.getProcessDefinitionVersion()));
-      cache.invalidate(String.valueOf(record.getProcessDefinitionId()));
-      tenantIdDbKey.wrapString(record.getTenantId());
-      processDefinitionKeyDbKey.wrapString(record.getProcessDefinitionKey());
-      processDefinitionVersionDbKey.wrapInt(LASTER_VERSION);
-      final LongType dbLong =
-          processDefinitionLasterVersionColumnFamily.get(
-              processDefinitionKeyVersionDbTenantAwareKey);
-      if (dbLong != null && dbLong.getValue() == record.getProcessDefinitionId()) {
-        cache.invalidate(
-            getProcessDefinitionKeyCacheKey(
-                record.getProcessDefinitionKey(), record.getTenantId(), -1));
-      }
+  private void removeCache(
+      final long processDefinitionId,
+      final String processDefinitionKey,
+      final String tenantId,
+      final int version) {
+    cache.invalidate(getProcessDefinitionIdCacheKey(processDefinitionId, tenantId));
+    cache.invalidate(getProcessDefinitionKeyCacheKey(processDefinitionKey, tenantId, version));
+    cache.invalidate(String.valueOf(processDefinitionId));
+    tenantIdDbKey.wrapString(tenantId);
+    processDefinitionKeyDbKey.wrapString(processDefinitionKey);
+    processDefinitionVersionDbKey.wrapInt(LASTER_VERSION);
+    final LongType dbLong =
+        processDefinitionLasterVersionColumnFamily.get(processDefinitionKeyVersionDbTenantAwareKey);
+    if (dbLong != null && dbLong.getValue() == processDefinitionId) {
+      cache.invalidate(getProcessDefinitionKeyCacheKey(processDefinitionKey, tenantId, -1));
     }
   }
 

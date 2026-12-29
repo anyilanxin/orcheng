@@ -24,6 +24,7 @@ import static org.mockito.Mockito.when;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.job.request.JobBatchActivateRequest;
 import com.anyilanxin.orcheng.broker.client.core.BrokerClient;
 import com.anyilanxin.orcheng.broker.client.core.BrokerResponse;
+import com.anyilanxin.orcheng.broker.client.jobstream.JobStreamMessages.StreamPush;
 import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
 import com.anyilanxin.orcheng.cluster.config.BrokerClusterState;
 import com.anyilanxin.orcheng.cluster.config.BrokerTopologyManager;
@@ -278,6 +279,91 @@ class GatewayJobHubHardeningTest {
     assertThat(pullResp.get().getJobsList()).isEmpty();
     assertThat(hub.registerStream("t", "w", 0, 10_000, List.of(), List.of(), observer(d -> {}, e -> {}, () -> {})))
         .isEqualTo(-1L);
+  }
+
+  @Test
+  void deliverPushNeverFallsBackAcrossTenantsEvenForSameWorker() {
+    final List<JobDelivery> tenantAReceived = new CopyOnWriteArrayList<>();
+    final List<JobDelivery> tenantBReceived = new CopyOnWriteArrayList<>();
+    final List<JobDelivery> tenantAFallbackReceived = new CopyOnWriteArrayList<>();
+
+    final long s1 =
+        hub.registerStream(
+            "payment",
+            "default",
+            0,
+            10_000,
+            List.of("tenant-A"),
+            List.of(),
+            observer(tenantAReceived::add, e -> {}, () -> {}),
+            () -> false);
+    hub.registerStream(
+        "payment",
+        "default",
+        0,
+        10_000,
+        List.of("tenant-B"),
+        List.of(),
+        observer(tenantBReceived::add, e -> {}, () -> {}),
+        () -> true);
+
+    final com.anyilanxin.orcheng.protocol.business.impl.record.command.job.JobRecord job =
+        new com.anyilanxin.orcheng.protocol.business.impl.record.command.job.JobRecord()
+            .setJobId(901L)
+            .setJobType("payment")
+            .setTenantId("tenant-A")
+            .setProcessInstanceId(100L)
+            .setActivityInstanceId(200L)
+            .setJobKind(
+                com.anyilanxin.orcheng.protocol.business.record.command.job.JobKindType.ACTIVITY)
+            .setRetries(3);
+    final StreamPush push = new StreamPush(s1, "default", 901L, 1, 10_000L, job);
+
+    // s1 不可写，s2 属 tenant-B：严禁跨租户兜底投递
+    assertThat(hub.deliverPush(push)).isFalse();
+    assertThat(tenantAReceived).isEmpty();
+    assertThat(tenantBReceived).isEmpty();
+
+    // 注册同租户 s3（同 worker）后应正常兜底
+    hub.registerStream(
+        "payment",
+        "default",
+        0,
+        10_000,
+        List.of("tenant-A"),
+        List.of(),
+        observer(tenantAFallbackReceived::add, e -> {}, () -> {}),
+        () -> true);
+    assertThat(hub.deliverPush(push)).isTrue();
+    assertThat(tenantAFallbackReceived).hasSize(1);
+    assertThat(tenantBReceived).isEmpty();
+
+    // blank tenantId 按 A4 归一化为 <default>
+    final List<JobDelivery> defaultTenantReceived = new CopyOnWriteArrayList<>();
+    final long sDef =
+        hub.registerStream(
+            "payment",
+            "default",
+            0,
+            10_000,
+            List.of(""),
+            List.of(),
+            observer(defaultTenantReceived::add, e -> {}, () -> {}),
+            () -> true);
+    final com.anyilanxin.orcheng.protocol.business.impl.record.command.job.JobRecord blankJob =
+        new com.anyilanxin.orcheng.protocol.business.impl.record.command.job.JobRecord()
+            .setJobId(902L)
+            .setJobType("payment")
+            .setTenantId(" ")
+            .setProcessInstanceId(101L)
+            .setActivityInstanceId(201L)
+            .setJobKind(
+                com.anyilanxin.orcheng.protocol.business.record.command.job.JobKindType.ACTIVITY)
+            .setRetries(3);
+    final StreamPush blankPush = new StreamPush(sDef, "default", 902L, 1, 10_000L, blankJob);
+    assertThat(hub.deliverPush(blankPush)).isTrue();
+    assertThat(defaultTenantReceived).hasSize(1);
+    assertThat(tenantBReceived).isEmpty();
   }
 
   private static BrokerResponse<JobBatchActivateResponseRecord> okResponse(

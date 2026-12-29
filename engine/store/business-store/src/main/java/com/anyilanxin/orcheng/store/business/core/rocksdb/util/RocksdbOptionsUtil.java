@@ -234,8 +234,9 @@ public class RocksdbOptionsUtil {
             blockCache, closeables, familyConfiguration.getBlockSize(), rocksDbConfiguration);
 
     if (rocksDbConfiguration.isSstPartitioningEnabled()) {
-      columnFamilyOptions.setSstPartitionerFactory(
-          new SstPartitionerFixedPrefixFactory(Integer.BYTES));
+      final var partitionerFactory = new SstPartitionerFixedPrefixFactory(Integer.BYTES);
+      closeables.add(partitionerFactory);
+      columnFamilyOptions.setSstPartitionerFactory(partitionerFactory);
     }
 
     // 按列族用途选择深层（L3 及以上）压缩算法与层级容量：
@@ -428,6 +429,8 @@ public class RocksdbOptionsUtil {
             .setErrorIfExists(false)
             .setCreateIfMissing(true)
             .setParanoidChecks(true)
+            // 保证 4 物理列族（default/local/global/history）并发 flush 与 Checkpoint 原子点一致
+            .setAtomicFlush(true)
             .setMaxOpenFiles(rocksDbConfiguration.getMaxOpenFiles())
             // 默认按 CPU 自适应，除非用户通过 broker.rocksdb.max-background-jobs 覆盖
             // （0 为哨兵值 → max(4, cores/2)）
@@ -460,6 +463,7 @@ public class RocksdbOptionsUtil {
     if (rocksDbConfiguration.getIoRateBytesPerSecond() > 0) {
       final RateLimiter rateLimiter =
           new RateLimiter(rocksDbConfiguration.getIoRateBytesPerSecond());
+      closeables.add(rateLimiter);
       dbOptions.setRateLimiter(rateLimiter);
     }
 

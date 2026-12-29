@@ -18,15 +18,19 @@ package com.anyilanxin.orcheng.cluster.dispatch.command.admin.dispatch.processor
 
 import com.anyilanxin.orcheng.cluster.cluster.ClusterMembershipService;
 import com.anyilanxin.orcheng.cluster.dispatch.ClusterDispatchLoggers;
+import com.anyilanxin.orcheng.cluster.dispatch.DispatchEventBroadcaster;
 import com.anyilanxin.orcheng.cluster.dispatch.LogEventWriter;
 import com.anyilanxin.orcheng.cluster.dispatch.command.admin.dispatch.AbstractAdminDispatchProcessor;
 import com.anyilanxin.orcheng.cluster.dispatch.command.admin.dispatch.planner.AdminDispatchPlanMaker;
 import com.anyilanxin.orcheng.cluster.dispatch.command.delayed.DelayedDelayChecker;
 import com.anyilanxin.orcheng.configuration.broker.ManageRaftCfg;
 import com.anyilanxin.orcheng.protocol.admin.impl.eventlog.AdminLogRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.admin.AdminClusterMetaRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.admin.AdminDispatchPlanRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.commandapi.admin.query.AdminDispatchQueryResponseRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.command.DispatchPlanState;
 import com.anyilanxin.orcheng.protocol.admin.record.command.admin.AdminDispatchPlanLifeCycle;
+import com.anyilanxin.orcheng.protocol.admin.record.commandapi.admin.AdminDispatchApiValueLifeCycle;
 import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
 import com.anyilanxin.orcheng.store.admin.modules.admin.AdminDomainStore;
 import org.slf4j.Logger;
@@ -60,14 +64,48 @@ public class AdminDispatchClusterCancelProcessor extends AbstractAdminDispatchPr
   @Override
   public void processRecord(final AdminLogRecord<AdminDispatchPlanRecord> record) {
     final AdminDispatchPlanRecord value = record.getValue();
-    LOGGER.info("\n\n------->管理面调度计划取消，停止推进<-------\n{}\n", value);
+    final long requestId = record.getRequestId();
+    // 从仓储加载权威计划记录（管理面单槽存储，同时核验 planId）
+    final AdminDispatchPlanRecord dispatchPlan = repositoryAdmin.getDispatchPlan();
+    if (dispatchPlan == null || dispatchPlan.getDispatchPlanId() != value.getDispatchPlanId()) {
+      LOGGER.warn("取消管理面调度计划失败，计划不存在或已过期。plan id:{}", value.getDispatchPlanId());
+      if (requestId > 0) {
+        writer.adErrorResponse(requestId, -1, "待取消的管理面调度计划不存在或已过期: " + value.getDispatchPlanId());
+      }
+      return;
+    }
+    if (dispatchPlan.getDispatchState() == DispatchPlanState.SUCCEED
+        || dispatchPlan.getDispatchState() == DispatchPlanState.FAILED
+        || dispatchPlan.getDispatchState() == DispatchPlanState.CANCELED) {
+      LOGGER.info(
+          "管理面调度计划已终态，跳过重复取消。plan id:{}，state:{}",
+          dispatchPlan.getDispatchPlanId(),
+          dispatchPlan.getDispatchState());
+      respondCanceled(requestId, dispatchPlan);
+      return;
+    }
+    LOGGER.info("\n\n------->管理面调度计划取消，停止推进<-------\n{}\n", dispatchPlan);
     // 管理面无数据手术（冻结/合并拆分只作用于业务面），取消即终结；未执行明细保持 WAIT 等待人工重试
-    value.setDispatchState(DispatchPlanState.CANCELED);
+    dispatchPlan.setDispatchState(DispatchPlanState.CANCELED);
     writer.addEvent(
-        value.getDispatchPlanId(),
+        dispatchPlan.getDispatchPlanId(),
         AdminDispatchPlanLifeCycle.CANCELED,
-        record.getRequestId(),
-        value);
+        requestId,
+        dispatchPlan);
+    writer.announceDispatch(DispatchEventBroadcaster.ADMIN, dispatchPlan.getDispatchPlanId());
+    respondCanceled(requestId, dispatchPlan);
+  }
+
+  private void respondCanceled(final long requestId, final AdminDispatchPlanRecord plan) {
+    if (requestId <= 0) {
+      return;
+    }
+    final var response = new AdminDispatchQueryResponseRecord().setDispatchPlan(plan);
+    final AdminClusterMetaRecord clusterMeta = repositoryAdmin.getClusterMeta();
+    if (clusterMeta != null) {
+      response.setClusterMeta(clusterMeta);
+    }
+    writer.adResponse(AdminDispatchApiValueLifeCycle.CHANGE_CANCEL_RESPONSE, requestId, response);
   }
 
   @Override

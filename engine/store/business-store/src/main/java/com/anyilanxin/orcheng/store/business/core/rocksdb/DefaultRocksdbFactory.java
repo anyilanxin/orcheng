@@ -56,8 +56,17 @@ public final class DefaultRocksdbFactory implements RocksdbFactory {
             partitionId,
             rocksDbConfiguration,
             closeables);
-    transactionDb.open();
-    return transactionDb;
+    try {
+      transactionDb.open();
+      return transactionDb;
+    } catch (final Throwable e) {
+      try {
+        transactionDb.close();
+      } catch (final Exception closeError) {
+        e.addSuppressed(closeError);
+      }
+      throw e;
+    }
   }
 
   @Override
@@ -66,7 +75,16 @@ public final class DefaultRocksdbFactory implements RocksdbFactory {
     final List<AutoCloseable> closeables = new ArrayList<>();
     final RocksdbReadOnlyDb snapshotOnlyDb =
         new RocksdbReadOnlyDb(pathName, closeables, columnFamilies);
-    snapshotOnlyDb.open();
-    return snapshotOnlyDb;
+    try {
+      snapshotOnlyDb.open();
+      return snapshotOnlyDb;
+    } catch (final Throwable e) {
+      try {
+        snapshotOnlyDb.close();
+      } catch (final Exception closeError) {
+        e.addSuppressed(closeError);
+      }
+      throw e;
+    }
   }
 }

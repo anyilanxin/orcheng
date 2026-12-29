@@ -45,17 +45,17 @@ public class QLSpringContext implements ExpressContext {
   public QLSpringContext(
       final Set<String> outVarNames,
       final Map<String, Object> context,
-      final BeanFactory beanFactory) {
-    this(outVarNames, context, beanFactory, false);
+      final BeanFactory ignoredBeanFactory) {
+    this(outVarNames, context, ignoredBeanFactory, false);
   }
 
   public QLSpringContext(
       final Set<String> outVarNames,
       final Map<String, Object> context,
-      final BeanFactory beanFactory,
+      final BeanFactory ignoredBeanFactory,
       final boolean missingVarAsNull) {
     this.context = Objects.requireNonNullElseGet(context, HashMap::new);
-    this.beanFactory = beanFactory;
+    this.beanFactory = null;
     this.outVarNames = outVarNames;
     this.missingVarAsNull = missingVarAsNull;
   }
@@ -69,9 +69,7 @@ public class QLSpringContext implements ExpressContext {
     if (context.containsKey(variableName)) {
       return new MapItemValue(context, variableName);
     }
-    if (beanFactory != null && beanFactory.containsBean(variableName)) {
-      return new DataValue(beanFactory.getBean(variableName));
-    }
+    // 安全隔离（ENG-P0-29）：严禁向 QLExpress 暴露 Spring BeanFactory 容器实例
     if ("context".equals(variableName)) {
       return new DataValue(context);
     }

@@ -56,5 +56,8 @@ shadowJar {
     exclude 'io/micrometer/**'
     exclude 'tools/jackson/**'
     exclude 'org/slf4j/**'
-    exclude 'com/anyilanxin/orcheng/**'
+    // 仅排除引擎提供依赖，保留本模块自身类 com/anyilanxin/orcheng/sink/rdbms/**
+    dependencies {
+        exclude(dependency('com.anyilanxin.orcheng:.*'))
+    }
 }

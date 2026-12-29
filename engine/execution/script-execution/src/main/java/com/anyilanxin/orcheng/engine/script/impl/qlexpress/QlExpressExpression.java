@@ -27,6 +27,7 @@ import com.anyilanxin.orcheng.engine.script.ScriptAbstractExpression;
 import com.anyilanxin.orcheng.engine.script.ScriptContext;
 import com.anyilanxin.orcheng.engine.script.exception.CustomBusinessException;
 import com.anyilanxin.orcheng.engine.script.impl.EvaluationResultImpl;
+import com.anyilanxin.orcheng.engine.script.impl.ScriptSandboxConfig;
 import com.anyilanxin.orcheng.utils.Either;
 import java.util.HashSet;
 import java.util.Set;
@@ -107,10 +108,9 @@ public final class QlExpressExpression extends ScriptAbstractExpression {
       return Either.left(getFailureMessage());
     }
     final QLSpringContext context =
-        new QLSpringContext(outVarNames, scriptContext.getVariable(), beanFactory, true);
+        new QLSpringContext(outVarNames, scriptContext.getVariable(), null, true);
     try {
-      final QLResult execute =
-          express4Runner.execute(parsedText, context, QLOptions.DEFAULT_OPTIONS);
+      final QLResult execute = express4Runner.execute(parsedText, context, boundedOptions());
       final Object result = execute.getResult();
       if (result == null && context.isMissingVarEncountered()) {
         return Either.right(false);
@@ -163,10 +163,9 @@ public final class QlExpressExpression extends ScriptAbstractExpression {
       evaluationResult.setFailureMessage(getFailureMessage());
     } else {
       final QLSpringContext context =
-          new QLSpringContext(outVarNames, scriptContext.getVariable(), beanFactory);
+          new QLSpringContext(outVarNames, scriptContext.getVariable(), null);
       try {
-        final QLResult execute =
-            express4Runner.execute(parsedText, context, QLOptions.DEFAULT_OPTIONS);
+        final QLResult execute = express4Runner.execute(parsedText, context, boundedOptions());
         final Object result = execute.getResult();
         evaluationResult.setFailure(false);
         evaluationResult.setResult(result);
@@ -187,5 +186,12 @@ public final class QlExpressExpression extends ScriptAbstractExpression {
       }
     }
     return evaluationResult;
+  }
+
+  private static QLOptions boundedOptions() {
+    return QLOptions.builder()
+        .timeoutMillis(ScriptSandboxConfig.timeoutMillis())
+        .maxArrLength(ScriptSandboxConfig.DEFAULT_MAX_ARRAY_LENGTH)
+        .build();
   }
 }

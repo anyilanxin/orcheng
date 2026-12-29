@@ -22,6 +22,7 @@ import com.anyilanxin.orcheng.protocol.admin.impl.eventlog.AdminLogRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.BusinessClusterMetaRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.business.BusinessDispatchPlanRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.commandapi.business.dispatch.BusinessChangeCancelRequestRecord;
+import com.anyilanxin.orcheng.protocol.admin.record.command.DispatchPlanState;
 import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDispatchPlanLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.record.commandapi.business.BusinessDispatchApiValueLifeCycle;
 import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
@@ -37,13 +38,11 @@ public class BusinessChangeCancelApiProcessor
     extends AbstractBusinessApiProcessor<BusinessChangeCancelRequestRecord> {
   private final LogEventWriter writer;
   private final BusinessStore repositoryBusiness;
-  private final BusinessDispatchPlanRecord planRecord;
 
   public BusinessChangeCancelApiProcessor(final LogEventWriter writer) {
     this.writer = writer;
     final SqliteAdminStore repository = writer.getRepository();
     repositoryBusiness = repository.businessRepository();
-    planRecord = new BusinessDispatchPlanRecord();
   }
 
   @Override
@@ -53,9 +52,19 @@ public class BusinessChangeCancelApiProcessor
       writer.adErrorResponse(record.getRequestId(), -1, "集群未初始化，无法调度");
       return;
     }
-    planRecord.reset();
+    final BusinessDispatchPlanRecord activePlan = repositoryBusiness.getDispatchPlan(-1);
+    if (activePlan == null
+        || activePlan.getDispatchState() == DispatchPlanState.SUCCEED
+        || activePlan.getDispatchState() == DispatchPlanState.FAILED
+        || activePlan.getDispatchState() == DispatchPlanState.CANCELED) {
+      writer.adErrorResponse(record.getRequestId(), -1, "当前无活跃未终态的业务面调度计划可取消");
+      return;
+    }
     writer.addCommand(
-        -1, BusinessDispatchPlanLifeCycle.CANCELING, record.getRequestId(), planRecord);
+        activePlan.getDispatchPlanId(),
+        BusinessDispatchPlanLifeCycle.CANCELING,
+        record.getRequestId(),
+        activePlan);
   }
 
   @Override

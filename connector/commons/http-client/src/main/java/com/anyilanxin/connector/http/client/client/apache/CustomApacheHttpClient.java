@@ -22,6 +22,8 @@ import com.anyilanxin.connector.http.client.blocklist.DefaultHttpBlocklistManage
 import com.anyilanxin.connector.http.client.blocklist.HttpBlockListManager;
 import com.anyilanxin.connector.http.client.client.HttpClient;
 import com.anyilanxin.connector.http.client.client.apache.proxy.ProxyAwareHttpClient;
+import com.anyilanxin.connector.http.client.hostvalidator.HostIpValidatorConfigHolder;
+import com.anyilanxin.connector.http.client.hostvalidator.VerifiedHostValidator;
 import com.anyilanxin.connector.http.client.mapper.HttpResponse;
 import com.anyilanxin.connector.http.client.mapper.ResponseMapper;
 import com.anyilanxin.connector.http.client.mapper.StreamingHttpResponse;
@@ -43,7 +45,19 @@ import org.apache.hc.core5.http.HttpStatus;
 
 public class CustomApacheHttpClient implements HttpClient {
 
-  private final HttpBlockListManager httpBlocklistManager = new DefaultHttpBlocklistManager();
+  private final HttpBlockListManager httpBlocklistManager;
+  private final VerifiedHostValidator.Config hostValidatorConfigOverride;
+
+  public CustomApacheHttpClient() {
+    this(new DefaultHttpBlocklistManager(), null);
+  }
+
+  public CustomApacheHttpClient(
+      HttpBlockListManager httpBlocklistManager, VerifiedHostValidator.Config hostValidatorConfig) {
+    this.httpBlocklistManager =
+        httpBlocklistManager != null ? httpBlocklistManager : new DefaultHttpBlocklistManager();
+    this.hostValidatorConfigOverride = hostValidatorConfig;
+  }
 
   /**
    * Converts the given {@link HttpClientRequest} to an Apache {@link
@@ -171,12 +185,18 @@ public class CustomApacheHttpClient implements HttpClient {
     var scheme = apacheRequest.getScheme();
     var sslContext =
         request.hasClientTls() ? ClientTlsFactory.create(request.getClientTls()) : null;
+    var hostValidatorConfig =
+        hostValidatorConfigOverride != null
+            ? hostValidatorConfigOverride
+            : HostIpValidatorConfigHolder.get();
     return new ProxyAwareHttpClient(
         new ProxyAwareHttpClient.TimeoutConfiguration(
             request.getConnectionTimeoutInSeconds(), request.getReadTimeoutInSeconds()),
         new ProxyAwareHttpClient.ProxyContext(scheme, host),
         request.isFollowRedirects(),
-        sslContext);
+        sslContext,
+        httpBlocklistManager,
+        hostValidatorConfig);
   }
 
   private static Map<String, List<String>> formatHeaders(Header[] headersArray) {

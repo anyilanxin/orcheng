@@ -18,6 +18,7 @@ package com.anyilanxin.orcheng.broker.business.raft.step.transition.rocksdb;
 
 import com.anyilanxin.orcheng.actor.runtime.ConcurrencyControl;
 import com.anyilanxin.orcheng.actor.runtime.future.ActorFuture;
+import com.anyilanxin.orcheng.broker.business.raft.BusinessRaftSnapshotProvider;
 import com.anyilanxin.orcheng.broker.business.raft.step.transition.BusinessTransitionContent;
 import com.anyilanxin.orcheng.cluster.business.step.transition.TransitionStep;
 import com.anyilanxin.orcheng.cluster.raft.snapshot.constructable.RaftSnapshotProvider;
@@ -64,10 +65,25 @@ public final class RocksdbPartitionTransitionStep
     final ActorFuture<Void> future = concurrencyControl.createFuture();
     concurrencyControl.run(
         () -> {
-          snapshotProvider.close();
-          context.setRocksdb(null);
-          context.setRepositoryFactory(null);
-          future.complete(null);
+          if (snapshotProvider instanceof BusinessRaftSnapshotProvider businessProvider) {
+            businessProvider
+                .closeAsync()
+                .onComplete(
+                    (_, throwable) -> {
+                      context.setRocksdb(null);
+                      context.setRepositoryFactory(null);
+                      if (throwable != null) {
+                        future.completeExceptionally(throwable);
+                      } else {
+                        future.complete(null);
+                      }
+                    });
+          } else {
+            snapshotProvider.close();
+            context.setRocksdb(null);
+            context.setRepositoryFactory(null);
+            future.complete(null);
+          }
         });
     return future;
   }

@@ -23,7 +23,6 @@ import com.anyilanxin.orcheng.engine.script.ScriptLanguage;
 import com.anyilanxin.orcheng.engine.script.impl.javascript.JavaScriptLanguage;
 import com.anyilanxin.orcheng.engine.script.impl.python.PythonLanguage;
 import com.anyilanxin.orcheng.engine.script.impl.qlexpress.QlExpressLanguage;
-import javax.script.ScriptEngineManager;
 import org.apache.commons.lang3.Strings;
 import org.springframework.beans.factory.BeanFactory;
 
@@ -40,15 +39,13 @@ public final class DefaultScriptEngine implements ScriptEngine {
     if (SingletonHolder.INSTANCE != null) {
       throw new RuntimeException("禁止反射");
     }
-    final ScriptEngineManager engineManager = new ScriptEngineManager();
     scriptLanguages = new ScriptLanguage[Language.values().length + 1];
     for (final Language language : Language.values()) {
       switch (language) {
         case DEFAULT, QL_EXPRESS ->
-            scriptLanguages[language.ordinal()] = new QlExpressLanguage(beanFactory);
-        case JAVA_SCRIPT ->
-            scriptLanguages[language.ordinal()] = new JavaScriptLanguage(engineManager);
-        case PYTHON -> scriptLanguages[language.ordinal()] = new PythonLanguage(engineManager);
+            scriptLanguages[language.ordinal()] = new QlExpressLanguage(null);
+        case JAVA_SCRIPT -> scriptLanguages[language.ordinal()] = new JavaScriptLanguage();
+        case PYTHON -> scriptLanguages[language.ordinal()] = new PythonLanguage();
       }
     }
   }

@@ -15,6 +15,7 @@ package com.anyilanxin.connector.dingtalk;
 import com.anyilanxin.connector.generator.java.annotation.FeelMode;
 import com.anyilanxin.connector.generator.java.annotation.TemplateDiscriminatorProperty;
 import com.anyilanxin.connector.generator.java.annotation.TemplateProperty;
+import com.anyilanxin.connector.http.client.hostvalidator.VerifiedHost;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
@@ -47,7 +48,8 @@ public record DingTalkConnectorInput(
                   "Full robot webhook address "
                       + "(https://oapi.dingtalk.com/robot/send?access_token=...); "
                       + "secret values can be referenced as secrets.MY_WEBHOOK")
-          @NotBlank String webhook,
+          @NotBlank @VerifiedHost(isUri = true)
+          String webhook,
       @TemplateProperty(
               group = "authentication",
               label = "Signing secret",

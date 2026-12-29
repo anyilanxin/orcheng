@@ -50,7 +50,10 @@ final class SinkBackpressureGate {
   private final LongSupplier lastWrittenPosition;
   private final long rejectBacklog;
   private final long resumeBacklog;
+  private final MeterRegistry registry;
   private final Counter rejectedCounter;
+  private final Gauge lagGauge;
+  private final Gauge rejectingGauge;
 
   /** sink 最低确认位 supplier；null = 信号源未绑定，闸门恒放行 */
   private volatile LongSupplier lowestSinkPosition;
@@ -76,8 +79,11 @@ final class SinkBackpressureGate {
     this.lastWrittenPosition = lastWrittenPosition;
     this.rejectBacklog = rejectBacklog;
     this.resumeBacklog = resumeBacklog;
+    this.registry = registry;
     if (registry == null) {
       rejectedCounter = null;
+      lagGauge = null;
+      rejectingGauge = null;
       return;
     }
     final String partitionTag = String.valueOf(partitionId);
@@ -86,14 +92,32 @@ final class SinkBackpressureGate {
             .tags("partition", partitionTag)
             .description(BACKPRESSURE_REJECTED.getDescription())
             .register(registry);
-    Gauge.builder(BACKPRESSURE_LAG.getName(), this, gate -> gate.currentLag())
-        .tags("partition", partitionTag)
-        .description(BACKPRESSURE_LAG.getDescription())
-        .register(registry);
-    Gauge.builder(BACKPRESSURE_REJECTING.getName(), this, gate -> gate.isRejecting() ? 1d : 0d)
-        .tags("partition", partitionTag)
-        .description(BACKPRESSURE_REJECTING.getDescription())
-        .register(registry);
+    lagGauge =
+        Gauge.builder(BACKPRESSURE_LAG.getName(), this, gate -> gate.currentLag())
+            .tags("partition", partitionTag)
+            .description(BACKPRESSURE_LAG.getDescription())
+            .register(registry);
+    rejectingGauge =
+        Gauge.builder(BACKPRESSURE_REJECTING.getName(), this, gate -> gate.isRejecting() ? 1d : 0d)
+            .tags("partition", partitionTag)
+            .description(BACKPRESSURE_REJECTING.getDescription())
+            .register(registry);
+  }
+
+  /** 分区退出时显式注销 Micrometer 指标，避免强引用泄漏与 Gauge 读已关闭分区。 */
+  void close() {
+    if (registry == null) {
+      return;
+    }
+    if (rejectedCounter != null) {
+      registry.remove(rejectedCounter);
+    }
+    if (lagGauge != null) {
+      registry.remove(lagGauge);
+    }
+    if (rejectingGauge != null) {
+      registry.remove(rejectingGauge);
+    }
   }
 
   /** 绑定 sink 最低确认位 supplier（与日志压缩门槛同源，repository 就绪后由 transition 装配） */

@@ -27,6 +27,7 @@ import com.anyilanxin.orcheng.cluster.cluster.ClusterMembershipService;
 import com.anyilanxin.orcheng.cluster.config.topology.cluster.ClusterTopologyService;
 import com.anyilanxin.orcheng.cluster.dispatch.LogEventProcessorSingleState;
 import com.anyilanxin.orcheng.cluster.dispatch.LogEventWriter;
+import com.anyilanxin.orcheng.cluster.dispatch.SideEffectProducer;
 import com.anyilanxin.orcheng.cluster.dispatch.api.ClusterDispatchClient;
 import com.anyilanxin.orcheng.cluster.dispatch.command.admin.clustermeta.processor.AdminClusterMetaUpdateProcessor;
 import com.anyilanxin.orcheng.cluster.dispatch.command.admin.dispatch.processor.AdminDispatchChangeReplicationProcessor;
@@ -98,6 +99,7 @@ final class AdminDispatchMachineHarness implements AutoCloseable {
   private int currentBatch = 0;
   private final List<Entry> log = new ArrayList<>();
   private final ArrayDeque<Entry> pending = new ArrayDeque<>();
+  private final List<SideEffectProducer> pendingSideEffects = new ArrayList<>();
 
   AdminDispatchMachineHarness(final Path directory, final Env env) throws IOException {
     this.env = env;
@@ -154,6 +156,10 @@ final class AdminDispatchMachineHarness implements AutoCloseable {
       scheduledDueDates.add((Long) inv.getArgument(0));
       return null;
     }).when(delayChecker).schedule(anyLong());
+    doAnswer(inv -> {
+      pendingSideEffects.add(inv.getArgument(0));
+      return null;
+    }).when(writer).addSideEffect(any(SideEffectProducer.class));
   }
 
   private void applyEvent(final Object key, final AdminValueLifeCycle lifeCycle,
@@ -209,10 +215,15 @@ final class AdminDispatchMachineHarness implements AutoCloseable {
       throw new IllegalStateException("测试台未注册处理器: " + lifeCycle);
     }
     currentBatch = ++batchSeq;
+    pendingSideEffects.clear();
     final AdminLogRecord record = mock(AdminLogRecord.class);
     when(record.getRequestId()).thenReturn(requestId);
     when(record.getValue()).thenReturn(value);
     processors.get(index).processRecord(record);
+    // 模拟单批提交完成后的 Post-Commit 副作用刷出
+    final List<SideEffectProducer> toFlush = new ArrayList<>(pendingSideEffects);
+    pendingSideEffects.clear();
+    toFlush.forEach(SideEffectProducer::flush);
   }
 
   /** leader 转移：新 store 重放日志全部 EVENT 条目（对齐 recover 只回放 EVENT），命令不重放；日志条目全量携带 */

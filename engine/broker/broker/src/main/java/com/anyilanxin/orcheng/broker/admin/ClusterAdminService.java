@@ -163,8 +163,8 @@ public class ClusterAdminService extends Actor implements ClusterAdmin, AdminExe
           executionAck();
           actorSchedulingService
               .submitActor(adminRaftClientService)
-              .thenApply(v -> actorSchedulingService.submitActor(businessRaftClientService))
-              .thenApply(v -> startAdminRaft())
+              .andThen(() -> actorSchedulingService.submitActor(businessRaftClientService), actor)
+              .andThen(() -> startAdminRaft(), actor)
               .onComplete(
                   (_, throwable) -> {
                     if (throwable != null) {
@@ -185,8 +185,8 @@ public class ClusterAdminService extends Actor implements ClusterAdmin, AdminExe
           unregister();
           adminRaftClientService
               .closeAsync()
-              .thenApply(v -> businessRaftClientService.closeAsync())
-              .thenApply(v -> closeAdminRaft())
+              .andThen(businessRaftClientService::closeAsync, actor)
+              .andThen(this::closeAdminRaft, actor)
               .onComplete(
                   (_, throwable) -> {
                     if (throwable != null) {
@@ -580,7 +580,7 @@ public class ClusterAdminService extends Actor implements ClusterAdmin, AdminExe
           ackRetryAttempts,
           ACK_RETRY_LIMIT,
           e);
-      actor.schedule(Duration.ofSeconds(delaySeconds), this::executionAck);
+      actor.schedule(Duration.ofSeconds(delaySeconds), () -> executionAck(failure));
     }
   }
 }

@@ -30,6 +30,7 @@ import java.net.ConnectException;
 import java.util.ArrayDeque;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -135,6 +136,18 @@ public final class AeronTransport {
   /** 广播入队队列，拓扑与容量语义同 {@link #sendQueue}。 */
   private final ManyToOneConcurrentArrayQueue<BroadcastTask> broadcastQueue;
 
+  /** 在途积压总计数（含 sendQueue + pending），严格不超 sendQueueCapacity，避免慢对端拖垮内存。 */
+  private final int pendingCapacity;
+
+  /** 单目标通道 (channelUri, streamId) 在途积压上限，防止单个死对端耗尽总配额饿死健康对端。 */
+  private final int perChannelPendingCapacity;
+
+  private final AtomicInteger totalPendingSends = new AtomicInteger();
+  private final AtomicInteger totalPendingBroadcasts = new AtomicInteger();
+  private final ConcurrentHashMap<ChannelKey, Integer> pendingByChannel = new ConcurrentHashMap<>();
+
+  private record ChannelKey(String channelUri, int streamId) {}
+
   private long lastBroadcastDropWarnNs; // agent 线程独占：广播超时丢弃的节流留痕时间戳
 
   private final AtomicLong lastQueueFullWarnNs = new AtomicLong(); // 任意提交线程：入队背压拒绝的节流留痕时间戳
@@ -151,8 +164,10 @@ public final class AeronTransport {
     this.bindAddress = bindAddress;
     this.bindEndpoint = endpoint(bindAddress);
     this.bindChannel = "aeron:udp?endpoint=" + bindEndpoint + tuningParams();
-    this.sendQueue = new ManyToOneConcurrentArrayQueue<>(config.getSendQueueCapacity());
-    this.broadcastQueue = new ManyToOneConcurrentArrayQueue<>(config.getSendQueueCapacity());
+    this.pendingCapacity = config.getSendQueueCapacity();
+    this.perChannelPendingCapacity = Math.max(1, this.pendingCapacity / 2);
+    this.sendQueue = new ManyToOneConcurrentArrayQueue<>(this.pendingCapacity);
+    this.broadcastQueue = new ManyToOneConcurrentArrayQueue<>(this.pendingCapacity);
   }
 
   /**
@@ -279,13 +294,26 @@ public final class AeronTransport {
     tickables.add(tickable);
   }
 
-  /** 任意线程调用：入队一帧；由代理线程在实际投递成功后完成 future。队列满按背压拒绝。 */
+  /** 任意线程调用：入队一帧；由代理线程在实际投递成功后完成 future。队列满或总在途积压达上限按背压拒绝。 */
   void submit(final SendTask task) {
     if (!running) {
       task.fail(new IllegalStateException("Aeron transport is not running."));
       return;
     }
+    final ChannelKey key = new ChannelKey(task.channelUri, task.streamId);
+    if (!tryAcquireSlot(totalPendingSends, pendingCapacity)) {
+      warnQueueFullThrottled(task.channelUri);
+      task.fail(new IllegalStateException("发送队列已满(背压): " + task.channelUri));
+      return;
+    }
+    if (!tryAcquireChannelSlot(key)) {
+      decrementNonNegative(totalPendingSends);
+      warnQueueFullThrottled(task.channelUri);
+      task.fail(new IllegalStateException("发送队列已满(背压): " + task.channelUri));
+      return;
+    }
     if (!sendQueue.offer(task)) {
+      releaseSendSlot(task);
       warnQueueFullThrottled(task.channelUri);
       task.fail(new IllegalStateException("发送队列已满(背压): " + task.channelUri));
       return;
@@ -296,7 +324,7 @@ public final class AeronTransport {
     }
   }
 
-  /** 任意线程调用：入队一次多目的地广播；由代理线程在实际投递成功后完成 future。队列满按背压拒绝。 */
+  /** 任意线程调用：入队一次多目的地广播；由代理线程在实际投递成功后完成 future。队列满或总在途积压达上限按背压拒绝。 */
   void submitBroadcast(final BroadcastTask task) {
     if (!running) {
       task.fail(new IllegalStateException("Aeron transport is not running."));
@@ -306,13 +334,64 @@ public final class AeronTransport {
       task.succeed();
       return;
     }
+    if (!tryAcquireSlot(totalPendingBroadcasts, pendingCapacity)) {
+      warnQueueFullThrottled(task.destinationUris.toString());
+      task.fail(new IllegalStateException("广播队列已满(背压): " + task.destinationUris));
+      return;
+    }
     if (!broadcastQueue.offer(task)) {
+      totalPendingBroadcasts.decrementAndGet();
       warnQueueFullThrottled(task.destinationUris.toString());
       task.fail(new IllegalStateException("广播队列已满(背压): " + task.destinationUris));
       return;
     }
     if (!running) {
       task.fail(new IllegalStateException("Aeron transport is not running."));
+    }
+  }
+
+  private static boolean tryAcquireSlot(final AtomicInteger counter, final int limit) {
+    while (true) {
+      final int current = counter.get();
+      if (current >= limit) {
+        return false;
+      }
+      if (counter.compareAndSet(current, current + 1)) {
+        return true;
+      }
+    }
+  }
+
+  private boolean tryAcquireChannelSlot(final ChannelKey key) {
+    final boolean[] acquired = {false};
+    pendingByChannel.compute(
+        key,
+        (ignored, current) -> {
+          final int count = current == null ? 0 : current;
+          if (count >= perChannelPendingCapacity) {
+            return current;
+          }
+          acquired[0] = true;
+          return count + 1;
+        });
+    return acquired[0];
+  }
+
+  private void releaseSendSlot(final SendTask task) {
+    decrementNonNegative(totalPendingSends);
+    final ChannelKey key = new ChannelKey(task.channelUri, task.streamId);
+    pendingByChannel.computeIfPresent(key, (ignored, current) -> current <= 1 ? null : current - 1);
+  }
+
+  private static int decrementNonNegative(final AtomicInteger counter) {
+    while (true) {
+      final int current = counter.get();
+      if (current <= 0) {
+        return 0;
+      }
+      if (counter.compareAndSet(current, current - 1)) {
+        return current - 1;
+      }
     }
   }
 
@@ -517,10 +596,12 @@ public final class AeronTransport {
   private void failPendingSends(final Throwable error) {
     SendTask task;
     while ((task = sendQueue.poll()) != null) {
+      releaseSendSlot(task);
       task.fail(error);
     }
     BroadcastTask broadcast;
     while ((broadcast = broadcastQueue.poll()) != null) {
+      decrementNonNegative(totalPendingBroadcasts);
       broadcast.fail(error);
     }
   }
@@ -766,8 +847,16 @@ public final class AeronTransport {
       broadcastPublications.clear();
       broadcastDestinations.clear();
       final Throwable error = new IllegalStateException("Aeron transport closed.");
-      pending.forEach(task -> task.fail(error));
-      pendingBroadcasts.forEach(task -> task.fail(error));
+      for (final SendTask task : pending) {
+        releaseSendSlot(task);
+        task.fail(error);
+      }
+      pending.clear();
+      for (final BroadcastTask task : pendingBroadcasts) {
+        decrementNonNegative(totalPendingBroadcasts);
+        task.fail(error);
+      }
+      pendingBroadcasts.clear();
     }
 
     private int drainSendQueue() {
@@ -777,15 +866,22 @@ public final class AeronTransport {
         pending.add(task);
       }
       final long nowNs = System.nanoTime();
+      final HashSet<ChannelKey> blockedChannels = new HashSet<>();
       for (final Iterator<SendTask> it = pending.iterator(); it.hasNext(); ) {
         final SendTask current = it.next();
         if (nowNs >= current.deadlineNs) {
           it.remove();
+          releaseSendSlot(current);
           if (current.completion == null) {
             // 尽力而为任务无完成回调可通知, 超时丢弃必须留痕
             LOGGER.warn("尽力而为帧投递超时被丢弃(发布通道未连接或持续背压): {}", current.channelUri);
           }
           current.fail(new ConnectException("投递超时(发布通道未连接或持续背压): " + current.channelUri));
+          continue;
+        }
+        final ChannelKey channelKey = new ChannelKey(current.channelUri, current.streamId);
+        if (blockedChannels.contains(channelKey)) {
+          // 队首阻塞：跳过同目标本轮后续任务，保持同流 FIFO 并将 O(N) 空转降至 O(对端)
           continue;
         }
         final ExclusivePublication publication;
@@ -796,10 +892,12 @@ public final class AeronTransport {
           throw error;
         } catch (final Exception error) {
           it.remove();
+          releaseSendSlot(current);
           current.fail(error);
           continue;
         }
         if (publication == null) {
+          blockedChannels.add(channelKey);
           continue;
         }
         final UnsafeBuffer wire;
@@ -808,6 +906,7 @@ public final class AeronTransport {
         } catch (final Exception error) {
           // 加密失败只失败该帧, 不允许杀死代理线程
           it.remove();
+          releaseSendSlot(current);
           current.fail(error);
           continue;
         }
@@ -820,18 +919,23 @@ public final class AeronTransport {
         } catch (final Exception error) {
           // 单帧非法(如超长)只失败该帧, 不允许杀死代理线程
           it.remove();
+          releaseSendSlot(current);
           current.fail(error);
           continue;
         }
         if (result > 0) {
           it.remove();
+          releaseSendSlot(current);
           current.succeed();
           offered++;
         } else if (result == Publication.MAX_POSITION_EXCEEDED) {
           it.remove();
+          releaseSendSlot(current);
           current.fail(new ConnectException("发布通道位置耗尽: " + current.channelUri));
+        } else {
+          // NOT_CONNECTED / BACK_PRESSURED / ADMIN_ACTION：阻塞本轮该目标通道后续任务
+          blockedChannels.add(channelKey);
         }
-        // 其余负值（未连接/背压/管理动作）保留待下轮重试
       }
       return offered;
     }
@@ -864,10 +968,12 @@ public final class AeronTransport {
         pendingBroadcasts.add(task);
       }
       final long nowNs = System.nanoTime();
+      final HashSet<Integer> blockedStreams = new HashSet<>();
       for (final Iterator<BroadcastTask> it = pendingBroadcasts.iterator(); it.hasNext(); ) {
         final BroadcastTask current = it.next();
         if (nowNs >= current.deadlineNs) {
           it.remove();
+          decrementNonNegative(totalPendingBroadcasts);
           if (current.completion == null) {
             // 尽力而为任务无完成回调可通知, 超时丢弃必须留痕
             LOGGER.warn("尽力而为广播投递超时被丢弃(目的地未连接或持续背压): {}", current.destinationUris);
@@ -876,6 +982,9 @@ public final class AeronTransport {
             warnBroadcastDropThrottled(current, nowNs);
           }
           current.fail(new ConnectException("广播投递超时(目的地未连接或持续背压): " + current.destinationUris));
+          continue;
+        }
+        if (blockedStreams.contains(current.streamId)) {
           continue;
         }
         final ExclusivePublication publication;
@@ -888,6 +997,7 @@ public final class AeronTransport {
           throw error;
         } catch (final Exception error) {
           it.remove();
+          decrementNonNegative(totalPendingBroadcasts);
           current.fail(error);
           continue;
         }
@@ -896,6 +1006,7 @@ public final class AeronTransport {
           wire = wireFrame(current);
         } catch (final Exception error) {
           it.remove();
+          decrementNonNegative(totalPendingBroadcasts);
           current.fail(error);
           continue;
         }
@@ -907,18 +1018,22 @@ public final class AeronTransport {
           throw error;
         } catch (final Exception error) {
           it.remove();
+          decrementNonNegative(totalPendingBroadcasts);
           current.fail(error);
           continue;
         }
         if (result > 0) {
           it.remove();
+          decrementNonNegative(totalPendingBroadcasts);
           current.succeed();
           offered++;
         } else if (result == Publication.MAX_POSITION_EXCEEDED) {
           it.remove();
+          decrementNonNegative(totalPendingBroadcasts);
           current.fail(new ConnectException("广播发布通道位置耗尽: stream=" + current.streamId));
+        } else {
+          blockedStreams.add(current.streamId);
         }
-        // 其余负值（目的地尚在接入/背压/管理动作）保留待下轮重试
       }
       return offered;
     }
