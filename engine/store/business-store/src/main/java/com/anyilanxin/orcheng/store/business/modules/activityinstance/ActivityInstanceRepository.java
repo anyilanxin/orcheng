@@ -207,7 +207,7 @@ public class ActivityInstanceRepository
             parentActivityInstanceIdDbKey.wrapLong(entityDbValue.getParentActivityInstanceId());
             visitor.visit(
                 writeKey(
-                    parentActivityInstanceIdDbKey,
+                    parentActivityInstanceChildActivityIdDbCompositeKey,
                     BusinessRepositoryColumnFamilies.EXECUTION_PARENT_INSTANCE),
                 writeValue(NilType.INSTANCE));
 
@@ -222,6 +222,7 @@ public class ActivityInstanceRepository
             processDefinitionIdIndexDbKey.wrapLong(entityDbValue.getProcessDefinitionId());
             activityDefinitionKeyIndexDbValue.wrapBuffer(
                 entityDbValue.getActivityDefinitionKeyBuffer());
+            activityInstanceIdIndexDbKey.wrapLong(activityInstanceIdDbKey.getValue());
             visitor.visit(
                 writeKey(
                     activityDefinitionIndexDbCompositeKey,
