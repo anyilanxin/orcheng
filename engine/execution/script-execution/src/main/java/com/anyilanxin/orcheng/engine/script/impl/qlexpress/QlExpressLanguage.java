@@ -18,6 +18,7 @@ package com.anyilanxin.orcheng.engine.script.impl.qlexpress;
 
 import com.alibaba.qlexpress4.Express4Runner;
 import com.alibaba.qlexpress4.InitOptions;
+import com.alibaba.qlexpress4.security.QLSecurityStrategy;
 import com.anyilanxin.orcheng.engine.script.ScriptExpression;
 import com.anyilanxin.orcheng.engine.script.ScriptLanguage;
 import com.anyilanxin.orcheng.engine.script.impl.qlexpress.function.*;
@@ -42,8 +43,13 @@ public final class QlExpressLanguage implements ScriptLanguage {
   private final Express4Runner express4Runner;
 
   public QlExpressLanguage(final BeanFactory beanFactory) {
-    this.beanFactory = beanFactory;
-    express4Runner = new Express4Runner(InitOptions.DEFAULT_OPTIONS);
+    this.beanFactory = null;
+    express4Runner =
+        new Express4Runner(
+            InitOptions.builder()
+                .securityStrategy(QLSecurityStrategy.isolation())
+                .allowPrivateAccess(false)
+                .build());
 
     //    express4Runner.addAlias("not", "not_in");
     loadFunction();
