@@ -82,6 +82,8 @@ public final class JobPollerImpl implements JobPoller {
             (response, error) -> {
               if (error != null) {
                 if (!openSupplier.getAsBoolean()) {
+                  // 关闭窗口期仍须回调释放 claimableJobPoller，避免 worker.isClosed() 永久卡死（ENG-P1-73）
+                  doneCallback.accept(0);
                   return;
                 }
                 if (isDeadlineExceeded(error)) {
@@ -99,6 +101,7 @@ public final class JobPollerImpl implements JobPoller {
               }
 
               if (!openSupplier.getAsBoolean()) {
+                doneCallback.accept(0);
                 return;
               }
               final List<ActivatedJob> jobs = response.getJobs();
