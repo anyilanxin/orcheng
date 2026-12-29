@@ -121,6 +121,9 @@ class ScriptExecutionSecurityTest {
             "import subprocess",
             "from java.lang import Runtime",
             "().__class__.__bases__[0].__subclasses__()",
+            "result = list((lambda: 0).func_globals.keys())",
+            "def g(): yield 1\nresult = g().gi_frame",
+            "result = '{0.__class__.__bases__}'.format(())",
             "open('/etc/passwd').read()",
             "eval('1+1')")) {
       final ScriptExpression expr = python.parse(malicious);

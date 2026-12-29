@@ -107,6 +107,25 @@ public final class PythonExpression extends ScriptAbstractExpression {
           "__delattr__",
           "__reduce__",
           "__reduce_ex__",
+          "func_globals",
+          "func_code",
+          "func_closure",
+          "func_defaults",
+          "func_dict",
+          "im_func",
+          "im_self",
+          "im_class",
+          "gi_frame",
+          "gi_code",
+          "f_globals",
+          "f_locals",
+          "f_builtins",
+          "f_back",
+          "f_code",
+          "tb_frame",
+          "tb_next",
+          "format",
+          "format_map",
           "eval",
           "exec",
           "execfile",
@@ -254,7 +273,8 @@ public final class PythonExpression extends ScriptAbstractExpression {
     final Matcher idMatcher = IDENTIFIER_PATTERN.matcher(codeOnly);
     while (idMatcher.find()) {
       final String id = idMatcher.group(1);
-      if (FORBIDDEN_IDENTIFIERS.contains(id)) {
+      if ((id.startsWith("__") && id.endsWith("__") && id.length() >= 4)
+          || FORBIDDEN_IDENTIFIERS.contains(id)) {
         throw new SecurityException("Forbidden Python identifier: " + id);
       }
       if (FORBIDDEN_ROOTS.contains(id)) {
