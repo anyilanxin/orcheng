@@ -26,6 +26,8 @@ import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
 import com.anyilanxin.orcheng.engine.bpmn.command.behavior.impl.VariableBehavior;
 import com.anyilanxin.orcheng.engine.bpmn.commandapi.processinstance.ProcessInstanceApiAbstractProcessor;
 import com.anyilanxin.orcheng.protocol.business.ValueType;
+import com.anyilanxin.orcheng.engine.bpmn.authorization.AuthorizationDeniedException;
+import com.anyilanxin.orcheng.engine.bpmn.authorization.AuthorizationHandler;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.async.AsyncRequestRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.ProcessDefinitionRecord;
@@ -71,9 +73,22 @@ public class ProcessInstanceCreateProcessor
     final ProcessInstanceCreateRequestRecord value = record.getValue();
     final long requestId = record.getRequestId();
     final ProcessDefinitionRuntime executableProcess = getExecutableProcess(requestId, value);
-    if (executableProcess != null) {
-      startProcess(value, executableProcess, requestId);
+    if (executableProcess == null) {
+      return;
     }
+    final var processDefinition = executableProcess.processDefinition();
+    if (processDefinition.isSuspension()) {
+      writer.adErrorResponse(
+          requestId, -1, "流程定义已挂起，无法启动实例:processDefinitionId=" + processDefinition.getProcessDefinitionId());
+      return;
+    }
+    try {
+      new AuthorizationHandler(writer).checkTenantMatch(processDefinition.getTenantId(), "启动流程实例");
+    } catch (final AuthorizationDeniedException e) {
+      writer.adErrorResponse(requestId, AuthorizationDeniedException.CODE, e.getMessage());
+      return;
+    }
+    startProcess(value, executableProcess, requestId);
   }
 
   private void startProcess(
@@ -134,6 +149,12 @@ public class ProcessInstanceCreateProcessor
     return userId.toString();
   }
 
+  private static String normalizeTenant(final String tenantId) {
+    return tenantId == null || tenantId.isBlank()
+        ? com.anyilanxin.orcheng.protocol.common.TenantOwned.DEFAULT_TENANT_IDENTIFIER
+        : tenantId;
+  }
+
   private ProcessDefinitionRuntime getExecutableProcess(
       final long requestId, final ProcessInstanceCreateRequestRecord record) {
     final long processDefinitionId = record.getProcessDefinitionId();
@@ -144,10 +165,20 @@ public class ProcessInstanceCreateProcessor
             requestId, 0, "流程定义 id 不存在:processDefinitionId=" + processDefinitionId);
         return null;
       }
+      final String requestedTenant = normalizeTenant(record.getTenantId());
+      final String actualTenant =
+          normalizeTenant(definitionCache.processDefinition().getTenantId());
+      if (!actualTenant.equals(requestedTenant)) {
+        writer.adErrorResponse(
+            requestId,
+            AuthorizationDeniedException.CODE,
+            "租户不匹配，无权启动流程定义:processDefinitionId=" + processDefinitionId);
+        return null;
+      }
       return definitionCache;
     } else {
       final int processDefinitionVersion = record.getProcessDefinitionVersion();
-      final String tenantId = record.getTenantId();
+      final String tenantId = normalizeTenant(record.getTenantId());
       final String processDefinitionKey = record.getProcessDefinitionKey();
       final ProcessDefinitionRuntime definitionCache =
           bpmnResource.getRuntime(processDefinitionKey, tenantId, processDefinitionVersion);
