@@ -395,7 +395,7 @@ public final class DmnValidator {
     // 规避 dmn-model 存量 InputData/InputDataReference 同名 QName 冲突导致的 getRequiredInput() ClassCastException，
     // 直接校验 <requiredInput href="#id"/> 是否指向模型中已存在的元素。
     final RequiredInputReference inputRef =
-        req.getUniqueChildElementByType(RequiredInputReference.class);
+        (RequiredInputReference) req.getUniqueChildElementByType(RequiredInputReference.class);
     if (inputRef == null) {
       return false;
     }
