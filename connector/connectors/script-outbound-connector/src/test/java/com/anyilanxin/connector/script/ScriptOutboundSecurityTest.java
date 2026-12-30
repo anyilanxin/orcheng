@@ -36,7 +36,22 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class ScriptOutboundSecurityTest {
 
-  private final ScriptEvaluator evaluator = new ScriptEvaluator();
+  private final ScriptEvaluator evaluator = new ScriptEvaluator(true, true);
+  private final ScriptEvaluator defaultEvaluator = new ScriptEvaluator();
+
+  @Test
+  void disablesGroovyAndJsr223ByDefaultWhileAllowingJavaScript() {
+    assertThat(defaultEvaluator.evaluate(new Embedded("1 + 2", "javascript"), Map.of()))
+        .isEqualTo(3);
+
+    assertThatThrownBy(() -> defaultEvaluator.evaluate(new Embedded("1 + 2", "groovy"), Map.of()))
+        .isInstanceOf(SecurityException.class)
+        .hasMessageContaining("orcheng.connector.script.allow-groovy");
+
+    assertThatThrownBy(() -> defaultEvaluator.evaluate(new Embedded("1 + 2", "kotlin"), Map.of()))
+        .isInstanceOf(SecurityException.class)
+        .hasMessageContaining("orcheng.connector.script.allow-jsr223");
+  }
 
   @Test
   void isolatesVariablesAcrossCallsForJsGroovyAndKotlin() {
@@ -126,6 +141,79 @@ class ScriptOutboundSecurityTest {
             () ->
                 evaluator.evaluate(
                     new Embedded("Runtime.getRuntime().exec(\"id\")", "kotlin"), Map.of()))
+        .hasRootCauseInstanceOf(SecurityException.class);
+
+    // R2-P0-11: Groovy CastExpression, DeclarationExpression, class/interface declarations, and blocked methods
+    assertThatThrownBy(
+            () -> evaluator.evaluate(new Embedded("'/etc/passwd' as java.io.File", "groovy"), Map.of()))
+        .hasMessageContaining("Failed to evaluate script");
+
+    assertThatThrownBy(
+            () ->
+                evaluator.evaluate(
+                    new Embedded("['sh', '-c', 'id'] as ProcessBuilder", "groovy"), Map.of()))
+        .hasMessageContaining("Failed to evaluate script");
+
+    assertThatThrownBy(
+            () ->
+                evaluator.evaluate(
+                    new Embedded("java.io.File f = null; f", "groovy"), Map.of()))
+        .hasMessageContaining("Failed to evaluate script");
+
+    assertThatThrownBy(
+            () -> evaluator.evaluate(new Embedded("class Evil { def x = 1 }; 1", "groovy"), Map.of()))
+        .hasStackTraceContaining("Class and interface declarations are not allowed");
+
+    assertThatThrownBy(
+            () -> evaluator.evaluate(new Embedded("interface EvilIface {}; 1", "groovy"), Map.of()))
+        .hasStackTraceContaining("Class and interface declarations are not allowed");
+
+    assertThatThrownBy(
+            () -> evaluator.evaluate(new Embedded("''.getAt('class')", "groovy"), Map.of()))
+        .hasMessageContaining("Failed to evaluate script");
+
+    assertThatThrownBy(
+            () -> evaluator.evaluate(new Embedded("''.eval('1+1')", "groovy"), Map.of()))
+        .hasMessageContaining("Failed to evaluate script");
+
+    // R2-P0-12: Kotlin whitespace-around-dot, triple-quoted string, nested block comment & template bypasses
+    assertThatThrownBy(
+            () ->
+                evaluator.evaluate(
+                    new Embedded("java . lang . Runtime . getRuntime() . exec(\"id\")", "kotlin"),
+                    Map.of()))
+        .hasRootCauseInstanceOf(SecurityException.class);
+
+    assertThatThrownBy(
+            () ->
+                evaluator.evaluate(
+                    new Embedded("java . io . File(\"/etc/passwd\")", "kotlin"), Map.of()))
+        .hasRootCauseInstanceOf(SecurityException.class);
+
+    assertThatThrownBy(
+            () ->
+                evaluator.evaluate(
+                    new Embedded(
+                        "\"\"\"hello \"world\"\"\" + java.lang.Runtime.getRuntime().exec(\"id\")",
+                        "kotlin"),
+                    Map.of()))
+        .hasRootCauseInstanceOf(SecurityException.class);
+
+    assertThatThrownBy(
+            () ->
+                evaluator.evaluate(
+                    new Embedded(
+                        "/* outer /* \" */ inner */ java.lang.Runtime.getRuntime().exec(\"id\") // \"",
+                        "kotlin"),
+                    Map.of()))
+        .hasRootCauseInstanceOf(SecurityException.class);
+
+    assertThatThrownBy(
+            () ->
+                evaluator.evaluate(
+                    new Embedded(
+                        "\"\"\"${java.lang.Runtime.getRuntime().exec(\"id\")}\"\"\"", "kotlin"),
+                    Map.of()))
         .hasRootCauseInstanceOf(SecurityException.class);
   }
 

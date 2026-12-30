@@ -47,10 +47,12 @@ import javax.script.SimpleBindings;
 import org.codehaus.groovy.ast.AnnotatedNode;
 import org.codehaus.groovy.ast.AnnotationNode;
 import org.codehaus.groovy.ast.ClassCodeVisitorSupport;
+import org.codehaus.groovy.ast.ClassHelper;
 import org.codehaus.groovy.ast.ClassNode;
 import org.codehaus.groovy.ast.ImportNode;
 import org.codehaus.groovy.ast.ModuleNode;
 import org.codehaus.groovy.ast.expr.BinaryExpression;
+import org.codehaus.groovy.ast.expr.CastExpression;
 import org.codehaus.groovy.ast.expr.ClassExpression;
 import org.codehaus.groovy.ast.expr.ConstantExpression;
 import org.codehaus.groovy.ast.expr.ConstructorCallExpression;
@@ -61,6 +63,8 @@ import org.codehaus.groovy.ast.expr.MethodPointerExpression;
 import org.codehaus.groovy.ast.expr.MethodReferenceExpression;
 import org.codehaus.groovy.ast.expr.PropertyExpression;
 import org.codehaus.groovy.ast.expr.StaticMethodCallExpression;
+import org.codehaus.groovy.ast.expr.TupleExpression;
+import org.codehaus.groovy.ast.expr.VariableExpression;
 import org.codehaus.groovy.classgen.GeneratorContext;
 import org.codehaus.groovy.control.CompilePhase;
 import org.codehaus.groovy.control.CompilerConfiguration;
@@ -101,6 +105,10 @@ public class ScriptEvaluator {
   private static final Set<String> KOTLIN_LANGUAGES = Set.of("kotlin", "kts", "kt");
   private static final String TIMEOUT_PROP_CONNECTOR = "orcheng.connector.script.timeout-ms";
   private static final String TIMEOUT_PROP_ENGINE = "orcheng.script.timeout-ms";
+  private static final String ALLOW_GROOVY_PROP = "orcheng.connector.script.allow-groovy";
+  private static final String ALLOW_GROOVY_ENV = "ORCHENG_CONNECTOR_SCRIPT_ALLOW_GROOVY";
+  private static final String ALLOW_JSR223_PROP = "orcheng.connector.script.allow-jsr223";
+  private static final String ALLOW_JSR223_ENV = "ORCHENG_CONNECTOR_SCRIPT_ALLOW_JSR223";
 
   private static final Set<String> JS_LANGUAGES = Set.of("javascript", "js", "ecmascript");
   private static final Set<String> GROOVY_LANGUAGES = Set.of("groovy");
@@ -111,6 +119,8 @@ public class ScriptEvaluator {
           "forName",
           "execute",
           "exec",
+          "eval",
+          "getEngineByName",
           "invoke",
           "invokeMethod",
           "evaluate",
@@ -152,6 +162,13 @@ public class ScriptEvaluator {
           "getModule",
           "getMetaClass",
           "setMetaClass",
+          "getBinding",
+          "setBinding",
+          "getAt",
+          "putAt",
+          "asType",
+          "with",
+          "use",
           "invokeStaticMethod",
           "invokeConstructor",
           "respondsTo",
@@ -164,6 +181,8 @@ public class ScriptEvaluator {
           "write",
           "append",
           "getText",
+          "readBytes",
+          "setBytes",
           "readLines",
           "eachLine",
           "newInputStream",
@@ -240,23 +259,27 @@ public class ScriptEvaluator {
   private static final Pattern FORBIDDEN_JSR223_PATTERN =
       Pattern.compile(
           "\\b("
-              + "Runtime|ProcessBuilder|ClassLoader|ScriptEngineManager|Executors|"
-              + "java\\.io|java\\.nio|java\\.net|java\\.sql|java\\.lang\\.reflect|"
-              + "javax\\.naming|javax\\.script|"
-              + "Class\\.forName|System\\.exit|System\\.getenv|System\\.getProperty|System\\.setProperty|"
-              + "loadLibrary|javaClass|\\.exec|\\.eval|\\.execute"
-              + ")\\b|::class\\.java");
+              + "Runtime|ProcessBuilder|Class|ClassLoader|ScriptEngineManager|Executors|"
+              + "getMethod|getDeclaredMethod|invoke|"
+              + "kotlin\\s*\\.\\s*reflect|"
+              + "java\\s*\\.\\s*io|java\\s*\\.\\s*nio|java\\s*\\.\\s*net|java\\s*\\.\\s*sql|"
+              + "java\\s*\\.\\s*lang\\s*\\.\\s*reflect|"
+              + "javax\\s*\\.\\s*naming|javax\\s*\\.\\s*script|"
+              + "Class\\s*\\.\\s*forName|"
+              + "System\\s*\\.\\s*exit|System\\s*\\.\\s*getenv|"
+              + "System\\s*\\.\\s*getProperty|System\\s*\\.\\s*setProperty|"
+              + "loadLibrary|javaClass"
+              + ")\\b|\\.\\s*(exec|eval|execute)\\b|::\\s*class\\s*\\.\\s*java");
 
   private static final Engine SHARED_JS_ENGINE =
       Engine.newBuilder("js").option("engine.WarnInterpreterOnly", "false").build();
 
   private static final ScheduledExecutorService TIMEOUT_WATCHDOG =
-      Executors.newSingleThreadScheduledExecutor(
-          r -> {
-            final Thread t = new Thread(r, "connector-script-timeout-watchdog");
-            t.setDaemon(true);
-            return t;
-          });
+      Executors.newSingleThreadScheduledExecutor(r -> {
+        final Thread t = new Thread(r, "connector-script-timeout-watchdog");
+        t.setDaemon(true);
+        return t;
+      });
 
   private static final AtomicInteger WORKER_SEQ = new AtomicInteger();
 
@@ -275,21 +298,28 @@ public class ScriptEvaluator {
       ThreadLocal.withInitial(HashMap::new);
   private final Map<String, ScriptEvaluatorExtension> scriptEvaluatorExtensions = new HashMap<>();
   private final CompilerConfiguration groovyCompilerConfig = createGroovyCompilerConfiguration();
+  private final boolean allowGroovy;
+  private final boolean allowJsr223;
 
   public ScriptEvaluator() {
+    this(
+        readBooleanFlag(ALLOW_GROOVY_PROP, ALLOW_GROOVY_ENV),
+        readBooleanFlag(ALLOW_JSR223_PROP, ALLOW_JSR223_ENV));
+  }
+
+  public ScriptEvaluator(boolean allowGroovy, boolean allowJsr223) {
+    this.allowGroovy = allowGroovy;
+    this.allowJsr223 = allowJsr223;
     ScriptEvaluatorExtension.load()
-        .forEach(
-            e ->
-                e.getEvaluatedLanguage()
-                    .forEach(language -> scriptEvaluatorExtensions.put(language, e)));
+        .forEach(e ->
+            e.getEvaluatedLanguage()
+                .forEach(language -> scriptEvaluatorExtensions.put(language, e)));
   }
 
   public ScriptEvaluator(Set<ScriptEvaluatorExtension> extensions) {
     this();
-    extensions.forEach(
-        e ->
-            e.getEvaluatedLanguage()
-                .forEach(language -> scriptEvaluatorExtensions.put(language, e)));
+    extensions.forEach(e ->
+        e.getEvaluatedLanguage().forEach(language -> scriptEvaluatorExtensions.put(language, e)));
   }
 
   public Object evaluate(Type script, Map<String, Object> variables) {
@@ -303,8 +333,29 @@ public class ScriptEvaluator {
   }
 
   private Object evalWithSandbox(String language, String script, Map<String, Object> variables) {
+    final String normalized = language == null ? "" : language.trim().toLowerCase(Locale.ROOT);
+    if (GROOVY_LANGUAGES.contains(normalized) && !allowGroovy) {
+      throw new SecurityException(
+          "Groovy script execution is disabled by default; set system property '"
+              + ALLOW_GROOVY_PROP
+              + "=true' or environment variable '"
+              + ALLOW_GROOVY_ENV
+              + "=true' to enable");
+    }
+    if (!JS_LANGUAGES.contains(normalized)
+        && !GROOVY_LANGUAGES.contains(normalized)
+        && !allowJsr223) {
+      throw new SecurityException(
+          "Non-GraalJS JSR-223 script execution ('"
+              + language
+              + "') is disabled by default; set system property '"
+              + ALLOW_JSR223_PROP
+              + "=true' or environment variable '"
+              + ALLOW_JSR223_ENV
+              + "=true' to enable");
+    }
+
     try {
-      final String normalized = language == null ? "" : language.trim().toLowerCase(Locale.ROOT);
       final Map<String, Object> safeVars = variables == null ? Map.of() : new HashMap<>(variables);
 
       if (JS_LANGUAGES.contains(normalized)) {
@@ -409,34 +460,33 @@ public class ScriptEvaluator {
     final java.util.concurrent.CountDownLatch engineReady =
         new java.util.concurrent.CountDownLatch(1);
     final Future<Object> future =
-        SCRIPT_EXECUTOR.submit(
-            () -> {
-              final ScriptEngine scriptEngine;
-              try {
-                final Map<String, ScriptEngine> engineMap = cachedScriptEngines.get();
-                ScriptEngine cached = engineMap.get(language);
-                if (cached == null) {
-                  cached = scriptEngineManager.getEngineByName(language);
-                  if (cached != null && isKotlinLanguage(language)) {
-                    // Kotlin JSR-223 编译器懒初始化：预热在超时计时开始前完成，避免冷启误触发脚本超时
-                    cached.eval("1");
-                  }
-                  if (cached != null) {
-                    engineMap.put(language, cached);
-                  }
-                }
-                scriptEngine = cached;
-              } finally {
-                // 引擎首次冷启（如 Kotlin 编译器初始化）不计入单次脚本执行超时预算
-                engineReady.countDown();
+        SCRIPT_EXECUTOR.submit(() -> {
+          final ScriptEngine scriptEngine;
+          try {
+            final Map<String, ScriptEngine> engineMap = cachedScriptEngines.get();
+            ScriptEngine cached = engineMap.get(language);
+            if (cached == null) {
+              cached = scriptEngineManager.getEngineByName(language);
+              if (cached != null && isKotlinLanguage(language)) {
+                // Kotlin JSR-223 编译器懒初始化：预热在超时计时开始前完成，避免冷启误触发脚本超时
+                cached.eval("1");
               }
-              if (scriptEngine == null) {
-                throw new RuntimeException(
-                    String.format("No script engine found with name '%s'", language));
+              if (cached != null) {
+                engineMap.put(language, cached);
               }
-              final Bindings isolatedBindings = new SimpleBindings(new HashMap<>(variables));
-              return scriptEngine.eval(script, isolatedBindings);
-            });
+            }
+            scriptEngine = cached;
+          } finally {
+            // 引擎首次冷启（如 Kotlin 编译器初始化）不计入单次脚本执行超时预算
+            engineReady.countDown();
+          }
+          if (scriptEngine == null) {
+            throw new RuntimeException(
+                String.format("No script engine found with name '%s'", language));
+          }
+          final Bindings isolatedBindings = new SimpleBindings(new HashMap<>(variables));
+          return scriptEngine.eval(script, isolatedBindings);
+        });
     try {
       engineReady.await();
       return future.get(timeoutMs, TimeUnit.MILLISECONDS);
@@ -509,43 +559,118 @@ public class ScriptEvaluator {
 
   private static String stripCommentsAndStrings(String source) {
     final StringBuilder out = new StringBuilder(source.length());
-    final int len = source.length();
-    int i = 0;
+    stripRange(source, 0, source.length(), false, out);
+    return out.toString();
+  }
+
+  private static int stripRange(
+      String source, int start, int len, boolean stopAtClosingBrace, StringBuilder out) {
+    int i = start;
+    int braceDepth = stopAtClosingBrace ? 1 : 0;
     while (i < len) {
       final char c = source.charAt(i);
+      if (stopAtClosingBrace) {
+        if (c == '{') {
+          braceDepth++;
+          out.append(c);
+          i++;
+          continue;
+        }
+        if (c == '}') {
+          braceDepth--;
+          if (braceDepth == 0) {
+            return i + 1;
+          }
+          out.append(c);
+          i++;
+          continue;
+        }
+      }
       if (c == '/' && i + 1 < len && source.charAt(i + 1) == '/') {
         while (i < len && source.charAt(i) != '\n') {
           i++;
         }
         out.append(' ');
       } else if (c == '/' && i + 1 < len && source.charAt(i + 1) == '*') {
+        // Kotlin supports nested block comments (/* ... /* ... */ ... */)
         i += 2;
-        while (i + 1 < len && !(source.charAt(i) == '*' && source.charAt(i + 1) == '/')) {
-          i++;
+        int commentDepth = 1;
+        while (i < len && commentDepth > 0) {
+          if (source.charAt(i) == '/' && i + 1 < len && source.charAt(i + 1) == '*') {
+            commentDepth++;
+            i += 2;
+          } else if (source.charAt(i) == '*' && i + 1 < len && source.charAt(i + 1) == '/') {
+            commentDepth--;
+            i += 2;
+          } else {
+            i++;
+          }
         }
-        i = Math.min(len, i + 2);
         out.append(' ');
-      } else if (c == '"' || c == '\'') {
-        final char quote = c;
+      } else if (c == '"'
+          && i + 2 < len
+          && source.charAt(i + 1) == '"'
+          && source.charAt(i + 2) == '"') {
+        // Kotlin raw triple-quoted string ("""..."""), preserving ${...} template expressions
+        i += 3;
+        out.append(" \"\" ");
+        while (i < len) {
+          if (source.charAt(i) == '"'
+              && i + 2 < len
+              && source.charAt(i + 1) == '"'
+              && source.charAt(i + 2) == '"') {
+            while (i < len && source.charAt(i) == '"') {
+              i++;
+            }
+            break;
+          }
+          if (source.charAt(i) == '$' && i + 1 < len && source.charAt(i + 1) == '{') {
+            out.append(' ');
+            i = stripRange(source, i + 2, len, true, out);
+            out.append(' ');
+          } else {
+            i++;
+          }
+        }
+      } else if (c == '"') {
+        // Double-quoted string ("..."), preserving ${...} template expressions
         i++;
+        out.append(" \"\" ");
         while (i < len) {
           final char sc = source.charAt(i);
           if (sc == '\\') {
             i += 2;
-          } else if (sc == quote) {
+          } else if (sc == '$' && i + 1 < len && source.charAt(i + 1) == '{') {
+            out.append(' ');
+            i = stripRange(source, i + 2, len, true, out);
+            out.append(' ');
+          } else if (sc == '"') {
             i++;
             break;
           } else {
             i++;
           }
         }
-        out.append(" \"\" ");
+      } else if (c == '\'') {
+        i++;
+        out.append(" '' ");
+        while (i < len) {
+          final char sc = source.charAt(i);
+          if (sc == '\\') {
+            i += 2;
+          } else if (sc == '\'') {
+            i++;
+            break;
+          } else {
+            i++;
+          }
+        }
       } else {
         out.append(c);
         i++;
       }
     }
-    return out.toString();
+    return i;
   }
 
   private static CompilerConfiguration createGroovyCompilerConfiguration() {
@@ -607,6 +732,11 @@ public class ScriptEvaluator {
                   }
                 };
             for (final ClassNode cn : astModule.getClasses()) {
+              if (!cn.isScript()) {
+                throw new SecurityException(
+                    "Class and interface declarations are not allowed in Groovy script sandbox: "
+                        + cn.getName());
+              }
               visitor.visitClass(cn);
             }
             if (astModule.getStatementBlock() != null) {
@@ -641,13 +771,22 @@ public class ScriptEvaluator {
   }
 
   private static boolean isGroovyExpressionAllowed(Expression expr) {
-    if (expr instanceof MethodPointerExpression || expr instanceof MethodReferenceExpression) {
+    if (expr instanceof MethodPointerExpression
+        || expr instanceof MethodReferenceExpression
+        || expr instanceof CastExpression) {
+      return false;
+    }
+    if (expr instanceof DeclarationExpression declExpr
+        && !isAllowedGroovyDeclarationTarget(declExpr.getLeftExpression())) {
       return false;
     }
     if (expr instanceof ClassExpression classExpr) {
       return ALLOWED_GROOVY_CLASSES.contains(classExpr.getType().getName());
     }
     if (expr instanceof ConstructorCallExpression ctorExpr) {
+      if (ctorExpr.isUsingAnonymousInnerClass()) {
+        return false;
+      }
       return ALLOWED_GROOVY_CONSTRUCTORS.contains(ctorExpr.getType().getName());
     }
     if (expr instanceof StaticMethodCallExpression staticExpr) {
@@ -684,6 +823,46 @@ public class ScriptEvaluator {
       }
     }
     return true;
+  }
+
+  private static boolean isAllowedGroovyDeclarationTarget(Expression left) {
+    if (left instanceof VariableExpression varExpr) {
+      if (varExpr.isDynamicTyped()) {
+        return true;
+      }
+      return isAllowedGroovyType(varExpr.getOriginType());
+    }
+    if (left instanceof TupleExpression tupleExpr) {
+      for (Expression element : tupleExpr.getExpressions()) {
+        if (!isAllowedGroovyDeclarationTarget(element)) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  private static boolean isAllowedGroovyType(ClassNode type) {
+    if (type == null) {
+      return true;
+    }
+    ClassNode current = type;
+    while (current.isArray()) {
+      current = current.getComponentType();
+    }
+    if (ClassHelper.isPrimitiveType(current)) {
+      return true;
+    }
+    return ALLOWED_GROOVY_CLASSES.contains(current.getName());
+  }
+
+  private static boolean readBooleanFlag(String prop, String env) {
+    final String sys = System.getProperty(prop);
+    if (sys != null && !sys.isBlank()) {
+      return Boolean.parseBoolean(sys.trim());
+    }
+    final String envVal = System.getenv(env);
+    return envVal != null && Boolean.parseBoolean(envVal.trim());
   }
 
   private static long resolveTimeoutMillis() {

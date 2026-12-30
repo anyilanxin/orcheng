@@ -24,7 +24,7 @@ import org.junit.jupiter.api.Test;
 
 public class ScriptEvaluatorTest {
 
-  private final ScriptEvaluator scriptEvaluator = new ScriptEvaluator();
+  private final ScriptEvaluator scriptEvaluator = new ScriptEvaluator(true, true);
 
   @Test
   public void shouldEvaluateJavaScript() {
