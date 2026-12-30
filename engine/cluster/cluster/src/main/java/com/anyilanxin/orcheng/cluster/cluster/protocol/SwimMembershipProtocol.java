@@ -605,7 +605,7 @@ public class SwimMembershipProtocol
       PROBE_LOGGER.trace("Possible members to probe '{}'", probeMembers);
       final SwimMember probeMember =
           probeMembers.get(Math.abs(probeCounter.incrementAndGet() % probeMembers.size()));
-      probe(wireCopy(probeMember));
+      probe(wireCopy(probeMember), true);
     } else {
       scheduleProbe();
     }
@@ -615,8 +615,9 @@ public class SwimMembershipProtocol
    * Probes the given member.
    *
    * @param member the member to probe
+   * @param reschedule true to continue the periodic probe loop, false for one-shot discovery probe
    */
-  private void probe(final ImmutableMember member) {
+  private void probe(final ImmutableMember member, final boolean reschedule) {
     PROBE_LOGGER.trace("{} - Probing {}", localMember.id(), member);
     bootstrapService
         .getMessagingService()
@@ -645,7 +646,9 @@ public class SwimMembershipProtocol
                   }
                 }
               } finally {
-                scheduleProbe();
+                if (reschedule) {
+                  scheduleProbe();
+                }
               }
             },
             swimScheduler);
@@ -1152,7 +1155,7 @@ public class SwimMembershipProtocol
     // just joined, there's no version yet: it will be sent afterward
     final SwimMember member = new SwimMember(MemberId.from(node.id().id()), node.address());
     if (!members.containsKey(member.id())) {
-      probe(wireCopy(member));
+      probe(wireCopy(member), false);
     }
   }
 
@@ -1213,6 +1216,9 @@ public class SwimMembershipProtocol
   }
 
   private void scheduleProbe() {
+    if (!started.get() || (probeFuture != null && !probeFuture.isDone())) {
+      return;
+    }
     probeFuture =
         swimScheduler.schedule(
             (Runnable) this::probe, config.getProbeInterval().toMillis(), TimeUnit.MILLISECONDS);
