@@ -22,13 +22,13 @@ import com.anyilanxin.orcheng.actor.runtime.core.ActorCell;
 import com.anyilanxin.orcheng.actor.runtime.core.CarrierContext;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
-import java.util.ArrayDeque;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.concurrent.locks.Condition;
-import java.util.concurrent.locks.ReentrantLock;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Function;
@@ -36,8 +36,16 @@ import java.util.function.Supplier;
 import org.slf4j.Logger;
 
 /**
- * 可完成 future：VarHandle 单次完成状态机；actor 线程未完成 get() 抛 {@link IllegalStateException}（非阻塞纪律）；close()
- * 后可复用。
+ * 无锁可完成 future（借鉴 JDK {@code CompletableFuture} / Netty {@code DefaultPromise} / Scala {@code
+ * DefaultPromise}）：
+ *
+ * <ul>
+ *   <li>单字段 {@code volatile Object result}：单次全序 CAS 同时完成状态跃迁与结果发布（零二次屏障），与 {@code FutureEnvelope}
+ *       融合后整对象仅 32B；
+ *   <li>单监听器零包装直存 {@code volatile Object listeners}：单内联回调（{@code BiConsumer}）、单阻塞等待线程（{@code
+ *       Thread}）与单 {@code ActorCell} 唤醒直接写入槽位（零 {@code ListenerNode} 分配），并发多监听器或自定义 {@code
+ *       Executor} 无锁升级为 Treiber 栈。
+ * </ul>
  *
  * @author zxuanhong
  * @since 2026.9.0
@@ -46,37 +54,41 @@ import org.slf4j.Logger;
 public class CompletableActorFuture<V> implements ActorFuture<V> {
 
   private static final Logger LOG = SchedulerLoggers.FUTURE_LOGGER;
-  private static final VarHandle STATE;
+  private static final VarHandle RESULT;
+  private static final VarHandle LISTENERS;
+
+  /** 内联同步续接执行器常量：识别内联路径直接调用 {@code consumer.accept}，免去多余 lambda 与节点包装分配。 */
+  public static final Executor INLINE_EXECUTOR = Runnable::run;
+
+  // 1 参 onComplete 无 executor 警告只打一次，避免热路径日志风暴与高频 SLF4J 分发开销
+  private static final AtomicBoolean WARNED_NO_EXECUTOR = new AtomicBoolean();
+
+  // 同步 get() 阻塞前的短自旋次数：覆盖亚微秒~微秒级 actor.call().join() 完成，避免不必要的内核 park
+  private static final int GET_SPIN_COUNT = 64;
+
+  // 空值完成哨兵（区分未完成 null 与正常完成 null）
+  private static final Object NIL = new Object();
 
   static {
     try {
-      STATE =
-          MethodHandles.lookup().findVarHandle(CompletableActorFuture.class, "state", int.class);
+      final MethodHandles.Lookup lookup = MethodHandles.lookup();
+      RESULT = lookup.findVarHandle(CompletableActorFuture.class, "result", Object.class);
+      LISTENERS = lookup.findVarHandle(CompletableActorFuture.class, "listeners", Object.class);
     } catch (final ReflectiveOperationException e) {
       throw new ExceptionInInitializerError(e);
     }
   }
 
-  private static final int AWAITING_RESULT = 1;
-  private static final int COMPLETING = 2;
-  private static final int COMPLETED = 3;
-  private static final int COMPLETED_EXCEPTIONALLY = 4;
-
+  /** 单字段状态与结果：{@code null}=未完成，{@link #NIL}=正常完成且值为 null，{@link AltResult}=异常完成，其余对象=正常完成值。 */
   @SuppressWarnings("unused")
-  private volatile int state = AWAITING_RESULT;
+  private volatile Object result;
 
-  private V value;
-  private String failure;
-  private Throwable failureCause;
-
-  // 注册/排空互斥: 封死 "登记回调 vs 完成排空已结束" 的可见性竞态
-  private final Object completionSync = new Object();
-
-  // 惰性创建的阻塞等待设施（多数 future 不会被外部线程等待）
-  private volatile ReentrantLock completionLock;
-  private volatile Condition isDoneCondition;
-  // 完成前登记的回调：多数 future 登记前已完成或从不被续接，按需创建；读写全部在 completionSync 内
-  private ArrayDeque<BiConsumer<V, Throwable>> blockedCallbacks;
+  /**
+   * 监听器槽位（四种互斥类型）：{@code null} 空；{@link BiConsumer} 单内联回调（零分配）；{@link Thread} 单阻塞等待者（零分配）；{@link
+   * ActorCell} 单 cell 唤醒（零分配）；{@link ListenerNode} 多监听器或自定义 Executor 的 Treiber 栈头。
+   */
+  @SuppressWarnings("unused")
+  private volatile Object listeners;
 
   public CompletableActorFuture() {}
 
@@ -96,25 +108,24 @@ public class CompletableActorFuture<V> implements ActorFuture<V> {
     return future;
   }
 
-  /** 复用复位（回到 AWAITING） */
+  /** 复用复位（回到未完成态） */
   public void setAwaitingResult() {
-    state = AWAITING_RESULT;
-    value = null;
-    failure = null;
-    failureCause = null;
+    LISTENERS.setOpaque(this, null);
+    RESULT.setRelease(this, null);
   }
 
   public boolean isAwaitingResult() {
-    return (int) STATE.getAcquire(this) == AWAITING_RESULT;
+    return RESULT.getAcquire(this) == null;
   }
 
   @Override
   public void complete(final V value) {
-    if (STATE.compareAndSet(this, AWAITING_RESULT, COMPLETING)) {
-      this.value = value;
-      // 须用 setVolatile 补足 StoreLoad 屏障，防与 signalWaiters() 读 completionLock 重排导致 Dekker 丢唤醒挂死
-      STATE.setVolatile(this, COMPLETED);
-      onCompleted();
+    final Object encoded = value != null ? value : NIL;
+    // 单次全序 CAS 同时完成状态跃迁与结果发布，并与 pushDirect/pushNode 的 CAS→getAcquire(result) 构成 Dekker 全序
+    if (RESULT.compareAndSet(this, null, encoded)) {
+      if (listeners != null) {
+        drainListeners(encoded);
+      }
     } else {
       throw new IllegalStateException("Future 已完成，不能再次完成");
     }
@@ -122,11 +133,12 @@ public class CompletableActorFuture<V> implements ActorFuture<V> {
 
   @Override
   public void completeExceptionally(final String failure, final Throwable throwable) {
-    if (STATE.compareAndSet(this, AWAITING_RESULT, COMPLETING)) {
-      this.failure = failure;
-      failureCause = throwable != null ? throwable : new RuntimeException(failure);
-      STATE.setVolatile(this, COMPLETED_EXCEPTIONALLY);
-      onCompleted();
+    final Throwable cause = throwable != null ? throwable : new RuntimeException(failure);
+    final AltResult alt = new AltResult(failure, cause);
+    if (RESULT.compareAndSet(this, null, alt)) {
+      if (listeners != null) {
+        drainListeners(alt);
+      }
     } else {
       throw new IllegalStateException("Future 已完成，不能再次完成");
     }
@@ -162,25 +174,26 @@ public class CompletableActorFuture<V> implements ActorFuture<V> {
 
   @Override
   public boolean isDone() {
-    final int currentState = (int) STATE.getAcquire(this);
-    return currentState == COMPLETED || currentState == COMPLETED_EXCEPTIONALLY;
+    return RESULT.getAcquire(this) != null;
   }
 
   @Override
   public boolean isCompletedExceptionally() {
-    return (int) STATE.getAcquire(this) == COMPLETED_EXCEPTIONALLY;
+    return RESULT.getAcquire(this) instanceof AltResult;
   }
 
   @Override
   public Throwable getException() {
-    if (!isCompletedExceptionally()) {
-      throw new IllegalStateException("Future 未以异常方式完成");
+    final Object r = RESULT.getAcquire(this);
+    if (r instanceof final AltResult alt) {
+      return alt.cause;
     }
-    return failureCause != null ? failureCause : new RuntimeException(failure);
+    throw new IllegalStateException("Future 未以异常方式完成");
   }
 
   public String getFailure() {
-    return failure;
+    final Object r = RESULT.getAcquire(this);
+    return r instanceof final AltResult alt ? alt.failure : null;
   }
 
   @Override
@@ -195,34 +208,95 @@ public class CompletableActorFuture<V> implements ActorFuture<V> {
   @Override
   public V get(final long timeout, final TimeUnit unit)
       throws ExecutionException, TimeoutException, InterruptedException {
+    // 已完成快路径（紧凑方法体利于 C2 极速内联）：零锁、零分配直接返回结果
+    final Object r = RESULT.getAcquire(this);
+    if (r != null) {
+      return decodeResult(r);
+    }
+    return awaitResult(timeout, unit);
+  }
+
+  private V awaitResult(final long timeout, final TimeUnit unit)
+      throws ExecutionException, TimeoutException, InterruptedException {
     if (CarrierContext.current() != null) {
-      if (!isDone()) {
-        LOG.error("Actor 在 future 未完成时调用了 get()。actor 必须非阻塞，请改用 actor.runOnCompletion()。");
-        throw new IllegalStateException(
-            "Actor 在 future 未完成时调用了 get()。actor 必须非阻塞，请改用 actor.runOnCompletion()。");
+      throwBlockingOnActorThread();
+    }
+    if (Thread.interrupted()) {
+      throw new InterruptedException();
+    }
+    // 短自旋窗口：覆盖微秒级同步 RTT（如 actor.call().join()），命中时免内核 park
+    Object r;
+    for (int spin = 0; spin < GET_SPIN_COUNT; spin++) {
+      Thread.onSpinWait();
+      r = RESULT.getAcquire(this);
+      if (r != null) {
+        return decodeResult(r);
       }
+    }
+    return awaitPark(timeout, unit);
+  }
+
+  private V awaitPark(final long timeout, final TimeUnit unit)
+      throws ExecutionException, TimeoutException, InterruptedException {
+    final long timeoutNanos = unit.toNanos(timeout);
+    Object r;
+    if (timeoutNanos <= 0L) {
+      r = RESULT.getAcquire(this);
+      if (r != null) {
+        return decodeResult(r);
+      }
+      LOG.error("等待超时: {} {}", timeout, unit);
+      throw new TimeoutException("等待超时: " + timeout + " " + unit);
+    }
+    final long deadline = System.nanoTime() + timeoutNanos;
+    final Thread currentThread = Thread.currentThread();
+    // 单等待者零分配直存快路径；仅当已有其他监听器时升级为 WaiterNode
+    WaiterNode waiter = null;
+    boolean registered;
+    if (listeners == null && tryPushDirect(currentThread)) {
+      registered = true;
     } else {
-      // 非 actor 线程的阻塞等待
-      final ReentrantLock lock = getCompletionLock();
-      lock.lock();
+      waiter = new WaiterNode(currentThread);
+      registered = pushNode(waiter);
+    }
+    if (registered) {
       try {
-        long remaining = unit.toNanos(timeout);
-        while (!isDone()) {
-          if (remaining <= 0) {
+        while ((r = RESULT.getAcquire(this)) == null) {
+          if (Thread.interrupted()) {
+            throw new InterruptedException();
+          }
+          final long remaining = deadline - System.nanoTime();
+          if (remaining <= 0L) {
             LOG.error("等待超时: {} {}", timeout, unit);
             throw new TimeoutException("等待超时: " + timeout + " " + unit);
           }
-          remaining = isDoneCondition().awaitNanos(remaining);
+          LockSupport.parkNanos(this, remaining);
         }
       } finally {
-        lock.unlock();
+        if (waiter != null) {
+          waiter.thread = null;
+        } else if (listeners == currentThread) {
+          LISTENERS.compareAndSet(this, currentThread, null);
+        }
       }
+    } else {
+      r = RESULT.getAcquire(this);
     }
+    return decodeResult(r);
+  }
 
-    if (isCompletedExceptionally()) {
-      throw new ExecutionException(failure, failureCause);
+  private static void throwBlockingOnActorThread() {
+    LOG.error("Actor 在 future 未完成时调用了 get()。actor 必须非阻塞，请改用 actor.runOnCompletion()。");
+    throw new IllegalStateException(
+        "Actor 在 future 未完成时调用了 get()。actor 必须非阻塞，请改用 actor.runOnCompletion()。");
+  }
+
+  @SuppressWarnings("unchecked")
+  private V decodeResult(final Object encoded) throws ExecutionException {
+    if (encoded instanceof final AltResult alt) {
+      throw new ExecutionException(alt.failure, alt.cause);
     }
-    return value;
+    return encoded == NIL ? null : (V) encoded;
   }
 
   @Override
@@ -237,51 +311,49 @@ public class CompletableActorFuture<V> implements ActorFuture<V> {
 
   @Override
   public void block(final ActorCell onCompletion) {
-    // 已完成的 future 回调永不再触发——必须立即唤醒, 否则 cell 永眠
-    // （启动链 runOnCompletion(completed future) 大量出现此形态）
-    synchronized (completionSync) {
-      if (!isDone()) {
-        addBlockedCallback((resIgnore, errorIgnore) -> onCompletion.wakeSignal());
-        return;
-      }
+    if (RESULT.getAcquire(this) != null) {
+      onCompletion.wakeSignal();
+      return;
     }
-    onCompletion.wakeSignal();
+    if (listeners == null && tryPushDirect(onCompletion)) {
+      return;
+    }
+    if (!pushNode(new CellWakeNode(onCompletion))) {
+      onCompletion.wakeSignal();
+    }
   }
 
   @Override
   public void onComplete(final BiConsumer<V, Throwable> consumer) {
-    final ActorControl actorControl =
-        CarrierContext.onActorThread() ? ActorControl.current() : null;
+    final CarrierContext ctx = CarrierContext.current();
+    final ActorControl actorControl = ctx != null ? ctx.currentControl() : null;
     if (actorControl != null) {
       actorControl.runOnCompletion(this, consumer);
     } else {
-      // 测试可用; 生产代码应带 executor
-      LOG.warn(
-          "[PotentiallyBlocking] ActorFuture#onComplete 回调未提供 executor。"
-              + "这可能阻塞完成该 future 的 actor。请改用 onComplete(consumer, executor)。");
-      onComplete(consumer, Runnable::run);
+      // 测试可用; 生产代码应带 executor（仅首次警告，避免高频调用触发日志风暴）
+      if (LOG.isWarnEnabled() && WARNED_NO_EXECUTOR.compareAndSet(false, true)) {
+        LOG.warn(
+            "[PotentiallyBlocking] ActorFuture#onComplete 回调未提供 executor。"
+                + "这可能阻塞完成该 future 的 actor。请改用 onComplete(consumer, executor)。");
+      }
+      onComplete(consumer, INLINE_EXECUTOR);
     }
   }
 
   @Override
   public void onComplete(final BiConsumer<V, Throwable> consumer, final Executor executor) {
-    // 已完成快路径：STATE.getAcquire 保证 value/failureCause 可见，零锁零包装分配
-    if (isDone()) {
-      executor.execute(() -> consumer.accept(value, failureCause));
+    // 已完成快路径：RESULT.getAcquire 保证结果可见，零锁零节点分配
+    final Object r = RESULT.getAcquire(this);
+    if (r != null) {
+      dispatchEncoded(consumer, executor, r);
       return;
     }
-    final BiConsumer<V, Throwable> dispatched =
-        (res, error) -> executor.execute(() -> consumer.accept(res, error));
-    boolean registered = false;
-    synchronized (completionSync) {
-      if (!isDone()) {
-        addBlockedCallback(dispatched);
-        registered = true;
-      }
+    // 单内联回调零分配直存快路径（覆盖 99% B4/B6/andThen/ActorCell 订阅场景，免 CallbackNode 分配）
+    if (executor == INLINE_EXECUTOR && listeners == null && tryPushDirect(consumer)) {
+      return;
     }
-    // 同一把 completionSync 锁与 drainCallbacks 互斥，registered 保证严格执行一次（无 AtomicBoolean、无重复投递）
-    if (!registered) {
-      dispatched.accept(value, failureCause);
+    if (!pushNode(new CallbackNode<>(consumer, executor))) {
+      dispatchEncoded(consumer, executor, RESULT.getAcquire(this));
     }
   }
 
@@ -301,34 +373,30 @@ public class CompletableActorFuture<V> implements ActorFuture<V> {
   @Override
   public <U> ActorFuture<U> andThen(
       final BiFunction<V, Throwable, ActorFuture<U>> next, final Executor executor) {
-    final CompletableActorFuture<U> result = new CompletableActorFuture<>();
+    final CompletableActorFuture<U> nextResult = new CompletableActorFuture<>();
     onComplete(
         (v, e) -> {
           try {
             final ActorFuture<U> nextFuture = next.apply(v, e);
             if (nextFuture == null) {
-              result.complete(null);
+              nextResult.complete(null);
               return;
             }
-            // result 的完成不能经 executor 路由: next 的典型形态是 actor 自身的
-            // closeFuture, 其完成发生在 runOnActorClosedAndCleanup 内(actor 已终态),
-            // executor(=该 actor) 会静默拒绝 job → 完成丢失 → 外层链永挂。
-            // CompletableActorFuture 完成本身线程安全, 内联完成即可。
             nextFuture.onComplete(
                 (nv, ne) -> {
                   if (ne != null) {
-                    result.completeExceptionally(ne);
+                    nextResult.completeExceptionally(ne);
                   } else {
-                    result.complete(nv);
+                    nextResult.complete(nv);
                   }
                 },
-                Runnable::run);
+                INLINE_EXECUTOR);
           } catch (final Throwable t) {
-            result.completeExceptionally(t);
+            nextResult.completeExceptionally(t);
           }
         },
         executor);
-    return result;
+    return nextResult;
   }
 
   @Override
@@ -346,109 +414,225 @@ public class CompletableActorFuture<V> implements ActorFuture<V> {
 
   @Override
   public <U> ActorFuture<U> thenApply(final Function<V, U> next, final Executor executor) {
-    final CompletableActorFuture<U> result = new CompletableActorFuture<>();
+    final CompletableActorFuture<U> nextResult = new CompletableActorFuture<>();
     onComplete(
         (v, e) -> {
           if (e != null) {
-            result.completeExceptionally(e);
+            nextResult.completeExceptionally(e);
           } else {
             try {
-              result.complete(next.apply(v));
+              nextResult.complete(next.apply(v));
             } catch (final Throwable t) {
-              result.completeExceptionally(t);
+              nextResult.completeExceptionally(t);
             }
           }
         },
         executor);
-    return result;
+    return nextResult;
   }
 
   @Override
   public <U> ActorFuture<U> thenApply(final Function<V, U> next) {
-    return thenApply(next, Runnable::run);
+    return thenApply(next, INLINE_EXECUTOR);
   }
 
   /** 复用关闭：已完成时清空回调并复位待复用；未完成时异常完成以唤醒阻塞等待者并清空回调 */
   public void close() {
-    if (isDone()) {
-      // 完成时的排空在 completionSync 内进行，这里同锁丢弃残留（登记后未及消费的回调不执行）
-      synchronized (completionSync) {
-        blockedCallbacks = null;
+    if (RESULT.getAcquire(this) != null) {
+      LISTENERS.setVolatile(this, null);
+      RESULT.setRelease(this, null);
+      return;
+    }
+    final var cause = new CancellationException("ActorFuture 已关闭");
+    final AltResult alt = new AltResult(cause.getMessage(), cause);
+    if (RESULT.compareAndSet(this, null, alt)) {
+      if (listeners != null) {
+        drainListeners(alt);
       }
-      setAwaitingResult();
+    }
+  }
+
+  // ===== 内部无锁监听器槽 / Treiber 栈 =====
+
+  /** 尝试将单个内联监听器直接存入空槽；若 CAS 后发现已完成则协助触发 drain，保证 Dekker 零漏回调。 */
+  private boolean tryPushDirect(final Object directListener) {
+    if (LISTENERS.compareAndSet(this, null, directListener)) {
+      final Object r = RESULT.getAcquire(this);
+      if (r != null) {
+        drainListeners(r);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  /** 压栈监听器节点；若当前槽位是单个直存监听器则无锁包装为对应节点并升级为 Treiber 栈。 */
+  private boolean pushNode(final ListenerNode node) {
+    while (RESULT.getAcquire(this) == null) {
+      final Object head = listeners;
+      if (head == null) {
+        node.next = null;
+      } else if (head instanceof final ListenerNode existingNode) {
+        node.next = existingNode;
+      } else {
+        node.next = promoteDirect(head);
+      }
+      if (LISTENERS.compareAndSet(this, head, node)) {
+        final Object r = RESULT.getAcquire(this);
+        if (r != null) {
+          drainListeners(r);
+        }
+        return true;
+      }
+    }
+    return false;
+  }
+
+  @SuppressWarnings("unchecked")
+  private static ListenerNode promoteDirect(final Object direct) {
+    if (direct instanceof final BiConsumer<?, ?> cb) {
+      return new CallbackNode<>((BiConsumer<Object, Throwable>) cb, INLINE_EXECUTOR);
+    }
+    if (direct instanceof final Thread t) {
+      return new WaiterNode(t);
+    }
+    if (direct instanceof final ActorCell cell) {
+      return new CellWakeNode(cell);
+    }
+    throw new IllegalStateException("Unexpected direct listener type: " + direct.getClass());
+  }
+
+  @SuppressWarnings("unchecked")
+  private void drainListeners(final Object encoded) {
+    final Object raw = LISTENERS.getAndSet(this, null);
+    if (raw == null) {
       return;
     }
-    if (STATE.compareAndSet(this, AWAITING_RESULT, COMPLETING)) {
-      final var cause = new java.util.concurrent.CancellationException("ActorFuture 已关闭");
-      this.failure = cause.getMessage();
-      this.failureCause = cause;
-      STATE.setVolatile(this, COMPLETED_EXCEPTIONALLY);
-      onCompleted();
-    }
-  }
-
-  // ===== 内部 =====
-
-  /** 调用方须持有 completionSync */
-  private void addBlockedCallback(final BiConsumer<V, Throwable> callback) {
-    if (blockedCallbacks == null) {
-      blockedCallbacks = new ArrayDeque<>();
-    }
-    blockedCallbacks.addLast(callback);
-  }
-
-  private void onCompleted() {
-    signalWaiters();
-    final ArrayDeque<BiConsumer<V, Throwable>> callbacks;
-    synchronized (completionSync) {
-      callbacks = blockedCallbacks;
-      blockedCallbacks = null;
-    }
-    drainCallbacks(callbacks);
-  }
-
-  /** 在 completionSync 锁外执行续接回调，避免 Runnable::run 同步续接引发 AB-BA 死锁并立即释放队列引用 */
-  private void drainCallbacks(final ArrayDeque<BiConsumer<V, Throwable>> callbacks) {
-    if (callbacks == null) {
+    // 直存单等待者 / 单 cell 唤醒免去结果解包直接唤醒
+    if (raw instanceof final Thread waiterThread) {
+      LockSupport.unpark(waiterThread);
       return;
     }
-    BiConsumer<V, Throwable> callback;
-    while ((callback = callbacks.pollFirst()) != null) {
+    if (raw instanceof final ActorCell cell) {
+      cell.wakeSignal();
+      return;
+    }
+    final V res;
+    final Throwable err;
+    if (encoded instanceof final AltResult alt) {
+      res = null;
+      err = alt.cause;
+    } else {
+      res = encoded == NIL ? null : (V) encoded;
+      err = null;
+    }
+    if (raw instanceof final BiConsumer<?, ?> inlineConsumer) {
       try {
-        callback.accept(value, failureCause);
+        ((BiConsumer<V, Throwable>) inlineConsumer).accept(res, err);
       } catch (final RuntimeException e) {
         LOG.error("future 完成后的续接执行失败", e);
       }
+      return;
+    }
+    final ListenerNode stack = (ListenerNode) raw;
+    if (stack.next == null) {
+      fireListener(stack, res, err);
+      return;
+    }
+    ListenerNode fifo = null;
+    ListenerNode cursor = stack;
+    while (cursor != null) {
+      final ListenerNode next = cursor.next;
+      cursor.next = fifo;
+      fifo = cursor;
+      cursor = next;
+    }
+    for (ListenerNode node = fifo; node != null; ) {
+      final ListenerNode next = node.next;
+      node.next = null;
+      fireListener(node, res, err);
+      node = next;
     }
   }
 
-  private void signalWaiters() {
-    if (completionLock != null) {
-      completionLock.lock();
-      try {
-        if (isDoneCondition != null) {
-          isDoneCondition.signalAll();
-        }
-      } finally {
-        completionLock.unlock();
+  @SuppressWarnings("unchecked")
+  private void fireListener(final ListenerNode node, final V res, final Throwable err) {
+    if (node instanceof final WaiterNode waiter) {
+      final Thread t = waiter.thread;
+      if (t != null) {
+        waiter.thread = null;
+        LockSupport.unpark(t);
       }
+    } else if (node instanceof final CellWakeNode cellNode) {
+      cellNode.cell.wakeSignal();
+    } else if (node instanceof final CallbackNode<?> cb) {
+      dispatchCallback((BiConsumer<V, Throwable>) cb.consumer, cb.executor, res, err);
     }
   }
 
-  private ReentrantLock getCompletionLock() {
-    if (completionLock == null) {
-      synchronized (this) {
-        if (completionLock == null) {
-          final ReentrantLock lock = new ReentrantLock();
-          isDoneCondition = lock.newCondition();
-          completionLock = lock;
-        }
+  @SuppressWarnings("unchecked")
+  private void dispatchEncoded(
+      final BiConsumer<V, Throwable> consumer, final Executor executor, final Object encoded) {
+    if (encoded instanceof final AltResult alt) {
+      dispatchCallback(consumer, executor, null, alt.cause);
+    } else {
+      dispatchCallback(consumer, executor, encoded == NIL ? null : (V) encoded, null);
+    }
+  }
+
+  private void dispatchCallback(
+      final BiConsumer<V, Throwable> consumer,
+      final Executor executor,
+      final V res,
+      final Throwable err) {
+    try {
+      if (executor == INLINE_EXECUTOR) {
+        consumer.accept(res, err);
+      } else {
+        executor.execute(() -> consumer.accept(res, err));
       }
+    } catch (final RuntimeException e) {
+      LOG.error("future 完成后的续接执行失败", e);
     }
-    return completionLock;
   }
 
-  private Condition isDoneCondition() {
-    return isDoneCondition;
+  private static final class AltResult {
+    final String failure;
+    final Throwable cause;
+
+    AltResult(final String failure, final Throwable cause) {
+      this.failure = failure;
+      this.cause = cause;
+    }
+  }
+
+  private abstract static class ListenerNode {
+    ListenerNode next;
+  }
+
+  private static final class WaiterNode extends ListenerNode {
+    volatile Thread thread;
+
+    WaiterNode(final Thread thread) {
+      this.thread = thread;
+    }
+  }
+
+  private static final class CallbackNode<V> extends ListenerNode {
+    final BiConsumer<V, Throwable> consumer;
+    final Executor executor;
+
+    CallbackNode(final BiConsumer<V, Throwable> consumer, final Executor executor) {
+      this.consumer = consumer;
+      this.executor = executor;
+    }
+  }
+
+  private static final class CellWakeNode extends ListenerNode {
+    final ActorCell cell;
+
+    CellWakeNode(final ActorCell cell) {
+      this.cell = cell;
+    }
   }
 }

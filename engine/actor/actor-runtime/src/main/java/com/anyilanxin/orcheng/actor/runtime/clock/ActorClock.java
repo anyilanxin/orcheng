@@ -35,6 +35,12 @@ public interface ActorClock extends InstantSource {
 
   long getTimeMillis();
 
+  /** 合并更新与读取当前毫秒时间：默认委托 update()+getTimeMillis()，{@link DefaultActorClock} 覆写以复用单次 nanoTime。 */
+  default long updateAndGetTimeMillis() {
+    update();
+    return getTimeMillis();
+  }
+
   long getNanosSinceLastMillisecond();
 
   long getNanoTime();

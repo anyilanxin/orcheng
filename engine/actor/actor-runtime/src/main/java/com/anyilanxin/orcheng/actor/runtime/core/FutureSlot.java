@@ -20,21 +20,37 @@ import com.anyilanxin.orcheng.actor.runtime.future.ActorFuture;
 import java.util.function.BiConsumer;
 
 /**
- * future 完成订阅：future.block(cell) 完成时唤醒, 轮询到 isDone 执行消费。
+ * future 完成订阅：future 完成时零 lambda 回调自身将槽位投递至 cell 就绪队列, owner 轮询到 isDone 执行消费。
  *
  * @author zxuanhong
  * @since 2026.9.0
  */
-public final class FutureSlot extends SubscriptionSlot {
+public final class FutureSlot extends SubscriptionSlot implements BiConsumer<Object, Throwable> {
 
+  private final ActorCell cell;
   private final ActorFuture<?> future;
   private final BiConsumer<Object, Throwable> consumer;
   private volatile boolean consumed;
 
   public FutureSlot(final ActorFuture<?> future, final BiConsumer<Object, Throwable> consumer) {
+    this(null, future, consumer);
+  }
+
+  FutureSlot(
+      final ActorCell cell,
+      final ActorFuture<?> future,
+      final BiConsumer<Object, Throwable> consumer) {
     super(null);
+    this.cell = cell;
     this.future = future;
     this.consumer = consumer;
+  }
+
+  @Override
+  public void accept(final Object ignoredValue, final Throwable ignoredError) {
+    if (cell != null) {
+      cell.enqueueReady(this);
+    }
   }
 
   public ActorFuture<?> getFuture() {

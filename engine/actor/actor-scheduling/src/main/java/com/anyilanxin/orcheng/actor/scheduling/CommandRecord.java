@@ -18,7 +18,7 @@ package com.anyilanxin.orcheng.actor.scheduling;
 
 import com.anyilanxin.orcheng.eventlog.AppendEntry;
 import com.anyilanxin.orcheng.structpack.buffer.BufferWriter;
-import com.anyilanxin.orcheng.structpack.buffer.DirectBufferWriter;
+import org.agrona.MutableDirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 
 /**
@@ -33,6 +33,8 @@ import org.agrona.concurrent.UnsafeBuffer;
 public record CommandRecord(
     long key, int sourceIndex, BufferWriter header, BufferWriter valueSnapshot)
     implements AppendEntry {
+
+  private static final byte[] EMPTY_BYTES = new byte[0];
 
   @Override
   public boolean isSkipProcessing() {
@@ -73,8 +75,60 @@ public record CommandRecord(
       final BufferWriter metadata,
       final BufferWriter valueWriter,
       final int valueLength) {
-    final var snapshot = new UnsafeBuffer(new byte[valueLength]);
-    valueWriter.write(snapshot, 0);
-    return new CommandRecord(key, sourceIndex, metadata, new DirectBufferWriter().wrap(snapshot));
+    final byte[] bytes = new byte[valueLength];
+    valueWriter.write(new UnsafeBuffer(bytes), 0);
+    return new CommandRecord(
+        key, sourceIndex, metadata, new SliceBufferWriter(bytes, 0, valueLength));
+  }
+
+  /**
+   * 将 {@code valueWriter} 写入给定不可变切片并复用调用方 {@code scratch} 包装器，省去每条记录的 {@code UnsafeBuffer} 与 {@code
+   * DirectBufferWriter} 分配。
+   */
+  static CommandRecord materializeInto(
+      final long key,
+      final int sourceIndex,
+      final BufferWriter metadata,
+      final BufferWriter valueWriter,
+      final int valueLength,
+      final UnsafeBuffer scratch,
+      final byte[] target,
+      final int offset) {
+    scratch.wrap(target, offset, valueLength);
+    try {
+      valueWriter.write(scratch, 0);
+    } finally {
+      scratch.wrap(EMPTY_BYTES);
+    }
+    return new CommandRecord(
+        key, sourceIndex, metadata, new SliceBufferWriter(target, offset, valueLength));
+  }
+
+  /**
+   * 轻量不可变字节切片写入器：直接 {@code putBytes} 写出，免 {@code UnsafeBuffer} + {@code DirectBufferWriter} 双重包装。
+   */
+  private static final class SliceBufferWriter implements BufferWriter {
+
+    private final byte[] bytes;
+    private final int offset;
+    private final int length;
+
+    SliceBufferWriter(final byte[] bytes, final int offset, final int length) {
+      this.bytes = bytes;
+      this.offset = offset;
+      this.length = length;
+    }
+
+    @Override
+    public int getLength() {
+      return length;
+    }
+
+    @Override
+    public void write(final MutableDirectBuffer buffer, final int writeOffset) {
+      if (length > 0) {
+        buffer.putBytes(writeOffset, bytes, offset, length);
+      }
+    }
   }
 }

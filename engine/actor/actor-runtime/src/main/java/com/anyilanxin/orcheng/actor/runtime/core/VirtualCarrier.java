@@ -34,6 +34,8 @@ import org.slf4j.MDC;
  */
 public final class VirtualCarrier implements CellRunner, Runnable {
 
+  private static final TimerHub.ActorCellWaker WAKE_SIGNAL = ActorCell::wakeSignal;
+
   private final VirtualPool pool;
   private final ActorCell cell;
   private final CallbackQueue callbacks;
@@ -89,12 +91,13 @@ public final class VirtualCarrier implements CellRunner, Runnable {
     try {
       while (!stopping) {
         callbacks.drain();
-        clock.update();
         if (!timers.isEmpty()) {
-          final long now = clock.getTimeMillis();
+          final long now = clock.updateAndGetTimeMillis();
           if (timers.nextDeadline() <= now) {
-            timers.pollExpired(now, ActorCell::wakeSignal);
+            timers.pollExpired(now, WAKE_SIGNAL);
           }
+        } else {
+          clock.update();
         }
         final int gate = cell.getGate().state();
         if (gate == SchedulingGate.WAKING_UP && cell.claimedBy(this)) {
@@ -146,13 +149,13 @@ public final class VirtualCarrier implements CellRunner, Runnable {
     if (waitMillis > 0) {
       LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(waitMillis));
     } else {
-      timers.pollExpired(now, ActorCell::wakeSignal);
+      timers.pollExpired(now, WAKE_SIGNAL);
     }
   }
 
   private boolean injectMdc() {
-    final Map<String, String> ctx = cell.getContext();
-    if (ctx != null && !ctx.isEmpty()) {
+    final Map<String, String> ctx = cell.getMdcContext();
+    if (ctx != null) {
       MDC.setContextMap(ctx);
       return true;
     }

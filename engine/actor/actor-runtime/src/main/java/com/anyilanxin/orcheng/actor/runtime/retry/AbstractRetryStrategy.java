@@ -124,7 +124,7 @@ abstract class AbstractRetryStrategy implements RetryStrategy {
                 result.completeExceptionally(e);
               }
             },
-            Runnable::run);
+            CompletableActorFuture.INLINE_EXECUTOR);
   }
 
   private static void completeIfPending(

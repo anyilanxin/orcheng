@@ -17,6 +17,7 @@
 package com.anyilanxin.orcheng.actor.runtime.core;
 
 import com.anyilanxin.orcheng.actor.runtime.ScheduledTimer;
+import java.util.function.Consumer;
 
 /**
  * runner 私有定时器集合：{@link TimerWheel}（近轮远堆混合容器）。 到期置 pending 并唤醒 cell；recurring 到期即重排下一轮（fixed-rate
@@ -36,6 +37,11 @@ public final class TimerHub {
 
   /** 入轮序号：同截止时间按入桶先后排序（先入先出） */
   private long sequence;
+
+  // 复用到期处理器（owner 单线程独占），避免每次 pollExpired 分配捕获 lambda
+  private final Consumer<TimerSlot> expireVisitor = this::onSlotExpired;
+  private long activePollNow;
+  private ActorCellWaker activePollWaker;
 
   public TimerHub(final CellRunner owner, final SchedulerMetrics metrics) {
     this.owner = owner;
@@ -101,21 +107,27 @@ public final class TimerHub {
    * 时钟一次前进多毫秒时，期间到期的也一并触发，不会只看到其中一部分。
    */
   public void pollExpired(final long nowMillis, final ActorCellWaker waker) {
-    wheel.drainExpired(
-        nowMillis,
-        slot -> {
-          if (slot.isRecurring()) {
-            // 到期即重排下一轮（以单调推进的 wheel.currentTime 为下界，防止 NTP 墙钟回拨引发 1ms 触发风暴）
-            final long baseMillis = Math.max(nowMillis, wheel.currentTime());
-            slot.setDeadlineMillis(baseMillis + slot.getPeriodMillis(), sequence++);
-            wheel.offer(slot);
-          }
-          slot.fire();
-          metrics.incTimerFired();
-          final ActorCell cell = slot.getCell();
-          cell.offerReady(slot);
-          waker.wakeup(cell);
-        });
+    activePollNow = nowMillis;
+    activePollWaker = waker;
+    try {
+      wheel.drainExpired(nowMillis, expireVisitor);
+    } finally {
+      activePollWaker = null;
+    }
+  }
+
+  private void onSlotExpired(final TimerSlot slot) {
+    if (slot.isRecurring()) {
+      // 到期即重排下一轮（以单调推进的 wheel.currentTime 为下界，防止 NTP 墙钟回拨引发 1ms 触发风暴）
+      final long baseMillis = Math.max(activePollNow, wheel.currentTime());
+      slot.setDeadlineMillis(baseMillis + slot.getPeriodMillis(), sequence++);
+      wheel.offer(slot);
+    }
+    slot.fire();
+    metrics.incTimerFired();
+    final ActorCell cell = slot.getCell();
+    cell.offerReady(slot);
+    activePollWaker.wakeup(cell);
   }
 
   /** 最早到期 deadline（ms; 无定时器 Long.MAX_VALUE）。owner 线程调用, 供载体计算 park 时长 */

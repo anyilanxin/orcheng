@@ -21,12 +21,38 @@ import com.anyilanxin.orcheng.actor.runtime.clock.ActorClock;
 import com.anyilanxin.orcheng.actor.runtime.clock.ControlledActorClock;
 import com.anyilanxin.orcheng.actor.runtime.clock.DefaultActorClock;
 import io.micrometer.core.instrument.Counter;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.LockSupport;
 import org.slf4j.MDC;
+
+/** 继承链 64B 缓存行填充：将跨线程高频读写的 {@code parked} / {@code executing} 与 owner 热字段彻底隔离。 */
+abstract class StealingRunnerPad0 {
+  @SuppressWarnings("unused")
+  long p00, p01, p02, p03, p04, p05, p06, p07;
+}
+
+abstract class StealingRunnerParked extends StealingRunnerPad0 {
+  @SuppressWarnings("unused")
+  volatile boolean parked;
+}
+
+abstract class StealingRunnerPad1 extends StealingRunnerParked {
+  @SuppressWarnings("unused")
+  long p10, p11, p12, p13, p14, p15, p16, p17;
+}
+
+abstract class StealingRunnerExecuting extends StealingRunnerPad1 {
+  volatile boolean executing;
+}
+
+abstract class StealingRunnerPad2 extends StealingRunnerExecuting {
+  @SuppressWarnings("unused")
+  long p20, p21, p22, p23, p24, p25, p26, p27;
+}
 
 /**
  * 平台线程载体：固定线程 + 偷取主循环 + 动态定时 park。
@@ -38,7 +64,19 @@ import org.slf4j.MDC;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public final class StealingRunner implements CellRunner {
+public final class StealingRunner extends StealingRunnerPad2 implements CellRunner {
+
+  private static final VarHandle PARKED;
+  private static final TimerHub.ActorCellWaker WAKE_SIGNAL = ActorCell::wakeSignal;
+
+  static {
+    try {
+      PARKED =
+          MethodHandles.lookup().findVarHandle(StealingRunnerParked.class, "parked", boolean.class);
+    } catch (final ReflectiveOperationException e) {
+      throw new ExceptionInInitializerError(e);
+    }
+  }
 
   private static final int MAX_SPINS = 100;
   private static final int MAX_YIELDS = 100;
@@ -53,11 +91,12 @@ public final class StealingRunner implements CellRunner {
   private final TimerHub timers;
   private final BlockingRunner blocking;
   private final ActorClock clock;
+  private final boolean defaultClockMode;
   private final boolean defaultOrControlledClock;
   private final Counter stealCounter;
-  private final AtomicBoolean parked = new AtomicBoolean();
-  private volatile boolean executing;
   private volatile long parkCycles;
+  // owner 线程独占单槽快路径（借鉴 Go runnext）：同线程自重排且本队为空时直存，零队列操作
+  private ActorCell localNext;
   private int idleCount;
   private volatile boolean stopping;
 
@@ -74,8 +113,8 @@ public final class StealingRunner implements CellRunner {
     this.timers = new TimerHub(this, metrics);
     this.blocking = blocking;
     this.clock = sharedClock != null ? sharedClock : new DefaultActorClock();
-    this.defaultOrControlledClock =
-        clock instanceof DefaultActorClock || clock instanceof ControlledActorClock;
+    this.defaultClockMode = clock instanceof DefaultActorClock;
+    this.defaultOrControlledClock = defaultClockMode || clock instanceof ControlledActorClock;
     this.stealCounter = stealCounter;
     this.thread = threadFactory.newThread(this::runBody);
     this.thread.setName(name);
@@ -90,16 +129,25 @@ public final class StealingRunner implements CellRunner {
   }
 
   boolean isParked() {
-    return parked.get();
+    return (boolean) PARKED.getAcquire(this);
   }
 
   boolean isExecuting() {
     return executing;
   }
 
-  /** 若本 runner 处于 parked 状态，原子清除标记、更新池计数并立即 unpark。 */
+  /** owner 线程单槽快路径：仅当本队空且槽位空时收纳，保证队列中已排队的其他 actor 仍优先执行。 */
+  boolean tryOfferLocal(final ActorCell cell) {
+    if (localNext == null && queue.isEmpty()) {
+      localNext = cell;
+      return true;
+    }
+    return false;
+  }
+
+  /** 若本 runner 处于 parked 状态，先干净读判空再原子清除标记并 unpark（活跃热路径零 RFO、零 LockSupport.unpark）。 */
   boolean unparkIfParked() {
-    if (parked.compareAndSet(true, false)) {
+    if ((boolean) PARKED.getAcquire(this) && PARKED.compareAndSet(this, true, false)) {
       pool.onRunnerUnparked();
       LockSupport.unpark(thread);
       return true;
@@ -135,16 +183,24 @@ public final class StealingRunner implements CellRunner {
     try {
       while (!stopping) {
         callbacks.drain();
-        clock.update();
         if (!timers.isEmpty()) {
-          final long now = clock.getTimeMillis();
+          // 合并单次 nanoTime 读取完成时钟推进与定时器到期检查
+          final long now = clock.updateAndGetTimeMillis();
           if (timers.nextDeadline() <= now) {
-            timers.pollExpired(now, ActorCell::wakeSignal);
+            timers.pollExpired(now, WAKE_SIGNAL);
           }
+        } else if (!defaultClockMode || idleCount == 0 || (idleCount & 15) == 0) {
+          // 无定时器时在 DefaultActorClock 自旋热窗口内降频采样，减少 90%+ 冗余 nanoTime 调用
+          clock.update();
         }
         ActorCell cell = queue.poll();
         if (cell == null) {
-          cell = steal(idleCount < STEAL_ANY_THRESHOLD);
+          cell = localNext;
+          if (cell != null) {
+            localNext = null;
+          } else {
+            cell = steal(idleCount < STEAL_ANY_THRESHOLD);
+          }
         }
         if (cell != null) {
           // 取走瞬间原子接管: 关闭 poll→markRunning 窗口, 防 submitter 在窗口内再次入队产生第二份实例。
@@ -191,12 +247,13 @@ public final class StealingRunner implements CellRunner {
   }
 
   /**
-   * 进入深度 park 前先递增池 parkedCount 再 volatile 写 parked=true（StoreLoad 屏障），随后复查全部工作源
+   * 进入深度 park 前先递增池 parkedCount 再 volatile 写 parked=true 并补显式全屏障（Dekker StoreLoad），随后复查全部工作源
    * （关停/回调/本队/同池可窃取任务/到期定时器），封死与并发 route / callbacks.submit 的丢唤醒竞态。
    */
   private void parkUntilNextEvent() {
     pool.onRunnerParked();
-    parked.set(true);
+    PARKED.setVolatile(this, true);
+    VarHandle.fullFence();
     try {
       if (hasWorkBeforePark()) {
         return;
@@ -226,11 +283,15 @@ public final class StealingRunner implements CellRunner {
   }
 
   private boolean hasWorkBeforePark() {
-    return stopping || !callbacks.isEmpty() || !queue.isEmpty() || pool.hasAnyStealableWork(this);
+    return stopping
+        || localNext != null
+        || !callbacks.isEmpty()
+        || !queue.isEmpty()
+        || pool.hasAnyStealableWork(this);
   }
 
   private void clearParked() {
-    if (parked.compareAndSet(true, false)) {
+    if ((boolean) PARKED.getAcquire(this) && PARKED.compareAndSet(this, true, false)) {
       pool.onRunnerUnparked();
     }
   }
@@ -274,8 +335,8 @@ public final class StealingRunner implements CellRunner {
   }
 
   private boolean injectMdc(final ActorCell cell) {
-    final var context = cell.getContext();
-    if (context != null && !context.isEmpty()) {
+    final var context = cell.getMdcContext();
+    if (context != null) {
       MDC.setContextMap(context);
       return true;
     }

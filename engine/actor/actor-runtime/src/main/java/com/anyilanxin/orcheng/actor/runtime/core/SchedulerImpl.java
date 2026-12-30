@@ -153,10 +153,10 @@ public final class SchedulerImpl {
     return schedulerName;
   }
 
-  /** 默认线程工厂（线程名由各 runner 自行设置） */
+  /** 默认线程工厂（使用 {@link CarrierThread} 直挂载体上下文，线程名由各 runner 自行设置） */
   public static ThreadFactory defaultThreadFactory() {
     return r -> {
-      final Thread thread = new Thread(r);
+      final Thread thread = new CarrierThread(r);
       thread.setDaemon(false);
       return thread;
     };
