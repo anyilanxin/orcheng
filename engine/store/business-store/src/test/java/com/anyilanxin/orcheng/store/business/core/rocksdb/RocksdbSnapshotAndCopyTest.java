@@ -1,5 +1,5 @@
 /*
- * Copyright © 2026 anyilanxin zxh (anyilanxin@aliyun.com)
+ * Copyright © 2026 Xuanhong Zhou (Anyilanxin, anyilanxin@aliyun.com)
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -189,5 +189,79 @@ class RocksdbSnapshotAndCopyTest {
     assertThat(transferable.get(probe).toString()).isEqualTo("merged-value");
     probe.wrapString("local-key");
     assertThat(transferable.get(probe).toString()).isEqualTo("local-value");
+  }
+
+  @Test
+  void shouldCopyAllEntriesOfSelectedVirtualFamilyWithoutLeakingSiblingVirtualFamily()
+      throws Exception {
+    final var context = db.createTransactionContext();
+    final var firstTransferable =
+        db.createColumnFamily(
+            TestColumnFamilies.TRANSFERABLE, context, new StringType(), new StringType());
+    final var secondTransferable =
+        db.createColumnFamily(
+            TestColumnFamilies.TRANSFERABLE_SECOND, context, new StringType(), new StringType());
+
+    put(firstTransferable, "a-key-1", "a-val-1");
+    put(firstTransferable, "a-key-2", "a-val-2");
+    put(firstTransferable, "a-key-3", "a-val-3");
+    put(secondTransferable, "b-key-1", "b-val-1");
+    put(secondTransferable, "b-key-2", "b-val-2");
+    db.close();
+
+    final var copyPath = tempDir.resolve("copy-sibling-isolation");
+    final var copier =
+        new DefaultRocksdbFactory()
+            .createDb(
+                tempDir.resolve("copier-sibling-workspace").toString(),
+                null,
+                0,
+                new RocksdbConfiguration(),
+                TestColumnFamilies.DEFAULT);
+    try {
+      copier.createCopy(
+          tempDir.resolve("source"),
+          copyPath,
+          Set.of(TestColumnFamilies.TRANSFERABLE),
+          ColumnCopyType.VIRTUAL_FAMILY);
+    } finally {
+      copier.close();
+    }
+
+    final var copyDb =
+        new DefaultRocksdbFactory()
+            .createDb(
+                copyPath.toString(),
+                null,
+                0,
+                new RocksdbConfiguration(),
+                TestColumnFamilies.DEFAULT);
+    try {
+      final var copyFirst =
+          copyDb.createColumnFamily(
+              TestColumnFamilies.TRANSFERABLE,
+              copyDb.createTransactionContext(),
+              new StringType(),
+              new StringType());
+      final var copySecond =
+          copyDb.createColumnFamily(
+              TestColumnFamilies.TRANSFERABLE_SECOND,
+              copyDb.createTransactionContext(),
+              new StringType(),
+              new StringType());
+
+      assertThat(copyFirst.count()).isEqualTo(3);
+      assertThat(copySecond.count()).isZero();
+
+      final var probe = new StringType();
+      probe.wrapString("a-key-1");
+      assertThat(copyFirst.get(probe).toString()).isEqualTo("a-val-1");
+      probe.wrapString("a-key-2");
+      assertThat(copyFirst.get(probe).toString()).isEqualTo("a-val-2");
+      probe.wrapString("a-key-3");
+      assertThat(copyFirst.get(probe).toString()).isEqualTo("a-val-3");
+    } finally {
+      copyDb.close();
+    }
   }
 }

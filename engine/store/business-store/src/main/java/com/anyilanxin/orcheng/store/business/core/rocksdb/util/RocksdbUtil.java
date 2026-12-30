@@ -1,5 +1,5 @@
 /*
- * Copyright © 2026 anyilanxin zxh(anyilanxin@aliyun.com)
+ * Copyright © 2026 Xuanhong Zhou (Anyilanxin, anyilanxin@aliyun.com)
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -237,16 +237,18 @@ public final class RocksdbUtil {
       final Transaction transaction)
       throws RocksDBException {
     try (final RocksIterator oldRocksIterator =
-        sourceDb.getRocksdb().newIterator(sourceDb.columnFamilyHandle(columnFamilyType))) {
+        sourceDb
+            .getRocksdb()
+            .newIterator(
+                sourceDb.columnFamilyHandle(columnFamilyType), sourceDb.prefixReadOptions())) {
       for (oldRocksIterator.seek(keyToBuffer(columnFamilyType));
           oldRocksIterator.isValid();
           oldRocksIterator.next()) {
         final byte[] key = oldRocksIterator.key();
-        if (isCurrentColumn(key, columnFamilyType)) {
-          transaction.put(targetHandle, key, oldRocksIterator.value());
-        } else {
+        if (!isCurrentColumn(key, columnFamilyType)) {
           break;
         }
+        transaction.put(targetHandle, key, oldRocksIterator.value());
       }
     }
   }

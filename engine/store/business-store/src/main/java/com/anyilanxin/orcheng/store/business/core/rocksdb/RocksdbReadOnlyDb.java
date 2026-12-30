@@ -1,5 +1,5 @@
 /*
- * Copyright © 2026 anyilanxin zxh(anyilanxin@aliyun.com)
+ * Copyright © 2026 Xuanhong Zhou (Anyilanxin, anyilanxin@aliyun.com)
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -211,5 +211,10 @@ public final class RocksdbReadOnlyDb implements KvStore {
   /** 获取原始 RocksDB 实例 */
   public RocksDB getRocksdb() {
     return rocksDB;
+  }
+
+  /** 获取前缀迭代专用读选项（启用 prefixSameAsStart，用于按虚拟列族前缀精确扫描） */
+  public ReadOptions prefixReadOptions() {
+    return rocksdbOptions.prefixReadOptions();
   }
 }

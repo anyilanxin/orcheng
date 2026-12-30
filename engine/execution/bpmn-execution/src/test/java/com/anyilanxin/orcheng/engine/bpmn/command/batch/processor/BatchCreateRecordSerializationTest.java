@@ -1,5 +1,5 @@
 /*
- * Copyright © 2026 anyilanxin zxh (anyilanxin@aliyun.com)
+ * Copyright © 2026 Xuanhong Zhou (Anyilanxin, anyilanxin@aliyun.com)
  *
  * This program is free software: you can use redistribute it  and/or modify it under the terms of the
  * GNU Affero General Public License as published by the Free Software Foundation, either version 3
