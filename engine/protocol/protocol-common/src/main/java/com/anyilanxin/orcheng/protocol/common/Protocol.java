@@ -56,9 +56,11 @@ public final class Protocol {
    * <p>每个 segment 可写入 2^32 字节，最多可有 2^32 个 segment，即可写入的总字节数为 2*32 * 2^32 =
    * 18446744073709551616。假设事件平均大小为 15_000 字节（由于变量等开销）， 可计算 dispatcher 最多可写入的事件数：`maximumEvents =
    * maximumBytes / eventAvgSize = 1229782938247303.5`。再计算达到该值所需的 2 的最小幂：log(2, 1229782938247303.5)。
-   * 即需要一个 2^51 的键空间，才能保证键的数量多于可能写入的事件数。
+   * 即需要一个 2^50 的键空间（与 {@link #KEY_BITS} 对齐），才能保证键的数量多于可能写入的事件数。
    */
   public static final int KEY_BITS = 50;
+
+  private static final long KEY_MASK = (1L << KEY_BITS) - 1L;
 
   public static long encodeShardId(final int shardId, final long key) {
     return ((long) shardId << KEY_BITS) + key;
@@ -71,7 +73,7 @@ public final class Protocol {
   public static long decodeKey(final long key) {
     // 为了便于理解，计算过程为：key - ((long) shardId << KEY_BITS);
 
-    // 为了效率，实际以位运算实现
-    return key & 0x0007FFFFFFFFFFFFL;
+    // 为了效率，实际以位运算实现（掩码由 KEY_BITS 派生，避免位宽错配）
+    return key & KEY_MASK;
   }
 }

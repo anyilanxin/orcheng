@@ -425,6 +425,30 @@ class AutoDeclarePropertiesTask extends DefaultTask {
       }
     }
 
+    // 0. 纳入 @AutoDeclareProperties(retiredIds = {...}) 声明的已删除字段 id，杜绝尾部删除后复用
+    typeDecl.getAnnotationByName('AutoDeclareProperties').ifPresent { ann ->
+      if (ann.isNormalAnnotationExpr()) {
+        ann.asNormalAnnotationExpr().pairs.each { pair ->
+          if (pair.nameAsString == 'retiredIds') {
+            final def expr = pair.value
+            if (expr.isArrayInitializerExpr()) {
+              expr.asArrayInitializerExpr().values.each { v ->
+                final Integer rid = literalInt(v)
+                if (rid != null && rid >= 1) {
+                  usedIds.add(rid)
+                }
+              }
+            } else {
+              final Integer rid = literalInt(expr)
+              if (rid != null && rid >= 1) {
+                usedIds.add(rid)
+              }
+            }
+          }
+        }
+      }
+    }
+
     // 2. id 上界守卫: 127（1 字节保证; 下界 1 由收集阶段保证, 非法值已转待重排）
     usedIds.each { id ->
       if (id > 127) {

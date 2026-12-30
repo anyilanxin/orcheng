@@ -139,7 +139,7 @@ public final class MultiInstanceActivityTransformer implements ElementTransforme
     for (final BpmnBoundaryEvent boundaryEvent : innerActivity.getBoundaryEvents()) {
       multiInstanceBody.attach(boundaryEvent);
     }
-    innerActivity.clearAttachedEvents();
+    innerActivity.clearBoundaryEvents();
   }
 
   /** 连线改接活动体：入边重定向目标、出边整体迁移。 */

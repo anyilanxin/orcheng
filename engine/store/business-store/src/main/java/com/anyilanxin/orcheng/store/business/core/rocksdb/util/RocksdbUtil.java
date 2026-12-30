@@ -264,6 +264,9 @@ public final class RocksdbUtil {
   /** 判断 key 的虚拟列族前缀是否与给定列族一致 */
   private static boolean isCurrentColumn(
       final byte[] bytes, final ColumnFamilies columnFamilyType) {
+    if (bytes.length < Integer.BYTES) {
+      return false;
+    }
     final DirectBuffer keyViewBuffer = new UnsafeBuffer(0, 0);
     keyViewBuffer.wrap(bytes, 0, Integer.BYTES);
     final int column = keyViewBuffer.getInt(0, ByteOrder.BIG_ENDIAN);

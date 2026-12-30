@@ -179,19 +179,21 @@ public class DefaultMonitoringSnapshotService implements MonitoringSnapshotServi
       return snapshotVo();
     }
     final long wall = System.currentTimeMillis();
-    final List<MonitoringSnapshotVo.Stat> summary = readSummary();
+    final java.util.Set<String> seenKeys = new java.util.HashSet<>();
     for (final Spec spec : SPECS) {
       for (final Meter meter : meterRegistry.find(spec.meterName()).meters()) {
-        appendSpec(spec, meter, wall);
+        seenKeys.add(appendSpec(spec, meter, wall));
       }
     }
-    appendSinkLag(wall);
+    appendSinkLag(wall, seenKeys);
+    buffers.keySet().retainAll(seenKeys);
+    prevRaw.keySet().retainAll(seenKeys);
     lastSampleNanos = nowNanos;
     lastSampledAtMillis = wall;
     return snapshotVo();
   }
 
-  private void appendSpec(final Spec spec, final Meter meter, final long wall) {
+  private String appendSpec(final Spec spec, final Meter meter, final long wall) {
     final Map<String, String> tags = sortedTags(meter);
     final String key = seriesKey(spec.meterName(), tags);
     final double value =
@@ -202,6 +204,7 @@ public class DefaultMonitoringSnapshotService implements MonitoringSnapshotServi
           case TIMER_MAX_MS -> ((Timer) meter).max(TimeUnit.MILLISECONDS);
         };
     buffer(key, tags).append(new MonitoringSnapshotVo.Point(wall, value));
+    return key;
   }
 
   /** 速率差分的原始累计值：兼容 Counter、FunctionCounter（RocksDB 自采读写字节）与 Gauge 三形态 */
@@ -221,28 +224,33 @@ public class DefaultMonitoringSnapshotService implements MonitoringSnapshotServi
     return count == 0 ? 0 : timer.totalTime(TimeUnit.MILLISECONDS) / count;
   }
 
-  /** 速率 = 本时间线相邻两次采样的原始值差分；窗口首点无基准记 0 */
+  /** 速率 = 本时间线相邻两次采样的原始值差分；窗口首点或 dtNanos<=0 记 0 防除零/NaN */
   private double rateOf(final String key, final double raw) {
     final long now = System.nanoTime();
     final Prev prev = prevRaw.put(key, new Prev(raw, now));
-    return prev == null ? 0 : (raw - prev.raw()) / ((now - prev.nanos()) / 1e9);
+    if (prev == null) {
+      return 0;
+    }
+    final long dtNanos = now - prev.nanos();
+    return dtNanos <= 0 ? 0 : (raw - prev.raw()) / (dtNanos / 1e9);
   }
 
   private Buffer buffer(final String key, final Map<String, String> tags) {
     return buffers.computeIfAbsent(key, k -> new Buffer(k, tags, new ArrayDeque<>()));
   }
 
-  /** C5 sink 滞后：delivered − committed（按 sink 标签配对，缺任一侧则该 sink 无滞后线） */
-  private void appendSinkLag(final long wall) {
-    final Map<String, Double> delivered = gaugeByTag(M_SINK_DELIVERED, "sink");
-    final Map<String, Double> committed = gaugeByTag(M_SINK_COMMITTED, "sink");
+  /** C5 sink 滞后：delivered − committed（按 (partition, sink) 组合键配对，避免多分区互覆） */
+  private void appendSinkLag(final long wall, final java.util.Set<String> seenKeys) {
+    final Map<Map<String, String>, Double> delivered = gaugeByPartitionAndSink(M_SINK_DELIVERED);
+    final Map<Map<String, String>, Double> committed = gaugeByPartitionAndSink(M_SINK_COMMITTED);
     for (final var entry : delivered.entrySet()) {
       final Double committedValue = committed.get(entry.getKey());
       if (committedValue == null) {
         continue;
       }
-      final Map<String, String> tags = Map.of("sink", entry.getKey());
-      buffer(seriesKey("sink.lag", tags), tags)
+      final String key = seriesKey("sink.lag", entry.getKey());
+      seenKeys.add(key);
+      buffer(key, entry.getKey())
           .append(new MonitoringSnapshotVo.Point(wall, entry.getValue() - committedValue));
     }
   }
@@ -277,13 +285,20 @@ public class DefaultMonitoringSnapshotService implements MonitoringSnapshotServi
     return new MonitoringSnapshotVo.Stat(key, sum, Map.of());
   }
 
-  private Map<String, Double> gaugeByTag(final String meterName, final String tagKey) {
-    final Map<String, Double> result = new TreeMap<>();
+  private Map<Map<String, String>, Double> gaugeByPartitionAndSink(final String meterName) {
+    final Map<Map<String, String>, Double> result = new java.util.LinkedHashMap<>();
     for (final Meter meter : meterRegistry.find(meterName).meters()) {
-      final String tag = meter.getId().getTag(tagKey);
-      if (tag != null) {
-        result.put(tag, ((Gauge) meter).value());
+      final String sink = meter.getId().getTag("sink");
+      if (sink == null) {
+        continue;
       }
+      final String partition = meter.getId().getTag("partition");
+      final Map<String, String> tags = new TreeMap<>();
+      tags.put("sink", sink);
+      if (partition != null) {
+        tags.put("partition", partition);
+      }
+      result.put(tags, ((Gauge) meter).value());
     }
     return result;
   }
@@ -305,12 +320,16 @@ public class DefaultMonitoringSnapshotService implements MonitoringSnapshotServi
     for (final Meter meter : meterRegistry.find(M_DISK_DIRECTORY).meters()) {
       if (meter instanceof Gauge gauge) {
         final var id = meter.getId();
+        final String partitionTag = id.getTag("partition");
+        final int partitionId;
+        try {
+          partitionId = partitionTag == null ? -1 : Integer.parseInt(partitionTag);
+        } catch (final NumberFormatException ignored) {
+          continue;
+        }
         result.add(
             new MonitoringSnapshotVo.DiskDirectory(
-                id.getTag("kind"),
-                Integer.parseInt(id.getTag("partition")),
-                id.getTag("path"),
-                (long) gauge.value()));
+                id.getTag("kind"), partitionId, id.getTag("path"), (long) gauge.value()));
       }
     }
     result.sort(Comparator.comparing(MonitoringSnapshotVo.DiskDirectory::path));

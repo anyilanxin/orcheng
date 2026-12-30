@@ -21,7 +21,10 @@ import static com.anyilanxin.orcheng.bpm.parse.dmn.transformation.TransformHelpe
 import static com.anyilanxin.orcheng.bpm.parse.dmn.transformation.TransformHelper.getExpressionLanguage;
 import static com.anyilanxin.orcheng.bpm.parse.dmn.transformation.TransformHelper.resolveLanguage;
 
+import com.anyilanxin.orcheng.bpm.model.dmn.instance.DefaultOutputEntry;
+import com.anyilanxin.orcheng.bpm.model.dmn.instance.InputExpression;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.LiteralExpression;
+import com.anyilanxin.orcheng.bpm.model.dmn.instance.OutputEntry;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.common.DmnExpressionImpl;
 import com.anyilanxin.orcheng.bpm.parse.dmn.expression.ConstantScriptExpression;
 import com.anyilanxin.orcheng.bpm.parse.dmn.transformation.ModelElementTransformer;
@@ -55,6 +58,12 @@ public final class LiteralExpressionTransformer
    */
   @Override
   public void transform(final LiteralExpression element, final TransformContext context) {
+    // 子类（InputExpression/OutputEntry/DefaultOutputEntry）由各自专用转换器处理，避免重复编译（ENG-P2-38）
+    if (element instanceof InputExpression
+        || element instanceof OutputEntry
+        || element instanceof DefaultOutputEntry) {
+      return;
+    }
     final DmnExpressionImpl dmnExpression = new DmnExpressionImpl();
     dmnExpression.setKey(element.getId());
     dmnExpression.setName(element.getLabel());

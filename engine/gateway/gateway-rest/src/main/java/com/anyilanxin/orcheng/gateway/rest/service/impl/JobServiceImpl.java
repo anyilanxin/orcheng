@@ -96,9 +96,14 @@ public class JobServiceImpl implements JobService {
 
   @Override
   public Mono<Void> throwError(
-      final long jobKey, final String errorCode, final String errorMessage) {
+      final long jobKey,
+      final String errorCode,
+      final String errorMessage,
+      final String variables) {
     final JobThrowErrorRequest request =
-        new JobThrowErrorRequest(jobKey, errorCode).setErrorMessage(errorMessage);
+        new JobThrowErrorRequest(jobKey, errorCode)
+            .setErrorMessage(errorMessage)
+            .setVariables(ensureJsonSet(variables));
     return awaitAck(job.throwError(request));
   }
 
@@ -182,7 +187,18 @@ public class JobServiceImpl implements JobService {
           }
           final ScheduledFuture<?> heartbeat =
               heartbeatScheduler.scheduleAtFixedRate(
-                  () -> sink.next(keepAlive()), heartbeatMs, heartbeatMs, TimeUnit.MILLISECONDS);
+                  () -> {
+                    try {
+                      if (!sink.isCancelled() && sink.requestedFromDownstream() > 0) {
+                        sink.next(keepAlive());
+                      }
+                    } catch (final RuntimeException ignored) {
+                      // 单次发送异常不终止心跳调度（断开时由 onDispose 取消）
+                    }
+                  },
+                  heartbeatMs,
+                  heartbeatMs,
+                  TimeUnit.MILLISECONDS);
           sink.onDispose(
               () -> {
                 heartbeat.cancel(false);

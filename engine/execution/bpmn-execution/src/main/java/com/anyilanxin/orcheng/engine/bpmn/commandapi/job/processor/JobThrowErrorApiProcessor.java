@@ -74,6 +74,13 @@ public final class JobThrowErrorApiProcessor
       writer.adErrorResponse(record.getRequestId(), -1, "job 所属活动不存在或已非活跃");
       return;
     }
+    // 检查是否为监听器 Job：监听器 Job 不允许在 BPMN 错误传播中直接按普通活动处理
+    if (jobRecord.getJobKind()
+        != com.anyilanxin.orcheng.protocol.business.record.command.job.JobKindType.ACTIVITY) {
+      writer.adErrorResponse(
+          record.getRequestId(), -1, "监听器 Job 不支持抛出业务错误: " + jobRecord.getJobKind());
+      return;
+    }
     response.reset();
     response.setJobId(value.getJobId());
     writer.adResponse(
@@ -83,12 +90,20 @@ public final class JobThrowErrorApiProcessor
     writer.addCommand(
         jobRecord.getJobId(), JobLifeCycle.CANCELING, record.getRequestId(), jobRecord);
 
-    propagationBehavior.propagate(
-        ErrorPropagationPolicy.INSTANCE,
-        new ActivityContent(hostRecord, record.getRequestId()),
-        errorCode,
-        value.getErrorMessage(),
-        value.getVariablesBuffer(),
-        true);
+    final ActivityContent hostContent = new ActivityContent(hostRecord, record.getRequestId());
+    final var outcome =
+        propagationBehavior.propagate(
+            ErrorPropagationPolicy.INSTANCE,
+            hostContent,
+            errorCode,
+            value.getErrorMessage(),
+            value.getVariablesBuffer(),
+            true);
+    if (outcome
+        == com.anyilanxin.orcheng.engine.bpmn.command.behavior.event.propagation.PropagationOutcome
+            .UNHANDLED_INCIDENT) {
+      // 未捕获错误挂 Incident 后，先退订既有边界事件订阅避免解决重试重放 ACTIVATED 时重复订阅
+      writer.behavior().catchEvent().unsubscribeEvent(hostContent);
+    }
   }
 }

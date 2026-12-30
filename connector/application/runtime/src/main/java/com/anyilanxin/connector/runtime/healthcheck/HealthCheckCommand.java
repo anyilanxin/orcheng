@@ -69,6 +69,20 @@ public class HealthCheckCommand {
     if (url != null && !url.isBlank()) {
       return url;
     }
-    return "http://localhost:8080/actuator/health/readiness";
+    String port = System.getenv("MANAGEMENT_SERVER_PORT");
+    if (port == null || port.isBlank()) {
+      port = System.getenv("SERVER_PORT");
+    }
+    if (port == null || port.isBlank()) {
+      port = "8080";
+    }
+    String basePath = System.getenv("MANAGEMENT_SERVER_BASE_PATH");
+    if (basePath == null || basePath.isBlank()) {
+      basePath = "/actuator";
+    }
+    if (basePath.endsWith("/")) {
+      basePath = basePath.substring(0, basePath.length() - 1);
+    }
+    return "http://localhost:" + port + basePath + "/health/readiness";
   }
 }

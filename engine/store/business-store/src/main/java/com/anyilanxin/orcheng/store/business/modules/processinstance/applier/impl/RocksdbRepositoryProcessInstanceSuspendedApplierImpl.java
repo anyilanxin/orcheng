@@ -38,9 +38,7 @@ public class RocksdbRepositoryProcessInstanceSuspendedApplierImpl
 
   @Override
   public void applyState(final long key, final ProcessInstanceRecord recordValue) {
-    final ProcessInstanceRecord record = processInstance.getRecord(key);
-    //    record.setState(false);
-    processInstance.update(key, record);
+    processInstance.update(key, recordValue);
   }
 
   @Override

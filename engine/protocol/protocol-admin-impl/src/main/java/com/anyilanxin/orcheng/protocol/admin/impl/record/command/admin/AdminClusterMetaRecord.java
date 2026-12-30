@@ -154,4 +154,9 @@ public class AdminClusterMetaRecord extends UnifiedRecordValue<AdminClusterMetaR
     }
     return false;
   }
+
+  @Override
+  protected AdminClusterMetaRecord newRecord() {
+    return new AdminClusterMetaRecord();
+  }
 }

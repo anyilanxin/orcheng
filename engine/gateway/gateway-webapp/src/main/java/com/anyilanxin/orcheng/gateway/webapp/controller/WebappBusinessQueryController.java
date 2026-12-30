@@ -16,6 +16,8 @@
  */
 package com.anyilanxin.orcheng.gateway.webapp.controller;
 
+import com.anyilanxin.orcheng.engine.query.business.conditional.ConditionalSubscriptionPageVo;
+import com.anyilanxin.orcheng.engine.query.business.conditional.ConditionalSubscriptionQueryVo;
 import com.anyilanxin.orcheng.engine.query.business.definition.ProcessDefinitionDetailQueryVo;
 import com.anyilanxin.orcheng.engine.query.business.definition.ProcessDefinitionDetailVo;
 import com.anyilanxin.orcheng.engine.query.business.definition.ProcessDefinitionPageVo;
@@ -284,6 +286,36 @@ public class WebappBusinessQueryController {
                       afterId,
                       limit,
                       signalName,
+                      definitionKey,
+                      tenantId),
+                  resolveLanguage(languageHeader));
+            })
+        .map(WebappResult::ok);
+  }
+
+  /** 条件订阅分页（startEvent=true 固定路由部署分区 1；false 须显式指定正整数业务分区） */
+  @GetMapping("/conditional-subscriptions")
+  public Mono<WebappResult<ConditionalSubscriptionPageVo>> conditionalSubscriptions(
+      @RequestParam(name = "startEvent", defaultValue = "true") final boolean startEvent,
+      @RequestParam(name = "partitionId", required = false) final Integer partitionId,
+      @RequestParam(name = "after", defaultValue = "0") final long afterId,
+      @RequestParam(name = "limit", defaultValue = "0") final int limit,
+      @RequestParam(name = "subscriptionType", required = false) final String subscriptionType,
+      @RequestParam(name = "definitionKey", required = false) final String definitionKey,
+      @RequestParam(name = "tenantId", required = false) final String tenantId,
+      @RequestHeader(name = LanguageConstant.X_ORCHENG_LANGUAGE, required = false)
+          final String languageHeader) {
+    return Mono.defer(
+            () -> {
+              final int targetPartition =
+                  startEvent ? DEPLOYMENT_PARTITION : requirePositivePartitionId(partitionId);
+              return queryService.conditionalSubscriptions(
+                  new ConditionalSubscriptionQueryVo(
+                      targetPartition,
+                      startEvent,
+                      afterId,
+                      limit,
+                      subscriptionType,
                       definitionKey,
                       tenantId),
                   resolveLanguage(languageHeader));

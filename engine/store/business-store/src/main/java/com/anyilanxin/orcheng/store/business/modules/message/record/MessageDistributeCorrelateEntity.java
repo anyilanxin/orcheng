@@ -153,8 +153,11 @@ public class MessageDistributeCorrelateEntity extends UnpackedObject implements 
   }
 
   public MessageSubscriptionRecord getSubscriptionRecord() {
+    if (!subscriptionRecordProp.isSet()) {
+      return null;
+    }
     final MessageSubscriptionEntity subscriptionRecord = subscriptionRecordProp.getValue();
-    if (subscriptionRecord.isEmpty()) {
+    if (subscriptionRecord.isEmpty() || subscriptionRecord.getMessageSubscriptionId() <= 0) {
       return null;
     }
     return subscriptionRecord.unwrap(new MessageSubscriptionRecord());

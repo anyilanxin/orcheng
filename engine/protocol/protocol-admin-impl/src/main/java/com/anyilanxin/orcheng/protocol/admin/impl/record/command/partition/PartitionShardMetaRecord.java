@@ -116,4 +116,9 @@ public class PartitionShardMetaRecord extends UnifiedRecordValue<PartitionShardM
     }
     return list;
   }
+
+  @Override
+  protected PartitionShardMetaRecord newRecord() {
+    return new PartitionShardMetaRecord();
+  }
 }

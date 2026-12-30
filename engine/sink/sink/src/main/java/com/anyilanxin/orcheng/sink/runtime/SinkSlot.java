@@ -318,7 +318,9 @@ public final class SinkSlot implements SinkController {
 
   @Override
   public CancellableTask scheduleTask(final Duration delay, final Runnable task) {
-    final var timer = actor.schedule(delay, task);
+    final var classLoader = sink.getClass().getClassLoader();
+    final var timer =
+        actor.schedule(delay, () -> ThreadContextUtil.runWithClassLoader(task, classLoader));
     return timer::cancel;
   }
 

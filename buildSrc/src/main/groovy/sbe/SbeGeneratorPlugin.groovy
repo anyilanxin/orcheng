@@ -36,7 +36,6 @@ import org.gradle.api.tasks.compile.JavaCompile
 
 class SbeGeneratorPlugin implements Plugin<Project> {
 
-    Set<File> input
     FileCollection sbeClasspath
 
     @Override
@@ -49,7 +48,6 @@ class SbeGeneratorPlugin implements Plugin<Project> {
         project.afterEvaluate {
             def cfg = addSbeDependency(project, ext, CONFIGURATION_NAME)
             sbeClasspath = sbeClasspath(project, ext, cfg)
-            input = tree(project, ext.src).files.absolutePath.toSet() as Set<File>
 
             def shouldValidate = ext.properties.get('shouldValidate')
             if (shouldValidate) {
@@ -112,11 +110,14 @@ class SbeGeneratorPlugin implements Plugin<Project> {
 
             systemProperties = props
             mainClass = 'uk.co.real_logic.sbe.SbeTool'
-            args = input
             classpath = sbeClasspath
 
-            println "JavaExec systemProperties: ${props}"
-            println "JavaExec args: ${input}"
+            doFirst {
+                def schemaArgs = tree(project, ext.src).files.collect { it.absolutePath }.sort()
+                args = schemaArgs
+                println "JavaExec systemProperties: ${props}"
+                println "JavaExec args: ${schemaArgs}"
+            }
         }
     }
 
@@ -170,8 +171,11 @@ class SbeGeneratorPlugin implements Plugin<Project> {
 
             systemProperties = props
             mainClass = 'uk.co.real_logic.sbe.SbeTool'
-            args = input
             classpath = sbeClasspath
+
+            doFirst {
+                args = tree(project, ext.src).files.collect { it.absolutePath }.sort()
+            }
         }
     }
 

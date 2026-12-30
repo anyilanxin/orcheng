@@ -289,4 +289,9 @@ public class BusinessDispatchPlanRecord extends UnifiedRecordValue<BusinessDispa
     }
     return this;
   }
+
+  @Override
+  protected BusinessDispatchPlanRecord newRecord() {
+    return new BusinessDispatchPlanRecord();
+  }
 }

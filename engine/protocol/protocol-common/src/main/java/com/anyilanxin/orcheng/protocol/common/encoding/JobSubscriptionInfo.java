@@ -201,6 +201,7 @@ public final class JobSubscriptionInfo implements BufferReader, BufferWriter {
     final JobSubscriptionInfoEncoder.AggregatesEncoder aggregatesEncoder =
         encoder.aggregatesCount(aggregates.size());
     for (final Aggregate aggregate : aggregates) {
+      aggregatesEncoder.next();
       final JobSubscriptionInfoEncoder.AggregatesEncoder.SessionsEncoder sessionsEncoder =
           aggregatesEncoder.sessionsCount(aggregate.sessions.size());
       for (final Session session : aggregate.sessions) {
@@ -217,7 +218,6 @@ public final class JobSubscriptionInfo implements BufferReader, BufferWriter {
         sessionsEncoder.worker(session.worker);
       }
       aggregatesEncoder.jobType(aggregate.jobType);
-      aggregatesEncoder.next();
     }
     // encodedLength 为 body 长（相对消息体偏移），帧长需补上消息头
     final int frameLength = MessageHeaderEncoder.ENCODED_LENGTH + encoder.encodedLength();

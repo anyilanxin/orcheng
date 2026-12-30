@@ -84,13 +84,29 @@ public class JobController {
     return jobService.updateRetries(jobKey, retries).thenReturn(Result.ok());
   }
 
+  /** 可选错误抛出请求体（兼容仅使用 query 参数的旧调用） */
+  public record JobThrowErrorDto(String errorCode, String errorMessage, String variables) {}
+
   @PostMapping("/{jobKey}/error")
-  @Operation(summary = "对 job 抛出业务错误（未实现）")
+  @Operation(summary = "对 job 抛出业务错误")
   public Mono<Result<Void>> throwError(
       @PathVariable final long jobKey,
-      @RequestParam final String errorCode,
-      @RequestParam(required = false) final String errorMessage) {
-    return jobService.throwError(jobKey, errorCode, errorMessage).thenReturn(Result.ok());
+      @RequestParam(required = false) final String errorCode,
+      @RequestParam(required = false) final String errorMessage,
+      @RequestBody(required = false) final JobThrowErrorDto body) {
+    final String effectiveCode =
+        body != null && body.errorCode() != null && !body.errorCode().isBlank()
+            ? body.errorCode()
+            : errorCode;
+    if (effectiveCode == null || effectiveCode.isBlank()) {
+      return Mono.error(new IllegalArgumentException("errorCode 不能为空"));
+    }
+    final String effectiveMessage =
+        body != null && body.errorMessage() != null ? body.errorMessage() : errorMessage;
+    final String variables = body == null ? null : body.variables();
+    return jobService
+        .throwError(jobKey, effectiveCode, effectiveMessage, variables)
+        .thenReturn(Result.ok());
   }
 
   @PutMapping("/{jobKey}/timeout")

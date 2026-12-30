@@ -72,12 +72,22 @@ public final class VarInt {
   // ===== 读（游标推进） =====
 
   public static long readUInt64(final DirectBuffer buffer, final Cursor cursor) {
+    return readUInt64(buffer, cursor, buffer.capacity());
+  }
+
+  public static long readUInt64(final DirectBuffer buffer, final Cursor cursor, final int limit) {
     final int start = cursor.offset;
     long value = 0;
     int shift = 0;
     int offset = start;
     for (int i = 0; i < MAX_UINT64_BYTES; i++) {
+      if (offset >= limit) {
+        throw new IllegalArgumentException("varint 越界: offset=" + offset + ", limit=" + limit);
+      }
       final byte b = buffer.getByte(offset++);
+      if (i == MAX_UINT64_BYTES - 1 && (b & 0xFE) != 0) {
+        throw new IllegalArgumentException("uvarint64 溢出（第 10 字节超范围）: offset=" + start);
+      }
       value |= (b & 0x7FL) << shift;
       if (b >= 0) {
         cursor.offset = offset;
@@ -89,7 +99,11 @@ public final class VarInt {
   }
 
   public static int readUInt32(final DirectBuffer buffer, final Cursor cursor) {
-    final long value = readUInt64(buffer, cursor);
+    return readUInt32(buffer, cursor, buffer.capacity());
+  }
+
+  public static int readUInt32(final DirectBuffer buffer, final Cursor cursor, final int limit) {
+    final long value = readUInt64(buffer, cursor, limit);
     if ((value & 0xFFFFFFFF00000000L) != 0) {
       throw new IllegalArgumentException("uvarint32 溢出: " + value);
     }
@@ -97,12 +111,23 @@ public final class VarInt {
   }
 
   public static long readInt64(final DirectBuffer buffer, final Cursor cursor) {
-    final long zigzag = readUInt64(buffer, cursor);
+    return readInt64(buffer, cursor, buffer.capacity());
+  }
+
+  public static long readInt64(final DirectBuffer buffer, final Cursor cursor, final int limit) {
+    final long zigzag = readUInt64(buffer, cursor, limit);
     return (zigzag >>> 1) ^ -(zigzag & 1L);
   }
 
   public static int readInt32(final DirectBuffer buffer, final Cursor cursor) {
-    final long zigzag = readUInt64(buffer, cursor);
+    return readInt32(buffer, cursor, buffer.capacity());
+  }
+
+  public static int readInt32(final DirectBuffer buffer, final Cursor cursor, final int limit) {
+    final long zigzag = readUInt64(buffer, cursor, limit);
+    if ((zigzag & 0xFFFFFFFF00000000L) != 0) {
+      throw new IllegalArgumentException("varint32 溢出: " + zigzag);
+    }
     return (int) ((zigzag >>> 1) ^ -(zigzag & 1));
   }
 

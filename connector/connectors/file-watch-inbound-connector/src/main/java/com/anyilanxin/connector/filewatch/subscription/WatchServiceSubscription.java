@@ -25,40 +25,48 @@ import org.slf4j.LoggerFactory;
 public class WatchServiceSubscription {
 
   private static final Logger LOG = LoggerFactory.getLogger(WatchServiceSubscription.class);
+  private final String eventToMonitor;
+  private final String directory;
+  private final String pollingInterval;
+  private final Consumer<WatchServiceSubscriptionEvent> callback;
+  private volatile boolean running;
+  private volatile WatchService watchService;
 
   public WatchServiceSubscription(
       String eventToMonitor,
       String directory,
       String pollingInterval,
       Consumer<WatchServiceSubscriptionEvent> callback) {
+    this.eventToMonitor = eventToMonitor;
+    this.directory = directory;
+    this.pollingInterval = pollingInterval;
+    this.callback = callback;
+  }
+
+  public void start() {
     LOG.info("Activating WatcherService subscription");
-    // listen to directory
-    try {
-      WatchService watchService = FileSystems.getDefault().newWatchService();
+    running = true;
+    try (WatchService ws = FileSystems.getDefault().newWatchService()) {
+      this.watchService = ws;
       Path path = Paths.get(directory);
+      path.register(
+          ws,
+          new WatchEvent.Kind[] {
+            StandardWatchEventKinds.ENTRY_DELETE,
+            StandardWatchEventKinds.ENTRY_CREATE,
+            StandardWatchEventKinds.ENTRY_MODIFY
+          });
 
-      WatchKey watchKey =
-          path.register(
-              watchService,
-              new WatchEvent.Kind[] {
-                StandardWatchEventKinds.ENTRY_DELETE,
-                StandardWatchEventKinds.ENTRY_CREATE,
-                StandardWatchEventKinds.ENTRY_MODIFY
-              });
-
-      boolean isWatchKeyValid = true;
-
-      while (isWatchKeyValid) {
-        watchKey = watchService.poll(Long.parseLong(pollingInterval), TimeUnit.SECONDS);
+      long pollSeconds = Math.max(1L, Long.parseLong(pollingInterval));
+      while (running && !Thread.currentThread().isInterrupted()) {
+        WatchKey watchKey = ws.poll(pollSeconds, TimeUnit.SECONDS);
         if (watchKey != null) {
           for (WatchEvent<?> event : watchKey.pollEvents()) {
             LOG.info(
-                "Event kind : "
-                    + event.kind()
-                    + " - File : "
-                    + event.context()
-                    + " event to monitor: "
-                    + eventToMonitor);
+                "Event kind : {} - File : {} event to monitor: {}",
+                event.kind(),
+                event.context(),
+                eventToMonitor);
             if (event.kind().toString().equals(eventToMonitor)) {
               WatchServiceSubscriptionEvent wsse =
                   new WatchServiceSubscriptionEvent(
@@ -66,19 +74,34 @@ public class WatchServiceSubscription {
               callback.accept(wsse);
             }
           }
-          watchKey.reset();
-
-        } else {
-          LOG.info("No files during interval");
+          if (!watchKey.reset()) {
+            break;
+          }
         }
       }
-
+    } catch (ClosedWatchServiceException | InterruptedException e) {
+      if (e instanceof InterruptedException) {
+        Thread.currentThread().interrupt();
+      }
+      LOG.debug("File watcher stopped");
     } catch (Exception e) {
-      LOG.error("Problem with connector " + e);
+      LOG.error("Problem with file-watch connector", e);
+    } finally {
+      running = false;
+      this.watchService = null;
     }
   }
 
   public void stop() {
     LOG.info("Deactivating file watcher service");
+    running = false;
+    WatchService ws = this.watchService;
+    if (ws != null) {
+      try {
+        ws.close();
+      } catch (Exception e) {
+        LOG.debug("Error closing watch service", e);
+      }
+    }
   }
 }

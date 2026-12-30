@@ -182,13 +182,23 @@ public class DefaultClusterEventService
     return getSubscribers(topicName).stream();
   }
 
-  /** Updates all active peers with a given subscription. */
+  /** Updates all active peers with locally subscribed topics only. */
   private CompletableFuture<Void> updateNodes() {
-    final String topicSubscribed = topicsAsString(new HashSet<>(topics.keySet()));
-    membershipService
-        .getLocalMember()
-        .properties()
-        .setProperty(SUBSCRIPTION_PROPERTY_NAME, topicSubscribed);
+    final Set<String> localTopics = new HashSet<>();
+    topics.forEach(
+        (name, topic) -> {
+          if (!topic.localSubscribers.subscriptions().isEmpty()) {
+            localTopics.add(name);
+          }
+        });
+    if (localTopics.isEmpty()) {
+      membershipService.getLocalMember().properties().remove(SUBSCRIPTION_PROPERTY_NAME);
+    } else {
+      membershipService
+          .getLocalMember()
+          .properties()
+          .setProperty(SUBSCRIPTION_PROPERTY_NAME, topicsAsString(localTopics));
+    }
     return CompletableFuture.completedFuture(null);
   }
 
@@ -227,6 +237,7 @@ public class DefaultClusterEventService
   @Override
   public CompletableFuture<Void> stop() {
     if (started.compareAndSet(true, false)) {
+      membershipService.removeListener(this);
       if (eventServiceExecutor != null) {
         eventServiceExecutor.shutdown();
       }
@@ -237,6 +248,9 @@ public class DefaultClusterEventService
 
   @Override
   public void event(final ClusterMembershipEvent event) {
+    if (!started.get()) {
+      return;
+    }
     eventServiceExecutor.execute(
         () -> {
           switch (event.type()) {
@@ -266,18 +280,29 @@ public class DefaultClusterEventService
   }
 
   private void updateRemoteSubscription(final ClusterMembershipEvent event) {
+    final MemberId memberId = event.subject().id();
     final String topicSubscribedAsString =
         event.subject().properties().getProperty(SUBSCRIPTION_PROPERTY_NAME);
     if (topicSubscribedAsString != null) {
       final Set<String> topicsSubscribed = topicsFromString(topicSubscribedAsString);
+      final Set<String> prev = remoteMemberSubscriptions.put(memberId, topicsSubscribed);
       topicsSubscribed.forEach(
           topic ->
               topics
                   .computeIfAbsent(topic, t -> new InternalTopic(topic))
-                  .addRemoteSubscription(event.subject().id()));
-      remoteMemberSubscriptions.put(event.subject().id(), topicsSubscribed);
+                  .addRemoteSubscription(memberId));
+      if (prev != null) {
+        for (final String removedTopic : prev) {
+          if (!topicsSubscribed.contains(removedTopic)) {
+            final InternalTopic internalTopic = topics.get(removedTopic);
+            if (internalTopic != null) {
+              internalTopic.removeRemoteSubscription(memberId);
+            }
+          }
+        }
+      }
     } else {
-      removeAllSubscription(event.subject().id());
+      removeAllSubscription(memberId);
     }
   }
 

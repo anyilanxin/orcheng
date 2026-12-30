@@ -30,4 +30,7 @@ import java.lang.annotation.Target;
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.SOURCE)
-public @interface AutoDeclareProperties {}
+public @interface AutoDeclareProperties {
+  /** 已删除字段的历史 id 账本：构建期分配新字段 id 时避开这些数值，防止尾部字段删除后复用旧 id。 */
+  int[] retiredIds() default {};
+}

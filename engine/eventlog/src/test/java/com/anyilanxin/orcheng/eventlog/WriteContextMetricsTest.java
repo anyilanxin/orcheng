@@ -110,13 +110,13 @@ class WriteContextMetricsTest {
         .withLogName("ctx-reject")
         .withPartitionId(1)
         .withMeterRegistry(registry)
-        .withMaxBatchSize(8)
+        .withMaxBatchSize(64)
         .build();
     final EventLogWriter writer = log.newWriter();
 
-    // 超限 → INVALID_ARGUMENT
+    // 超限 → INVALID_ARGUMENT（须大于 maxBatchSize=64）
     final var oversize = writer.tryAppend(WriteContext.INTER_PARTITION,
-        List.of(entry(1, -1, false, "meta-12345678", "value-12345678")));
+        List.of(entry(1, -1, false, "meta-" + "m".repeat(40), "value-" + "v".repeat(40))));
     assertThat(oversize).isInstanceOf(AppendResult.Rejected.class);
     // 空批 → INVALID_ARGUMENT
     writer.tryAppend(WriteContext.SCHEDULED, List.of());

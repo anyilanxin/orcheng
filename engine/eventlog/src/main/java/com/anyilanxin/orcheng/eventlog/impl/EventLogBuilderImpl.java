@@ -89,6 +89,20 @@ public final class EventLogBuilderImpl implements EventLogBuilder {
     if (partitionId < 0) {
       throw new IllegalArgumentException("partitionId 必填: " + partitionId);
     }
+    if (maxBatchSize <= com.anyilanxin.orcheng.eventlog.serialize.BatchFrame.MAX_HEADER_BYTES) {
+      throw new IllegalArgumentException(
+          "maxBatchSize 必须大于帧头上限 "
+              + com.anyilanxin.orcheng.eventlog.serialize.BatchFrame.MAX_HEADER_BYTES
+              + ": "
+              + maxBatchSize);
+    }
+    if (params.maxInflightBytes() > 0 && params.maxInflightBytes() < maxBatchSize) {
+      throw new IllegalArgumentException(
+          "maxInflightBytes 必须 >= maxBatchSize: "
+              + params.maxInflightBytes()
+              + " < "
+              + maxBatchSize);
+    }
     return new EventLogImpl(store, logName, partitionId, maxBatchSize, clock, params, registry);
   }
 }

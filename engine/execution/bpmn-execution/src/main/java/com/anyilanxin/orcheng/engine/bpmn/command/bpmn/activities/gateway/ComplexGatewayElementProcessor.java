@@ -75,19 +75,21 @@ public class ComplexGatewayElementProcessor
 
   @Override
   public void onActivated(
-      final BpmnBranchingGateway element, final ActivityContent activityContext) {}
+      final BpmnBranchingGateway element, final ActivityContent activityContext) {
+    // 复杂网关（BPMN 2.0.2 §10.6.5）尚未实现激活汇聚语义，显式抛异常禁止静默挂死
+    throw new UnsupportedOperationException("ComplexGateway 尚未实现，无法激活节点: " + element.getId());
+  }
 
   @Override
   public void onCompleting(
-      final BpmnBranchingGateway element, final ActivityContent activityContext) {}
+      final BpmnBranchingGateway element, final ActivityContent activityContext) {
+    throw new UnsupportedOperationException("ComplexGateway 尚未实现，无法完成节点: " + element.getId());
+  }
 
   @Override
   public void onCompleted(
       final BpmnBranchingGateway element, final ActivityContent activityContext) {
-    final var activityOutput = inputOutputBehavior.createActivityOutput(element, activityContext);
-    if (activityOutput.isLeft()) {
-      return;
-    }
+    throw new UnsupportedOperationException("ComplexGateway 尚未实现，无法完结节点: " + element.getId());
   }
 
   @Override

@@ -45,17 +45,18 @@ public final class GatewayConnectorInfoSerializer {
   public static byte[] encode(final GatewayConnectorRecord record) {
     final MessageHeaderEncoder headerEncoder = new MessageHeaderEncoder();
     final GatewayConnectInfoEncoder bodyEncoder = new GatewayConnectInfoEncoder();
+    final byte[] nodeIdBytes = record.nodeId().getBytes(java.nio.charset.StandardCharsets.UTF_8);
     final int length =
         headerEncoder.encodedLength()
             + bodyEncoder.sbeBlockLength()
             + nodeIdHeaderLength()
-            + record.nodeId().length();
+            + nodeIdBytes.length;
     final byte[] bytes = new byte[length];
     final UnsafeBuffer buffer = new UnsafeBuffer(bytes);
     bodyEncoder
         .wrapAndApplyHeader(buffer, 0, headerEncoder)
         .connectorNum(record.connectorNum())
-        .nodeId(record.nodeId());
+        .putNodeId(nodeIdBytes, 0, nodeIdBytes.length);
     return bytes;
   }
 }

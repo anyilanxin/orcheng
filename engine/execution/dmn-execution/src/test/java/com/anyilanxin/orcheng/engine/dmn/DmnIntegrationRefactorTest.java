@@ -113,10 +113,14 @@ class DmnIntegrationRefactorTest {
         .satisfies(
             ex -> assertThat(((DmnEvaluationException) ex).getFailedDecisionKey()).isEqualTo("d_tier"));
 
-    assertThat(meterRegistry.counter("dmn.decision.evaluations", "decisionKey", "d_tier", "result", "success").count())
+    assertThat(meterRegistry.counter("dmn.decision.evaluations", "result", "success").count())
         .isEqualTo(2.0);
-    assertThat(meterRegistry.counter("dmn.decision.evaluations", "decisionKey", "d_tier", "result", "failure").count())
+    assertThat(meterRegistry.counter("dmn.decision.evaluations", "result", "failure").count())
         .isEqualTo(1.0);
+    assertThat(
+            meterRegistry.get("dmn.decision.evaluations").meters().stream()
+                .allMatch(m -> m.getId().getTag("decisionKey") == null))
+        .isTrue();
   }
 
   @Test

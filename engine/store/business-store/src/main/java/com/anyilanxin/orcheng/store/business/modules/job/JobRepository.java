@@ -219,7 +219,23 @@ public class JobRepository implements MutableJobRepository, RockShardDataSplit {
 
   @Override
   public void update(final long key, final JobRecord record) {
-    save(key, record);
+    jobIdDbKey.wrapLong(key);
+    entityDbValue.reset();
+    final JobEntity existing = jobColumnFamily.get(jobIdDbKey);
+    final long oldDueDate = existing != null ? existing.getDueDate() : -1L;
+    final boolean isActive = activatableColumnFamily.exists(jobIdDbKey);
+    // 原地更新主表：不写 JOB_UNACTIVITY 或重复写 JOB_CORRELATION，防已激活 Job 双队列重复消费
+    entityDbValue.wrap(record);
+    jobColumnFamily.put(jobIdDbKey, entityDbValue);
+    final long newDueDate = record.getDueDate();
+    if (isActive && oldDueDate != newDueDate) {
+      removeDeadlineIndex(key, oldDueDate);
+      if (newDueDate > 0) {
+        jobIdDbKey.wrapLong(key);
+        deadlineDbKey.wrapLong(newDueDate);
+        deadlineIndexColumnFamily.put(deadlineJobIdDbCompositeKey, NilType.INSTANCE);
+      }
+    }
   }
 
   private void unActivityJob(final JobRecord record) {

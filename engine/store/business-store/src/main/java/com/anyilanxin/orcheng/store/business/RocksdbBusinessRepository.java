@@ -156,8 +156,8 @@ final class RocksdbBusinessRepository implements BusinessRepository {
             db,
             transaction,
             splitRegister,
-            beanFactory,
-            meterRegistry,
+            byteArrayResourceRepository,
+            bpmnResourceRepository,
             dmnResourceRepository,
             templateDefinitionRepository);
     distributeParallelRepository = new DistributeParallelRepository(db, transaction, splitRegister);

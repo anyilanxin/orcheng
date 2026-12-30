@@ -247,4 +247,28 @@ class CompletableActorFutureConcurrencyTest {
     assertThat(future.get()).isEqualTo(2);
     assertThat(fires.get()).isEqualTo(1);
   }
+
+  @Test
+  @DisplayName("未完成 future 调用 close() 会唤醒阻塞等待者")
+  void closeUncompletedFutureWakesWaiter() throws Exception {
+    final CompletableActorFuture<Integer> future = new CompletableActorFuture<>();
+    final CompletableFuture<Throwable> outcome = new CompletableFuture<>();
+    final Thread waiter =
+        new Thread(
+            () -> {
+              try {
+                future.get(5, TimeUnit.SECONDS);
+                outcome.complete(null);
+              } catch (final Throwable t) {
+                outcome.complete(t);
+              }
+            });
+    waiter.start();
+    // 稍等 waiter 进入等待态后调用 close()
+    Thread.sleep(50);
+    future.close();
+    final Throwable thrown = outcome.get(5, TimeUnit.SECONDS);
+    assertThat(thrown).isNotNull();
+    waiter.join(5000);
+  }
 }

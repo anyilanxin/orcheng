@@ -119,4 +119,9 @@ public class DelayedRecord extends UnifiedRecordValue<DelayedRecord> implements 
     dispatchPlanExecutionIdProp.setValue(dispatchPlanExecutionId);
     return this;
   }
+
+  @Override
+  protected DelayedRecord newRecord() {
+    return new DelayedRecord();
+  }
 }

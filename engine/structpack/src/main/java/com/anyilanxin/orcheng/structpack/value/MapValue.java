@@ -79,17 +79,30 @@ public final class MapValue<K extends BaseValue, V extends BaseValue> extends Ba
     return keys.size();
   }
 
-  /** 追加一对键值槽位（同 key 覆盖旧值, 重复的 key 槽位回收进池） */
+  /** 追加一对键值槽位（同 key 覆盖旧值，不回收外部传入的 key/value 对象以免篡改调用方引用）。 */
   public void put(final K key, final V value) {
     final int index = indexOfKey(keys, key);
     if (index >= 0) {
+      values.set(index, value);
+      return;
+    }
+    keys.add(key);
+    values.add(value);
+  }
+
+  /** 内部池化写入：重复 key/被覆盖 value 回收进池（仅限内部 read 与 Consumer 路径调用）。 */
+  private void putPooled(final K key, final V value) {
+    final int index = indexOfKey(keys, key);
+    if (index >= 0) {
       final V old = values.set(index, value);
-      if (old != null) {
+      if (old != null && old != value) {
         old.reset();
         valuePool.add(old);
       }
-      key.reset();
-      keyPool.add(key);
+      if (keys.get(index) != key) {
+        key.reset();
+        keyPool.add(key);
+      }
       return;
     }
     keys.add(key);
@@ -139,7 +152,7 @@ public final class MapValue<K extends BaseValue, V extends BaseValue> extends Ba
       key.read(reader);
       final V value = newValue();
       value.read(reader);
-      put(key, value);
+      putPooled(key, value);
     }
   }
 
@@ -183,7 +196,7 @@ public final class MapValue<K extends BaseValue, V extends BaseValue> extends Ba
     key.accept(k);
     final V v = newValue();
     value.accept(v);
-    put(k, v);
+    putPooled(k, v);
   }
 
   /** 内容等值: 键值对逐一匹配（与顺序无关） */

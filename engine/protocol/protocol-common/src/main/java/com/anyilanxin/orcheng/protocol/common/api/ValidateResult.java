@@ -25,6 +25,6 @@ public record ValidateResult(boolean success, String errorMessage) {
   }
 
   public static ValidateResult fail(final String errorMessage) {
-    return new ValidateResult(true, errorMessage);
+    return new ValidateResult(false, errorMessage);
   }
 }

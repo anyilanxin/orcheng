@@ -69,11 +69,15 @@ public record PostmanCollectionsGenerationSource(
                     if (pathOrContent.startsWith("http")) { // Network
                       postmanCollectionsFileJson = File.createTempFile("postman-gen", "tmp");
                       postmanCollectionsFileJson.deleteOnExit();
-                      InputStream collectionUrl = new URL(collectionPathOrContent).openStream();
-                      Files.copy(
-                          collectionUrl,
-                          postmanCollectionsFileJson.toPath(),
-                          StandardCopyOption.REPLACE_EXISTING);
+                      final var conn = new URL(collectionPathOrContent).openConnection();
+                      conn.setConnectTimeout(10_000);
+                      conn.setReadTimeout(30_000);
+                      try (InputStream collectionUrl = conn.getInputStream()) {
+                        Files.copy(
+                            collectionUrl,
+                            postmanCollectionsFileJson.toPath(),
+                            StandardCopyOption.REPLACE_EXISTING);
+                      }
                     } else { // Local file system
                       postmanCollectionsFileJson = new File(collectionPathOrContent);
                     }
@@ -83,8 +87,9 @@ public record PostmanCollectionsGenerationSource(
                           "Incorrect Postman Collections file: "
                               + postmanCollectionsFileJson.getName());
                     }
-                    return ObjectMapperProvider.getInstance()
-                        .readValue(new FileInputStream(postmanCollectionsFileJson), JsonNode.class);
+                    try (InputStream fileIn = new FileInputStream(postmanCollectionsFileJson)) {
+                      return ObjectMapperProvider.getInstance().readValue(fileIn, JsonNode.class);
+                    }
                   } catch (IOException e) {
                     throw new RuntimeException(e);
                   }

@@ -92,6 +92,12 @@ public final class RecordMetadata implements BufferWriter, BufferReader {
     protocolVersion = decoder.protocolVersion();
     valueType = ValueType.valueOf(decoder.valueType());
     valueState = ValueLifeCycle.fromProtocolValue(valueType, decoder.valueState());
+    final short followState = decoder.valueFollowState();
+    valueFollowState =
+        (valueType == ValueType.UNKNOW
+                || followState == RecordMetadataDecoder.valueFollowStateNullValue())
+            ? ValueLifeCycle.UNKNOWN
+            : ValueLifeCycle.fromProtocolValue(valueType, followState);
     operationReference = decoder.operationReference();
     batchOperationReference = decoder.batchOperationReference();
     // 语言字段仅存在于协议版本 8+ 的帧（生成 codec 按 actingVersion 门控，旧段返回 uint8 nullValue=255 → UNSET）
@@ -418,7 +424,8 @@ public final class RecordMetadata implements BufferWriter, BufferReader {
         brokerVersion,
         recordVersion,
         operationReference,
-        batchOperationReference);
+        batchOperationReference,
+        language);
   }
 
   @Override

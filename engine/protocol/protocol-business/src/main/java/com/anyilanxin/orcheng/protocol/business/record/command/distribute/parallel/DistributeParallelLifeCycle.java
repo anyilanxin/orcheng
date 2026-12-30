@@ -50,7 +50,9 @@ public enum DistributeParallelLifeCycle implements CommandValueLifeCycle {
 
   DISTRIBUTE_APPLY((short) 11, PROCESS_INDEX_256),
 
-  WATERMARK_ADVANCED((short) 12, PROCESS_INDEX_257);
+  WATERMARK_ADVANCED((short) 12, PROCESS_INDEX_257),
+
+  DISTRIBUTE_LOG_GC((short) 13, PROCESS_INDEX_288);
 
   private final short value;
   private final short processIndex;
@@ -100,6 +102,7 @@ public enum DistributeParallelLifeCycle implements CommandValueLifeCycle {
       case 10 -> DISTRIBUTE_COMPLETED;
       case 11 -> DISTRIBUTE_APPLY;
       case 12 -> WATERMARK_ADVANCED;
+      case 13 -> DISTRIBUTE_LOG_GC;
       default -> UNKNOWN;
     };
   }
@@ -119,6 +122,7 @@ public enum DistributeParallelLifeCycle implements CommandValueLifeCycle {
       case 10 -> DISTRIBUTE_COMPLETED;
       case 11 -> DISTRIBUTE_APPLY;
       case 12 -> WATERMARK_ADVANCED;
+      case 13 -> DISTRIBUTE_LOG_GC;
       default -> NULL_VAL;
     };
   }

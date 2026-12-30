@@ -53,13 +53,14 @@ public final class LanguageWebFilter implements WebFilter {
         return Mono.empty();
       }
     }
-    RequestLanguageHolder.set(language);
-    try {
-      // Netty 事件循环与 channel 线程亲和：终态信号回到本请求线程，doFinally 即本线程清除
-      return chain.filter(exchange).doFinally(ignored -> RequestLanguageHolder.clear());
-    } catch (final RuntimeException e) {
-      RequestLanguageHolder.clear();
-      throw e;
+    RequestLanguageHolder.ensureRegistered();
+    if (language == LanguageType.UNSET) {
+      return chain
+          .filter(exchange)
+          .contextWrite(ctx -> ctx.delete(RequestLanguageHolder.CONTEXT_KEY));
     }
+    return chain
+        .filter(exchange)
+        .contextWrite(ctx -> ctx.put(RequestLanguageHolder.CONTEXT_KEY, language));
   }
 }

@@ -37,7 +37,8 @@ public class BusinessDispatchPlanCanceledApplierImpl implements BusinessDispatch
 
   @Override
   public void applyState(final long key, final BusinessDispatchPlanRecord recordValue) {
-    repositoryBusiness.updateDispatchPlan(recordValue);
+    // 取消计划统一走 dispatchPlanComplete 完成终态落库与前任明细/拓扑 GC
+    repositoryBusiness.dispatchPlanComplete(recordValue);
   }
 
   @Override

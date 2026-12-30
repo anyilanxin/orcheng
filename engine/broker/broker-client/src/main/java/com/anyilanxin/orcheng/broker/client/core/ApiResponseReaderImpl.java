@@ -102,14 +102,16 @@ public class ApiResponseReaderImpl implements ApiResponseReader {
     valueType = decoder.valueType();
     lifeCycle = decoder.lifeCycle();
     hasData = to(decoder.hasData());
-    message = new UnsafeBuffer(new byte[decoder.messageLength()]);
-    decoder.wrapMessage(message);
+    final UnsafeBuffer messageView = new UnsafeBuffer();
+    decoder.wrapMessage(messageView);
+    message = messageView;
     if (!hasData) {
       decoder.skipData();
       data = null;
     } else {
-      data = new UnsafeBuffer(new byte[decoder.dataLength()]);
-      decoder.wrapData(data);
+      final UnsafeBuffer dataView = new UnsafeBuffer();
+      decoder.wrapData(dataView);
+      data = dataView;
     }
   }
 

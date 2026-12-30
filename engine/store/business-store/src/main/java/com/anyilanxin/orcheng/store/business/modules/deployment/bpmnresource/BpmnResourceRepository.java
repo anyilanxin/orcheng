@@ -129,13 +129,16 @@ public final class BpmnResourceRepository implements MutableBpmnResourceReposito
             processDefinitionKeyLatestVersionDbTenantAwareKey,
             processDefinitionVersionDbKey);
 
-    cache =
+    final var cacheBuilder =
         Caffeine.newBuilder()
             .maximumSize(2000)
             .expireAfterAccess(30, TimeUnit.MINUTES)
-            .expireAfterWrite(2, TimeUnit.HOURS)
-            .recordStats(() -> new CaffeineStatsCounter(meterRegistry, "process_definition_cache"))
-            .build();
+            .expireAfterWrite(2, TimeUnit.HOURS);
+    if (meterRegistry != null) {
+      cacheBuilder.recordStats(
+          () -> new CaffeineStatsCounter(meterRegistry, "process_definition_cache"));
+    }
+    cache = cacheBuilder.build();
     bpmnTransformer = BpmnFactory.createTransformer(beanFactory);
   }
 

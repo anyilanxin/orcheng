@@ -303,4 +303,9 @@ public class BusinessDispatchPlanExecutionRecord
     dispatchRemainingProp.setValue(dispatchRemaining);
     return this;
   }
+
+  @Override
+  protected BusinessDispatchPlanExecutionRecord newRecord() {
+    return new BusinessDispatchPlanExecutionRecord();
+  }
 }

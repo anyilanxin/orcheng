@@ -21,6 +21,7 @@ import com.anyilanxin.orcheng.bpm.model.bpmn.BpmnModelInstance;
 import com.anyilanxin.orcheng.bpm.model.bpmn.impl.instance.DefinitionsImpl;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.Definitions;
 import com.anyilanxin.orcheng.bpm.model.xml.ModelBuilder;
+import com.anyilanxin.orcheng.bpm.model.xml.ModelValidationException;
 import com.anyilanxin.orcheng.bpm.model.xml.impl.ModelImpl;
 import com.anyilanxin.orcheng.bpm.model.xml.impl.ModelInstanceImpl;
 import com.anyilanxin.orcheng.bpm.model.xml.instance.DomDocument;
@@ -39,7 +40,15 @@ public class BpmnModelInstanceImpl extends ModelInstanceImpl implements BpmnMode
 
   @Override
   public Definitions getDefinitions() {
-    return (DefinitionsImpl) getDocumentElement();
+    final var root = getDocumentElement();
+    if (root == null) {
+      return null;
+    }
+    if (!(root instanceof DefinitionsImpl definitions)) {
+      throw new ModelValidationException(
+          "Expected BPMN <definitions> root element, found " + root.getElementType().getTypeName());
+    }
+    return definitions;
   }
 
   @Override

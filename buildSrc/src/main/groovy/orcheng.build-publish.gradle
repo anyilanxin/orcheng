@@ -40,10 +40,7 @@ def metaAndLicense(Jar jarTask, String group, String archiveBaseName, boolean is
                 'Implementation-Title': archiveBaseName,
                 'Implementation-Version': project.version,
                 'Created-By': System.getProperty('java.version') + ' (' + System.getProperty('java.vendor') + ')',
-                'Built-With': "gradle-${project.getGradle().getGradleVersion()}, groovy-${GroovySystem.getVersion()}",
-                'Build-Time': "${new Date().format("yyyy-MM-dd'T'HH:mm:ssZ")}",
-                'Built-By': System.getProperty('user.name'),
-                'Built-On': "${InetAddress.localHost.hostName}/${InetAddress.localHost.hostAddress}"
+                'Built-With': "gradle-${project.getGradle().getGradleVersion()}, groovy-${GroovySystem.getVersion()}"
         )
     }
 
@@ -58,6 +55,12 @@ def metaAndLicense(Jar jarTask, String group, String archiveBaseName, boolean is
         if (isProjectLicense) {
             from "$projectDir/LICENSE"
             from "$projectDir/licenses"
+        } else if (licenseType == 'mpl') {
+            from "$rootDir/licenses/MPL-2.0.txt"
+            rename "MPL-2.0.txt", "LICENSE"
+        } else if (licenseType == 'apache,mpl') {
+            from "$rootDir/licenses/APACHE-2.0.txt"
+            from "$rootDir/licenses/MPL-2.0.txt"
         } else if (licenseType == 'apache') {
             from "$rootDir/licenses/APACHE-2.0.txt"
             rename "APACHE-2.0.txt", "LICENSE"
@@ -165,7 +168,6 @@ afterEvaluate {
         }
         repositories {
             maven {
-                allowInsecureProtocol = true
                 credentials {
                     username = rootProject.ext.repo['username']
                     password = rootProject.ext.repo['password']

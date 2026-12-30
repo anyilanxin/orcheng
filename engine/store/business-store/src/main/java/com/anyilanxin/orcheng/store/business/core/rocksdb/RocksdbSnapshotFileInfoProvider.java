@@ -19,6 +19,7 @@ package com.anyilanxin.orcheng.store.business.core.rocksdb;
 import com.anyilanxin.orcheng.cluster.raft.snapshot.SnapshotFileInfo;
 import com.anyilanxin.orcheng.cluster.raft.snapshot.SnapshotFileInfoProvider;
 import com.anyilanxin.orcheng.cluster.raft.snapshot.impl.DefaultSnapshotFileInfoProvider;
+import com.anyilanxin.orcheng.store.business.BusinessRepositoryColumnFamilies;
 import com.anyilanxin.orcheng.store.business.core.rocksdb.util.RocksdbUtil;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -26,7 +27,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
-import org.rocksdb.RocksDB;
 import org.rocksdb.RocksDBException;
 
 /**
@@ -41,7 +41,7 @@ import org.rocksdb.RocksDBException;
 public class RocksdbSnapshotFileInfoProvider implements SnapshotFileInfoProvider {
 
   /**
-   * 以只读方式打开快照目录取得 RocksDB 级校验信息，再遍历目录全部文件组装清单（缺失项逐文件补齐）。
+   * 以只读方式打开快照目录全部已有物理列族取得 RocksDB 级 CRC32C 校验信息，再遍历目录全部文件组装清单（缺失项逐文件补齐）。
    *
    * @param snapshotPath 快照目录路径
    * @return 文件名到快照文件信息的映射
@@ -49,10 +49,18 @@ public class RocksdbSnapshotFileInfoProvider implements SnapshotFileInfoProvider
   @Override
   public Map<String, SnapshotFileInfo> getSnapshotFilesInfo(final Path snapshotPath) {
     Map<String, SnapshotFileInfo> provided = Map.of();
-    try (final var db = RocksDB.openReadOnly(snapshotPath.toString())) {
-      provided = RocksdbUtil.getChecksums(db);
-    } catch (final RocksDBException e) {
+    try (final var readOnlyDb =
+        new DefaultRocksdbFactory()
+            .createReadOnlyDb(snapshotPath.toString(), BusinessRepositoryColumnFamilies.DEFAULT)) {
+      provided = RocksdbUtil.getChecksums(readOnlyDb.getRocksdb());
+    } catch (final RuntimeException e) {
       // 目录不是完整可打开的 RocksDB（如仅含业务文件的镜像）：全部退化为逐文件 CRC32
+      if (!(e.getCause() instanceof RocksDBException)) {
+        throw e;
+      }
+    } catch (final Exception e) {
+      throw new IllegalStateException(
+          "Failed to close read-only RocksDB for snapshot " + snapshotPath, e);
     }
     final Map<String, SnapshotFileInfo> providedByRocksdb = provided;
     final Map<String, SnapshotFileInfo> fileInfos = new HashMap<>();

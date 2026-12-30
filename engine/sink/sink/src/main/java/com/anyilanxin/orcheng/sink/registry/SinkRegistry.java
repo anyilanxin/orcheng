@@ -41,7 +41,7 @@ import org.slf4j.Logger;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public final class SinkRegistry {
+public final class SinkRegistry implements AutoCloseable {
 
   private static final Logger LOG = SinkLoggers.SINK;
 
@@ -150,7 +150,14 @@ public final class SinkRegistry {
                   "Ignoring failure while closing validation instance of sink '{}'",
                   descriptor.getId(),
                   error),
-          instance::close);
+          () ->
+              ThreadContextUtil.runCheckedWithClassLoader(
+                  instance::close, instance.getClass().getClassLoader()));
     }
+  }
+
+  @Override
+  public void close() {
+    jarRepository.close();
   }
 }

@@ -116,4 +116,9 @@ public class NodeOrdinalMetaRecord extends UnifiedRecordValue<NodeOrdinalMetaRec
     }
     return list;
   }
+
+  @Override
+  protected NodeOrdinalMetaRecord newRecord() {
+    return new NodeOrdinalMetaRecord();
+  }
 }

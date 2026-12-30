@@ -93,7 +93,15 @@ public class GrpcClusterManageServiceImpl
     builder.setClusterSize(brokers.size());
     builder.setGatewayVersion(VersionUtil.getVersion());
     builder.setPartitionsCount(topology.getPartitions().size());
-    builder.setReplicationFactor(1);
+    final java.util.Map<Integer, Integer> replicaCounts = new java.util.HashMap<>();
+    for (final ClusterResourceInfo.MemberInfo memberInfo : brokers) {
+      for (final ClusterResourceInfo.PartitionInfo partitionInfo : memberInfo.partitions()) {
+        replicaCounts.merge(partitionInfo.partitionId(), 1, Integer::sum);
+      }
+    }
+    final int replicationFactor =
+        replicaCounts.values().stream().mapToInt(Integer::intValue).max().orElse(0);
+    builder.setReplicationFactor(replicationFactor);
     for (final ClusterResourceInfo.MemberInfo memberInfo : brokers) {
       final ClusterManageServiceOuterClass.BrokerInfo.Builder brokerBuilder =
           ClusterManageServiceOuterClass.BrokerInfo.newBuilder();

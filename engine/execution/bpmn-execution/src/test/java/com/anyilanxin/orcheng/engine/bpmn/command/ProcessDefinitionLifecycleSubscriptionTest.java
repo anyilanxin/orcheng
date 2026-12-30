@@ -384,7 +384,7 @@ class ProcessDefinitionLifecycleSubscriptionTest {
     final BusinessLogRecord<DeploymentRecord> distDeleteLog = mockLogRecord(1L, deployment);
     when(distDeleteLog.getValueState()).thenReturn(DeploymentLifeCycle.DELETED_DISTRIBUTE);
     new DeploymentDeleteProcessor(writer).processRecord(distDeleteLog);
-    assertTrue(emittedDefEvents.contains(ProcessDefinitionLifeCycle.DELETED));
+    assertTrue(emittedDefEvents.contains(ProcessDefinitionLifeCycle.DELETED_DISTRIBUTE));
     assertTrue(realRepo.messageEventRepository().query(msgStartId).isEmpty());
     assertTrue(realRepo.signalEventRepository().query(sigStartId).isEmpty());
   }

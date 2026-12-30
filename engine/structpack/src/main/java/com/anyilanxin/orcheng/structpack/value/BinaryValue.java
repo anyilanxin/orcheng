@@ -90,7 +90,7 @@ public class BinaryValue extends BaseValue {
 
   @Override
   public void writeJSON(final StringBuilder builder) {
-    builder.append("[binary (length=").append(length).append(")]");
+    builder.append("\"[binary (length=").append(length).append(")]\"");
   }
 
   /** 内容等值（按 long 字向量化比较, 可作 set 元素/map key） */

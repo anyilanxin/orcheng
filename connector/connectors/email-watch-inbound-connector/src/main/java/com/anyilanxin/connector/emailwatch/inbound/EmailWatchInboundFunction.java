@@ -71,27 +71,28 @@ public class EmailWatchInboundFunction implements InboundConnectorExecutable {
             .bindProperties(EmailWatchProperties.EmailWatchPropertiesWrapper.class)
             .inbound();
     this.connectorContext = connectorContext;
+    this.subscription =
+        new EmailWatchServiceSubscription(
+            props.username(),
+            props.password(),
+            props.url(),
+            props.port(),
+            props.timeout(),
+            props.folder(),
+            props.pollingInterval(),
+            this::onEvent);
     this.executorService = Executors.newSingleThreadExecutor();
-
-    this.future =
-        CompletableFuture.runAsync(
-            () -> {
-              new EmailWatchServiceSubscription(
-                  props.username(),
-                  props.password(),
-                  props.url(),
-                  props.port(),
-                  props.timeout(),
-                  props.folder(),
-                  props.pollingInterval(),
-                  this::onEvent);
-            },
-            this.executorService);
+    this.future = CompletableFuture.runAsync(this.subscription::start, this.executorService);
   }
 
   @Override
   public void deactivate() {
-    subscription.stop();
+    if (subscription != null) {
+      subscription.stop();
+    }
+    if (executorService != null) {
+      executorService.shutdownNow();
+    }
   }
 
   private void onEvent(EmailWatchServiceSubscriptionEvent rawEvent) {

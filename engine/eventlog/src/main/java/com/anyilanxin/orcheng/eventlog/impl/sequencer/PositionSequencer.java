@@ -189,16 +189,16 @@ public final class PositionSequencer implements EventLogWriter {
         return rejected(RejectionReason.INVALID_ARGUMENT);
       }
 
+      final boolean[] admissionHandedOff = {false};
       final AppendResult result =
-          appendUnderLock(context, frameBuffer, entriesLen, count, sourcePosition);
-      if (result instanceof Appended) {
+          appendUnderLock(
+              context, frameBuffer, entriesLen, count, sourcePosition, admissionHandedOff);
+      if (admissionHandedOff[0]) {
         handedOff = true;
+      }
+      if (result instanceof Appended) {
         metrics.incAppended();
         metrics.incAppended(context, count);
-      } else if (result instanceof final Rejected rej
-          && rej.reason() == RejectionReason.STORAGE_FAILURE) {
-        // 存储同步失败已完成 onFailure 生命周期，不得再次归还准入
-        handedOff = true;
       }
       return result;
     } finally {
@@ -232,7 +232,8 @@ public final class PositionSequencer implements EventLogWriter {
       final UnsafeBuffer frameBuffer,
       final int entriesLen,
       final int count,
-      final long sourcePosition) {
+      final long sourcePosition,
+      final boolean[] admissionHandedOff) {
     if (closed) {
       metrics.incRejected(context, RejectionReason.CLOSED);
       return rejected(RejectionReason.CLOSED);
@@ -275,7 +276,16 @@ public final class PositionSequencer implements EventLogWriter {
     }
 
     // 递交点: 登记 → 移交 → 推进取号; 移交前失败须回滚字节预留
-    flowControl.onAppend(first, last, count, tracked, frameLength);
+    try {
+      flowControl.onAppend(first, last, count, tracked, frameLength);
+    } catch (final Throwable t) {
+      if (tracked) {
+        flowControl.refundBytes(frameLength);
+      }
+      throw t;
+    }
+    // onAppend 已完成在途环与窗口移交，外层 finally 不得再次 abandonAdmission，防止双扣 AimdWindow.inflight
+    admissionHandedOff[0] = true;
     try {
       store.append(
           first,
@@ -289,6 +299,11 @@ public final class PositionSequencer implements EventLogWriter {
       nextWritePosition = last + 1;
       metrics.incRejected(context, RejectionReason.STORAGE_FAILURE);
       return rejected(RejectionReason.STORAGE_FAILURE);
+    } catch (final Error err) {
+      LOG.error("存储移交抛出 Error, 烧毁区间 [{}, {}]", first, last, err);
+      flowControl.onFailure(last, count, err);
+      nextWritePosition = last + 1;
+      throw err;
     }
     nextWritePosition = last + 1;
     return new Appended(first, last);

@@ -36,6 +36,32 @@ public record FlowControlParams(
     double rttTolerance,
     long maxInflightBytes) {
 
+  public FlowControlParams {
+    if (requestWindowMax >= 1) {
+      if (requestWindowMin < 1) {
+        throw new IllegalArgumentException(
+            "AIMD 开启时 requestWindowMin 必须 >= 1: " + requestWindowMin);
+      }
+      if (requestWindowMin > requestWindowMax) {
+        throw new IllegalArgumentException(
+            "requestWindowMin 不能大于 requestWindowMax: "
+                + requestWindowMin
+                + " > "
+                + requestWindowMax);
+      }
+      if (requestWindowInitial < 1) {
+        throw new IllegalArgumentException(
+            "AIMD 开启时 requestWindowInitial 必须 >= 1: " + requestWindowInitial);
+      }
+      if (!Double.isFinite(rttTolerance) || rttTolerance < 0.0) {
+        throw new IllegalArgumentException("rttTolerance 必须为有限非负数: " + rttTolerance);
+      }
+    }
+    if (maxInflightBytes < 0) {
+      throw new IllegalArgumentException("maxInflightBytes 不能为负数: " + maxInflightBytes);
+    }
+  }
+
   public static FlowControlParams defaults() {
     return new FlowControlParams(100, 10, 1000, 0.1, 0);
   }

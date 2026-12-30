@@ -94,12 +94,28 @@ public class UndeclaredProperty extends PackedProperty {
 
   @Override
   public void writeJSON(final StringBuilder builder) {
-    builder
-        .append('"')
-        .append(getKey())
-        .append("\":\"[undeclared (")
-        .append(taggedLength)
-        .append(" bytes)]\"");
+    builder.append('"');
+    final String keyStr = getKeyAsString();
+    for (int i = 0; i < keyStr.length(); i++) {
+      final char c = keyStr.charAt(i);
+      switch (c) {
+        case '"' -> builder.append("\\\"");
+        case '\\' -> builder.append("\\\\");
+        case '\b' -> builder.append("\\b");
+        case '\f' -> builder.append("\\f");
+        case '\n' -> builder.append("\\n");
+        case '\r' -> builder.append("\\r");
+        case '\t' -> builder.append("\\t");
+        default -> {
+          if (c < 0x20) {
+            builder.append(String.format("\\u%04x", (int) c));
+          } else {
+            builder.append(c);
+          }
+        }
+      }
+    }
+    builder.append("\":\"[undeclared (").append(taggedLength).append(" bytes)]\"");
   }
 
   /** 值只能从 wire 读入自有拷贝, 手动 setValue 会静默丢失 —— 直接拒绝 */

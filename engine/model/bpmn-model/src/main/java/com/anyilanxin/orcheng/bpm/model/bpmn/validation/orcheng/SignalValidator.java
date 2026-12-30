@@ -14,9 +14,6 @@ package com.anyilanxin.orcheng.bpm.model.bpmn.validation.orcheng;
 
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.*;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.Process;
-import com.anyilanxin.orcheng.bpm.model.xml.impl.ModelInstanceImpl;
-import com.anyilanxin.orcheng.bpm.model.xml.impl.util.ModelUtil;
-import com.anyilanxin.orcheng.bpm.model.xml.instance.DomElement;
 import com.anyilanxin.orcheng.bpm.model.xml.instance.ModelElementInstance;
 import com.anyilanxin.orcheng.bpm.model.xml.validation.ModelElementValidator;
 import com.anyilanxin.orcheng.bpm.model.xml.validation.ValidationResultCollector;
@@ -141,28 +138,7 @@ public class SignalValidator implements ModelElementValidator<Signal> {
 
   private <T extends ModelElementInstance> Collection<T> getAllElementsByType(
       final Signal element, final Class<T> type) {
-    return element.getParentElement().getChildElementsByType(Process.class).stream()
-        .flatMap(p -> getAllElementsByTypeRecursive(p, type).stream())
-        .collect(Collectors.toList());
-  }
-
-  private <T extends ModelElementInstance> Collection<T> getAllElementsByTypeRecursive(
-      final ModelElementInstance element, final Class<T> type) {
-
-    // look for immediate children
-    final Collection<T> result = element.getChildElementsByType(type);
-
-    // look for children in subtree
-    final List<DomElement> childDomElements = element.getDomElement().getChildElements();
-    final Collection<ModelElementInstance> childModelElements =
-        ModelUtil.getModelElementCollection(
-            childDomElements, (ModelInstanceImpl) element.getModelInstance());
-
-    result.addAll(
-        childModelElements.stream()
-            .flatMap(child -> getAllElementsByTypeRecursive(child, type).stream())
-            .collect(Collectors.toList()));
-
-    return result;
+    // 直接按类型查模型元素表，避免对每个 Signal 重复递归整棵 DOM 树（ENG-P2-38）
+    return element.getModelInstance().getModelElementsByType(type);
   }
 }

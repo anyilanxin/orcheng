@@ -28,7 +28,9 @@ import com.anyilanxin.orcheng.store.business.modules.deployment.deployment.appli
 import com.anyilanxin.orcheng.store.business.modules.deployment.deployment.applier.impl.RocksdbRepositoryFromDistributeDeploymentDeleteApplierImpl;
 import com.anyilanxin.orcheng.store.business.modules.deployment.dmnresource.applier.impl.*;
 import com.anyilanxin.orcheng.store.business.modules.deployment.templatedefinition.applier.impl.RocksdbRepositoryCreateTemplateDefinitionApplierImpl;
+import com.anyilanxin.orcheng.store.business.modules.deployment.templatedefinition.applier.impl.RocksdbRepositoryDeleteTemplateDefinitionApplierImpl;
 import com.anyilanxin.orcheng.store.business.modules.deployment.templatedefinition.applier.impl.RocksdbRepositoryFromDistributeCreateTemplateDefinitionApplierImpl;
+import com.anyilanxin.orcheng.store.business.modules.deployment.templatedefinition.applier.impl.RocksdbRepositoryFromDistributeDeleteTemplateDefinitionApplierImpl;
 
 /**
  * 部署域应用器注册器。
@@ -51,6 +53,7 @@ public class RepositoryDeploymentApplierRegister {
         .register(new RocksdbRepositoryCreateProcessDefinitionApplierImpl(repository))
         .register(new RocksdbRepositoryFromDistributeCreateProcessDefinitionApplierImpl(repository))
         .register(new RocksdbRepositoryDeleteProcessDefinitionApplierImpl(repository))
+        .register(new RocksdbRepositoryFromDistributeDeleteProcessDefinitionApplierImpl(repository))
         .register(new RocksdbRepositoryDeploymentCreateApplierImpl(repository))
         .register(new RocksdbRepositoryDeploymentDeleteApplierImpl(repository))
         .register(new RocksdbRepositoryFromDistributeDeploymentDeleteApplierImpl(repository))
@@ -58,6 +61,9 @@ public class RepositoryDeploymentApplierRegister {
         .register(new RocksdbRepositoryCreateTemplateDefinitionApplierImpl(repository))
         .register(
             new RocksdbRepositoryFromDistributeCreateTemplateDefinitionApplierImpl(repository))
+        .register(new RocksdbRepositoryDeleteTemplateDefinitionApplierImpl(repository))
+        .register(
+            new RocksdbRepositoryFromDistributeDeleteTemplateDefinitionApplierImpl(repository))
         .register(new RocksdbRepositoryCreateDecisionDefinitionApplierImpl(repository))
         .register(
             new RocksdbRepositoryFromDistributeCreateDecisionDefinitionApplierImpl(repository))

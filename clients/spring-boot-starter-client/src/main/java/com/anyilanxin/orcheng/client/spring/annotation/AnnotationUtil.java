@@ -96,14 +96,12 @@ public class AnnotationUtil {
   }
 
   /**
-   * worker 名决策：注解显式指定优先；为空则生成方法指纹 {@code beanName#methodName}（可读且跨重启稳定， lockOwner
-   * 归属记录可对应；同一方法多实例天然同名，配合聚合订阅按 worker 合并水位线）。
+   * worker 名决策：注解显式指定优先；未声明时留空由 {@code PropertyBasedJobWorkerValueCustomizer} 按 defaults.name 或
+   * {@code beanName#methodName} 统一收口。
    */
   private static String workerName(final JobWorker annotation, final MethodInfo methodInfo) {
     final String declared = annotation.name();
-    return declared == null || declared.isEmpty()
-        ? methodInfo.getBeanName() + "#" + methodInfo.getMethodName()
-        : declared;
+    return declared == null ? "" : declared;
   }
 
   public static Optional<VariableValue> getVariableValue(final ParameterInfo parameterInfo) {

@@ -71,71 +71,81 @@ import java.util.List;
  */
 public final class BpmnTransformer {
   /** 阶段一：实例化流程与全局事件载荷 */
-  private final ElementTransformVisitor step1Visitor;
+  private final java.util.Map<Class<?>, ElementTransformer<?>> step1Handlers;
 
   /** 阶段二：转换属性、连接元素 */
-  private final ElementTransformVisitor step2Visitor;
+  private final java.util.Map<Class<?>, ElementTransformer<?>> step2Handlers;
 
   /** 阶段三：依据元素上下文调整 */
-  private final ElementTransformVisitor step3Visitor;
+  private final java.util.Map<Class<?>, ElementTransformer<?>> step3Handlers;
 
   /** 阶段四：依据容器元素调整 */
-  private final ElementTransformVisitor step4Visitor;
+  private final java.util.Map<Class<?>, ElementTransformer<?>> step4Handlers;
 
   /** 阶段五：依据容器元素重组（多实例） */
-  private final ElementTransformVisitor step5Visitor;
+  private final java.util.Map<Class<?>, ElementTransformer<?>> step5Handlers;
 
   /** 表达式编译引擎（把 BPMN 表达式编译为可执行脚本） */
   private final ScriptEngine expressionLanguage;
 
   /**
-   * 构造转换器，并按依赖顺序为五个阶段各注册一组元素转换器。
+   * 构造转换器，并按依赖顺序为五个阶段各构建不可变元素转换器表。
    *
    * @param expressionLanguage 用于编译 BPMN 表达式的脚本引擎
    */
   public BpmnTransformer(final ScriptEngine expressionLanguage) {
     this.expressionLanguage = expressionLanguage;
 
-    step1Visitor = new ElementTransformVisitor();
-    step1Visitor.registerHandler(new ErrorTransformer());
-    step1Visitor.registerHandler(new EscalationTransformer());
-    step1Visitor.registerHandler(new FlowElementCreationTransformer());
-    step1Visitor.registerHandler(new MessageTransformer());
-    step1Visitor.registerHandler(new SignalTransformer());
-    step1Visitor.registerHandler(new ProcessTransformer());
+    step1Handlers =
+        handlersOf(
+            new ErrorTransformer(),
+            new EscalationTransformer(),
+            new FlowElementCreationTransformer(),
+            new MessageTransformer(),
+            new SignalTransformer(),
+            new ProcessTransformer());
 
-    step2Visitor = new ElementTransformVisitor();
-    step2Visitor.registerHandler(new BoundaryEventTransformer());
-    step2Visitor.registerHandler(new BusinessRuleTaskTransformer());
-    step2Visitor.registerHandler(new CallActivityTransformer());
-    step2Visitor.registerHandler(new CatchEventTransformer());
-    step2Visitor.registerHandler(new CurrentProcessSwitcher());
-    step2Visitor.registerHandler(new EndEventTransformer());
-    step2Visitor.registerHandler(new FlowNodeTransformer());
-    step2Visitor.registerHandler(new JobWorkerTaskTransformer<>(ServiceTask.class));
-    step2Visitor.registerHandler(new ReceiveTaskTransformer());
-    step2Visitor.registerHandler(new SendTaskTransformer());
-    step2Visitor.registerHandler(new SequenceFlowTransformer());
-    step2Visitor.registerHandler(new StartEventTransformer());
-    step2Visitor.registerHandler(new UserTaskTransformer());
-    step2Visitor.registerHandler(new ScriptTaskTransformer());
+    step2Handlers =
+        handlersOf(
+            new BoundaryEventTransformer(),
+            new BusinessRuleTaskTransformer(),
+            new CallActivityTransformer(),
+            new CatchEventTransformer(),
+            new CurrentProcessSwitcher(),
+            new EndEventTransformer(),
+            new FlowNodeTransformer(),
+            new JobWorkerTaskTransformer<>(ServiceTask.class),
+            new ReceiveTaskTransformer(),
+            new SendTaskTransformer(),
+            new SequenceFlowTransformer(),
+            new StartEventTransformer(),
+            new UserTaskTransformer(),
+            new ScriptTaskTransformer());
 
-    step3Visitor = new ElementTransformVisitor();
-    step3Visitor.registerHandler(new CurrentProcessSwitcher());
-    step3Visitor.registerHandler(new AdHocSubProcessTransformer());
-    step3Visitor.registerHandler(new EventBasedGatewayTransformer());
-    step3Visitor.registerHandler(new ExclusiveGatewayTransformer());
-    step3Visitor.registerHandler(new InclusiveGatewayTransformer());
-    step3Visitor.registerHandler(new IntermediateCatchEventTransformer());
-    step3Visitor.registerHandler(new SubProcessTransformer());
+    step3Handlers =
+        handlersOf(
+            new CurrentProcessSwitcher(),
+            new AdHocSubProcessTransformer(),
+            new EventBasedGatewayTransformer(),
+            new ExclusiveGatewayTransformer(),
+            new InclusiveGatewayTransformer(),
+            new IntermediateCatchEventTransformer(),
+            new SubProcessTransformer());
 
-    step4Visitor = new ElementTransformVisitor();
-    step4Visitor.registerHandler(new CurrentProcessSwitcher());
-    step4Visitor.registerHandler(new IntermediateThrowEventTransformer());
+    step4Handlers =
+        handlersOf(new CurrentProcessSwitcher(), new IntermediateThrowEventTransformer());
 
-    step5Visitor = new ElementTransformVisitor();
-    step5Visitor.registerHandler(new CurrentProcessSwitcher());
-    step5Visitor.registerHandler(new MultiInstanceActivityTransformer());
+    step5Handlers =
+        handlersOf(new CurrentProcessSwitcher(), new MultiInstanceActivityTransformer());
+  }
+
+  private static java.util.Map<Class<?>, ElementTransformer<?>> handlersOf(
+      final ElementTransformer<?>... transformers) {
+    final java.util.Map<Class<?>, ElementTransformer<?>> map = new java.util.HashMap<>();
+    for (final ElementTransformer<?> transformer : transformers) {
+      map.put(transformer.getType(), transformer);
+    }
+    return java.util.Map.copyOf(map);
   }
 
   /**
@@ -171,24 +181,15 @@ public final class BpmnTransformer {
     context.setExpressionLanguage(expressionLanguage);
 
     final ModelWalker walker = new ModelWalker(modelInstance);
-    walk(walker, step1Visitor, context);
-    walk(walker, step2Visitor, context);
-    walk(walker, step3Visitor, context);
-    walk(walker, step4Visitor, context);
-    walk(walker, step5Visitor, context);
+    walker.walk(new ElementTransformVisitor(step1Handlers, context));
+    walker.walk(new ElementTransformVisitor(step2Handlers, context));
+    walker.walk(new ElementTransformVisitor(step3Handlers, context));
+    walker.walk(new ElementTransformVisitor(step4Handlers, context));
+    walker.walk(new ElementTransformVisitor(step5Handlers, context));
 
     final List<BpmnProcess> processes = context.getProcesses();
     assignCallActivityIndices(processes);
     return processes;
-  }
-
-  /** 以指定上下文执行一次全量遍历。 */
-  private void walk(
-      final ModelWalker walker,
-      final ElementTransformVisitor visitor,
-      final BpmnTransformContext context) {
-    visitor.setContext(context);
-    walker.walk(visitor);
   }
 
   /**

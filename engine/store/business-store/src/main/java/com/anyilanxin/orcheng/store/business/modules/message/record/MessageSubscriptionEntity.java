@@ -44,17 +44,18 @@ import org.agrona.DirectBuffer;
 @AutoDeclareProperties
 public class MessageSubscriptionEntity extends UnpackedObject implements StoreValue {
   private final LongProperty messageSubscriptionIdProp =
-      new LongProperty(1, "MESSAGE_SUBSCRIPTION_ID");
-  private final StringProperty messageNameProp = new StringProperty(2, "MESSAGE_NAME");
+      new LongProperty(1, "MESSAGE_SUBSCRIPTION_ID", -1);
+  private final StringProperty messageNameProp = new StringProperty(2, "MESSAGE_NAME", "");
   private final EnumProperty<MessageSubscriptionType> messageTypeProp =
       new EnumProperty<>(
           3, "MESSAGE_TYPE", MessageSubscriptionType.class, MessageSubscriptionType.NULL);
   private final StringProperty correlationKeyProp =
       new StringProperty(4, "CORRELATION_KEY", DEFAULT_COLLECTOR_KEY);
   private final BooleanProperty interruptingProp = new BooleanProperty(5, "INTERRUPTING", false);
-  private final LongProperty processDefinitionIdProp = new LongProperty(6, PROCESS_DEFINITION_ID);
+  private final LongProperty processDefinitionIdProp =
+      new LongProperty(6, PROCESS_DEFINITION_ID, -1);
   private final StringProperty processDefinitionKeyProp =
-      new StringProperty(7, PROCESS_DEFINITION_KEY);
+      new StringProperty(7, PROCESS_DEFINITION_KEY, "");
   private final LongProperty processInstanceIdProp = new LongProperty(8, PROCESS_INSTANCE_ID, -1);
   private final StringProperty activityDefinitionKeyProp =
       new StringProperty(9, ACTIVITY_DEFINITION_KEY, "");

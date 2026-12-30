@@ -186,4 +186,9 @@ public class AdminDispatchPlanRecord extends UnifiedRecordValue<AdminDispatchPla
     copyInto(oldMeta, oldMetaProp);
     return this;
   }
+
+  @Override
+  protected AdminDispatchPlanRecord newRecord() {
+    return new AdminDispatchPlanRecord();
+  }
 }

@@ -144,6 +144,9 @@ public final class ExternalJarClassLoader extends ClassLoader implements AutoClo
   }
 
   private Class<?> defineFromJar(final String name) {
+    if (closed) {
+      return null;
+    }
     final JarEntry entry = jarFile.getJarEntry(classResourceName(name));
     if (entry == null || entry.isDirectory()) {
       return null;
@@ -152,7 +155,14 @@ public final class ExternalJarClassLoader extends ClassLoader implements AutoClo
       final byte[] bytes = stream.readAllBytes();
       final String packageName = packageNameOf(name);
       if (packageName != null && getDefinedPackage(packageName) == null) {
-        definePackage(packageName, null, null, null, null, null, null, null);
+        try {
+          definePackage(packageName, null, null, null, null, null, null, null);
+        } catch (final IllegalArgumentException e) {
+          // 并发加载同包不同类时另一线程可能已先完成 definePackage
+          if (getDefinedPackage(packageName) == null) {
+            throw e;
+          }
+        }
       }
       return defineClass(name, bytes, 0, bytes.length);
     } catch (final IOException e) {

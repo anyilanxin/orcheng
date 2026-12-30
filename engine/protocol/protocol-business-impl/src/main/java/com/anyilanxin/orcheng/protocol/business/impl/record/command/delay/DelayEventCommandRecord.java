@@ -175,8 +175,12 @@ public class DelayEventCommandRecord extends UnifiedRecordValue<DelayEventComman
 
   @Override
   public ValueLifeCycle getDelayRecordLifeCycle() {
-    return ValueLifeCycle.fromProtocolValue(
-        getDelayRecordValueType(), delayRecordLifeCycleProp.getValue());
+    final var valueType = getDelayRecordValueType();
+    final short lifeCycle = delayRecordLifeCycleProp.getValue();
+    if (valueType == ValueType.UNKNOW || lifeCycle == -1) {
+      return ValueLifeCycle.UNKNOWN;
+    }
+    return ValueLifeCycle.fromProtocolValue(valueType, lifeCycle);
   }
 
   public DelayEventCommandRecord setDelayRecordLifeCycle(

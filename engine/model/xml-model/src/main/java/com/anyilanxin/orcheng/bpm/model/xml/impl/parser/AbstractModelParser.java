@@ -28,6 +28,7 @@ import java.net.URL;
 import java.util.HashMap;
 import java.util.Map;
 import javax.xml.XMLConstants;
+import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.validation.Schema;
@@ -124,16 +125,16 @@ public abstract class AbstractModelParser {
     if (systemProperty != null) {
       return systemProperty;
     } else {
-      return JAXP_ACCESS_EXTERNAL_SCHEMA_ALL;
+      return "";
     }
   }
 
   public ModelInstance parseModelFromStream(final InputStream inputStream) {
-    DomDocument document = null;
-
+    final DocumentBuilder documentBuilder;
     synchronized (documentBuilderFactory) {
-      document = DomUtil.parseInputStream(documentBuilderFactory, inputStream);
+      documentBuilder = DomUtil.newDocumentBuilder(documentBuilderFactory);
     }
+    final DomDocument document = DomUtil.parseInputStream(documentBuilder, inputStream);
 
     validateModel(document);
     return createModelInstance(document);
@@ -155,10 +156,17 @@ public abstract class AbstractModelParser {
    * @param document the DOM document to validate
    */
   public void validateModel(final DomDocument document) {
-
+    final DomElement rootElement = document.getRootElement();
+    if (rootElement == null) {
+      throw new ModelValidationException("DOM document is missing root element");
+    }
     final Schema schema = getSchema(document);
 
     if (schema == null) {
+      if (!schemas.isEmpty()) {
+        throw new ModelValidationException(
+            "Unsupported XML root namespace: " + rootElement.getNamespaceURI());
+      }
       return;
     }
 

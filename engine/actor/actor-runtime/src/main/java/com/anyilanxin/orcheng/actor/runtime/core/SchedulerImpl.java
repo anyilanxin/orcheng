@@ -41,6 +41,7 @@ public final class SchedulerImpl {
   private final ThreadFactory threadFactory;
   private final SchedulerMetrics metrics;
   private volatile Duration blockingShutdownTime = Duration.ofSeconds(300);
+  private volatile boolean stopped;
 
   public SchedulerImpl(
       final String schedulerName,
@@ -78,6 +79,10 @@ public final class SchedulerImpl {
   }
 
   public ActorFuture<Void> submitActor(final Actor actor, final SchedulingHints hints) {
+    if (stopped) {
+      return CompletableActorFuture.completedExceptionally(
+          new IllegalStateException("ActorScheduler '" + schedulerName + "' 已停止"));
+    }
     final ActorControl control = actor.getControl();
     final ActorCell cell = control.getCell();
     metrics.incActorSubmitted();
@@ -127,10 +132,12 @@ public final class SchedulerImpl {
   }
 
   public void stop() {
+    stopped = true;
     cpuPool.stop();
     ioPool.stop();
     virtualPool.stop();
     blockingRunner.shutdown(blockingShutdownTime);
+    metrics.close();
   }
 
   public void setBlockingTasksShutdownTime(final Duration shutdownTime) {

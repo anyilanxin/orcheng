@@ -61,11 +61,28 @@ public final class RepositoryDeploymentRepository implements MutableDeploymentRe
       final MeterRegistry meterRegistry,
       final MutableDmnResourceRepository dmnResource,
       final ImmutableTemplateDefinitionRepository templateDefinition) {
-    byteArrayResource = new ByteArrayResourceRepository(db, transaction, splitRegister);
+    this(
+        db,
+        transaction,
+        splitRegister,
+        new ByteArrayResourceRepository(db, transaction, splitRegister),
+        new BpmnResourceRepository(db, transaction, splitRegister, beanFactory, meterRegistry),
+        dmnResource,
+        templateDefinition);
+  }
+
+  public RepositoryDeploymentRepository(
+      final KvStore db,
+      final TransactionContext transaction,
+      final DataSplitRegister splitRegister,
+      final MutableByteArrayResourceRepository byteArrayResource,
+      final MutableBpmnResourceRepository bpmnResource,
+      final MutableDmnResourceRepository dmnResource,
+      final ImmutableTemplateDefinitionRepository templateDefinition) {
+    this.byteArrayResource = byteArrayResource;
     this.dmnResource = dmnResource;
     this.templateDefinition = templateDefinition;
-    bpmnResource =
-        new BpmnResourceRepository(db, transaction, splitRegister, beanFactory, meterRegistry);
+    this.bpmnResource = bpmnResource;
     deploymentAndDefinition = new DeploymentAndDefinitionRepository(db, transaction, splitRegister);
 
     deploymentIdDbKey = new LongType();

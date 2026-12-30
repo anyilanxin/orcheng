@@ -295,21 +295,34 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
     recover(future);
     future.onComplete(
         (unused, throwable) -> {
-          if (throwable == null) {
-            // 调度器 attach(绑定 owner)必须发生在 STARTED 相位(STARTING 相位的投递不保证执行, 见调度器文档)
-            primaryScheduler.attach(actor);
-            lanePool
-                .launch(actor)
-                .onComplete(
-                    (ignored, error) -> {
-                      if (error != null) {
-                        return;
-                      }
-                      logStreamReader.seekToNextEntry(processPosition);
-                      processing();
-                    },
-                    actor);
+          if (throwable != null) {
+            LOGGER.error(
+                "DispatchProcessService recover failed [partition: {}]", partitionId, throwable);
+            scheduledTasksHealthListener.onScheduledTasksHealth(
+                false, "recover failed: " + throwable.getMessage());
+            actor.fail(throwable);
+            return;
           }
+          // 调度器 attach(绑定 owner)必须发生在 STARTED 相位(STARTING 相位的投递不保证执行, 见调度器文档)
+          primaryScheduler.attach(actor);
+          lanePool
+              .launch(actor)
+              .onComplete(
+                  (ignored, error) -> {
+                    if (error != null) {
+                      LOGGER.error(
+                          "DispatchProcessService lanePool launch failed [partition: {}]",
+                          partitionId,
+                          error);
+                      scheduledTasksHealthListener.onScheduledTasksHealth(
+                          false, "lanePool launch failed: " + error.getMessage());
+                      actor.fail(error);
+                      return;
+                    }
+                    logStreamReader.seekToNextEntry(processPosition);
+                    processing();
+                  },
+                  actor);
         },
         actor);
   }
@@ -406,43 +419,62 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
    */
   @Override
   public ActorFuture<Void> closeAsync() {
-    dispatchService.stop();
+    final ActorFuture<Void> dispatchStopped = dispatchService.stop();
     logStream.removeRecordAvailableListener(this);
     logEventWriter.schedulerCheckerAwares().forEach(SchedulerCheckerAware::onClose);
     final CompletableActorFuture<Void> drained = new CompletableActorFuture<>();
-    actor
-        .run(
-            () -> {
-              logStreamReader.close();
-              logStreamWriter.close();
-            })
-        .onComplete(
-            (ignored, error) -> {
-              if (error != null) {
-                drained.completeExceptionally(error);
-                return;
-              }
-              if (lanePool == null) {
-                drained.complete(null);
-                return;
-              }
-              // 本回调运行在完成方（如 PartitionTransition）线程；lanePool.shutdown 内部经
-              // runOnCompletion 订阅车道关闭 future，必须在 DispatchProcessService actor
-              // 线程内注册执行，故提交回本 actor
-              actor.run(
-                  () ->
-                      lanePool
-                          .shutdown(actor)
-                          .onComplete(
-                              (ignored2, error2) -> {
-                                primaryScheduler.close();
-                                if (error2 != null) {
-                                  drained.completeExceptionally(error2);
-                                } else {
-                                  drained.complete(null);
-                                }
-                              }));
-            });
+    dispatchStopped.onComplete(
+        (stopIgnored, stopError) ->
+            actor
+                .run(
+                    () -> {
+                      logStreamReader.close();
+                      logStreamWriter.close();
+                    })
+                .onComplete(
+                    (ignored, error) -> {
+                      if (error != null || stopError != null) {
+                        actor.close();
+                        drained.completeExceptionally(error != null ? error : stopError);
+                        return;
+                      }
+                      if (lanePool == null) {
+                        actor
+                            .close()
+                            .onComplete(
+                                (cIgnored, cError) -> {
+                                  if (cError != null) {
+                                    drained.completeExceptionally(cError);
+                                  } else {
+                                    drained.complete(null);
+                                  }
+                                });
+                        return;
+                      }
+                      // 本回调运行在完成方（如 PartitionTransition）线程；lanePool.shutdown 内部经
+                      // runOnCompletion 订阅车道关闭 future，必须在 DispatchProcessService actor
+                      // 线程内注册执行，故提交回本 actor
+                      actor.run(
+                          () ->
+                              lanePool
+                                  .shutdown(actor)
+                                  .onComplete(
+                                      (ignored2, error2) -> {
+                                        primaryScheduler.close();
+                                        actor
+                                            .close()
+                                            .onComplete(
+                                                (cIgnored, cError) -> {
+                                                  final Throwable failure =
+                                                      error2 != null ? error2 : cError;
+                                                  if (failure != null) {
+                                                    drained.completeExceptionally(failure);
+                                                  } else {
+                                                    drained.complete(null);
+                                                  }
+                                                });
+                                      }));
+                    }));
     return drained;
   }
 
