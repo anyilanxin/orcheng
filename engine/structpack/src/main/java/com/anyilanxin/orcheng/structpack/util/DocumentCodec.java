@@ -41,26 +41,40 @@ public final class DocumentCodec {
 
   private static final int EXT_BIG_INTEGER = 2;
 
+  private static final int MAX_DEPTH = 128;
+
   private DocumentCodec() {}
 
   /** Object 树 → 标准 msgpack 字节（最小编码） */
   public static byte[] pack(final Object value) {
     final Writer writer = new Writer(64);
-    writer.write(value);
+    writer.write(value, 0);
     return writer.copy();
   }
 
   /** msgpack 字节 → Object 树 */
   public static Object unpack(final byte[] bytes) {
+    if (bytes == null) {
+      throw new IllegalArgumentException("msgpack 字节数组不能为 null");
+    }
     return unpack(bytes, 0, bytes.length);
   }
 
   /** msgpack 字节区间 → Object 树；根值后的尾部字节忽略 */
   public static Object unpack(final byte[] bytes, final int offset, final int length) {
+    if (bytes == null || offset < 0 || length < 0 || length > bytes.length - offset) {
+      throw new IllegalArgumentException(
+          "msgpack 区间越界: offset="
+              + offset
+              + ", length="
+              + length
+              + ", arrayLength="
+              + (bytes == null ? -1 : bytes.length));
+    }
     if (length == 0) {
       return null;
     }
-    return new Reader(bytes, offset, offset + length).readValue();
+    return new Reader(bytes, offset, offset + length).readValue(0);
   }
 
   // ===== 写侧 =====
@@ -77,7 +91,10 @@ public final class DocumentCodec {
       return Arrays.copyOf(buffer, position);
     }
 
-    void write(final Object value) {
+    void write(final Object value, final int depth) {
+      if (depth > MAX_DEPTH) {
+        throw new IllegalArgumentException("文档嵌套深度超过上限: " + MAX_DEPTH);
+      }
       switch (value) {
         case null -> code(0xC0);
         case final Boolean b -> code(b ? 0xC3 : 0xC2);
@@ -105,7 +122,7 @@ public final class DocumentCodec {
                   "不支持的文档类型: map 键必须为 String, 实际 " + rawKey.getClass().getName());
             }
             writeString(key);
-            write(entry.getValue());
+            write(entry.getValue(), depth + 1);
           }
         }
         case final Iterable<?> iterable -> {
@@ -116,7 +133,7 @@ public final class DocumentCodec {
           writeContainerHeader(size, 0x90, 0xdc); // fixarray / array16 / array32
 
           for (final Object item : iterable) {
-            write(item);
+            write(item, depth + 1);
           }
         }
         default -> throw new IllegalArgumentException("不支持的文档类型: " + value.getClass().getName());
@@ -265,7 +282,10 @@ public final class DocumentCodec {
       this.end = end;
     }
 
-    Object readValue() {
+    Object readValue(final int depth) {
+      if (depth > MAX_DEPTH) {
+        throw new IllegalArgumentException("msgpack 嵌套深度超过上限: " + MAX_DEPTH);
+      }
       final int code = readByte() & 0xFF;
       if (code <= 0x7f) {
         return (long) code; // positive fixint
@@ -293,10 +313,10 @@ public final class DocumentCodec {
         case 0xd9 -> readString(readU8()); // str8
         case 0xda -> readString(readU16()); // str16
         case 0xdb -> readString(readLength32()); // str32
-        case 0xdc -> readArray(readU16()); // array16
-        case 0xdd -> readArray(readLength32()); // array32
-        case 0xde -> readMap(readU16()); // map16
-        case 0xdf -> readMap(readLength32()); // map32
+        case 0xdc -> readArray(readU16(), depth + 1); // array16
+        case 0xdd -> readArray(readLength32(), depth + 1); // array32
+        case 0xde -> readMap(readU16(), depth + 1); // map16
+        case 0xdf -> readMap(readLength32(), depth + 1); // map32
         case 0xc7 -> readExt(readU8()); // ext8（BigDecimal / BigInteger 保真）
         case 0xc8 -> readExt(readU16()); // ext16
         case 0xc9 -> readExt(readLength32()); // ext32
@@ -306,10 +326,10 @@ public final class DocumentCodec {
             yield readString(code & 0x1f); // fixstr
           }
           if (code >= 0x90 && code <= 0x9f) {
-            yield readArray(code & 0x0f); // fixarray
+            yield readArray(code & 0x0f, depth + 1); // fixarray
           }
           if (code >= 0x80 && code <= 0x8f) {
-            yield readMap(code & 0x0f); // fixmap
+            yield readMap(code & 0x0f, depth + 1); // fixmap
           }
           // 0xd4-0xd8 fixext / 0xc7-0xc9 ext
           throw new IllegalArgumentException("不支持的 msgpack 类型: 0x" + Integer.toHexString(code));
@@ -338,23 +358,23 @@ public final class DocumentCodec {
       return out;
     }
 
-    List<Object> readArray(final int size) {
+    List<Object> readArray(final int size, final int depth) {
       // 头部声明的大小可能来自损坏数据, 只按需扩容, 截断在逐元素读取时报错
       final List<Object> list = new ArrayList<>(Math.min(size, 16));
       for (int i = 0; i < size; i++) {
-        list.add(readValue());
+        list.add(readValue(depth));
       }
       return list;
     }
 
-    Map<String, Object> readMap(final int size) {
+    Map<String, Object> readMap(final int size, final int depth) {
       final Map<String, Object> map = new LinkedHashMap<>(Math.min(size, 16));
       for (int i = 0; i < size; i++) {
-        final Object key = readValue();
+        final Object key = readValue(depth);
         if (!(key instanceof final String stringKey)) {
           throw new IllegalArgumentException("msgpack map 键必须为字符串, 实际: " + typeName(key));
         }
-        map.put(stringKey, readValue());
+        map.put(stringKey, readValue(depth));
       }
       return map;
     }
@@ -418,9 +438,14 @@ public final class DocumentCodec {
     }
 
     void require(final int needed) {
-      if (position + needed > end) {
+      if (needed < 0 || needed > end - position) {
         throw new IllegalArgumentException(
-            "msgpack 数据截断: 需要 " + (position + needed - end) + " 字节, 位置 " + position);
+            "msgpack 数据截断: 需要 "
+                + needed
+                + " 字节, 剩余 "
+                + (end - position)
+                + " 字节, 位置 "
+                + position);
       }
     }
 
