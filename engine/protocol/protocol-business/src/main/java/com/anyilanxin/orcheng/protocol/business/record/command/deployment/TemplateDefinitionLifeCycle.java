@@ -16,6 +16,8 @@ import static com.anyilanxin.orcheng.protocol.business.RecordMappingIndex.RECORD
 import static com.anyilanxin.orcheng.protocol.business.RecordProcessIndex.NOT_PROCESS_INDEX;
 import static com.anyilanxin.orcheng.protocol.business.RecordProcessIndex.PROCESS_INDEX_253;
 import static com.anyilanxin.orcheng.protocol.business.RecordProcessIndex.PROCESS_INDEX_254;
+import static com.anyilanxin.orcheng.protocol.business.RecordProcessIndex.PROCESS_INDEX_286;
+import static com.anyilanxin.orcheng.protocol.business.RecordProcessIndex.PROCESS_INDEX_287;
 
 import com.anyilanxin.orcheng.protocol.business.ValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.ValueType;
@@ -30,7 +32,9 @@ import com.anyilanxin.orcheng.protocol.business.record.command.CommandValueLifeC
 public enum TemplateDefinitionLifeCycle implements CommandValueLifeCycle {
   NULL_VAL((short) -1, NOT_PROCESS_INDEX),
   CREATED((short) 0, PROCESS_INDEX_253),
-  CREATED_DISTRIBUTE((short) 1, PROCESS_INDEX_254);
+  CREATED_DISTRIBUTE((short) 1, PROCESS_INDEX_254),
+  DELETED((short) 2, PROCESS_INDEX_286),
+  DELETED_DISTRIBUTE((short) 3, PROCESS_INDEX_287);
 
   private final short value;
   private final short processIndex;
@@ -69,6 +73,8 @@ public enum TemplateDefinitionLifeCycle implements CommandValueLifeCycle {
     return switch (value) {
       case 0 -> CREATED;
       case 1 -> CREATED_DISTRIBUTE;
+      case 2 -> DELETED;
+      case 3 -> DELETED_DISTRIBUTE;
       default -> UNKNOWN;
     };
   }
@@ -77,6 +83,8 @@ public enum TemplateDefinitionLifeCycle implements CommandValueLifeCycle {
     return switch (value) {
       case 0 -> CREATED;
       case 1 -> CREATED_DISTRIBUTE;
+      case 2 -> DELETED;
+      case 3 -> DELETED_DISTRIBUTE;
       default -> NULL_VAL;
     };
   }
