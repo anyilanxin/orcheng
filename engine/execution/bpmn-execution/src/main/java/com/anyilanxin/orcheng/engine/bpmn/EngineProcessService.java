@@ -37,9 +37,11 @@ import com.anyilanxin.orcheng.protocol.business.ValueType;
 import com.anyilanxin.orcheng.protocol.business.impl.RecordMetadata;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.TypedRecordReader;
 import com.anyilanxin.orcheng.protocol.business.impl.record.DefaultRecordValueMapper;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.distribute.parallel.DistributeParallelRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.partitionlifecycle.PartitionLifecycleRecord;
 import com.anyilanxin.orcheng.protocol.business.record.RecordType;
 import com.anyilanxin.orcheng.protocol.business.record.RecordValueMapper;
+import com.anyilanxin.orcheng.protocol.business.record.command.distribute.parallel.DistributeParallelLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.job.JobLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.partitionlifecycle.PartitionLifecycleLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.timer.TimerLifeCycle;
@@ -898,7 +900,10 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
     }
   }
 
-  /** 仅 1 分区主处理事务内执行：按安全水位 {@code min(minManagedAcked, lastPersistedSnapshotDistSeq)} 裁剪流水。 */
+  /**
+   * 仅 1 分区主处理事务内执行：按安全水位 {@code min(minManagedAcked, lastPersistedSnapshotDistSeq)} 发射 Raft 事件
+   * 裁剪流水，确保 Leader 与全部 Follower 经 applier 确定性同步回收。
+   */
   private void runDistributeLogGc() {
     if (partitionId.id() != Protocol.DEPLOYMENT_PARTITION) {
       return;
@@ -907,10 +912,10 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
     if (snapWm <= 0L) {
       return;
     }
-    final var distRepo = repository.distributeParallelRepository();
-    final long safeWm = distRepo.computeSafeGcWatermark(snapWm);
+    final long safeWm = repository.distributeParallelRepository().computeSafeGcWatermark(snapWm);
     if (safeWm > 0L) {
-      distRepo.gcDistributeLog(safeWm);
+      final DistributeParallelRecord gcRecord = new DistributeParallelRecord().setDistSeq(safeWm);
+      logEventWriter.addEvent(0L, DistributeParallelLifeCycle.DISTRIBUTE_LOG_GC, -1L, gcRecord);
     }
   }
 

@@ -28,12 +28,14 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.D
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.DeploymentRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.ProcessDefinitionRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.ResourceDefinitionRecord;
+import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.TemplateDefinitionRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.deployment.delete.DeploymentDeleteResponseRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.deployment.DecisionDefinitionLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.deployment.DecisionRequirementDefinitionLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.deployment.DeploymentLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.deployment.ProcessDefinitionLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.deployment.ResourceDefinitionLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.deployment.TemplateDefinitionLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.deployment.CommandApiDeploymentValueLifeCycle;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -98,7 +100,9 @@ public class DeploymentDeleteProcessor extends LogEventDistributeProcessor<Deplo
     for (final ProcessDefinitionRecord processDefinition : deployment.processDefinitions()) {
       writer.addEvent(
           processDefinition.getProcessDefinitionId(),
-          ProcessDefinitionLifeCycle.DELETED,
+          distribute
+              ? ProcessDefinitionLifeCycle.DELETED_DISTRIBUTE
+              : ProcessDefinitionLifeCycle.DELETED,
           requestId,
           processDefinition);
       processDefinitionBehavior.cancelRegisterStartEvent(distribute, processDefinition, true);
@@ -130,6 +134,15 @@ public class DeploymentDeleteProcessor extends LogEventDistributeProcessor<Deplo
               : ResourceDefinitionLifeCycle.DELETED,
           requestId,
           resource);
+    }
+    for (final TemplateDefinitionRecord template : deployment.templateDefinitions()) {
+      writer.addEvent(
+          template.getTemplateDefinitionId(),
+          distribute
+              ? TemplateDefinitionLifeCycle.DELETED_DISTRIBUTE
+              : TemplateDefinitionLifeCycle.DELETED,
+          requestId,
+          template);
     }
     writer.addEvent(
         deployment.getDeploymentId(),
