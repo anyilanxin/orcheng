@@ -22,10 +22,8 @@ import com.anyilanxin.orcheng.eventlog.EventLogWriter;
 import com.anyilanxin.orcheng.eventlog.WriteContext;
 import com.anyilanxin.orcheng.protocol.admin.impl.AdminRecordMetadata;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
-import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.List;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * typed 追加端：typed record 经 {@link RecordAppendEntryFactory} 转为不透明 {@link AppendEntry} 后委托底层 {@link
@@ -39,12 +37,11 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class TypedEventLogWriter implements EventLogWriter {
 
   private final EventLogWriter delegate;
-  private final MeterRegistry registry;
-  private final ConcurrentHashMap<String, Counter> typedCounters = new ConcurrentHashMap<>();
+  private final ProtocolEventLogMetrics metrics;
 
   public TypedEventLogWriter(final EventLogWriter delegate, final MeterRegistry registry) {
     this.delegate = delegate;
-    this.registry = registry;
+    this.metrics = new ProtocolEventLogMetrics(registry);
   }
 
   public AppendResult tryAppend(
@@ -118,13 +115,8 @@ public final class TypedEventLogWriter implements EventLogWriter {
   }
 
   private AppendResult record(final AdminRecordMetadata metadata, final AppendResult result) {
-    if (registry != null && result instanceof AppendResult.Appended) {
-      final String valueType = String.valueOf(metadata.getValueType());
-      typedCounters
-          .computeIfAbsent(
-              valueType,
-              key -> registry.counter("protocol.eventlog.append.count", "valueType", valueType))
-          .increment();
+    if (result instanceof AppendResult.Appended) {
+      metrics.recordAppended(String.valueOf(metadata.getValueType()));
     }
     return result;
   }
