@@ -67,9 +67,21 @@ public class ClusterServiceImpl implements ClusterService {
                                         partition.state().value()))
                             .toList()))
             .toList();
+    final java.util.Map<Integer, Integer> replicaCounts = new java.util.HashMap<>();
+    for (final var member : clusterResourceInfo.brokers()) {
+      for (final var partition : member.partitions()) {
+        replicaCounts.merge(partition.partitionId(), 1, Integer::sum);
+      }
+    }
+    final int replicationFactor =
+        replicaCounts.values().stream().mapToInt(Integer::intValue).max().orElse(0);
     return Mono.just(
         new ClusterTopologyVo(
-            brokers.size(), VersionUtil.getVersion(), topology.getPartitions().size(), 1, brokers));
+            brokers.size(),
+            VersionUtil.getVersion(),
+            topology.getPartitions().size(),
+            replicationFactor,
+            brokers));
   }
 
   @Override
