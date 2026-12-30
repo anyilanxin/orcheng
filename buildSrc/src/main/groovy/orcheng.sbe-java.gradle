@@ -25,16 +25,13 @@ plugins {
 
 // sbe生成配置---start
 def javaCode = "build/generated/sources/sbe/main/java"
-def commonTypePath = rootDir.path + "/engine/protocol/protocol/src/main/resources/sbe/common-types.xml"
-def copySbeFiles = {
-    copy {
-        from file("src/main/resources/sbe/schemas")
-        filter(ReplaceTokens, tokens: ['project.version': version, 'protocol.version': "8", 'common.types.path': commonTypePath])
-        into file("build")
-    }
+def commonTypePath = rootDir.path + "/engine/protocol/protocol-common/src/main/resources/sbe/common-types.xml"
+tasks.register('copySbeFiles', Copy) {
+    from file("src/main/resources/sbe/schemas")
+    filter(ReplaceTokens, tokens: ['project.version': version, 'protocol.version': "8", 'common.types.path': commonTypePath])
+    into file("build")
 }
 sbeGenerator {
-    copySbeFiles()
     src {
         dir = 'build'
     }
@@ -52,6 +49,9 @@ sourceSets {
             srcDir javaCode
         }
     }
+}
+tasks.named("sbeGenerateJavaCodecs").configure {
+    dependsOn(tasks.named("copySbeFiles"))
 }
 compileJava.dependsOn("sbeGenerateJavaCodecs")
 
