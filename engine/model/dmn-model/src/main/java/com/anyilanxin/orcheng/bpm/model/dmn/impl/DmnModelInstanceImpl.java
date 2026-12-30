@@ -19,6 +19,7 @@ package com.anyilanxin.orcheng.bpm.model.dmn.impl;
 import com.anyilanxin.orcheng.bpm.model.dmn.DmnModelInstance;
 import com.anyilanxin.orcheng.bpm.model.dmn.instance.Definitions;
 import com.anyilanxin.orcheng.bpm.model.xml.ModelBuilder;
+import com.anyilanxin.orcheng.bpm.model.xml.ModelValidationException;
 import com.anyilanxin.orcheng.bpm.model.xml.impl.ModelImpl;
 import com.anyilanxin.orcheng.bpm.model.xml.impl.ModelInstanceImpl;
 import com.anyilanxin.orcheng.bpm.model.xml.instance.DomDocument;
@@ -32,7 +33,13 @@ public class DmnModelInstanceImpl extends ModelInstanceImpl implements DmnModelI
 
   @Override
   public Definitions getDefinitions() {
-    return (Definitions) getDocumentElement();
+    final var root = getDocumentElement();
+    if (!(root instanceof Definitions definitions)) {
+      throw new ModelValidationException(
+          "Expected DMN <definitions> root element, found "
+              + (root == null ? "null" : root.getElementType().getTypeName()));
+    }
+    return definitions;
   }
 
   @Override

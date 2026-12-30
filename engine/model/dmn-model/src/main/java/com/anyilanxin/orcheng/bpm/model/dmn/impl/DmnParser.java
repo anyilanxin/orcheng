@@ -37,6 +37,9 @@ public class DmnParser extends AbstractModelParser {
     addSchema(DMN15_NS, createSchema(DMN_15_SCHEMA_LOCATION, DmnParser.class.getClassLoader()));
     addSchema(DMN14_NS, createSchema(DMN_14_SCHEMA_LOCATION, DmnParser.class.getClassLoader()));
     addSchema(DMN13_NS, createSchema(DMN_13_SCHEMA_LOCATION, DmnParser.class.getClassLoader()));
+    addSchema(
+        DMN13_ALTERNATIVE_NS,
+        createSchema(DMN_13_SCHEMA_LOCATION, DmnParser.class.getClassLoader()));
     addSchema(DMN12_NS, createSchema(DMN_12_SCHEMA_LOCATION, DmnParser.class.getClassLoader()));
     addSchema(DMN11_NS, createSchema(DMN_11_SCHEMA_LOCATION, DmnParser.class.getClassLoader()));
     addSchema(
