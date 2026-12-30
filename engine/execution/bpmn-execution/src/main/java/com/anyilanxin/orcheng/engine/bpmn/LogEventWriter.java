@@ -405,7 +405,8 @@ public class LogEventWriter {
         .requestId(requestId);
     applyAuthorizationMetadata(metadata);
     applyLanguage(metadata);
-    collectSupplier.get().addCommand(key, valueMapper.copyValue(lifeCycle, recordValue), metadata);
+    // BatchProcessingCollect.addCommand 在入队时立即序列化字节快照，免去 copyValue 的整对象分配与往返
+    collectSupplier.get().addCommand(key, recordValue, metadata);
   }
 
   public void addCommandWrite(final UnifiedRecordValue recordValue, final RecordMetadata metadata) {
@@ -430,7 +431,7 @@ public class LogEventWriter {
         .requestId(requestId);
     applyAuthorizationMetadata(metadata);
     applyLanguage(metadata);
-    collectSupplier.get().addCommand(key, valueMapper.copyValue(lifeCycle, recordValue), metadata);
+    collectSupplier.get().addCommand(key, recordValue, metadata);
   }
 
   public void addCommand(
@@ -452,7 +453,7 @@ public class LogEventWriter {
         .requestId(requestId);
     applyAuthorizationMetadata(metadata);
     applyLanguage(metadata);
-    collectSupplier.get().addCommand(key, valueMapper.copyValue(lifeCycle, recordValue), metadata);
+    collectSupplier.get().addCommand(key, recordValue, metadata);
   }
 
   public void addSideEffect(final SideEffectProducer producer) {

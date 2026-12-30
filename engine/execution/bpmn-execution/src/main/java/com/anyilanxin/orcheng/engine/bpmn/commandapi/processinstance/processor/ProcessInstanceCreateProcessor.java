@@ -57,6 +57,7 @@ public class ProcessInstanceCreateProcessor
   private final int shardId;
   private final VariableBehavior variableBehavior;
   private final ImmutableAsyncRepository async;
+  private final AuthorizationHandler authorization;
 
   public ProcessInstanceCreateProcessor(final LogEventWriter writer) {
     super(writer);
@@ -66,6 +67,7 @@ public class ProcessInstanceCreateProcessor
     shardId = writer.getShardId();
     variableBehavior = writer.behavior().variableBehavior();
     async = writer.getRepository().asyncRepository();
+    authorization = new AuthorizationHandler(writer);
   }
 
   @Override
@@ -85,7 +87,7 @@ public class ProcessInstanceCreateProcessor
       return;
     }
     try {
-      new AuthorizationHandler(writer).checkTenantMatch(processDefinition.getTenantId(), "启动流程实例");
+      authorization.checkTenantMatch(processDefinition.getTenantId(), "启动流程实例");
     } catch (final AuthorizationDeniedException e) {
       writer.adErrorResponse(requestId, AuthorizationDeniedException.CODE, e.getMessage());
       return;

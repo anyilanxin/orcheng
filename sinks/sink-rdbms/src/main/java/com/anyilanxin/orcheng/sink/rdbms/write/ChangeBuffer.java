@@ -14,9 +14,11 @@ package com.anyilanxin.orcheng.sink.rdbms.write;
 
 import com.anyilanxin.orcheng.sink.rdbms.mapper.Tables;
 import java.util.Collection;
-import java.util.Iterator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * flush 窗口内的待写变更集合，只在 sink 线程上访问，无需任何并发控制。
@@ -30,6 +32,10 @@ import java.util.Map;
 public final class ChangeBuffer {
 
   private final Map<String, RowChange> pending = new LinkedHashMap<>();
+
+  /** 同窗内待插入候选人行按 task_id 建立的 O(1) 倒排索引，避免候选删除时线性扫描整个 pending 表。 */
+  private final Map<Object, Set<String>> pendingCandidateInsertKeysByTaskId = new HashMap<>();
+
   private long lastPosition = -1L;
 
   /** 记录最近一次写入的变更：支持同键 UPDATE 按字段合并、INSERT+UPDATE 终态折叠、重复 INSERT 合并、候选删除清除同窗 pending INSERT。 */
@@ -41,6 +47,11 @@ public final class ChangeBuffer {
         return;
       }
       pending.put(change.coalesceKey(), change);
+      if (change.table() == Tables.USER_TASK_CANDIDATE && !change.keyValues().isEmpty()) {
+        pendingCandidateInsertKeysByTaskId
+            .computeIfAbsent(change.keyValues().getFirst(), _ -> new HashSet<>())
+            .add(change.coalesceKey());
+      }
       return;
     }
     if (change.kind() == RowChange.Kind.UPDATE) {
@@ -64,14 +75,10 @@ public final class ChangeBuffer {
         && "task_id".equals(change.filterColumn())
         && !change.keyValues().isEmpty()) {
       final Object taskId = change.keyValues().getFirst();
-      final Iterator<RowChange> it = pending.values().iterator();
-      while (it.hasNext()) {
-        final RowChange candidate = it.next();
-        if (candidate.kind() == RowChange.Kind.INSERT
-            && candidate.table() == Tables.USER_TASK_CANDIDATE
-            && !candidate.keyValues().isEmpty()
-            && taskId.equals(candidate.keyValues().getFirst())) {
-          it.remove();
+      final Set<String> candidateKeys = pendingCandidateInsertKeysByTaskId.remove(taskId);
+      if (candidateKeys != null) {
+        for (final String key : candidateKeys) {
+          pending.remove(key);
         }
       }
     }
@@ -116,5 +123,6 @@ public final class ChangeBuffer {
   /** flush 成功提交后清空缓冲。 */
   public void clear() {
     pending.clear();
+    pendingCandidateInsertKeysByTaskId.clear();
   }
 }

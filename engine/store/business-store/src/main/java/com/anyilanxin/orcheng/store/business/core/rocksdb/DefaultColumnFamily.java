@@ -430,7 +430,11 @@ public final class DefaultColumnFamily<Key extends StoreKey, Value extends Store
 
   /** 本类的所有公有方法都应通过该方法执行操作，以保证对列族的所有操作都发生在事务内并在库读锁保护下执行。 在私有方法中可以假定事务已经打开。 */
   private void ensureInOpenTransaction(final TransactionConsumer operation) {
-    if (db != null) {
+    final boolean needLock =
+        db != null
+            && !(transactionContext instanceof final RocksdbTransactionContext rtc
+                && rtc.isReadLockHeld());
+    if (needLock) {
       db.lockRead();
     }
     try {
@@ -442,7 +446,7 @@ public final class DefaultColumnFamily<Key extends StoreKey, Value extends Store
         operation.run(transaction);
       });
     } finally {
-      if (db != null) {
+      if (needLock) {
         db.unlockRead();
       }
     }

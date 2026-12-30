@@ -18,12 +18,13 @@ package com.anyilanxin.orcheng.store.business.modules.activityinstance.applier.i
 
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinstance.ActivityInstanceRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceListenerType;
 import com.anyilanxin.orcheng.store.business.BusinessRepository;
 import com.anyilanxin.orcheng.store.business.modules.activityinstance.MutableActivityInstanceRepository;
 import com.anyilanxin.orcheng.store.business.modules.activityinstance.applier.RepositoryActivityInstanceApplier;
 
 /**
- * 顺序流穿越中事件应用器：落库主表与父子/流程索引，供取消实例时回收在途 take 监听器。
+ * 顺序流穿越中事件应用器：仅当存在在途 take 监听器时落库主表与父子/流程索引，供取消实例时回收；无监听器顺序流瞬时穿越，跳过无效落盘与墓碑积累。
  *
  * @author zxuanhong
  * @since 2026.12
@@ -38,7 +39,9 @@ public class RocksdbRepositoryActivityInstanceTakingApplierImpl
 
   @Override
   public void applyState(final long key, final ActivityInstanceRecord recordValue) {
-    activityInstance.save(key, recordValue);
+    if (recordValue.getListenerType() == ActivityInstanceListenerType.TAKE) {
+      activityInstance.save(key, recordValue);
+    }
   }
 
   @Override

@@ -18,12 +18,14 @@ package com.anyilanxin.orcheng.store.business.modules.activityinstance.applier.i
 
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinstance.ActivityInstanceRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceListenerType;
 import com.anyilanxin.orcheng.store.business.BusinessRepository;
 import com.anyilanxin.orcheng.store.business.modules.activityinstance.MutableActivityInstanceRepository;
 import com.anyilanxin.orcheng.store.business.modules.activityinstance.applier.RepositoryActivityInstanceApplier;
 
 /**
- * 顺序流已穿越事件应用器：幂等删除活跃顺序流行及关联索引，防止 EXECUTION_INSTANCE 永久泄漏。
+ * 顺序流已穿越事件应用器：与 {@link RocksdbRepositoryActivityInstanceTakingApplierImpl} 对称，仅删除曾因 take
+ * 监听器落库的活跃顺序流行及索引，避免无监听器路径产生大量空删墓碑。
  *
  * @author zxuanhong
  * @since 2026.12
@@ -38,8 +40,10 @@ public class RocksdbRepositoryActivityInstanceTakenApplierImpl
 
   @Override
   public void applyState(final long key, final ActivityInstanceRecord recordValue) {
-    activityInstance.delete(
-        recordValue.getProcessInstanceId(), recordValue.getParentActivityInstanceId(), key);
+    if (recordValue.getListenerType() == ActivityInstanceListenerType.TAKE) {
+      activityInstance.delete(
+          recordValue.getProcessInstanceId(), recordValue.getParentActivityInstanceId(), key);
+    }
   }
 
   @Override

@@ -43,6 +43,10 @@ public final class RocksdbTransactionContext implements TransactionContext {
     transaction = rocksdbTransaction;
   }
 
+  boolean isReadLockHeld() {
+    return transaction.isReadLockHeld();
+  }
+
   /**
    * 在事务中执行给定操作；已处于事务中时直接复用当前事务，否则开启新事务，正常结束时提交、出错时 回滚
    *

@@ -89,6 +89,10 @@ public final class CompensationBehavior {
   /** 活动正常完成时登记可补偿订阅（若该活动本身正在执行补偿处理器，则返回 {@code false} 不再重复登记）。 */
   public void registerIfCompensable(final ActivityContent activityContext) {
     final ActivityInstanceRecord value = activityContext.getValue();
+    final var runtime = bpmnResource.getRuntime(value.getProcessDefinitionId());
+    if (runtime != null && !runtime.executableProcess().hasCompensation()) {
+      return;
+    }
     final long activityInstanceId = value.getActivityInstanceId();
     final long scopeId = value.getParentActivityInstanceId();
     if (isCompensationHandlerExecution(scopeId, activityInstanceId)) {
@@ -108,7 +112,9 @@ public final class CompensationBehavior {
       return;
     }
     final BpmnProcess process =
-        bpmnResource.getRuntime(value.getProcessDefinitionId()).executableProcess();
+        runtime != null
+            ? runtime.executableProcess()
+            : bpmnResource.getRuntime(value.getProcessDefinitionId()).executableProcess();
     final HandlerResolution handler = resolveHandler(process, value);
     if (handler == null) {
       return;
@@ -151,6 +157,10 @@ public final class CompensationBehavior {
    */
   public boolean handleIfCompensationHandlerCompleted(final ActivityContent activityContext) {
     final ActivityInstanceRecord completedActivity = activityContext.getValue();
+    final var runtime = bpmnResource.getRuntime(completedActivity.getProcessDefinitionId());
+    if (runtime != null && !runtime.executableProcess().hasCompensation()) {
+      return false;
+    }
     final long scopeId = completedActivity.getParentActivityInstanceId();
     final Optional<CompensationSubscriptionRecord> triggeredOpt =
         compensationRepo.findTriggeredByHandlerActivity(completedActivity.getActivityInstanceId());

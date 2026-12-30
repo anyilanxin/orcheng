@@ -29,6 +29,7 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.command.variable.Var
 import com.anyilanxin.orcheng.protocol.business.record.command.variable.VariableLifeCycle;
 import com.anyilanxin.orcheng.store.business.ImmutableBusinessRepository;
 import com.anyilanxin.orcheng.store.business.modules.activityinstance.ImmutableActivityInstanceRepository;
+import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.ImmutableBpmnResourceRepository;
 import com.anyilanxin.orcheng.store.business.modules.variable.ImmutableVariableRepository;
 import java.util.HashMap;
 import java.util.Map;
@@ -64,6 +65,7 @@ public class VariableBehavior {
   private final LogEventWriter writer;
   private final ImmutableVariableRepository variable;
   private final ImmutableActivityInstanceRepository activityInstance;
+  private final ImmutableBpmnResourceRepository bpmnResource;
 
   /**
    * 命令批次内变量快照缓存：scopeId → 变量集。 首次触碰从仓储加载，本行为内的更新写后回填；其他写入方经 {@link LogEventWriter#addEvent}
@@ -76,6 +78,15 @@ public class VariableBehavior {
     final ImmutableBusinessRepository repository = writer.getRepository();
     variable = repository.variableRepository();
     activityInstance = repository.instanceRepository();
+    bpmnResource = repository.bpmnResourceRepository();
+  }
+
+  private boolean processHasConditionalEvent(final long processDefinitionId) {
+    if (bpmnResource == null || processDefinitionId <= 0) {
+      return true;
+    }
+    final var runtime = bpmnResource.getRuntime(processDefinitionId);
+    return runtime == null || runtime.executableProcess().hasConditionalEvent();
   }
 
   /** 批次开始清空缓存：跨批次仓储可能有本批次之外的变更，不复用旧快照 */
@@ -260,8 +271,10 @@ public class VariableBehavior {
         requestId,
         variableRecord);
     batchVariableCache.put(scopeId, merged);
-    writer.enqueueConditionalEvaluateIfNeeded(
-        processInstanceId, scopeId, variables.keySet(), false, null, requestId);
+    if (processHasConditionalEvent(processDefinitionId)) {
+      writer.enqueueConditionalEvaluateIfNeeded(
+          processInstanceId, scopeId, variables.keySet(), false, null, requestId);
+    }
   }
 
   public void variableCreate(
@@ -329,8 +342,10 @@ public class VariableBehavior {
     writer.addEvent(
         variableRecord.getScopId(), VariableLifeCycle.CREATED, requestId, variableRecord);
     batchVariableCache.put(scopeId, new HashMap<>(variables));
-    writer.enqueueConditionalEvaluateIfNeeded(
-        processInstanceId, scopeId, variables.keySet(), false, null, requestId);
+    if (processHasConditionalEvent(processDefinitionId)) {
+      writer.enqueueConditionalEvaluateIfNeeded(
+          processInstanceId, scopeId, variables.keySet(), false, null, requestId);
+    }
   }
 
   public void variableHistory(final long requestId, final ProcessInstanceRecord instanceRecord) {

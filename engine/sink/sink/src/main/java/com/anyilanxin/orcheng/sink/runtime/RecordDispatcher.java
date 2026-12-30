@@ -77,7 +77,7 @@ final class RecordDispatcher {
       dispatchable = false;
       return;
     }
-    final UnifiedRecordValue value = valueMapper.getCacheValue(lifeCycle);
+    final UnifiedRecordValue value = valueMapper.getCacheValueForRead(lifeCycle);
     dispatchable = value != null;
     if (dispatchable) {
       entry.readValue(value);

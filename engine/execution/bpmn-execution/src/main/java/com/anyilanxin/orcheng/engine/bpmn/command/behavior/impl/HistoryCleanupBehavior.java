@@ -28,6 +28,7 @@ import com.anyilanxin.orcheng.store.business.modules.activityinstance.ImmutableA
 import com.anyilanxin.orcheng.store.business.modules.batch.ImmutableBatchRepository;
 import com.anyilanxin.orcheng.store.business.modules.delay.ImmutableDelayRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.ImmutableBpmnResourceRepository;
+import com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource.record.ProcessDefinitionRuntime;
 import com.anyilanxin.orcheng.store.business.modules.processinstance.ImmutableProcessInstanceRepository;
 
 /**
@@ -58,8 +59,13 @@ public class HistoryCleanupBehavior {
   }
 
   public void addHistoryCleanup(final ProcessInstanceRecord record) {
+    // 优先走进程内运行时缓存取定义元数据，避免每次流程完结回表读取并拷贝整份 BPMN XML 字节数组
+    final ProcessDefinitionRuntime runtime =
+        bpmnResource.getRuntime(record.getProcessDefinitionId());
     final ProcessDefinitionRecord definitionRecord =
-        bpmnResource.get(record.getProcessDefinitionId());
+        runtime != null
+            ? runtime.processDefinition()
+            : bpmnResource.get(record.getProcessDefinitionId());
     final int configuredTtl =
         definitionRecord == null ? -1 : definitionRecord.getHistoryTimeToLive();
     final int historyTtl =

@@ -98,13 +98,19 @@ public class DefaultRecordValueMapper<RECORD extends UnifiedRecordValue>
 
   @Override
   public RECORD getCacheValue(final ValueLifeCycle lifeCycle) {
+    final RECORD record = getCacheValueForRead(lifeCycle);
+    record.reset();
+    return record;
+  }
+
+  @Override
+  public RECORD getCacheValueForRead(final ValueLifeCycle lifeCycle) {
     final int index = requireValidIndex(lifeCycle);
     final RECORD record = valueCache[index];
     if (record == null) {
       throw new IllegalStateException(
           "No record value cache registered for value life cycle " + lifeCycle.name());
     }
-    record.reset();
     return record;
   }
 
@@ -119,7 +125,7 @@ public class DefaultRecordValueMapper<RECORD extends UnifiedRecordValue>
 
   @Override
   public RECORD copyCacheValue(final ValueLifeCycle lifeCycle, final RECORD value) {
-    final RECORD copyRecord = getCacheValue(lifeCycle);
+    final RECORD copyRecord = getCacheValueForRead(lifeCycle);
     final var valueBuffer = new UnsafeBuffer(new byte[value.getLength()]);
     value.write(valueBuffer, 0);
     copyRecord.wrap(valueBuffer, 0, valueBuffer.capacity());

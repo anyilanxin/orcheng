@@ -17,6 +17,7 @@
 package com.anyilanxin.orcheng.bpm.parse.bpmn.element;
 
 import com.anyilanxin.orcheng.bpm.common.BpmnElementType;
+import com.anyilanxin.orcheng.bpm.common.BpmnEventType;
 import com.anyilanxin.orcheng.bpm.parse.exception.BpmnParseException;
 import com.anyilanxin.orcheng.engine.script.ScriptExpression;
 import java.util.Collection;
@@ -32,8 +33,15 @@ import java.util.Map;
  * @since 2026.9.0
  */
 public class BpmnProcess extends BpmnContainer {
+  private static final int FLAG_COMPENSATION = 1;
+  private static final int FLAG_INCLUSIVE_GATEWAY = 1 << 1;
+  private static final int FLAG_CONDITIONAL_EVENT = 1 << 2;
+
   /** 全流程元素注册表（id -> 元素），初始容量取常见流程规模减少扩容拷贝 */
   private final Map<String, BpmnFlowElement> flowElements = new HashMap<>(64);
+
+  /** 延迟计算的静态能力位掩码（-1 表示未计算，新增元素时置回 -1）；供热路径 O(1) 短路补偿/包容网关/条件事件检查 */
+  private volatile int featureFlags = -1;
 
   /** 历史数据存活时长（天），未声明为 null */
   private Integer historyTimeToLive;
@@ -62,6 +70,86 @@ public class BpmnProcess extends BpmnContainer {
    */
   public void addFlowElement(final BpmnFlowElement element) {
     flowElements.put(element.getId(), element);
+    featureFlags = -1;
+  }
+
+  /** 流程模型是否包含补偿边界/补偿事件子流程/事务子流程（O(1) 缓存判定，供执行引擎跳过无谓 RocksDB 查询）。 */
+  public boolean hasCompensation() {
+    return (resolveFeatureFlags() & FLAG_COMPENSATION) != 0;
+  }
+
+  /** 流程模型是否包含包容网关（O(1) 缓存判定，供活动结束路径跳过无谓子活动前缀扫描）。 */
+  public boolean hasInclusiveGateway() {
+    return (resolveFeatureFlags() & FLAG_INCLUSIVE_GATEWAY) != 0;
+  }
+
+  /** 流程模型是否包含条件捕获事件（O(1) 缓存判定，供变量写入路径跳过无谓条件订阅前缀扫描）。 */
+  public boolean hasConditionalEvent() {
+    return (resolveFeatureFlags() & FLAG_CONDITIONAL_EVENT) != 0;
+  }
+
+  private int resolveFeatureFlags() {
+    int flags = featureFlags;
+    if (flags >= 0) {
+      return flags;
+    }
+    flags = 0;
+    for (final BpmnFlowElement element : flowElements.values()) {
+      final BpmnElementType type = element.getElementType();
+      if (type == BpmnElementType.INCLUSIVE_GATEWAY) {
+        flags |= FLAG_INCLUSIVE_GATEWAY;
+      } else if (type == BpmnElementType.TRANSACTION) {
+        flags |= FLAG_COMPENSATION;
+      }
+      if (element instanceof final BpmnCatchEventElement catchEvent) {
+        if (catchEvent.isCompensation()
+            || catchEvent.getEventType() == BpmnEventType.COMPENSATION
+            || catchEvent.isCancel()) {
+          flags |= FLAG_COMPENSATION;
+        }
+        if (hasConditionalDefinition(catchEvent)) {
+          flags |= FLAG_CONDITIONAL_EVENT;
+        }
+      }
+      if (element instanceof final BpmnActivity activity) {
+        for (final BpmnBoundaryEvent boundary : activity.getBoundaryEvents()) {
+          if (boundary.isCompensation()
+              || boundary.getEventType() == BpmnEventType.COMPENSATION
+              || boundary.isCancel()) {
+            flags |= FLAG_COMPENSATION;
+          }
+          if (hasConditionalDefinition(boundary)) {
+            flags |= FLAG_CONDITIONAL_EVENT;
+          }
+        }
+      }
+      if (element instanceof final BpmnContainer container) {
+        for (final BpmnContainer esp : container.getEventSubprocesses()) {
+          for (final BpmnStartEvent start : esp.getStartEvents()) {
+            if (start.isCompensation() || start.getEventType() == BpmnEventType.COMPENSATION) {
+              flags |= FLAG_COMPENSATION;
+            }
+            if (hasConditionalDefinition(start)) {
+              flags |= FLAG_CONDITIONAL_EVENT;
+            }
+          }
+        }
+      }
+    }
+    featureFlags = flags;
+    return flags;
+  }
+
+  private static boolean hasConditionalDefinition(final BpmnCatchEventElement catchEvent) {
+    if (catchEvent.isConditional() || catchEvent.getEventType() == BpmnEventType.CONDITIONAL) {
+      return true;
+    }
+    for (final BpmnCatchEventDefinition def : catchEvent.getEventDefinitions()) {
+      if (def.getEventType() == BpmnEventType.CONDITIONAL || def.getCondition() != null) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**

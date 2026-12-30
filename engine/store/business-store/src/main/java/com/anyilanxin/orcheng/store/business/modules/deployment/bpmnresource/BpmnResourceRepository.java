@@ -86,7 +86,15 @@ public final class BpmnResourceRepository implements MutableBpmnResourceReposito
   private record ByKeyAndVersion(String tenantId, String processDefinitionKey, int version)
       implements CacheKey {}
 
+  private record LastRuntimeByKeyVersion(
+      String tenantId,
+      String processDefinitionKey,
+      int version,
+      ProcessDefinitionRuntime runtime) {}
+
   private final Cache<CacheKey, ProcessDefinitionRuntime> cache;
+  private volatile ProcessDefinitionRuntime lastRuntimeById;
+  private volatile LastRuntimeByKeyVersion lastRuntimeByKeyVersion;
   private final BpmnTransformer bpmnTransformer;
 
   public BpmnResourceRepository(
@@ -362,14 +370,29 @@ public final class BpmnResourceRepository implements MutableBpmnResourceReposito
   @Override
   public ProcessDefinitionRuntime getRuntime(
       final String processDefinitionKey, final String tenantId, final int version) {
+    final LastRuntimeByKeyVersion fast = lastRuntimeByKeyVersion;
+    if (fast != null
+        && fast.version() == version
+        && java.util.Objects.equals(fast.processDefinitionKey(), processDefinitionKey)
+        && java.util.Objects.equals(fast.tenantId(), tenantId)) {
+      return fast.runtime();
+    }
     final CacheKey cacheKey = new ByKeyAndVersion(tenantId, processDefinitionKey, version);
     final ProcessDefinitionRuntime ifPresent = cache.getIfPresent(cacheKey);
     if (ifPresent == null) {
       final ProcessDefinitionRecord processDefinitionRecord =
           get(processDefinitionKey, tenantId, version);
       if (processDefinitionRecord != null) {
-        return addCache(processDefinitionRecord);
+        final ProcessDefinitionRuntime runtime = addCache(processDefinitionRecord);
+        if (runtime != null) {
+          lastRuntimeByKeyVersion =
+              new LastRuntimeByKeyVersion(tenantId, processDefinitionKey, version, runtime);
+        }
+        return runtime;
       }
+    } else {
+      lastRuntimeByKeyVersion =
+          new LastRuntimeByKeyVersion(tenantId, processDefinitionKey, version, ifPresent);
     }
     return ifPresent;
   }
@@ -396,6 +419,12 @@ public final class BpmnResourceRepository implements MutableBpmnResourceReposito
   @Override
   public ProcessDefinitionRuntime getRuntime(
       final long processDefinitionId, final String tenantId) {
+    final ProcessDefinitionRuntime fast = lastRuntimeById;
+    if (fast != null
+        && fast.processDefinition().getProcessDefinitionId() == processDefinitionId
+        && java.util.Objects.equals(tenantId, fast.processDefinition().getTenantId())) {
+      return fast;
+    }
     final CacheKey cacheKey = new ByIdAndTenant(processDefinitionId, tenantId);
     final ProcessDefinitionRuntime ifPresent = cache.getIfPresent(cacheKey);
     if (ifPresent == null) {
@@ -404,18 +433,26 @@ public final class BpmnResourceRepository implements MutableBpmnResourceReposito
           && processDefinitionRecord.getTenantId().equals(tenantId)) {
         return addCache(processDefinitionRecord);
       }
+    } else {
+      lastRuntimeById = ifPresent;
     }
     return ifPresent;
   }
 
   @Override
   public ProcessDefinitionRuntime getRuntime(final long processDefinitionId) {
+    final ProcessDefinitionRuntime fast = lastRuntimeById;
+    if (fast != null && fast.processDefinition().getProcessDefinitionId() == processDefinitionId) {
+      return fast;
+    }
     final ProcessDefinitionRuntime ifPresent = cache.getIfPresent(new ById(processDefinitionId));
     if (ifPresent == null) {
       final ProcessDefinitionRecord processDefinitionRecord = get(processDefinitionId);
       if (processDefinitionRecord != null) {
         return addCache(processDefinitionRecord);
       }
+    } else {
+      lastRuntimeById = ifPresent;
     }
     return ifPresent;
   }
@@ -433,6 +470,8 @@ public final class BpmnResourceRepository implements MutableBpmnResourceReposito
       final ProcessDefinitionRuntime runtime = new ProcessDefinitionRuntime(first.get(), snapshot);
       cache.put(new ByIdAndTenant(record.getProcessDefinitionId(), record.getTenantId()), runtime);
       cache.put(new ById(record.getProcessDefinitionId()), runtime);
+      lastRuntimeById = runtime;
+      lastRuntimeByKeyVersion = null;
       cache.put(
           new ByKeyAndVersion(
               record.getTenantId(),
@@ -462,6 +501,11 @@ public final class BpmnResourceRepository implements MutableBpmnResourceReposito
       final String processDefinitionKey,
       final String tenantId,
       final int version) {
+    final ProcessDefinitionRuntime fast = lastRuntimeById;
+    if (fast != null && fast.processDefinition().getProcessDefinitionId() == processDefinitionId) {
+      lastRuntimeById = null;
+    }
+    lastRuntimeByKeyVersion = null;
     cache.invalidate(new ByIdAndTenant(processDefinitionId, tenantId));
     cache.invalidate(new ByKeyAndVersion(tenantId, processDefinitionKey, version));
     cache.invalidate(new ById(processDefinitionId));

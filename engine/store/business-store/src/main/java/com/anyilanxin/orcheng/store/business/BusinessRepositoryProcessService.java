@@ -155,8 +155,7 @@ public class BusinessRepositoryProcessService extends Actor implements RecordAva
           final RecordType recordType = metadata.getRecordType();
           final long key = loggedEvent.getKey();
           if (recordType == RecordType.EVENT) {
-            final UnifiedRecordValue recordValue = valueMapper.getCacheValue(lifeCycle);
-            recordValue.reset();
+            final UnifiedRecordValue recordValue = valueMapper.getCacheValueForRead(lifeCycle);
             loggedEvent.readValue(recordValue);
             applier.applyState(key, valueType, lifeCycle, recordValue);
           }

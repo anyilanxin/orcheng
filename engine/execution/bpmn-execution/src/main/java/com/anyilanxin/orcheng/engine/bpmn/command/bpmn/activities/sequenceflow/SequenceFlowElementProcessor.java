@@ -72,29 +72,33 @@ public class SequenceFlowElementProcessor
 
   @Override
   public void onTaking(final BpmnSequenceFlow element, final ActivityContent activityContext) {
-    // 添加TAKING事件（状态必须保持 TAKING 以便取消实例时批量终止在途 take 监听器）
+    // 仅带 take 监听器的顺序流在 TAKING 期需要落库以便取消实例时回收；先写 listenerType 再发事件，供 applier 判定
+    final var takeListeners = element.getExecutionListeners(OrchengExecutionListenerEventType.take);
+    final boolean hasTakeListeners = takeListeners != null && !takeListeners.isEmpty();
     final ActivityInstanceRecord newInstanceRecord = activityContext.getValue();
     newInstanceRecord.setState(ActivityInstanceState.TAKING);
     newInstanceRecord.setStartTime(writer.millis());
+    if (hasTakeListeners) {
+      newInstanceRecord.setListenerType(ActivityInstanceListenerType.TAKE);
+      newInstanceRecord.setListenerIndex(0);
+    } else {
+      newInstanceRecord.setListenerType(ActivityInstanceListenerType.UNKNOW);
+      newInstanceRecord.setListenerIndex(-1);
+    }
     writer.addEvent(
         newInstanceRecord.getActivityInstanceId(),
         ActivityInstanceLifeCycle.TAKING,
         activityContext.getRequestId(),
         newInstanceRecord);
 
-    final var takeListeners = element.getExecutionListeners(OrchengExecutionListenerEventType.take);
-    if (takeListeners != null && !takeListeners.isEmpty()) {
+    if (hasTakeListeners) {
       // 触发监听器
-      newInstanceRecord.setListenerType(ActivityInstanceListenerType.TAKE);
-      newInstanceRecord.setListenerIndex(0);
       writer.addCommand(
           newInstanceRecord.getActivityInstanceId(),
           ActivityInstanceLifeCycle.LISTENER_CREATE,
           activityContext.getRequestId(),
           newInstanceRecord);
     } else {
-      newInstanceRecord.setListenerType(ActivityInstanceListenerType.UNKNOW);
-      newInstanceRecord.setListenerIndex(-1);
       writer.addCommand(
           newInstanceRecord.getActivityInstanceId(),
           ActivityInstanceLifeCycle.TAKEN,
@@ -112,10 +116,14 @@ public class SequenceFlowElementProcessor
     nextInstanceRecord.setParentActivityInstanceId(activityContext.getParentActivityInstanceId());
     nextInstanceRecord.setActivityInstanceId(
         writer.nextShardKey(activityContext.getProcessInstanceId()));
-    // 添加TAKEN事件
+    // 添加TAKEN事件（带 take 监听器时标记 TAKE 供 TakenApplier 对称删除活跃行，无监听器时跳过空删墓碑）
+    final var takeListeners = element.getExecutionListeners(OrchengExecutionListenerEventType.take);
     final ActivityInstanceRecord newInstanceRecord = activityContext.copy();
     newInstanceRecord.setState(ActivityInstanceState.TAKEN);
     newInstanceRecord.setEndTime(writer.millis());
+    if (takeListeners != null && !takeListeners.isEmpty()) {
+      newInstanceRecord.setListenerType(ActivityInstanceListenerType.TAKE);
+    }
     writer.addEvent(
         newInstanceRecord.getActivityInstanceId(),
         ActivityInstanceLifeCycle.TAKEN,
