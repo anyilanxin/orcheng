@@ -26,11 +26,14 @@ import com.anyilanxin.orcheng.eventlog.serialize.BatchFrame;
 import java.time.Duration;
 import java.time.InstantSource;
 import java.util.PriorityQueue;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
+import org.agrona.LangUtil;
 import org.slf4j.Logger;
 
 /**
@@ -165,12 +168,17 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
       if (!current.isClosing()) {
         try {
           // queue 仅属主 actor 线程可变：跨线程 close 投递到外部队列尾部，保证先前入队的 admit 完成后再串行清理
-          current.runBehind(this::closeOnOwner).join(5, TimeUnit.SECONDS);
+          // 使用 get() 而非 join()：join() 经 LangUtil 隐式抛出受检 ExecutionException，会被
+          // catch(RuntimeException) 漏捕
+          current.runBehind(this::closeOnOwner).get(5, TimeUnit.SECONDS);
           return;
-        } catch (final RuntimeException e) {
+        } catch (final ExecutionException | TimeoutException | RuntimeException e) {
           if (!current.isClosing()) {
-            throw e;
+            LangUtil.rethrowUnchecked(e);
           }
+        } catch (final InterruptedException e) {
+          Thread.currentThread().interrupt();
+          return;
         }
       }
       if (!current.isClosed()) {

@@ -564,10 +564,10 @@ public final class ActorCell {
    */
   private static final int ENVELOPE_FAIR_STREAK = 16;
 
-  /** 单次排空时间片上限（4ms）：每 4 条检查一次时钟，防止重任务跑满 256 条拉高同池心跳与定时器的尾延迟。 */
+  /** 单次排空时间片上限（4ms）：每 8 条检查一次时钟，在热路径零显著开销与重任务尾延迟保护之间取得平衡。 */
   private static final long DRAIN_DEADLINE_NANOS = 4_000_000L;
 
-  private static final int DRAIN_DEADLINE_CHECK_MASK = 3;
+  private static final int DRAIN_DEADLINE_CHECK_MASK = 7;
 
   private enum YieldReason {
     BUDGET,

@@ -34,7 +34,9 @@ public final class RunnerPool implements CellPool {
   private final String name;
   private final String poolShortName;
   private final SchedulerMetrics metrics;
-  private final AtomicInteger parkedCount = new AtomicInteger();
+  // 独立缓存行填充，隔离 parkedCount 读写与轮询游标/对象头之间的伪共享
+  private final PaddedAtomicInteger parkedCount = new PaddedAtomicInteger();
+  private final PaddedAtomicInteger nextInitialRunner = new PaddedAtomicInteger();
 
   public RunnerPool(
       final int threadCount,
@@ -101,41 +103,68 @@ public final class RunnerPool implements CellPool {
   }
 
   /**
-   * 唤醒路由：优先 home runner（缓存局部性），首次调度用 P2C 择优。
+   * 唤醒路由：优先 home runner（缓存局部性），首次调度用轮询起手的 P2C 均匀散列并避开忙碌槽位。
    *
-   * <p>若目标 runner 已处于 parked 状态，直接唤醒目标即可；若目标 runner 正在忙碌或自旋，则在存在空闲 parked runner 时顺带唤醒至多 1 条空闲
-   * runner 起来窃取（防惊群、保障深度 park 下的零延迟窃取）。
+   * <p>唤醒纪律：
+   *
+   * <ul>
+   *   <li>同线程自重排（{@code finishDrain → routeSelf}）：本线程即将回到 {@code runBody} 消费本队，仅在入队前本队已有其他积压
+   *       cell（真正溢出）时唤醒至多 1 条空闲兄弟窃取，单 actor 自重排绝不惊动空闲线程；
+   *   <li>跨线程投递：目标深度 parked 时直接唤醒目标；目标处于微秒短休眠时补 {@code hint()}；仅在目标正忙于执行其他 cell 或队列已积压时，顺带唤醒至多 1
+   *       条空闲兄弟起来窃取（防惊群、保缓存亲和与零延迟溢出窃取）。
+   * </ul>
    */
   public void route(final ActorCell cell) {
     final CellRunner home = cell.getHomeRunner();
     final StealingRunner target =
-        home instanceof final StealingRunner homeRunner ? homeRunner : selectRunnerP2C();
+        home instanceof final StealingRunner homeRunner ? homeRunner : selectRunnerInitial();
+    final boolean hadQueued = !target.getQueue().isEmpty();
     target.getQueue().offer(cell);
-    if (!target.unparkIfParked()) {
-      target.hint();
-      if (runners.length > 1 && parkedCount.get() > 0) {
+    if (target.isOnOwnerThread()) {
+      if (hadQueued && runners.length > 1 && parkedCount.get() > 0) {
         wakeOneParked(target);
       }
+      return;
+    }
+    if (target.unparkIfParked()) {
+      return;
+    }
+    target.hint();
+    if (runners.length > 1 && (hadQueued || target.isExecuting()) && parkedCount.get() > 0) {
+      wakeOneParked(target);
     }
   }
 
-  /** Power-of-Two-Choices 初始路由：优先挑空闲 parked runner，同态下选队列更浅者。 */
-  private StealingRunner selectRunnerP2C() {
+  /** 轮询起手的 Power-of-Two-Choices 初始路由：低负载下保证 N 个常驻 actor 严格均匀散列到 N 条 runner，高负载下优先队列更浅或空闲槽位。 */
+  private StealingRunner selectRunnerInitial() {
     final int count = runners.length;
     if (count == 1) {
       return runners[0];
     }
-    final ThreadLocalRandom rng = ThreadLocalRandom.current();
-    final int first = rng.nextInt(count);
-    final int second = count == 2 ? (1 - first) : (first + 1 + rng.nextInt(count - 1)) % count;
+    final int first = Math.floorMod(nextInitialRunner.getAndIncrement(), count);
+    final int second =
+        count == 2
+            ? (1 - first)
+            : (first + 1 + ThreadLocalRandom.current().nextInt(count - 1)) % count;
     final StealingRunner a = runners[first];
     final StealingRunner b = runners[second];
-    final boolean aParked = a.isParked();
-    final boolean bParked = b.isParked();
-    if (aParked != bParked) {
-      return aParked ? a : b;
+    final long aSize = a.getQueue().size();
+    final long bSize = b.getQueue().size();
+    if (aSize != bSize) {
+      return aSize < bSize ? a : b;
     }
-    return a.getQueue().size() <= b.getQueue().size() ? a : b;
+    final boolean aBusy = a.isExecuting();
+    final boolean bBusy = b.isExecuting();
+    if (aBusy != bBusy) {
+      return aBusy ? b : a;
+    }
+    return a;
+  }
+
+  /** 64B 填充计数器，避免多 runner 进出 park 时的缓存行伪共享。 */
+  private static final class PaddedAtomicInteger extends AtomicInteger {
+    @SuppressWarnings("unused")
+    private long p0, p1, p2, p3, p4, p5, p6, p7;
   }
 
   /** 唤醒至多 1 条除 exclude 之外的 parked runner 协助窃取。 */
@@ -158,7 +187,7 @@ public final class RunnerPool implements CellPool {
     parkedCount.decrementAndGet();
   }
 
-  /** 供 runner park 前复查：检查同池其他 runner 队列中是否已有可窃取任务。 */
+  /** 供 runner 深度 park 前复查：检查同池所有兄弟队列（含非执行态），保证 100% 工作守恒与零丢唤醒。 */
   boolean hasAnyStealableWork(final StealingRunner self) {
     for (final StealingRunner runner : runners) {
       if (runner != self && !runner.getQueue().isEmpty()) {

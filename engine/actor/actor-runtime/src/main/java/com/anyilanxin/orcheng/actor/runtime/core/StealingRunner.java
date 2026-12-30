@@ -25,7 +25,6 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.LockSupport;
 import org.slf4j.MDC;
 
@@ -41,8 +40,9 @@ import org.slf4j.MDC;
  */
 public final class StealingRunner implements CellRunner {
 
-  private static final int MAX_SPINS = 64;
-  private static final int MAX_YIELDS = 16;
+  private static final int MAX_SPINS = 100;
+  private static final int MAX_YIELDS = 100;
+  private static final int STEAL_ANY_THRESHOLD = MAX_SPINS + MAX_YIELDS;
   // 非 DefaultActorClock / 非 ControlledActorClock 的自定义测试时钟无 wakeListener 通知，有定时器时封顶 1ms 轮询
   private static final long CUSTOM_CLOCK_MAX_PARK_NANOS = 1_000_000L;
 
@@ -56,7 +56,8 @@ public final class StealingRunner implements CellRunner {
   private final boolean defaultOrControlledClock;
   private final Counter stealCounter;
   private final AtomicBoolean parked = new AtomicBoolean();
-  private final AtomicLong parkCycles = new AtomicLong();
+  private volatile boolean executing;
+  private volatile long parkCycles;
   private int idleCount;
   private volatile boolean stopping;
 
@@ -92,6 +93,10 @@ public final class StealingRunner implements CellRunner {
     return parked.get();
   }
 
+  boolean isExecuting() {
+    return executing;
+  }
+
   /** 若本 runner 处于 parked 状态，原子清除标记、更新池计数并立即 unpark。 */
   boolean unparkIfParked() {
     if (parked.compareAndSet(true, false)) {
@@ -103,7 +108,7 @@ public final class StealingRunner implements CellRunner {
   }
 
   long parkCycles() {
-    return parkCycles.get();
+    return parkCycles;
   }
 
   void signalStop() {
@@ -139,7 +144,7 @@ public final class StealingRunner implements CellRunner {
         }
         ActorCell cell = queue.poll();
         if (cell == null) {
-          cell = steal();
+          cell = steal(idleCount < STEAL_ANY_THRESHOLD);
         }
         if (cell != null) {
           // 取走瞬间原子接管: 关闭 poll→markRunning 窗口, 防 submitter 在窗口内再次入队产生第二份实例。
@@ -152,7 +157,12 @@ public final class StealingRunner implements CellRunner {
                     + cell.getGate().state()
                     + "): scheduler gate invariant violated");
           }
-          execute(context, cell);
+          executing = true;
+          try {
+            execute(context, cell);
+          } finally {
+            executing = false;
+          }
           idleCount = 0;
         } else {
           idleWait();
@@ -193,7 +203,7 @@ public final class StealingRunner implements CellRunner {
       }
       final long nextDeadline = timers.nextDeadlineMillis();
       if (nextDeadline == Long.MAX_VALUE) {
-        parkCycles.incrementAndGet();
+        parkCycles = parkCycles + 1;
         LockSupport.park();
         return;
       }
@@ -204,7 +214,7 @@ public final class StealingRunner implements CellRunner {
         return;
       }
       final long parkNanos = TimeUnit.MILLISECONDS.toNanos(waitMillis);
-      parkCycles.incrementAndGet();
+      parkCycles = parkCycles + 1;
       if (defaultOrControlledClock) {
         LockSupport.parkNanos(parkNanos);
       } else {
@@ -225,7 +235,7 @@ public final class StealingRunner implements CellRunner {
     }
   }
 
-  private ActorCell steal() {
+  private ActorCell steal(final boolean busyOnly) {
     final RunnerPool victims = pool;
     final int size = victims.runnerCount();
     if (size <= 1) {
@@ -234,7 +244,7 @@ public final class StealingRunner implements CellRunner {
     int start = ThreadLocalRandom.current().nextInt(size);
     for (int i = 0; i < size; i++) {
       final StealingRunner victim = victims.runnerAt((start + i) % size);
-      if (victim != this && !victim.queue.isEmpty()) {
+      if (victim != this && (!busyOnly || victim.isExecuting()) && !victim.queue.isEmpty()) {
         final ActorCell cell = victim.queue.poll();
         if (cell != null) {
           if (stealCounter != null) {
