@@ -33,6 +33,7 @@ public enum TestColumnFamilies implements ColumnFamilies {
   FIRST(DEFAULT_COLUMN_FAMILY, 1),
   SECOND(DEFAULT_COLUMN_FAMILY, 2),
   TRANSFERABLE(LOCAL_COLUMN_FAMILY, 10),
+  TRANSFERABLE_SECOND(LOCAL_COLUMN_FAMILY, 11),
   ;
 
   private final PredefinedColumnFamily family;

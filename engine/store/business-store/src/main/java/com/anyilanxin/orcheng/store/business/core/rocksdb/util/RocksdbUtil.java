@@ -237,14 +237,18 @@ public final class RocksdbUtil {
       final Transaction transaction)
       throws RocksDBException {
     try (final RocksIterator oldRocksIterator =
-        sourceDb.getRocksdb().newIterator(sourceDb.columnFamilyHandle(columnFamilyType))) {
+        sourceDb
+            .getRocksdb()
+            .newIterator(
+                sourceDb.columnFamilyHandle(columnFamilyType), sourceDb.prefixReadOptions())) {
       for (oldRocksIterator.seek(keyToBuffer(columnFamilyType));
           oldRocksIterator.isValid();
           oldRocksIterator.next()) {
         final byte[] key = oldRocksIterator.key();
-        if (isCurrentColumn(key, columnFamilyType)) {
-          transaction.put(targetHandle, key, oldRocksIterator.value());
+        if (!isCurrentColumn(key, columnFamilyType)) {
+          break;
         }
+        transaction.put(targetHandle, key, oldRocksIterator.value());
       }
     }
   }

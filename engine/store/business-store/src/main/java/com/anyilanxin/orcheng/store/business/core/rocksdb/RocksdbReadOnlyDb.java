@@ -212,4 +212,9 @@ public final class RocksdbReadOnlyDb implements KvStore {
   public RocksDB getRocksdb() {
     return rocksDB;
   }
+
+  /** 获取前缀迭代专用读选项（启用 prefixSameAsStart，用于按虚拟列族前缀精确扫描） */
+  public ReadOptions prefixReadOptions() {
+    return rocksdbOptions.prefixReadOptions();
+  }
 }
