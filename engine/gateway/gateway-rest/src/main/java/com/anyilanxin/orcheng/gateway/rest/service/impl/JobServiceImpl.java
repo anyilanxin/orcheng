@@ -24,12 +24,15 @@ import com.anyilanxin.orcheng.broker.client.business.client.JobClient;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.job.request.JobCompleteRequest;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.job.request.JobFailRequest;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.job.request.JobThrowErrorRequest;
+import com.anyilanxin.orcheng.gateway.grpc.AuthorizationMetadataContext;
+import com.anyilanxin.orcheng.gateway.grpc.TenantAuthorizationGuard;
 import com.anyilanxin.orcheng.gateway.grpc.service.JobServiceOuterClass.PullRequest;
 import com.anyilanxin.orcheng.gateway.grpc.service.JobServiceOuterClass.PullResponse;
 import com.anyilanxin.orcheng.gateway.job.GatewayJobHub;
 import com.anyilanxin.orcheng.gateway.rest.controller.dto.JobCompleteDto;
 import com.anyilanxin.orcheng.gateway.rest.controller.dto.JobFailDto;
 import com.anyilanxin.orcheng.gateway.rest.core.NotImplementedException;
+import com.anyilanxin.orcheng.gateway.rest.core.RequestAuthorizationHolder;
 import com.anyilanxin.orcheng.gateway.rest.service.JobService;
 import com.anyilanxin.orcheng.gateway.rest.service.vo.JobVo;
 import com.anyilanxin.orcheng.gateway.rest.service.vo.PullVo;
@@ -37,15 +40,20 @@ import com.anyilanxin.orcheng.gateway.rest.sse.SseDeliveryObserver;
 import io.grpc.stub.StreamObserver;
 import jakarta.annotation.PreDestroy;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import org.agrona.DirectBuffer;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.FluxSink;
 import reactor.core.publisher.Mono;
+import reactor.util.context.ContextView;
 
 /**
  * job 业务实现：命令面经标准命令通道；消费面复用 {@link GatewayJobHub}（与 gRPC 面同一注册表/长轮询表）。
@@ -63,12 +71,11 @@ public class JobServiceImpl implements JobService {
     this.job = clients.job();
     this.jobHub = jobHub;
     this.heartbeatScheduler =
-        Executors.newSingleThreadScheduledExecutor(
-            r -> {
-              final Thread thread = new Thread(r, "rest-sse-heartbeat");
-              thread.setDaemon(true);
-              return thread;
-            });
+        Executors.newSingleThreadScheduledExecutor(r -> {
+          final Thread thread = new Thread(r, "rest-sse-heartbeat");
+          thread.setDaemon(true);
+          return thread;
+        });
   }
 
   // —— 命令面 ——
@@ -122,41 +129,52 @@ public class JobServiceImpl implements JobService {
       final long lockTimeoutMs,
       final List<String> tenantIds,
       final List<String> fetchVariables) {
-    return Mono.create(
-        sink -> {
-          final PullRequest request =
-              PullRequest.newBuilder()
-                  .setType(type)
-                  .setWorker(worker)
-                  .setMaxBatch(maxBatch)
-                  .setDeadlineMs(deadlineMs)
-                  .setLockTimeoutMs(lockTimeoutMs)
-                  .addAllTenantIds(tenantIds)
-                  .addAllFetchVariables(fetchVariables)
-                  .build();
-          final Runnable cancelPull =
-              jobHub.pullJobs(
-                  request,
-                  new StreamObserver<>() {
-                    @Override
-                    public void onNext(final PullResponse response) {
-                      sink.success(PullVo.of(response));
-                    }
+    return Mono.deferContextual(ctx -> {
+      final Map<String, Object> callerMetadata = resolveAuthMetadata(ctx);
+      final List<String> effectiveTenants;
+      try {
+        effectiveTenants =
+            TenantAuthorizationGuard.resolveTenants(callerMetadata, tenantIds, "任务拉取");
+      } catch (final TenantAuthorizationGuard.TenantAccessDeniedException e) {
+        return Mono.error(new ResponseStatusException(HttpStatus.FORBIDDEN, e.getMessage()));
+      }
+      final DirectBuffer authBuffer = AuthorizationMetadataContext.encodeMetadata(callerMetadata);
+      return Mono.create(sink -> {
+        final PullRequest request =
+            PullRequest.newBuilder()
+                .setType(type)
+                .setWorker(worker)
+                .setMaxBatch(maxBatch)
+                .setDeadlineMs(deadlineMs)
+                .setLockTimeoutMs(lockTimeoutMs)
+                .addAllTenantIds(effectiveTenants)
+                .addAllFetchVariables(fetchVariables)
+                .build();
+        final Runnable cancelPull =
+            jobHub.pullJobs(
+                request,
+                new StreamObserver<>() {
+                  @Override
+                  public void onNext(final PullResponse response) {
+                    sink.success(PullVo.of(response));
+                  }
 
-                    @Override
-                    public void onError(final Throwable throwable) {
-                      sink.error(throwable);
-                    }
+                  @Override
+                  public void onError(final Throwable throwable) {
+                    sink.error(throwable);
+                  }
 
-                    @Override
-                    public void onCompleted() {
-                      // 首个响应即整体结果，hub 不会再次回调
-                    }
-                  });
-          // 客户端断开（SSE/HTTP 取消）立即释放挂起槽位，不留等窗口超时
-          sink.onCancel(cancelPull::run);
-          sink.onDispose(cancelPull::run);
-        });
+                  @Override
+                  public void onCompleted() {
+                    // 首个响应即整体结果，hub 不会再次回调
+                  }
+                },
+                authBuffer);
+        // 客户端断开（SSE/HTTP 取消）立即释放挂起槽位，不留等窗口超时
+        sink.onCancel(cancelPull::run);
+        sink.onDispose(cancelPull::run);
+      });
+    });
   }
 
   @Override
@@ -168,44 +186,61 @@ public class JobServiceImpl implements JobService {
       final List<String> tenantIds,
       final List<String> fetchVariables,
       final long heartbeatMs) {
-    return Flux.create(
-        sink -> {
-          final SseDeliveryObserver observer = new SseDeliveryObserver(sink);
-          final long streamId =
-              jobHub.registerStream(
-                  jobType,
-                  worker,
-                  capacity,
-                  timeoutMs,
-                  tenantIds,
-                  fetchVariables,
-                  observer,
-                  observer::isWritable);
-          if (streamId < 0) {
-            sink.error(new IllegalStateException("Gateway is shutting down"));
-            return;
-          }
-          final ScheduledFuture<?> heartbeat =
-              heartbeatScheduler.scheduleAtFixedRate(
-                  () -> {
-                    try {
-                      if (!sink.isCancelled() && sink.requestedFromDownstream() > 0) {
-                        sink.next(keepAlive());
+    return Flux.deferContextual(ctx -> {
+      final Map<String, Object> callerMetadata = resolveAuthMetadata(ctx);
+      final List<String> effectiveTenants;
+      try {
+        effectiveTenants =
+            TenantAuthorizationGuard.resolveTenants(callerMetadata, tenantIds, "任务流");
+      } catch (final TenantAuthorizationGuard.TenantAccessDeniedException e) {
+        return Flux.error(new ResponseStatusException(HttpStatus.FORBIDDEN, e.getMessage()));
+      }
+      return Flux.create(
+          sink -> {
+            final SseDeliveryObserver observer = new SseDeliveryObserver(sink);
+            final long streamId =
+                jobHub.registerStream(
+                    jobType,
+                    worker,
+                    capacity,
+                    timeoutMs,
+                    effectiveTenants,
+                    fetchVariables,
+                    observer,
+                    observer::isWritable);
+            if (streamId < 0) {
+              sink.error(new IllegalStateException("Gateway is shutting down"));
+              return;
+            }
+            final ScheduledFuture<?> heartbeat =
+                heartbeatScheduler.scheduleAtFixedRate(
+                    () -> {
+                      try {
+                        if (!sink.isCancelled() && sink.requestedFromDownstream() > 0) {
+                          sink.next(keepAlive());
+                        }
+                      } catch (final RuntimeException ignored) {
+                        // 单次发送异常不终止心跳调度（断开时由 onDispose 取消）
                       }
-                    } catch (final RuntimeException ignored) {
-                      // 单次发送异常不终止心跳调度（断开时由 onDispose 取消）
-                    }
-                  },
-                  heartbeatMs,
-                  heartbeatMs,
-                  TimeUnit.MILLISECONDS);
-          sink.onDispose(
-              () -> {
-                heartbeat.cancel(false);
-                jobHub.deregisterStream(streamId, "rest client disconnected");
-              });
-        },
-        FluxSink.OverflowStrategy.IGNORE);
+                    },
+                    heartbeatMs,
+                    heartbeatMs,
+                    TimeUnit.MILLISECONDS);
+            sink.onDispose(() -> {
+              heartbeat.cancel(false);
+              jobHub.deregisterStream(streamId, "rest client disconnected");
+            });
+          },
+          FluxSink.OverflowStrategy.IGNORE);
+    });
+  }
+
+  private static Map<String, Object> resolveAuthMetadata(final ContextView ctx) {
+    if (ctx.hasKey(RequestAuthorizationHolder.CONTEXT_KEY)) {
+      final Map<String, Object> fromCtx = ctx.get(RequestAuthorizationHolder.CONTEXT_KEY);
+      return fromCtx == null ? Map.of() : fromCtx;
+    }
+    return RequestAuthorizationHolder.current();
   }
 
   private static ServerSentEvent<JobVo> keepAlive() {

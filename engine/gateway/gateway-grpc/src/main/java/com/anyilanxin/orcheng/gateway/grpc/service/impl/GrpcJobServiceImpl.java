@@ -22,7 +22,9 @@ import com.anyilanxin.orcheng.broker.client.business.client.JobClient;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.job.request.JobCompleteRequest;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.job.request.JobFailRequest;
 import com.anyilanxin.orcheng.broker.client.business.commandapi.job.request.JobThrowErrorRequest;
+import com.anyilanxin.orcheng.gateway.grpc.AuthorizationMetadataContext;
 import com.anyilanxin.orcheng.gateway.grpc.GrpcErrorHandle;
+import com.anyilanxin.orcheng.gateway.grpc.TenantAuthorizationGuard;
 import com.anyilanxin.orcheng.gateway.grpc.service.GrpcService;
 import com.anyilanxin.orcheng.gateway.grpc.service.JobServiceGrpc;
 import com.anyilanxin.orcheng.gateway.grpc.service.JobServiceOuterClass;
@@ -31,7 +33,10 @@ import com.anyilanxin.orcheng.protocol.gateway.GatewayLoggers;
 import io.grpc.Status;
 import io.grpc.stub.ServerCallStreamObserver;
 import io.grpc.stub.StreamObserver;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
+import org.agrona.DirectBuffer;
 import org.slf4j.Logger;
 
 /**
@@ -79,20 +84,18 @@ public class GrpcJobServiceImpl extends JobServiceGrpc.JobServiceImplBase implem
             .setVariables(ensureJsonSet(request.getVariables()));
     commands
         .throwError(brokerRequest)
-        .whenComplete(
-            (brokerResponse, throwable) -> {
-              if (throwable != null) {
-                responseObserver.onError(handle.error(responseObserver, throwable));
-              } else {
-                if (brokerResponse.isSuccess()) {
-                  responseObserver.onNext(
-                      JobServiceOuterClass.ThrowErrorResponse.newBuilder().build());
-                  responseObserver.onCompleted();
-                } else {
-                  responseObserver.onError(handle.error(responseObserver, brokerResponse));
-                }
-              }
-            });
+        .whenComplete((brokerResponse, throwable) -> {
+          if (throwable != null) {
+            responseObserver.onError(handle.error(responseObserver, throwable));
+          } else {
+            if (brokerResponse.isSuccess()) {
+              responseObserver.onNext(JobServiceOuterClass.ThrowErrorResponse.newBuilder().build());
+              responseObserver.onCompleted();
+            } else {
+              responseObserver.onError(handle.error(responseObserver, brokerResponse));
+            }
+          }
+        });
   }
 
   @Override
@@ -114,21 +117,20 @@ public class GrpcJobServiceImpl extends JobServiceGrpc.JobServiceImplBase implem
             .setErrorMessage(request.getErrorMessage());
     commands
         .failJob(brokerRequest)
-        .whenComplete(
-            (brokerResponse, throwable) -> {
-              if (throwable != null) {
-                responseObserver.onError(handle.error(responseObserver, throwable));
-              } else {
-                if (brokerResponse.isSuccess()) {
-                  final JobServiceOuterClass.FailJobResponse response =
-                      JobServiceOuterClass.FailJobResponse.newBuilder().build();
-                  responseObserver.onNext(response);
-                  responseObserver.onCompleted();
-                } else {
-                  responseObserver.onError(handle.error(responseObserver, brokerResponse));
-                }
-              }
-            });
+        .whenComplete((brokerResponse, throwable) -> {
+          if (throwable != null) {
+            responseObserver.onError(handle.error(responseObserver, throwable));
+          } else {
+            if (brokerResponse.isSuccess()) {
+              final JobServiceOuterClass.FailJobResponse response =
+                  JobServiceOuterClass.FailJobResponse.newBuilder().build();
+              responseObserver.onNext(response);
+              responseObserver.onCompleted();
+            } else {
+              responseObserver.onError(handle.error(responseObserver, brokerResponse));
+            }
+          }
+        });
   }
 
   @Override
@@ -141,21 +143,20 @@ public class GrpcJobServiceImpl extends JobServiceGrpc.JobServiceImplBase implem
             .setLocalVariables(ensureJsonSet(request.getLocalVariables()));
     commands
         .completeJob(brokerRequest)
-        .whenComplete(
-            (brokerResponse, throwable) -> {
-              if (throwable != null) {
-                responseObserver.onError(handle.error(responseObserver, throwable));
-              } else {
-                if (brokerResponse.isSuccess()) {
-                  final JobServiceOuterClass.CompleteJobResponse response =
-                      JobServiceOuterClass.CompleteJobResponse.newBuilder().build();
-                  responseObserver.onNext(response);
-                  responseObserver.onCompleted();
-                } else {
-                  responseObserver.onError(handle.error(responseObserver, brokerResponse));
-                }
-              }
-            });
+        .whenComplete((brokerResponse, throwable) -> {
+          if (throwable != null) {
+            responseObserver.onError(handle.error(responseObserver, throwable));
+          } else {
+            if (brokerResponse.isSuccess()) {
+              final JobServiceOuterClass.CompleteJobResponse response =
+                  JobServiceOuterClass.CompleteJobResponse.newBuilder().build();
+              responseObserver.onNext(response);
+              responseObserver.onCompleted();
+            } else {
+              responseObserver.onError(handle.error(responseObserver, brokerResponse));
+            }
+          }
+        });
   }
 
   // —— 消费面（流推送 + 长轮询；完成走 CompleteJob 命令 rpc） ——
@@ -163,6 +164,8 @@ public class GrpcJobServiceImpl extends JobServiceGrpc.JobServiceImplBase implem
   @Override
   public StreamObserver<JobServiceOuterClass.OpenStreamRequest> openJobStream(
       final StreamObserver<JobServiceOuterClass.JobDelivery> responseObserver) {
+    // 在建流当下捕获调用方授权元数据（onNext 异步回调期间保留同一身份上下文）
+    final Map<String, Object> callerMetadata = AuthorizationMetadataContext.authorizationMetadata();
     // 三态状态机：-1 未注册 / -2 已取消 / >0 已注册 streamId
     final AtomicLong streamId = new AtomicLong(-1);
     final ServerCallStreamObserver<JobServiceOuterClass.JobDelivery> serverObserver =
@@ -207,13 +210,23 @@ public class GrpcJobServiceImpl extends JobServiceGrpc.JobServiceImplBase implem
                       .asException());
               return;
             }
+            final List<String> effectiveTenants;
+            try {
+              effectiveTenants =
+                  TenantAuthorizationGuard.resolveTenants(
+                      callerMetadata, message.getRegister().getTenantIdsList(), "任务流");
+            } catch (final TenantAuthorizationGuard.TenantAccessDeniedException e) {
+              responseObserver.onError(
+                  Status.PERMISSION_DENIED.withDescription(e.getMessage()).asException());
+              return;
+            }
             final long id =
                 jobHub.registerStream(
                     message.getRegister().getType(),
                     message.getRegister().getWorker(),
                     message.getRegister().getCapacity(),
                     message.getRegister().getTimeout(),
-                    message.getRegister().getTenantIdsList(),
+                    effectiveTenants,
                     message.getRegister().getFetchVariablesList(),
                     responseObserver);
             if (id < 0) {
@@ -254,7 +267,24 @@ public class GrpcJobServiceImpl extends JobServiceGrpc.JobServiceImplBase implem
   public void pullJobs(
       final JobServiceOuterClass.PullRequest request,
       final StreamObserver<JobServiceOuterClass.PullResponse> responseObserver) {
-    final Runnable cancelPull = jobHub.pullJobs(request, responseObserver);
+    final Map<String, Object> callerMetadata = AuthorizationMetadataContext.authorizationMetadata();
+    final List<String> effectiveTenants;
+    try {
+      effectiveTenants =
+          TenantAuthorizationGuard.resolveTenants(
+              callerMetadata, request.getTenantIdsList(), "任务拉取");
+    } catch (final TenantAuthorizationGuard.TenantAccessDeniedException e) {
+      responseObserver.onError(
+          Status.PERMISSION_DENIED.withDescription(e.getMessage()).asException());
+      return;
+    }
+    final JobServiceOuterClass.PullRequest effectiveRequest =
+        JobServiceOuterClass.PullRequest.newBuilder(request)
+            .clearTenantIds()
+            .addAllTenantIds(effectiveTenants)
+            .build();
+    final DirectBuffer authBuffer = AuthorizationMetadataContext.encodeMetadata(callerMetadata);
+    final Runnable cancelPull = jobHub.pullJobs(effectiveRequest, responseObserver, authBuffer);
     if (responseObserver
         instanceof
         final ServerCallStreamObserver<JobServiceOuterClass.PullResponse> serverObserver) {

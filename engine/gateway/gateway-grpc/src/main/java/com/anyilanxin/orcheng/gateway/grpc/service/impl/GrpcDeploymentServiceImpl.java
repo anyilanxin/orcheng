@@ -28,8 +28,10 @@ import com.anyilanxin.orcheng.engine.query.EngineQueryClient;
 import com.anyilanxin.orcheng.engine.query.QueryTypes;
 import com.anyilanxin.orcheng.engine.query.business.template.TemplateListQueryVo;
 import com.anyilanxin.orcheng.engine.query.business.template.TemplateListVo;
+import com.anyilanxin.orcheng.gateway.grpc.AuthorizationMetadataContext;
 import com.anyilanxin.orcheng.gateway.grpc.GrpcErrorHandle;
 import com.anyilanxin.orcheng.gateway.grpc.LanguageContext;
+import com.anyilanxin.orcheng.gateway.grpc.TenantAuthorizationGuard;
 import com.anyilanxin.orcheng.gateway.grpc.service.DeploymentServiceGrpc;
 import com.anyilanxin.orcheng.gateway.grpc.service.DeploymentServiceOuterClass;
 import com.anyilanxin.orcheng.gateway.grpc.service.GrpcService;
@@ -39,6 +41,7 @@ import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.deploym
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.deployment.create.DeploymentProcessDefinitionResponseRecordValue;
 import com.anyilanxin.orcheng.protocol.common.LanguageType;
 import com.anyilanxin.orcheng.protocol.gateway.GatewayLoggers;
+import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import java.util.ArrayList;
 import java.util.List;
@@ -84,96 +87,92 @@ public class GrpcDeploymentServiceImpl extends DeploymentServiceGrpc.DeploymentS
     }
     request
         .getResourcesList()
-        .forEach(
-            v -> {
-              if (v.getExtendedDataMap().isEmpty()) {
-                brokerRequest.addResource(v.getName(), v.getContent().toByteArray());
-              } else {
-                brokerRequest.addResource(
-                    v.getName(), v.getContent().toByteArray(), v.getExtendedDataMap());
-              }
-            });
+        .forEach(v -> {
+          if (v.getExtendedDataMap().isEmpty()) {
+            brokerRequest.addResource(v.getName(), v.getContent().toByteArray());
+          } else {
+            brokerRequest.addResource(
+                v.getName(), v.getContent().toByteArray(), v.getExtendedDataMap());
+          }
+        });
     commands
         .deployResource(brokerRequest)
-        .whenComplete(
-            (brokerResponse, throwable) -> {
-              if (throwable != null) {
-                responseObserver.onError(handle.error(responseObserver, throwable));
-              } else {
-                if (brokerResponse.isSuccess()) {
-                  try {
-                    final DeploymentCreateResponseRecord responseRecord = brokerResponse.getValue();
-                    try {
-                      final DeploymentServiceOuterClass.DeployResourceResponse.Builder builder =
-                          DeploymentServiceOuterClass.DeployResourceResponse.newBuilder();
-                      builder
-                          .setDeploymentId(responseRecord.getDeploymentId())
-                          .setTenantId(responseRecord.getTenantId());
-                      for (final DeploymentProcessDefinitionResponseRecordValue
-                          processDefinitionValue : responseRecord.getProcessDefinitions()) {
-                        final DeploymentServiceOuterClass.ProcessDefinition processDefinition =
-                            DeploymentServiceOuterClass.ProcessDefinition.newBuilder()
-                                .setProcessDefinitionId(
-                                    processDefinitionValue.getProcessDefinitionId())
-                                .setProcessDefinitionKey(
-                                    processDefinitionValue.getProcessDefinitionKey())
-                                .setProcessDefinitionVersion(
-                                    processDefinitionValue.getProcessDefinitionVersion())
-                                .setResourceName(processDefinitionValue.getResourceDefinitionName())
-                                .setTenantId(responseRecord.getTenantId())
-                                .build();
-                        builder.addProcessDefinitions(processDefinition);
-                      }
-                      for (final DeploymentDecisionDefinitionResponseRecordValue decisionValue :
-                          responseRecord.getDecisionDefinitions()) {
-                        builder.addDecisionDefinitions(
-                            DeploymentServiceOuterClass.DecisionDefinition.newBuilder()
-                                .setDecisionDefinitionId(decisionValue.getDecisionDefinitionId())
-                                .setDecisionDefinitionKey(decisionValue.getDecisionDefinitionKey())
-                                .setDecisionDefinitionName(
-                                    decisionValue.getDecisionDefinitionName())
-                                .setDecisionDefinitionVersion(
-                                    decisionValue.getDecisionDefinitionVersion())
-                                .setDecisionRequirementDefinitionId(
-                                    decisionValue.getDecisionRequirementDefinitionId())
-                                .setDecisionRequirementDefinitionKey(
-                                    decisionValue.getDecisionRequirementDefinitionKey())
-                                .setVersionTag(decisionValue.getVersionTag())
-                                .setHistoryTimeToLive(decisionValue.getHistoryTimeToLive())
-                                .setResourceName(decisionValue.getResourceDefinitionName())
-                                .setTenantId(responseRecord.getTenantId())
-                                .build());
-                      }
-                      for (final DecisionRequirementDefinitionResponseRecordValue drdValue :
-                          responseRecord.getDecisionRequirementDefinitions()) {
-                        builder.addDecisionRequirementDefinitions(
-                            DeploymentServiceOuterClass.DecisionRequirementDefinition.newBuilder()
-                                .setDecisionRequirementDefinitionId(
-                                    drdValue.getDecisionRequirementDefinitionId())
-                                .setDecisionRequirementDefinitionKey(
-                                    drdValue.getDecisionRequirementDefinitionKey())
-                                .setDecisionRequirementDefinitionName(
-                                    drdValue.getDecisionRequirementDefinitionName())
-                                .setDecisionRequirementsVersion(
-                                    drdValue.getDecisionRequirementsVersion())
-                                .setResourceName(drdValue.getResourceDefinitionName())
-                                .setTenantId(responseRecord.getTenantId())
-                                .build());
-                      }
-                      responseObserver.onNext(builder.build());
-                      responseObserver.onCompleted();
-                    } finally {
-                      responseRecord.reset();
-                    }
-                  } catch (final Exception e) {
-                    LOG.error("Failed to build deployment response", e);
-                    responseObserver.onError(handle.error(responseObserver, e));
+        .whenComplete((brokerResponse, throwable) -> {
+          if (throwable != null) {
+            responseObserver.onError(handle.error(responseObserver, throwable));
+          } else {
+            if (brokerResponse.isSuccess()) {
+              try {
+                final DeploymentCreateResponseRecord responseRecord = brokerResponse.getValue();
+                try {
+                  final DeploymentServiceOuterClass.DeployResourceResponse.Builder builder =
+                      DeploymentServiceOuterClass.DeployResourceResponse.newBuilder();
+                  builder
+                      .setDeploymentId(responseRecord.getDeploymentId())
+                      .setTenantId(responseRecord.getTenantId());
+                  for (final DeploymentProcessDefinitionResponseRecordValue processDefinitionValue :
+                      responseRecord.getProcessDefinitions()) {
+                    final DeploymentServiceOuterClass.ProcessDefinition processDefinition =
+                        DeploymentServiceOuterClass.ProcessDefinition.newBuilder()
+                            .setProcessDefinitionId(processDefinitionValue.getProcessDefinitionId())
+                            .setProcessDefinitionKey(
+                                processDefinitionValue.getProcessDefinitionKey())
+                            .setProcessDefinitionVersion(
+                                processDefinitionValue.getProcessDefinitionVersion())
+                            .setResourceName(processDefinitionValue.getResourceDefinitionName())
+                            .setTenantId(responseRecord.getTenantId())
+                            .build();
+                    builder.addProcessDefinitions(processDefinition);
                   }
-                } else {
-                  responseObserver.onError(handle.error(responseObserver, brokerResponse));
+                  for (final DeploymentDecisionDefinitionResponseRecordValue decisionValue :
+                      responseRecord.getDecisionDefinitions()) {
+                    builder.addDecisionDefinitions(
+                        DeploymentServiceOuterClass.DecisionDefinition.newBuilder()
+                            .setDecisionDefinitionId(decisionValue.getDecisionDefinitionId())
+                            .setDecisionDefinitionKey(decisionValue.getDecisionDefinitionKey())
+                            .setDecisionDefinitionName(decisionValue.getDecisionDefinitionName())
+                            .setDecisionDefinitionVersion(
+                                decisionValue.getDecisionDefinitionVersion())
+                            .setDecisionRequirementDefinitionId(
+                                decisionValue.getDecisionRequirementDefinitionId())
+                            .setDecisionRequirementDefinitionKey(
+                                decisionValue.getDecisionRequirementDefinitionKey())
+                            .setVersionTag(decisionValue.getVersionTag())
+                            .setHistoryTimeToLive(decisionValue.getHistoryTimeToLive())
+                            .setResourceName(decisionValue.getResourceDefinitionName())
+                            .setTenantId(responseRecord.getTenantId())
+                            .build());
+                  }
+                  for (final DecisionRequirementDefinitionResponseRecordValue drdValue :
+                      responseRecord.getDecisionRequirementDefinitions()) {
+                    builder.addDecisionRequirementDefinitions(
+                        DeploymentServiceOuterClass.DecisionRequirementDefinition.newBuilder()
+                            .setDecisionRequirementDefinitionId(
+                                drdValue.getDecisionRequirementDefinitionId())
+                            .setDecisionRequirementDefinitionKey(
+                                drdValue.getDecisionRequirementDefinitionKey())
+                            .setDecisionRequirementDefinitionName(
+                                drdValue.getDecisionRequirementDefinitionName())
+                            .setDecisionRequirementsVersion(
+                                drdValue.getDecisionRequirementsVersion())
+                            .setResourceName(drdValue.getResourceDefinitionName())
+                            .setTenantId(responseRecord.getTenantId())
+                            .build());
+                  }
+                  responseObserver.onNext(builder.build());
+                  responseObserver.onCompleted();
+                } finally {
+                  responseRecord.reset();
                 }
+              } catch (final Exception e) {
+                LOG.error("Failed to build deployment response", e);
+                responseObserver.onError(handle.error(responseObserver, e));
               }
-            });
+            } else {
+              responseObserver.onError(handle.error(responseObserver, brokerResponse));
+            }
+          }
+        });
   }
 
   @Override
@@ -184,21 +183,20 @@ public class GrpcDeploymentServiceImpl extends DeploymentServiceGrpc.DeploymentS
         new DeploymentDeleteRequest().setDeploymentId(request.getResourceKey());
     commands
         .deleteResource(brokerRequest)
-        .whenComplete(
-            (brokerResponse, throwable) -> {
-              if (throwable != null) {
-                responseObserver.onError(handle.error(responseObserver, throwable));
-              } else {
-                if (brokerResponse.isSuccess()) {
-                  final DeploymentServiceOuterClass.DeleteResourceResponse deleteResourceResponse =
-                      DeploymentServiceOuterClass.DeleteResourceResponse.newBuilder().build();
-                  responseObserver.onNext(deleteResourceResponse);
-                  responseObserver.onCompleted();
-                } else {
-                  responseObserver.onError(handle.error(responseObserver, brokerResponse));
-                }
-              }
-            });
+        .whenComplete((brokerResponse, throwable) -> {
+          if (throwable != null) {
+            responseObserver.onError(handle.error(responseObserver, throwable));
+          } else {
+            if (brokerResponse.isSuccess()) {
+              final DeploymentServiceOuterClass.DeleteResourceResponse deleteResourceResponse =
+                  DeploymentServiceOuterClass.DeleteResourceResponse.newBuilder().build();
+              responseObserver.onNext(deleteResourceResponse);
+              responseObserver.onCompleted();
+            } else {
+              responseObserver.onError(handle.error(responseObserver, brokerResponse));
+            }
+          }
+        });
   }
 
   @Override
@@ -206,6 +204,16 @@ public class GrpcDeploymentServiceImpl extends DeploymentServiceGrpc.DeploymentS
       final DeploymentServiceOuterClass.ListTemplatesRequest request,
       final StreamObserver<DeploymentServiceOuterClass.ListTemplatesResponse> responseObserver) {
     try {
+      final String effectiveTenantId;
+      try {
+        effectiveTenantId =
+            TenantAuthorizationGuard.resolveSingleTenant(
+                AuthorizationMetadataContext.authorizationMetadata(),
+                request.getTenantId(),
+                "模板列表");
+      } catch (final TenantAuthorizationGuard.TenantAccessDeniedException e) {
+        throw Status.PERMISSION_DENIED.withDescription(e.getMessage()).asRuntimeException();
+      }
       final EngineQueryClient client = queryClient();
       final int partitionId = client.randomPartition();
       final TemplateListVo page =
@@ -214,7 +222,9 @@ public class GrpcDeploymentServiceImpl extends DeploymentServiceGrpc.DeploymentS
               partitionId,
               new TemplateListQueryVo(
                   partitionId,
-                  request.getTenantId().isEmpty() ? null : request.getTenantId(),
+                  effectiveTenantId == null || effectiveTenantId.isEmpty()
+                      ? null
+                      : effectiveTenantId,
                   request.getAfterResourceDefinitionId(),
                   request.getLimit()),
               TemplateListVo.class);
