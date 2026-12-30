@@ -143,6 +143,7 @@ public class ProcessInstanceRecordEntity extends UnpackedObject implements Store
   }
 
   public ProcessInstanceRecord unwrap(final ProcessInstanceRecord instanceRecord) {
+    instanceRecord.reset();
     return instanceRecord
         .setProcessInstanceId(getProcessInstanceId())
         .setParentProcessInstanceId(getParentProcessInstanceId())

@@ -84,13 +84,13 @@ public final class KeyGeneratorRepository
 
   @Override
   public void setKeyIfHigher(final long key) {
+    if (key <= 0) {
+      return;
+    }
     final int shardId = Protocol.decodeShardId(key);
     nextValueDbKey.wrapInt(shardId);
     final var currentKey = getCurrentValue(shardId);
     if (key > currentKey) {
-      nextValueDbKey.wrapInt(shardId);
-      nextValue.set(currentKey);
-      nextValueColumnFamily.put(nextValueDbKey, nextValue);
       nextValueDbKey.wrapInt(shardId);
       nextValue.set(key);
       nextValueColumnFamily.put(nextValueDbKey, nextValue);

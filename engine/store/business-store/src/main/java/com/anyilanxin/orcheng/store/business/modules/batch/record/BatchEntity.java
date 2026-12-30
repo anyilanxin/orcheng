@@ -105,6 +105,7 @@ public class BatchEntity extends UnpackedObject implements StoreValue {
   }
 
   public ProcessInstanceBatchRecord unwrap(final ProcessInstanceBatchRecord batchRecord) {
+    batchRecord.reset();
     return batchRecord
         .setBatchId(getBatchId())
         .setRequestId(getRequestId())
