@@ -171,6 +171,11 @@ public final class Broker implements AutoCloseable {
             } catch (final Exception e) {
               LOGGER.warn("Broker startup actor stop failed", e);
             }
+            try {
+              brokerContext.getSinksConfig().registry().close();
+            } catch (final Exception e) {
+              LOGGER.warn("Sink registry close failed", e);
+            }
             isClosed = true;
             LOGGER.info("Broker shut down.");
           }
