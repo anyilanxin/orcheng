@@ -165,8 +165,17 @@ public final class EventLogReaderImpl implements EventLogReader {
   /** 推进解码器到下一条目（块耗尽自动取下一块）；全部耗尽返回 false */
   private boolean advanceOne() {
     while (true) {
-      if (blockOpen && decoder.nextEntry()) {
-        return true;
+      if (blockOpen) {
+        final boolean hasNext;
+        try {
+          hasNext = decoder.nextEntry();
+        } catch (final RuntimeException e) {
+          resetCursor();
+          throw e;
+        }
+        if (hasNext) {
+          return true;
+        }
       }
       if (!loadNextBlock()) {
         return false;
