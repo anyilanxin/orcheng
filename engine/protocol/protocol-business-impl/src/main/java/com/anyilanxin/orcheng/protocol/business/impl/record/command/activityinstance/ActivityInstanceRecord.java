@@ -532,11 +532,17 @@ public class ActivityInstanceRecord extends UnifiedRecordValue<ActivityInstanceR
   }
 
   public ActivityInstanceRecord copyBase() {
-    return new ActivityInstanceRecord()
+    return copyBaseInto(new ActivityInstanceRecord());
+  }
+
+  /** 将基础上下文直接写入复用目标槽位（零对象分配、零 String 解码）。 */
+  public ActivityInstanceRecord copyBaseInto(final ActivityInstanceRecord target) {
+    target.reset();
+    return target
         .setProcessInstanceId(getProcessInstanceId())
         .setRootProcessInstanceId(getRootProcessInstanceId())
-        .setProcessDefinitionKey(getProcessDefinitionKey())
+        .setProcessDefinitionKey(getProcessDefinitionKeyBuffer())
         .setProcessDefinitionId(getProcessDefinitionId())
-        .setTenantId(getTenantId());
+        .setTenantId(getTenantIdBuffer());
   }
 }

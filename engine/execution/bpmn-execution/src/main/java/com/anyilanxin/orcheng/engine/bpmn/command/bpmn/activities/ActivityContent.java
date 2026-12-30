@@ -131,6 +131,10 @@ public class ActivityContent {
     return value.copyBase();
   }
 
+  public ActivityInstanceRecord copyBaseInto(final ActivityInstanceRecord target) {
+    return value.copyBaseInto(target);
+  }
+
   public ActivityInstanceRecord copy() {
     return value.copy();
   }

@@ -42,8 +42,8 @@ import org.agrona.concurrent.UnsafeBuffer;
  * @since 2026.9.0
  */
 public class BatchProcessingCollect implements CloseableSilently {
-  private static final int INITIAL_ARENA_CAPACITY = 64 * 1024;
-  private static final int MAX_RETAINED_ARENA_CAPACITY = 1024 * 1024;
+  private static final int INITIAL_ARENA_CAPACITY = 256 * 1024;
+  private static final int MAX_RETAINED_ARENA_CAPACITY = 2 * 1024 * 1024;
   private static final UnsafeBuffer EMPTY_BUFFER = new UnsafeBuffer(new byte[0]);
 
   private record QueuedCommand(
@@ -53,7 +53,9 @@ public class BatchProcessingCollect implements CloseableSilently {
   private final Deque<QueuedCommand> toProcess = new ArrayDeque<>();
   private final List<AppendEntry> toWrite = new ArrayList<>();
   private final CommandApiHandle commandApiHandle;
-  private Optional<BrokerResponseWriter<UnifiedRecordValue>> responseWriter = Optional.empty();
+  private final List<BrokerResponseWriter<UnifiedRecordValue>> completedResponses =
+      new ArrayList<>();
+  private BrokerResponseWriter<UnifiedRecordValue> currentResponse;
   private final BusinessRepositoryAppliers applier;
   private final int partitionId;
   private int processSize = 0;
@@ -82,7 +84,8 @@ public class BatchProcessingCollect implements CloseableSilently {
     toWrite.clear();
     processSize = 0;
     stateSize = 0;
-    responseWriter = Optional.empty();
+    completedResponses.clear();
+    currentResponse = null;
     sideEffectProducers.clear();
     if (snapshotArena.capacity() > MAX_RETAINED_ARENA_CAPACITY) {
       snapshotArena = new UnsafeBuffer(new byte[INITIAL_ARENA_CAPACITY]);
@@ -95,6 +98,54 @@ public class BatchProcessingCollect implements CloseableSilently {
     processSize++;
     initCommand = logRecord;
     return this;
+  }
+
+  /** 合批场景下开始下一条命令：保留已累积的 toWrite / responses / sideEffects / 字节槽，仅重置单条命令计数与队列。 */
+  public BatchProcessingCollect startNextCommand(final BusinessLogRecord<?> logRecord) {
+    initCommand = logRecord;
+    toProcess.clear();
+    processSize = 1;
+    stateSize = 0;
+    currentResponse = null;
+    return this;
+  }
+
+  /**
+   * 结束合批中的当前命令：归档响应并将受 {@code maxBatch} 截断的剩余待处理命令转入 {@code toWrite}。
+   *
+   * @return {@code true} 表示当前命令发生了 {@code maxBatch} 溢出，调用方应结束本组提交以保证因果顺序
+   */
+  public boolean finishCommand() {
+    if (currentResponse != null) {
+      completedResponses.add(currentResponse);
+      currentResponse = null;
+    }
+    boolean overflowed = false;
+    if (initCommand != null && !(initCommand instanceof TypedRecordReader)) {
+      toWrite.add(
+          RecordAppendEntryFactory.of(
+              initCommand.getKey(), initCommand.getMetadata(), initCommand.getValue()));
+      initCommand = null;
+      overflowed = true;
+    }
+    if (!toProcess.isEmpty()) {
+      for (final QueuedCommand queued : toProcess) {
+        final DirectBufferWriter snapshotWriter =
+            new DirectBufferWriter().wrap(queued.buffer(), queued.offset(), queued.length());
+        toWrite.add(AppendEntry.of(queued.key(), queued.metadata(), snapshotWriter));
+      }
+      toProcess.clear();
+      overflowed = true;
+    }
+    return overflowed;
+  }
+
+  public int writeSize() {
+    return toWrite.size();
+  }
+
+  public int arenaBytesUsed() {
+    return arenaOffset;
   }
 
   public BatchProcessingCollect addCommand(
@@ -136,7 +187,10 @@ public class BatchProcessingCollect implements CloseableSilently {
 
   public BatchProcessingCollect addEvent(
       final long key, final UnifiedRecordValue recordValue, final RecordMetadata metadata) {
-    final AppendEntry logAppendEntry = AppendEntry.of(key, metadata, snapshot(recordValue));
+    // EVENT 记录不经主引擎 processNextEvent 再次执行（重放与 Sink 均不看 skipProcessing 位），
+    // 标记 skipped 后主引擎可凭 1 字节标志直接跳过，省去全量 RecordMetadata 反序列化
+    final AppendEntry logAppendEntry =
+        AppendEntry.skipped(AppendEntry.of(key, metadata, snapshot(recordValue)));
     toWrite.add(logAppendEntry);
     processSize++;
     return this;
@@ -149,7 +203,7 @@ public class BatchProcessingCollect implements CloseableSilently {
     final BrokerResponseWriter<UnifiedRecordValue> responseWriter =
         commandApiHandle.newResponse(lifeCycle, requestId, partitionId);
     responseWriter.setResponse(valueMapper.copyValue(lifeCycle, recordValue));
-    this.responseWriter = Optional.of(responseWriter);
+    this.currentResponse = responseWriter;
     return this;
   }
 
@@ -158,7 +212,7 @@ public class BatchProcessingCollect implements CloseableSilently {
     final BrokerResponseWriter<UnifiedRecordValue> responseWriter =
         commandApiHandle.newResponse(null, requestId, partitionId);
     responseWriter.setError(code, message);
-    this.responseWriter = Optional.of(responseWriter);
+    this.currentResponse = responseWriter;
     return this;
   }
 
@@ -168,7 +222,12 @@ public class BatchProcessingCollect implements CloseableSilently {
   }
 
   public void sendResponse() {
-    responseWriter.ifPresent(commandApiHandle::sendResponse);
+    for (int i = 0, size = completedResponses.size(); i < size; i++) {
+      commandApiHandle.sendResponse(completedResponses.get(i));
+    }
+    if (currentResponse != null) {
+      commandApiHandle.sendResponse(currentResponse);
+    }
   }
 
   public boolean hasNext() {

@@ -89,6 +89,23 @@ public enum ValueType {
   DECISION_EVALUATION((short) 64),
   ;
 
+  private static final ValueType[] BY_VALUE;
+
+  static {
+    int max = 0;
+    for (final ValueType type : values()) {
+      if (type.value > max) {
+        max = type.value;
+      }
+    }
+    BY_VALUE = new ValueType[max + 1];
+    for (final ValueType type : values()) {
+      if (type.value >= 0) {
+        BY_VALUE[type.value] = type;
+      }
+    }
+  }
+
   private final short value;
 
   ValueType(final short value) {
@@ -100,8 +117,9 @@ public enum ValueType {
   }
 
   public static ValueType valueOf(final short value) {
-    for (final ValueType type : ValueType.values()) {
-      if (type.value == value) {
+    if (value >= 0 && value < BY_VALUE.length) {
+      final ValueType type = BY_VALUE[value];
+      if (type != null) {
         return type;
       }
     }

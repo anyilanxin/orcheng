@@ -62,6 +62,10 @@ public class ObjectValue extends BaseValue {
   public static final int WIRE_VERSION = 0x01;
 
   private static final int[] NO_IDS = new int[0];
+  private static final byte[] NO_BYTES = new byte[0];
+
+  @SuppressWarnings("rawtypes")
+  private static final BaseProperty[] NO_PROPS = new BaseProperty[0];
 
   private final List<BaseProperty<? extends BaseValue>> declaredProperties;
   private final List<UndeclaredProperty> undeclaredProperties = new ArrayList<>();
@@ -70,9 +74,18 @@ public class ObjectValue extends BaseValue {
   private int[] ids = NO_IDS; // 与 declaredProperties 同下标, 声明期由 prop.getId() 填充
 
   @SuppressWarnings("unchecked")
-  private BaseProperty<? extends BaseValue>[] declaredArray =
-      new BaseProperty[0]; // 声明槽位数组缓存（布局期构建, 写路径零分配）
+  private BaseProperty<? extends BaseValue>[] declaredArray = NO_PROPS; // 声明槽位数组缓存（布局期构建, 写路径零分配）
 
+  @SuppressWarnings("unchecked")
+  private BaseProperty<? extends BaseValue>[] sortedProps =
+      NO_PROPS; // 按 id 升序排列的属性数组（消除 sortedById 二次寻址）
+
+  @SuppressWarnings("unchecked")
+  private BaseProperty<? extends BaseValue>[] requiredProps =
+      NO_PROPS; // 无默认值的必填槽位（大多数 Record 为空数组，ensureWritable O(1) 短路）
+
+  private byte[] canonicalHeader =
+      NO_BYTES; // 预编码的 [MAGIC1, MAGIC2, VER, varInt(count), id0..idN-1]
   private int[] sortedById = NO_IDS; // 声明槽位索引, 按 id 升序（规范写出序）
   private int[] slotById = NO_IDS; // id → 槽位+1, 0 = 未声明
   private int[] readIds = NO_IDS; // 读入 id 块的复用暂存
@@ -156,13 +169,22 @@ public class ObjectValue extends BaseValue {
   @Override
   public void reset() {
     passthroughFrame = null;
-    for (final BaseProperty<? extends BaseValue> prop : declaredProperties) {
-      prop.reset();
+    if (layoutFrozen) {
+      final BaseProperty<? extends BaseValue>[] props = declaredArray;
+      for (int i = 0, len = props.length; i < len; i++) {
+        props[i].reset();
+      }
+    } else {
+      for (int i = 0, len = declaredProperties.size(); i < len; i++) {
+        declaredProperties.get(i).reset();
+      }
     }
-    for (int i = undeclaredProperties.size() - 1; i >= 0; --i) {
-      final UndeclaredProperty undeclaredProperty = undeclaredProperties.remove(i);
-      undeclaredProperty.reset();
-      recycledProperties.add(undeclaredProperty);
+    if (!undeclaredProperties.isEmpty()) {
+      for (int i = undeclaredProperties.size() - 1; i >= 0; --i) {
+        final UndeclaredProperty undeclaredProperty = undeclaredProperties.remove(i);
+        undeclaredProperty.reset();
+        recycledProperties.add(undeclaredProperty);
+      }
     }
   }
 
@@ -182,16 +204,37 @@ public class ObjectValue extends BaseValue {
     }
     final int count = declaredProperties.size();
     if (count == 0) {
+      declaredArray = NO_PROPS;
+      sortedProps = NO_PROPS;
+      requiredProps = NO_PROPS;
+      canonicalHeader = new byte[] {(byte) MAGIC_1, (byte) MAGIC_2, (byte) WIRE_VERSION, 0};
       sortedById = NO_IDS;
       slotById = NO_IDS;
       layoutFrozen = true;
       return;
     }
     final BaseProperty<? extends BaseValue>[] array = new BaseProperty[count];
+    int reqCount = 0;
     for (int i = 0; i < count; i++) {
-      array[i] = declaredProperties.get(i);
+      final BaseProperty<? extends BaseValue> prop = declaredProperties.get(i);
+      array[i] = prop;
+      if (!prop.isOptional()) {
+        reqCount++;
+      }
     }
     declaredArray = array;
+    if (reqCount == 0) {
+      requiredProps = NO_PROPS;
+    } else {
+      final BaseProperty<? extends BaseValue>[] req = new BaseProperty[reqCount];
+      int idx = 0;
+      for (int i = 0; i < count; i++) {
+        if (!array[i].isOptional()) {
+          req[idx++] = array[i];
+        }
+      }
+      requiredProps = req;
+    }
     sortedById = new int[count];
     for (int i = 0; i < count; i++) {
       sortedById[i] = i;
@@ -207,6 +250,28 @@ public class ObjectValue extends BaseValue {
       }
       sortedById[j + 1] = slot;
     }
+
+    // 预构建按 id 升序的紧凑属性数组与规范帧头字节（id ∈ 1..127，每 id 恒为 1 字节 varint）
+    final BaseProperty<? extends BaseValue>[] sorted = new BaseProperty[count];
+    final int countVarIntLen = PackerWriter.varIntLength(count);
+    final byte[] header = new byte[3 + countVarIntLen + count];
+    header[0] = (byte) MAGIC_1;
+    header[1] = (byte) MAGIC_2;
+    header[2] = (byte) WIRE_VERSION;
+    int hPos = 3;
+    int c = count;
+    while ((c & ~0x7F) != 0) {
+      header[hPos++] = (byte) ((c & 0x7F) | 0x80);
+      c >>>= 7;
+    }
+    header[hPos++] = (byte) c;
+    for (int i = 0; i < count; i++) {
+      final int slot = sortedById[i];
+      sorted[i] = array[slot];
+      header[hPos++] = (byte) ids[slot];
+    }
+    sortedProps = sorted;
+    canonicalHeader = header;
 
     int maxId = 0;
     for (final int id : ids) {
@@ -232,6 +297,37 @@ public class ObjectValue extends BaseValue {
       readPassthroughFrame(reader);
       return;
     }
+    ensureLayout();
+
+    // 同版本规范帧快速路径：一次比对 magic+ver+count+升序 id 块，省去全部 id varint 解码与 slotById 查表
+    if (reader.matchesAndAdvance(canonicalHeader)) {
+      final BaseProperty<? extends BaseValue>[] props = sortedProps;
+      for (int i = 0, len = props.length; i < len; i++) {
+        final int length = reader.readBoundedVarInt("字段值长度");
+        final int valueStart = reader.getOffset();
+        props[i].read(reader);
+        final int consumed = reader.getOffset() - valueStart;
+        if (consumed != length) {
+          throw new StructPackException(
+              getClass().getSimpleName()
+                  + ": 字段 id "
+                  + props[i].getId()
+                  + " 长度前缀 "
+                  + length
+                  + " 与实际消费 "
+                  + consumed
+                  + " 字节不一致 —— 数据损坏");
+        }
+      }
+      final int undeclaredCount = reader.readBoundedVarInt("未声明字段数");
+      for (int i = 0; i < undeclaredCount; i++) {
+        final UndeclaredProperty prop = newUndeclaredProperty();
+        prop.read(reader);
+        undeclaredProperties.add(prop);
+      }
+      return;
+    }
+
     final int magic1 = reader.readByte();
     final int magic2 = reader.readByte();
     if (magic1 != MAGIC_1 || magic2 != MAGIC_2) {
@@ -242,7 +338,6 @@ public class ObjectValue extends BaseValue {
     if (version != WIRE_VERSION) {
       throw new StructPackException("不支持的 structpack 版本: " + version);
     }
-    ensureLayout();
 
     final int fieldCount = reader.readBoundedVarInt("字段数");
     if (readIds.length < fieldCount) {
@@ -267,13 +362,14 @@ public class ObjectValue extends BaseValue {
     }
     // 值块（与 id 一一对应, 每值带长度前缀）
     // 未知 id（新版本字段/已删字段）: 读长度直接跳过 —— 新旧版本双向互读互不失败
+    final BaseProperty<? extends BaseValue>[] props = declaredArray;
     for (int i = 0; i < fieldCount; i++) {
       final int id = readIds[i];
       final int slot = id < slotById.length ? slotById[id] : 0;
       final int length = reader.readBoundedVarInt("字段值长度");
       if (slot > 0) {
         final int valueStart = reader.getOffset();
-        declaredProperties.get(slot - 1).read(reader);
+        props[slot - 1].read(reader);
         final int consumed = reader.getOffset() - valueStart;
         if (consumed != length) {
           // id 不复用 + 类型不可变 ⇒ 合法数据必然一致; 不一致说明帧中段损坏, 早失败免得错位传播
@@ -300,9 +396,10 @@ public class ObjectValue extends BaseValue {
     }
 
     // 校验: 无默认值且缺失的字段直接失败
-    for (final BaseProperty<? extends BaseValue> prop : declaredProperties) {
-      if (!prop.hasValue()) {
-        throw new StructPackException(String.format("属性 '%s' 没有有效值", prop.getKey()));
+    final BaseProperty<? extends BaseValue>[] req = requiredProps;
+    for (int i = 0, len = req.length; i < len; i++) {
+      if (!req[i].hasValue()) {
+        throw new StructPackException(String.format("属性 '%s' 没有有效值", req[i].getKey()));
       }
     }
   }
@@ -364,22 +461,21 @@ public class ObjectValue extends BaseValue {
     if (passthroughFrame != null) {
       return passthroughFrame.length;
     }
-    ensureWritable();
     ensureLayout();
-    final int count = declaredProperties.size();
-    // 单循环 + 布局期数组缓存（与 write 路径同款优化, 消除 List.get 虚调用）
-    final int[] sorted = sortedById;
-    final int[] localIds = ids;
-    final BaseProperty<? extends BaseValue>[] props = declaredArray;
-    int length = 3 + PackerWriter.varIntLength(count);
-    for (int i = 0; i < count; i++) {
-      length += PackerWriter.varIntLength(localIds[sorted[i]]);
-      final int valueLength = props[sorted[i]].valueEncodedLength();
-      length += PackerWriter.varIntLength(valueLength) + valueLength;
+    ensureWritable();
+    final BaseProperty<? extends BaseValue>[] props = sortedProps;
+    int length = canonicalHeader.length;
+    for (int i = 0, len = props.length; i < len; i++) {
+      final int valueLength = props[i].valueEncodedLength();
+      length += (valueLength < 128 ? 1 : PackerWriter.varIntLength(valueLength)) + valueLength;
     }
-    length += PackerWriter.varIntLength(undeclaredProperties.size());
-    for (final UndeclaredProperty prop : undeclaredProperties) {
-      length += prop.getEncodedLength();
+    final int undeclaredSize = undeclaredProperties.size();
+    if (undeclaredSize == 0) {
+      return length + 1;
+    }
+    length += PackerWriter.varIntLength(undeclaredSize);
+    for (int i = 0; i < undeclaredSize; i++) {
+      length += undeclaredProperties.get(i).getEncodedLength();
     }
     return length;
   }
@@ -391,29 +487,16 @@ public class ObjectValue extends BaseValue {
       writer.writeBytes(passthroughFrame, 0, passthroughFrame.length);
       return;
     }
-    ensureWritable();
     ensureLayout();
-    final int count = declaredProperties.size();
-    // 局部变量提升（方案 C: 布局期缓存的数组消除循环内 List.get 虚调用与装箱检查）
-    final BaseProperty<? extends BaseValue>[] props = declaredArray;
-    final int[] sorted = sortedById;
-    final int[] localIds = ids;
-
-    writer.writeByte(MAGIC_1).writeByte(MAGIC_2).writeByte(WIRE_VERSION);
-    writer.writeVarInt(count);
-    // 规范写出序: id 严格升序 —— 同一条记录在任何节点、任何声明序的类上字节级一致
-    for (int i = 0; i < count; i++) {
-      writer.writeVarInt(localIds[sorted[i]]);
-    }
-    // 值自界定: 预留 1 字节 + 写值 + 回填长度（方案 C: advance 跳过占位写入,
-    // 每字段省 1 次内存写——反正必回填, 先写 0 是纯浪费）
-    //  - 值 < 128B（绝大多数字段）: 单字节回填
-    //  - 值 >= 128B（长串/document/大数组）: 值右移扩展前缀后回填 varint
-    for (int i = 0; i < count; i++) {
-      final BaseProperty<? extends BaseValue> prop = props[sorted[i]];
+    ensureWritable();
+    final BaseProperty<? extends BaseValue>[] props = sortedProps;
+    // 一次性块拷贝预编码帧头（magic+version+count+升序 id 块），免去 40+ 次 writeVarInt 调用
+    writer.writeBytes(canonicalHeader, 0, canonicalHeader.length);
+    // 值自界定: 预留 1 字节 + 写值 + 回填长度
+    for (int i = 0, len = props.length; i < len; i++) {
       final int prefixOffset = writer.getOffset();
-      writer.advance(1); // 预留长度前缀位置（不写占位 0, 回填时直接覆盖）
-      prop.writeValue(writer);
+      writer.advance(1);
+      props[i].writeValue(writer);
       final int valueLength = writer.getOffset() - prefixOffset - 1;
       if (valueLength < 128) {
         writer.patchByte(prefixOffset, valueLength);
@@ -424,25 +507,25 @@ public class ObjectValue extends BaseValue {
         writer.advance(prefixLength - 1);
       }
     }
-    writer.writeVarInt(undeclaredProperties.size());
-    for (final UndeclaredProperty prop : undeclaredProperties) {
-      prop.write(writer);
+    final int undeclaredSize = undeclaredProperties.size();
+    if (undeclaredSize == 0) {
+      writer.writeByte(0);
+      return;
+    }
+    writer.writeVarInt(undeclaredSize);
+    for (int i = 0; i < undeclaredSize; i++) {
+      undeclaredProperties.get(i).write(writer);
     }
   }
 
   private void ensureWritable() {
-    if (layoutFrozen) {
-      final BaseProperty<? extends BaseValue>[] props = declaredArray;
-      for (int i = 0; i < props.length; i++) {
-        if (!props[i].hasValue()) {
-          throw new StructPackException(String.format("属性 '%s' 没有可写入的有效值", props[i].getKey()));
-        }
-      }
-    } else {
-      for (final BaseProperty<? extends BaseValue> prop : declaredProperties) {
-        if (!prop.hasValue()) {
-          throw new StructPackException(String.format("属性 '%s' 没有可写入的有效值", prop.getKey()));
-        }
+    final BaseProperty<? extends BaseValue>[] req = requiredProps;
+    if (req.length == 0) {
+      return;
+    }
+    for (int i = 0, len = req.length; i < len; i++) {
+      if (!req[i].hasValue()) {
+        throw new StructPackException(String.format("属性 '%s' 没有可写入的有效值", req[i].getKey()));
       }
     }
   }

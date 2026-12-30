@@ -78,12 +78,19 @@ public abstract class BaseProperty<T extends BaseValue> {
   }
 
   public void reset() {
-    this.isSet = false;
-    this.value.reset();
+    if (this.isSet) {
+      this.isSet = false;
+      this.value.reset();
+    }
   }
 
   public boolean hasValue() {
     return isSet || defaultValue != null;
+  }
+
+  /** 是否无需显式赋值即满足可写校验（有默认值或容器类属性）；供 ObjectValue 布局期预构建必填槽位集。 */
+  public boolean isOptional() {
+    return defaultValue != null;
   }
 
   public StringValue getKey() {

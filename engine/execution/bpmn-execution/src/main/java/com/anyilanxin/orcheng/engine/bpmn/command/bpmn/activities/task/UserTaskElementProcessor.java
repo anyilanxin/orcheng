@@ -112,22 +112,24 @@ public class UserTaskElementProcessor implements BpmnActivityElementProcessor<Bp
         activityContext.getRequestId(),
         newInstanceRecord);
 
-    // 处理用户任务激活
-    final UserTaskRecord userTaskRecord = new UserTaskRecord();
-    userTaskRecord.wrap(newInstanceRecord);
-    userTaskRecord.setLifeCycle(UserTaskLifeCycle.CREATING);
-    userTaskRecord
+    // 处理用户任务激活（单线程复用草稿槽位，writer.addCommand 同步序列化快照）
+    reusableUserTaskRecord.reset();
+    reusableUserTaskRecord.wrap(newInstanceRecord);
+    reusableUserTaskRecord.setLifeCycle(UserTaskLifeCycle.CREATING);
+    reusableUserTaskRecord
         .setTaskDefinitionName(element.getName())
         .setTaskDefinitionKey(element.getId())
         // 加签许可随创建固化：原任务看建模 orcheng:addSign 声明（导出面据此展示/隐藏加签入口）
         .setAddSignAllowed(element.isAddSignEnabled());
 
     writer.addCommand(
-        userTaskRecord.getTaskId(),
+        reusableUserTaskRecord.getTaskId(),
         UserTaskLifeCycle.CREATING,
         activityContext.getRequestId(),
-        userTaskRecord);
+        reusableUserTaskRecord);
   }
+
+  private final UserTaskRecord reusableUserTaskRecord = new UserTaskRecord();
 
   @Override
   public void onCompleting(final BpmnUserTask element, final ActivityContent activityContext) {
