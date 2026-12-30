@@ -120,6 +120,9 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
    * @param control 本调度器要绑定的 actor 控制器
    * @throws IllegalStateException 调度器已绑定时抛出
    */
+  private final java.util.List<SingleSlotEntry> singleSlots =
+      new java.util.concurrent.CopyOnWriteArrayList<>();
+
   public void attach(final ActorControl control) {
     if (carrier != null) {
       throw new IllegalStateException("Timer scheduler is already attached");
@@ -131,6 +134,11 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
     // 重新绑定前留在队列里的条目：旧载体上的唤醒已失效，按新载体补齐
     headWake = null;
     wakeArmedFor = null;
+    for (final SingleSlotEntry slot : singleSlots) {
+      if (!slot.slotClosed && slot.desiredDeadline.get() != Long.MAX_VALUE) {
+        slot.requestSync();
+      }
+    }
     ensureHeadWake();
   }
 
@@ -183,6 +191,7 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
       }
     }
     cancelledCount = 0;
+    singleSlots.clear();
   }
 
   @Override
@@ -244,7 +253,9 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
   @Override
   public RetargetableTimerHandle createRetargetable(
       final TimerJob<L> job, final long minGranularityMillis) {
-    return new SingleSlotEntry(job, minGranularityMillis);
+    final SingleSlotEntry entry = new SingleSlotEntry(job, minGranularityMillis);
+    singleSlots.add(entry);
+    return entry;
   }
 
   private void execute(final TimerJob<L> job) {
@@ -499,11 +510,19 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
       final boolean phantom = armed != Long.MAX_VALUE && armed <= now - PHANTOM_STALENESS_MILLIS;
       final long requested =
           phantom ? Math.min(epochMilli, now + minGranularityMillis) : epochMilli;
-      if (!phantom && current != Long.MAX_VALUE && current - requested <= minGranularityMillis) {
+      if (!phantom
+          && current != Long.MAX_VALUE
+          && (requested >= current
+              || (current > Long.MIN_VALUE + minGranularityMillis
+                  && requested >= current - minGranularityMillis))) {
         return;
       }
       final long updated = desiredDeadline.accumulateAndGet(requested, Math::min);
-      if (phantom || current == Long.MAX_VALUE || current - updated > minGranularityMillis) {
+      if (phantom
+          || current == Long.MAX_VALUE
+          || (current > Long.MIN_VALUE + minGranularityMillis
+              && updated < current - minGranularityMillis)
+          || (current <= Long.MIN_VALUE + minGranularityMillis && updated < current)) {
         requestSync();
       }
     }
@@ -552,9 +571,17 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
     @Override
     public void cancel() {
       slotClosed = true;
+      singleSlots.remove(this);
       desiredDeadline.set(Long.MAX_VALUE);
       armedDeadline = Long.MAX_VALUE;
       super.cancel();
+    }
+
+    @Override
+    void requeueDeferred(final long nextDeadline) {
+      // 非 RUNNING 相位重投经 desiredDeadline 同步，避免 desiredDeadline==MAX_VALUE 与 enqueued==true 脱节
+      desiredDeadline.accumulateAndGet(nextDeadline, Math::min);
+      syncOnOwner();
     }
 
     private void requestSync() {
@@ -655,6 +682,12 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
     boolean live = true;
     boolean enqueued;
 
+    void requeueDeferred(final long nextDeadline) {
+      deadline = nextDeadline;
+      live = true;
+      admit();
+    }
+
     void onDequeued() {}
 
     Entry(
@@ -722,9 +755,7 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
       if (phaseSupplier.get() != ExecutionPhase.RUNNING) {
         if (!cancelled && carrier != null) {
           // 相位未就绪时重新入队受管（而非游离 current.schedule），保证 cancel/detach/close 可撤销
-          deadline = now + scanInterval.toMillis();
-          live = true;
-          admit();
+          requeueDeferred(now + scanInterval.toMillis());
         }
         return;
       }
