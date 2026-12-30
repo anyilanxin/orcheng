@@ -96,9 +96,14 @@ public class JobServiceImpl implements JobService {
 
   @Override
   public Mono<Void> throwError(
-      final long jobKey, final String errorCode, final String errorMessage) {
+      final long jobKey,
+      final String errorCode,
+      final String errorMessage,
+      final String variables) {
     final JobThrowErrorRequest request =
-        new JobThrowErrorRequest(jobKey, errorCode).setErrorMessage(errorMessage);
+        new JobThrowErrorRequest(jobKey, errorCode)
+            .setErrorMessage(errorMessage)
+            .setVariables(ensureJsonSet(variables));
     return awaitAck(job.throwError(request));
   }
 

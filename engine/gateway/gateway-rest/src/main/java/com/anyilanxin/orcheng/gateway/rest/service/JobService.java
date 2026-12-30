@@ -42,8 +42,8 @@ public interface JobService {
   /** 修改 job 重试次数（引擎侧尚无支撑，当前恒抛未实现）。 */
   Mono<Void> updateRetries(long jobKey, int retries);
 
-  /** 对 job 抛出业务错误（引擎侧尚无支撑，当前恒抛未实现）。 */
-  Mono<Void> throwError(long jobKey, String errorCode, String errorMessage);
+  /** 对 job 抛出业务错误（可选附带错误变量）。 */
+  Mono<Void> throwError(long jobKey, String errorCode, String errorMessage, String variables);
 
   /** 修改 job 处理超时（引擎侧尚无支撑，当前恒抛未实现）。 */
   Mono<Void> updateTimeout(long jobKey, long timeout);
