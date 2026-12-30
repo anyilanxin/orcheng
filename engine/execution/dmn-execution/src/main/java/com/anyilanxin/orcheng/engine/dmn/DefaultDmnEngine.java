@@ -30,11 +30,9 @@ import java.util.Map;
 import java.util.Objects;
 
 public class DefaultDmnEngine implements DmnEngine {
-  private static final String METRIC_EVALUATIONS = "dmn.decision.evaluations";
-  private static final String METRIC_DURATION = "dmn.decision.evaluation.duration";
-
   final DefaultDmnDecisionEvaluationContext decisionContext;
   final MeterRegistry meterRegistry;
+  private final DmnMetrics dmnMetrics;
 
   public DefaultDmnEngine(
       final ScriptEngine feelEngine,
@@ -71,6 +69,7 @@ public class DefaultDmnEngine implements DmnEngine {
             maxMatchedRules,
             maxTracedRules);
     this.meterRegistry = Objects.requireNonNullElseGet(meterRegistry, SimpleMeterRegistry::new);
+    this.dmnMetrics = new DmnMetrics(this.meterRegistry);
   }
 
   @Override
@@ -112,14 +111,8 @@ public class DefaultDmnEngine implements DmnEngine {
       outcome = "failure";
       throw e;
     } finally {
-      meterRegistry
-          .counter(METRIC_EVALUATIONS, "decisionKey", decisionKey, "result", outcome)
-          .increment();
-      sample.stop(
-          Timer.builder(METRIC_DURATION)
-              .tag("decisionKey", decisionKey)
-              .tag("result", outcome)
-              .register(meterRegistry));
+      // 仅保留低基数 result 标签，移除高基数 decisionKey 防止 Micrometer/Prometheus 序列爆炸（ENG-P2-34）
+      dmnMetrics.record(sample, outcome);
     }
   }
 }

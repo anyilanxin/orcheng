@@ -4711,6 +4711,146 @@
                 "x": 16,
                 "y": 102
             }
+        },
+        {
+            "collapsed": false,
+            "panels": [],
+            "datasource": {
+                "uid": "${DS_PROMETHEUS}",
+                "type": "prometheus"
+            },
+            "id": 111,
+            "title": "决策与协议 DMN & Protocol",
+            "type": "row",
+            "gridPos": {
+                "w": 24,
+                "h": 1,
+                "x": 0,
+                "y": 110
+            }
+        },
+        {
+            "datasource": {
+                "uid": "${DS_PROMETHEUS}",
+                "type": "prometheus"
+            },
+            "id": 112,
+            "title": "DMN 决策评估速率（次/s）",
+            "type": "timeseries",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "ops"
+                },
+                "overrides": []
+            },
+            "options": {
+                "legend": {
+                    "displayMode": "list",
+                    "placement": "bottom"
+                },
+                "tooltip": {
+                    "mode": "multi"
+                }
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "uid": "${DS_PROMETHEUS}",
+                        "type": "prometheus"
+                    },
+                    "refId": "A",
+                    "legendFormat": "{{job}} {{result}}",
+                    "expr": "sum by (job, result) (rate(dmn_decision_evaluations_total{job=~\"$job\"}[5m]))"
+                }
+            ],
+            "gridPos": {
+                "w": 8,
+                "h": 8,
+                "x": 0,
+                "y": 111
+            }
+        },
+        {
+            "datasource": {
+                "uid": "${DS_PROMETHEUS}",
+                "type": "prometheus"
+            },
+            "id": 113,
+            "title": "DMN 决策评估平均耗时（s）",
+            "type": "timeseries",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "s"
+                },
+                "overrides": []
+            },
+            "options": {
+                "legend": {
+                    "displayMode": "list",
+                    "placement": "bottom"
+                },
+                "tooltip": {
+                    "mode": "multi"
+                }
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "uid": "${DS_PROMETHEUS}",
+                        "type": "prometheus"
+                    },
+                    "refId": "A",
+                    "legendFormat": "{{job}} {{result}}",
+                    "expr": "sum by (job, result) (rate(dmn_decision_evaluation_duration_seconds_sum{job=~\"$job\"}[5m])) / clamp_min(sum by (job, result) (rate(dmn_decision_evaluation_duration_seconds_count{job=~\"$job\"}[5m])), 1e-9)"
+                }
+            ],
+            "gridPos": {
+                "w": 8,
+                "h": 8,
+                "x": 8,
+                "y": 111
+            }
+        },
+        {
+            "datasource": {
+                "uid": "${DS_PROMETHEUS}",
+                "type": "prometheus"
+            },
+            "id": 114,
+            "title": "协议 EventLog 追加速率（条/s，按值类型）",
+            "type": "timeseries",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "ops"
+                },
+                "overrides": []
+            },
+            "options": {
+                "legend": {
+                    "displayMode": "list",
+                    "placement": "bottom"
+                },
+                "tooltip": {
+                    "mode": "multi"
+                }
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "uid": "${DS_PROMETHEUS}",
+                        "type": "prometheus"
+                    },
+                    "refId": "A",
+                    "legendFormat": "{{job}} {{valueType}}",
+                    "expr": "sum by (job, valueType) (rate(protocol_eventlog_append_count_total{job=~\"$job\"}[5m]))"
+                }
+            ],
+            "gridPos": {
+                "w": 8,
+                "h": 8,
+                "x": 16,
+                "y": 111
+            }
         }
     ],
     "timezone": "browser",
