@@ -147,28 +147,7 @@ public class MessageValidator implements ModelElementValidator<Message> {
 
   private <T extends ModelElementInstance> Collection<T> getAllElementsByType(
       final Message element, final Class<T> type) {
-    return element.getParentElement().getChildElementsByType(Process.class).stream()
-        .flatMap(p -> getAllElementsByTypeRecursive(p, type).stream())
-        .collect(Collectors.toList());
-  }
-
-  private <T extends ModelElementInstance> Collection<T> getAllElementsByTypeRecursive(
-      final ModelElementInstance element, final Class<T> type) {
-
-    // look for immediate children
-    final Collection<T> result = element.getChildElementsByType(type);
-
-    // look for children in subtree
-    final List<DomElement> childDomElements = element.getDomElement().getChildElements();
-    final Collection<ModelElementInstance> childModelElements =
-        ModelUtil.getModelElementCollection(
-            childDomElements, (ModelInstanceImpl) element.getModelInstance());
-
-    result.addAll(
-        childModelElements.stream()
-            .flatMap(child -> getAllElementsByTypeRecursive(child, type).stream())
-            .collect(Collectors.toList()));
-
-    return result;
+    // 直接按类型查模型元素表，避免对每个 Message 重复递归整棵 DOM 树（ENG-P2-38）
+    return element.getModelInstance().getModelElementsByType(type);
   }
 }
