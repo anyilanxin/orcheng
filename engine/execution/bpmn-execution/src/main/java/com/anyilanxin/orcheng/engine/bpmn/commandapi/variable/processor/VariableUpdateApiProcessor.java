@@ -42,6 +42,7 @@ public class VariableUpdateApiProcessor
     extends VariableApiAbstractProcessor<VariableUpdateRequestRecord> {
   /** 单次变量更新 API 允许的最大载荷字节数（1 MiB），防止撑爆 Raft 批帧。 */
   static final int MAX_VARIABLES_PAYLOAD_BYTES = 1024 * 1024;
+
   final LogEventWriter writer;
   private final AuthorizationHandler authorization;
   private final VariableUpdateResponseRecord response;
@@ -81,9 +82,7 @@ public class VariableUpdateApiProcessor
           != com.anyilanxin.orcheng.protocol.business.record.command.activityinstance
               .ActivityInstanceState.ACTIVE) {
         writer.adErrorResponse(
-            record.getRequestId(),
-            -1,
-            "活动实例已非活跃状态:" + activityRecord.getState());
+            record.getRequestId(), -1, "活动实例已非活跃状态:" + activityRecord.getState());
         return;
       }
       resourceTenantId = activityRecord.getTenantId();
@@ -102,8 +101,7 @@ public class VariableUpdateApiProcessor
       if (piRecord.getState()
           != com.anyilanxin.orcheng.protocol.business.record.command.processinstance
               .ProcessInstanceState.ACTIVATED) {
-        writer.adErrorResponse(
-            record.getRequestId(), -1, "流程实例已非活跃状态:" + piRecord.getState());
+        writer.adErrorResponse(record.getRequestId(), -1, "流程实例已非活跃状态:" + piRecord.getState());
         return;
       }
       resourceTenantId = piRecord.getTenantId();
@@ -112,9 +110,7 @@ public class VariableUpdateApiProcessor
     if (value.getVariablesBuffer() != null
         && value.getVariablesBuffer().capacity() > MAX_VARIABLES_PAYLOAD_BYTES) {
       writer.adErrorResponse(
-          record.getRequestId(),
-          -1,
-          "变量载荷超过上限 " + MAX_VARIABLES_PAYLOAD_BYTES + " bytes");
+          record.getRequestId(), -1, "变量载荷超过上限 " + MAX_VARIABLES_PAYLOAD_BYTES + " bytes");
       return;
     }
     try {

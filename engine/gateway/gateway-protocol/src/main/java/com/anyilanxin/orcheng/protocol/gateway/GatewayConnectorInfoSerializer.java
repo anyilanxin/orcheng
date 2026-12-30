@@ -45,8 +45,7 @@ public final class GatewayConnectorInfoSerializer {
   public static byte[] encode(final GatewayConnectorRecord record) {
     final MessageHeaderEncoder headerEncoder = new MessageHeaderEncoder();
     final GatewayConnectInfoEncoder bodyEncoder = new GatewayConnectInfoEncoder();
-    final byte[] nodeIdBytes =
-        record.nodeId().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    final byte[] nodeIdBytes = record.nodeId().getBytes(java.nio.charset.StandardCharsets.UTF_8);
     final int length =
         headerEncoder.encodedLength()
             + bodyEncoder.sbeBlockLength()

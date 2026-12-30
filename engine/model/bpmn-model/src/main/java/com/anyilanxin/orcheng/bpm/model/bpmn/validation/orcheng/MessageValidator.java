@@ -15,15 +15,10 @@ package com.anyilanxin.orcheng.bpm.model.bpmn.validation.orcheng;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.*;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.Process;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.orcheng.OrchengSubscription;
-import com.anyilanxin.orcheng.bpm.model.xml.impl.ModelInstanceImpl;
-import com.anyilanxin.orcheng.bpm.model.xml.impl.util.ModelUtil;
-import com.anyilanxin.orcheng.bpm.model.xml.instance.DomElement;
 import com.anyilanxin.orcheng.bpm.model.xml.instance.ModelElementInstance;
 import com.anyilanxin.orcheng.bpm.model.xml.validation.ModelElementValidator;
 import com.anyilanxin.orcheng.bpm.model.xml.validation.ValidationResultCollector;
 import java.util.Collection;
-import java.util.List;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 public class MessageValidator implements ModelElementValidator<Message> {

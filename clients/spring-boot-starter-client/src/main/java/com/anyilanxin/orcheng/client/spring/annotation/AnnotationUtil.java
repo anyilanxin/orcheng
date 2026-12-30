@@ -96,8 +96,8 @@ public class AnnotationUtil {
   }
 
   /**
-   * worker 名决策：注解显式指定优先；未声明时留空由 {@code PropertyBasedJobWorkerValueCustomizer}
-   * 按 defaults.name 或 {@code beanName#methodName} 统一收口。
+   * worker 名决策：注解显式指定优先；未声明时留空由 {@code PropertyBasedJobWorkerValueCustomizer} 按 defaults.name 或
+   * {@code beanName#methodName} 统一收口。
    */
   private static String workerName(final JobWorker annotation, final MethodInfo methodInfo) {
     final String declared = annotation.name();

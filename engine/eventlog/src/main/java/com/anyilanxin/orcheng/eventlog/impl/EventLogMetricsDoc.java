@@ -43,7 +43,9 @@ public enum EventLogMetricsDoc implements MeterDocumentation {
   FLOW_WINDOW("eventlog.flow.window", Type.GAUGE, "AIMD 在途窗口"),
   FLOW_INFLIGHT("eventlog.flow.inflight", Type.GAUGE, "在途请求数"),
   FLOW_INFLIGHT_BYTES("eventlog.flow.inflight.bytes", Type.GAUGE, "在途批预留的字节数"),
-  /** @deprecated InflightRing 已重构为倍增 FIFO 环，不再同槽驱逐；保留枚举兼容既有 Grafana 面板。 */
+  /**
+   * @deprecated InflightRing 已重构为倍增 FIFO 环，不再同槽驱逐；保留枚举兼容既有 Grafana 面板。
+   */
   @Deprecated
   FLOW_EVICTED("eventlog.flow.evicted", Type.COUNTER, "在途环同槽覆盖驱逐的批数（已废弃）");
 

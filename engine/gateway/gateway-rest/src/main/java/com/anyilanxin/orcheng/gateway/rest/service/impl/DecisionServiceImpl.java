@@ -49,8 +49,7 @@ public class DecisionServiceImpl implements DecisionService {
     final String definitionKey = dto.decisionDefinitionKey();
     if (definitionId <= 0 && (definitionKey == null || definitionKey.isBlank())) {
       return Mono.error(
-          new IllegalArgumentException(
-              "decisionDefinitionId 或 decisionDefinitionKey 必须至少提供一个"));
+          new IllegalArgumentException("decisionDefinitionId 或 decisionDefinitionKey 必须至少提供一个"));
     }
     final DecisionEvaluateRequest request =
         new DecisionEvaluateRequest().setVariables(ensureJsonSet(dto.variables()));

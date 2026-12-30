@@ -194,7 +194,8 @@ public final class AdminDomainStore {
   public void updateDispatchPlan(final AdminDispatchPlanRecord dispatchPlan) {
     final long dispatchPlanId = dispatchPlan.getDispatchPlanId();
     final var previousIds =
-        jdbc.queryForList("SELECT dispatch_plan_id FROM admin_dispatch_plan WHERE id = 1", Long.class);
+        jdbc.queryForList(
+            "SELECT dispatch_plan_id FROM admin_dispatch_plan WHERE id = 1", Long.class);
     if (!previousIds.isEmpty()
         && previousIds.getFirst() != null
         && previousIds.getFirst() != dispatchPlanId) {

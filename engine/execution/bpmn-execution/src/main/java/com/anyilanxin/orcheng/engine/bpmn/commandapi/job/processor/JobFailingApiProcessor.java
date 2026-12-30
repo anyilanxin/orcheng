@@ -53,8 +53,7 @@ public class JobFailingApiProcessor extends JobApiAbstractProcessor<JobFailReque
       final BusinessLogRecord<JobFailRequestRecord> record, final JobRecord jobRecord) {
     final JobFailRequestRecord value = record.getValue();
     if (value.getRetries() > 0 && jobRecord.getDueDate() <= 0) {
-      writer.adErrorResponse(
-          record.getRequestId(), -1, "job 尚未处于已激活态（dueDate <= 0），无法失败重试");
+      writer.adErrorResponse(record.getRequestId(), -1, "job 尚未处于已激活态（dueDate <= 0），无法失败重试");
       return;
     }
     if (value.getRetries() > 0 && value.getRetryBackOff() > 0) {

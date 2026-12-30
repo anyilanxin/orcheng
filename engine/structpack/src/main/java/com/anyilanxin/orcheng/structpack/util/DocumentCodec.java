@@ -440,12 +440,7 @@ public final class DocumentCodec {
     void require(final int needed) {
       if (needed < 0 || needed > end - position) {
         throw new IllegalArgumentException(
-            "msgpack 数据截断: 需要 "
-                + needed
-                + " 字节, 剩余 "
-                + (end - position)
-                + " 字节, 位置 "
-                + position);
+            "msgpack 数据截断: 需要 " + needed + " 字节, 剩余 " + (end - position) + " 字节, 位置 " + position);
       }
     }
 

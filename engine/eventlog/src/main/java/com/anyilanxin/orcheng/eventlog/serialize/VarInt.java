@@ -82,8 +82,7 @@ public final class VarInt {
     int offset = start;
     for (int i = 0; i < MAX_UINT64_BYTES; i++) {
       if (offset >= limit) {
-        throw new IllegalArgumentException(
-            "varint 越界: offset=" + offset + ", limit=" + limit);
+        throw new IllegalArgumentException("varint 越界: offset=" + offset + ", limit=" + limit);
       }
       final byte b = buffer.getByte(offset++);
       if (i == MAX_UINT64_BYTES - 1 && (b & 0xFE) != 0) {

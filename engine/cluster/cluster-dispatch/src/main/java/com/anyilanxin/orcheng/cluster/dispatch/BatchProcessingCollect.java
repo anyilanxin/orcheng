@@ -141,7 +141,8 @@ public class BatchProcessingCollect implements CloseableSilently {
 
   public AdminLogRecord<?> next() {
     final AdminLogRecord<?> logRecord = toProcess.removeFirst();
-    if (logRecord instanceof com.anyilanxin.orcheng.protocol.admin.impl.eventlog.TypedRecordReader) {
+    if (logRecord
+        instanceof com.anyilanxin.orcheng.protocol.admin.impl.eventlog.TypedRecordReader) {
       // 日志读出的初始命令已在日志中，不再重复补写 skipped AppendEntry（避免 2x Raft 写放大）
       return logRecord;
     }

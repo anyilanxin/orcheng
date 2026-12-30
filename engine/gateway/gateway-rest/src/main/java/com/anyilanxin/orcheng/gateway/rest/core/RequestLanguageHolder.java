@@ -22,8 +22,8 @@ import io.micrometer.context.ThreadLocalAccessor;
 import reactor.core.publisher.Hooks;
 
 /**
- * REST 请求语言持有器：经 Reactor Context + Micrometer {@link ContextRegistry} 自动传播，
- * 避免在 Netty EventLoop 上裸写 ThreadLocal 造成跨请求串值与泄漏。
+ * REST 请求语言持有器：经 Reactor Context + Micrometer {@link ContextRegistry} 自动传播， 避免在 Netty EventLoop 上裸写
+ * ThreadLocal 造成跨请求串值与泄漏。
  *
  * @author zxuanhong
  * @since 2026.9.0

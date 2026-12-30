@@ -53,8 +53,7 @@ public class RepositoryDeploymentApplierRegister {
         .register(new RocksdbRepositoryCreateProcessDefinitionApplierImpl(repository))
         .register(new RocksdbRepositoryFromDistributeCreateProcessDefinitionApplierImpl(repository))
         .register(new RocksdbRepositoryDeleteProcessDefinitionApplierImpl(repository))
-        .register(
-            new RocksdbRepositoryFromDistributeDeleteProcessDefinitionApplierImpl(repository))
+        .register(new RocksdbRepositoryFromDistributeDeleteProcessDefinitionApplierImpl(repository))
         .register(new RocksdbRepositoryDeploymentCreateApplierImpl(repository))
         .register(new RocksdbRepositoryDeploymentDeleteApplierImpl(repository))
         .register(new RocksdbRepositoryFromDistributeDeploymentDeleteApplierImpl(repository))

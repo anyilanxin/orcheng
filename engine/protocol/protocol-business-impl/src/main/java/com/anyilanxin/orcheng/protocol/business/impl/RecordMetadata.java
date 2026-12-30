@@ -94,7 +94,8 @@ public final class RecordMetadata implements BufferWriter, BufferReader {
     valueState = ValueLifeCycle.fromProtocolValue(valueType, decoder.valueState());
     final short followState = decoder.valueFollowState();
     valueFollowState =
-        (valueType == ValueType.UNKNOW || followState == RecordMetadataDecoder.valueFollowStateNullValue())
+        (valueType == ValueType.UNKNOW
+                || followState == RecordMetadataDecoder.valueFollowStateNullValue())
             ? ValueLifeCycle.UNKNOWN
             : ValueLifeCycle.fromProtocolValue(valueType, followState);
     operationReference = decoder.operationReference();

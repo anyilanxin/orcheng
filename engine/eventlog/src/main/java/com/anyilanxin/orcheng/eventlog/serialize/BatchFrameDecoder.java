@@ -129,8 +129,7 @@ public final class BatchFrameDecoder {
     entryFlags = buffer.getByte(cursor.offset++) & 0xFF;
     sourceIndex = VarInt.readInt32(buffer, cursor, frameEnd);
     if (sourceIndex != -1 && (sourceIndex < 0 || sourceIndex >= entryIndex)) {
-      throw notBatchFrame(
-          "sourceIndex 非法: " + sourceIndex + " @entry " + entryIndex);
+      throw notBatchFrame("sourceIndex 非法: " + sourceIndex + " @entry " + entryIndex);
     }
     metadataLength = VarInt.readUInt32(buffer, cursor, frameEnd);
     metadataOffset = cursor.offset;

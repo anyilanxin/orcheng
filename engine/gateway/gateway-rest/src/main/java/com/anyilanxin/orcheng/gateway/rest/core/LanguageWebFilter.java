@@ -55,7 +55,9 @@ public final class LanguageWebFilter implements WebFilter {
     }
     RequestLanguageHolder.ensureRegistered();
     if (language == LanguageType.UNSET) {
-      return chain.filter(exchange).contextWrite(ctx -> ctx.delete(RequestLanguageHolder.CONTEXT_KEY));
+      return chain
+          .filter(exchange)
+          .contextWrite(ctx -> ctx.delete(RequestLanguageHolder.CONTEXT_KEY));
     }
     return chain
         .filter(exchange)

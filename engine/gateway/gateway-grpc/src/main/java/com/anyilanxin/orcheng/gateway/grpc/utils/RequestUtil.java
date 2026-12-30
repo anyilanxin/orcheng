@@ -51,11 +51,13 @@ public final class RequestUtil {
   /** 转换失败时还原出带定位信息的参数异常（非法 JSON 统一映射为 IllegalArgumentException）；其余异常原样上抛。 */
   private static RuntimeException explain(final String value, final RuntimeException e) {
     if (e instanceof final JacksonException parseException) {
-      return new IllegalArgumentException("非法 JSON 值：" + value + " (" + parseException.getMessage() + ")", parseException);
+      return new IllegalArgumentException(
+          "非法 JSON 值：" + value + " (" + parseException.getMessage() + ")", parseException);
     }
     final Throwable cause = e.getCause();
     if (cause instanceof final JacksonException parseException) {
-      return new IllegalArgumentException("非法 JSON 值：" + value + " (" + parseException.getMessage() + ")", parseException);
+      return new IllegalArgumentException(
+          "非法 JSON 值：" + value + " (" + parseException.getMessage() + ")", parseException);
     }
     if (cause instanceof final IllegalArgumentException argumentException) {
       return argumentException;

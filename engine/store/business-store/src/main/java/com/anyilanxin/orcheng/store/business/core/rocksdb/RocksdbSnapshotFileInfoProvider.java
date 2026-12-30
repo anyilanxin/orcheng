@@ -59,7 +59,8 @@ public class RocksdbSnapshotFileInfoProvider implements SnapshotFileInfoProvider
         throw e;
       }
     } catch (final Exception e) {
-      throw new IllegalStateException("Failed to close read-only RocksDB for snapshot " + snapshotPath, e);
+      throw new IllegalStateException(
+          "Failed to close read-only RocksDB for snapshot " + snapshotPath, e);
     }
     final Map<String, SnapshotFileInfo> providedByRocksdb = provided;
     final Map<String, SnapshotFileInfo> fileInfos = new HashMap<>();

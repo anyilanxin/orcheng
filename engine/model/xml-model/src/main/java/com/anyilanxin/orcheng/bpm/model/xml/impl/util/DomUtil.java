@@ -233,7 +233,8 @@ public final class DomUtil {
       documentBuilder.setErrorHandler(new DomErrorHandler());
       return documentBuilder;
     } catch (final ParserConfigurationException e) {
-      throw new ModelParseException("ParserConfigurationException while creating DocumentBuilder", e);
+      throw new ModelParseException(
+          "ParserConfigurationException while creating DocumentBuilder", e);
     }
   }
 

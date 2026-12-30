@@ -39,8 +39,7 @@ public class DomDocumentImpl implements DomDocument {
 
   public static final String GENERIC_NS_PREFIX = "ns";
 
-  private static final String ID_INDEX_KEY =
-      DomDocumentImpl.class.getName() + ".ELEMENT_ID_INDEX";
+  private static final String ID_INDEX_KEY = DomDocumentImpl.class.getName() + ".ELEMENT_ID_INDEX";
 
   private final Document document;
 
@@ -102,8 +101,8 @@ public class DomDocumentImpl implements DomDocument {
   }
 
   /**
-   * 自建 id 索引查找：仅在索引尚未构建或被变更操作失效（置 null）时以 {@code ArrayDeque} 全树重建一次，
-   * 命中与未命中均为 O(1)。索引挂载在 DOM Document UserData 上，跨 wrapper 共享。
+   * 自建 id 索引查找：仅在索引尚未构建或被变更操作失效（置 null）时以 {@code ArrayDeque} 全树重建一次， 命中与未命中均为 O(1)。索引挂载在 DOM
+   * Document UserData 上，跨 wrapper 共享。
    */
   @SuppressWarnings("unchecked")
   private DomElement findByIdIndex(final String id) {

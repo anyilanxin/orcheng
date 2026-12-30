@@ -4734,35 +4734,29 @@
                 "uid": "${DS_PROMETHEUS}",
                 "type": "prometheus"
             },
+            "options": {
+                "legend": {
+                    "placement": "bottom",
+                    "displayMode": "list"
+                },
+                "tooltip": {"mode": "multi"}
+            },
             "id": 112,
             "title": "DMN 决策评估速率（次/s）",
             "type": "timeseries",
             "fieldConfig": {
-                "defaults": {
-                    "unit": "ops"
-                },
+                "defaults": {"unit": "ops"},
                 "overrides": []
             },
-            "options": {
-                "legend": {
-                    "displayMode": "list",
-                    "placement": "bottom"
+            "targets": [{
+                "datasource": {
+                    "uid": "${DS_PROMETHEUS}",
+                    "type": "prometheus"
                 },
-                "tooltip": {
-                    "mode": "multi"
-                }
-            },
-            "targets": [
-                {
-                    "datasource": {
-                        "uid": "${DS_PROMETHEUS}",
-                        "type": "prometheus"
-                    },
-                    "refId": "A",
-                    "legendFormat": "{{job}} {{result}}",
-                    "expr": "sum by (job, result) (rate(dmn_decision_evaluations_total{job=~\"$job\"}[5m]))"
-                }
-            ],
+                "legendFormat": "{{job}} {{result}}",
+                "expr": "sum by (job, result) (rate(dmn_decision_evaluations_total{job=~\"$job\"}[5m]))",
+                "refId": "A"
+            }],
             "gridPos": {
                 "w": 8,
                 "h": 8,
@@ -4775,35 +4769,29 @@
                 "uid": "${DS_PROMETHEUS}",
                 "type": "prometheus"
             },
+            "options": {
+                "legend": {
+                    "placement": "bottom",
+                    "displayMode": "list"
+                },
+                "tooltip": {"mode": "multi"}
+            },
             "id": 113,
             "title": "DMN 决策评估平均耗时（s）",
             "type": "timeseries",
             "fieldConfig": {
-                "defaults": {
-                    "unit": "s"
-                },
+                "defaults": {"unit": "s"},
                 "overrides": []
             },
-            "options": {
-                "legend": {
-                    "displayMode": "list",
-                    "placement": "bottom"
+            "targets": [{
+                "datasource": {
+                    "uid": "${DS_PROMETHEUS}",
+                    "type": "prometheus"
                 },
-                "tooltip": {
-                    "mode": "multi"
-                }
-            },
-            "targets": [
-                {
-                    "datasource": {
-                        "uid": "${DS_PROMETHEUS}",
-                        "type": "prometheus"
-                    },
-                    "refId": "A",
-                    "legendFormat": "{{job}} {{result}}",
-                    "expr": "sum by (job, result) (rate(dmn_decision_evaluation_duration_seconds_sum{job=~\"$job\"}[5m])) / clamp_min(sum by (job, result) (rate(dmn_decision_evaluation_duration_seconds_count{job=~\"$job\"}[5m])), 1e-9)"
-                }
-            ],
+                "legendFormat": "{{job}} {{result}}",
+                "expr": "sum by (job, result) (rate(dmn_decision_evaluation_duration_seconds_sum{job=~\"$job\"}[5m])) / clamp_min(sum by (job, result) (rate(dmn_decision_evaluation_duration_seconds_count{job=~\"$job\"}[5m])), 1e-9)",
+                "refId": "A"
+            }],
             "gridPos": {
                 "w": 8,
                 "h": 8,
@@ -4816,35 +4804,29 @@
                 "uid": "${DS_PROMETHEUS}",
                 "type": "prometheus"
             },
+            "options": {
+                "legend": {
+                    "placement": "bottom",
+                    "displayMode": "list"
+                },
+                "tooltip": {"mode": "multi"}
+            },
             "id": 114,
             "title": "协议 EventLog 追加速率（条/s，按值类型）",
             "type": "timeseries",
             "fieldConfig": {
-                "defaults": {
-                    "unit": "ops"
-                },
+                "defaults": {"unit": "ops"},
                 "overrides": []
             },
-            "options": {
-                "legend": {
-                    "displayMode": "list",
-                    "placement": "bottom"
+            "targets": [{
+                "datasource": {
+                    "uid": "${DS_PROMETHEUS}",
+                    "type": "prometheus"
                 },
-                "tooltip": {
-                    "mode": "multi"
-                }
-            },
-            "targets": [
-                {
-                    "datasource": {
-                        "uid": "${DS_PROMETHEUS}",
-                        "type": "prometheus"
-                    },
-                    "refId": "A",
-                    "legendFormat": "{{job}} {{valueType}}",
-                    "expr": "sum by (job, valueType) (rate(protocol_eventlog_append_count_total{job=~\"$job\"}[5m]))"
-                }
-            ],
+                "legendFormat": "{{job}} {{valueType}}",
+                "expr": "sum by (job, valueType) (rate(protocol_eventlog_append_count_total{job=~\"$job\"}[5m]))",
+                "refId": "A"
+            }],
             "gridPos": {
                 "w": 8,
                 "h": 8,
