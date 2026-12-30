@@ -25,6 +25,13 @@ public interface RecordValueMapper<RECORD extends UnifiedRecordValue> {
 
   RECORD getCacheValue(ValueLifeCycle lifeCycle);
 
+  /**
+   * 获取复用的缓存实例用于紧随其后的 {@code readValue/wrap} 反序列化（跳过前置冗余 reset，由 {@code ObjectValue.read()} 统一重置）。
+   */
+  default RECORD getCacheValueForRead(final ValueLifeCycle lifeCycle) {
+    return getCacheValue(lifeCycle);
+  }
+
   RECORD copyValue(ValueLifeCycle lifeCycle, RECORD value);
 
   RECORD copyCacheValue(ValueLifeCycle lifeCycle, RECORD value);

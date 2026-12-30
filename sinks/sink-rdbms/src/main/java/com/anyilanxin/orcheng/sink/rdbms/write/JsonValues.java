@@ -12,6 +12,8 @@
  */
 package com.anyilanxin.orcheng.sink.rdbms.write;
 
+import java.util.Collection;
+import java.util.Map;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -32,6 +34,12 @@ public final class JsonValues {
   public static String toJson(final Object value) {
     if (value == null) {
       return null;
+    }
+    if (value instanceof final Collection<?> c && c.isEmpty()) {
+      return "[]";
+    }
+    if (value instanceof final Map<?, ?> m && m.isEmpty()) {
+      return "{}";
     }
     try {
       return JSON.writeValueAsString(value);

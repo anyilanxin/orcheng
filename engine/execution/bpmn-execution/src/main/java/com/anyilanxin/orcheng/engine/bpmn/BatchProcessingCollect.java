@@ -42,7 +42,15 @@ import org.agrona.concurrent.UnsafeBuffer;
  * @since 2026.9.0
  */
 public class BatchProcessingCollect implements CloseableSilently {
-  private final Deque<BusinessLogRecord<?>> toProcess = new ArrayDeque<>();
+  private static final int INITIAL_ARENA_CAPACITY = 64 * 1024;
+  private static final int MAX_RETAINED_ARENA_CAPACITY = 1024 * 1024;
+  private static final UnsafeBuffer EMPTY_BUFFER = new UnsafeBuffer(new byte[0]);
+
+  private record QueuedCommand(
+      long key, RecordMetadata metadata, UnsafeBuffer buffer, int offset, int length) {}
+
+  private BusinessLogRecord<?> initCommand;
+  private final Deque<QueuedCommand> toProcess = new ArrayDeque<>();
   private final List<AppendEntry> toWrite = new ArrayList<>();
   private final CommandApiHandle commandApiHandle;
   private Optional<BrokerResponseWriter<UnifiedRecordValue>> responseWriter = Optional.empty();
@@ -51,6 +59,11 @@ public class BatchProcessingCollect implements CloseableSilently {
   private int processSize = 0;
   private int stateSize = 0;
   private final RecordValueMapper valueMapper = DefaultRecordValueMapper.getInstance();
+
+  /** 批内顺序复用字节槽：addEvent/addCommand 快照直接写入，reset() 归零复用，免 3M+ 次 byte[] 分配。 */
+  private UnsafeBuffer snapshotArena = new UnsafeBuffer(new byte[INITIAL_ARENA_CAPACITY]);
+
+  private int arenaOffset = 0;
 
   private final List<SideEffectProducer> sideEffectProducers = new ArrayList<>();
 
@@ -64,25 +77,44 @@ public class BatchProcessingCollect implements CloseableSilently {
   }
 
   public void reset() {
+    initCommand = null;
     toProcess.clear();
     toWrite.clear();
     processSize = 0;
     stateSize = 0;
     responseWriter = Optional.empty();
     sideEffectProducers.clear();
+    if (snapshotArena.capacity() > MAX_RETAINED_ARENA_CAPACITY) {
+      snapshotArena = new UnsafeBuffer(new byte[INITIAL_ARENA_CAPACITY]);
+    }
+    arenaOffset = 0;
   }
 
   public BatchProcessingCollect addInitCommand(final BusinessLogRecord<?> logRecord) {
     reset();
     processSize++;
-    toProcess.addLast(logRecord);
+    initCommand = logRecord;
     return this;
   }
 
   public BatchProcessingCollect addCommand(
       final long key, final UnifiedRecordValue recordValue, final RecordMetadata metadata) {
-    final UnwrittenRecord logRecord = new UnwrittenRecord(key, partitionId, recordValue, metadata);
-    toProcess.addLast(logRecord);
+    // 入队时一次性将 recordValue 序列化到批内字节槽：
+    // 1) 隔离调用方后续对 recordValue 的原地修改；
+    // 2) next() 出队直接复用此字节切片写 skipped 日志并反序列化到缓存对象，彻底消除 copyValue 与二次序列化。
+    final int length = recordValue.getLength();
+    final UnsafeBuffer buf;
+    final int offset;
+    if (length == 0) {
+      buf = EMPTY_BUFFER;
+      offset = 0;
+    } else {
+      buf = ensureArena(length);
+      offset = arenaOffset;
+      recordValue.write(buf, offset);
+      arenaOffset = offset + length;
+    }
+    toProcess.addLast(new QueuedCommand(key, metadata, buf, offset, length));
     processSize++;
     return this;
   }
@@ -140,54 +172,96 @@ public class BatchProcessingCollect implements CloseableSilently {
   }
 
   public boolean hasNext() {
-    return !toProcess.isEmpty();
+    return initCommand != null || !toProcess.isEmpty();
   }
 
   public BusinessLogRecord<?> next() {
-    final BusinessLogRecord<?> logRecord = toProcess.removeFirst();
-    if (logRecord instanceof TypedRecordReader) {
-      // 初始命令已在日志中，不再以 skipped 形态重复补写
+    if (initCommand != null) {
+      final BusinessLogRecord<?> logRecord = initCommand;
+      initCommand = null;
+      if (logRecord instanceof TypedRecordReader) {
+        // 初始命令已在日志中，不再以 skipped 形态重复补写
+        return logRecord;
+      }
+      final RecordMetadata copyMetadata = logRecord.getMetadata().copy();
+      final AppendEntry logAppendEntry =
+          AppendEntry.skipped(
+              AppendEntry.of(logRecord.getKey(), copyMetadata, snapshot(logRecord.getValue())));
+      toWrite.add(logAppendEntry);
       return logRecord;
     }
-    final RecordMetadata copyMetadata = logRecord.getMetadata().copy();
-    final UnifiedRecordValue value = logRecord.getValue();
-
-    // 处理器会原地修改 record.getValue()，这里直接序列化字节快照挂到待写队列，
-    // 避免 valueMapper.copyValue() 造成的「new Record + 序列化 + 反序列化 + 再序列化」往返
-    final AppendEntry logAppendEntry =
-        AppendEntry.skipped(AppendEntry.of(logRecord.getKey(), copyMetadata, snapshot(value)));
-    toWrite.add(logAppendEntry);
-    return logRecord;
+    final QueuedCommand queued = toProcess.removeFirst();
+    final DirectBufferWriter snapshotWriter =
+        new DirectBufferWriter().wrap(queued.buffer(), queued.offset(), queued.length());
+    // 复用入队时的字节快照挂入待写队列（不二次序列化、不拷贝只读 metadata）
+    toWrite.add(
+        AppendEntry.skipped(AppendEntry.of(queued.key(), queued.metadata(), snapshotWriter)));
+    final UnifiedRecordValue cachedValue =
+        valueMapper.getCacheValueForRead(queued.metadata().getLifeCycle());
+    if (queued.length() > 0) {
+      cachedValue.wrap(queued.buffer(), queued.offset(), queued.length());
+    } else {
+      cachedValue.reset();
+    }
+    return new UnwrittenRecord(queued.key(), partitionId, cachedValue, queued.metadata());
   }
 
-  /** 将记录值直接序列化为独立字节快照，脱离源对象后续原地修改影响。 */
-  private static BufferWriter snapshot(final BufferWriter source) {
-    final int length = source.getLength();
-    final UnsafeBuffer copied = new UnsafeBuffer(new byte[length]);
-    if (length > 0) {
-      source.write(copied, 0);
+  private UnsafeBuffer ensureArena(final int length) {
+    if (length > snapshotArena.capacity() - arenaOffset) {
+      final int nextCapacity = Math.max(snapshotArena.capacity() * 2, length);
+      snapshotArena = new UnsafeBuffer(new byte[nextCapacity]);
+      arenaOffset = 0;
     }
-    return new DirectBufferWriter().wrap(copied, 0, length);
+    return snapshotArena;
+  }
+
+  /** 将记录值直接序列化到批内独立字节切片，脱离源对象后续原地修改影响。 */
+  private BufferWriter snapshot(final BufferWriter source) {
+    final int length = source.getLength();
+    if (length == 0) {
+      return new DirectBufferWriter().wrap(EMPTY_BUFFER, 0, 0);
+    }
+    final UnsafeBuffer buf = ensureArena(length);
+    final int offset = arenaOffset;
+    source.write(buf, offset);
+    arenaOffset = offset + length;
+    return new DirectBufferWriter().wrap(buf, offset, length);
   }
 
   public List<AppendEntry> waitWrite() {
+    if (initCommand != null && !(initCommand instanceof TypedRecordReader)) {
+      toWrite.add(
+          RecordAppendEntryFactory.of(
+              initCommand.getKey(), initCommand.getMetadata(), initCommand.getValue()));
+    }
     if (!toProcess.isEmpty()) {
-      for (final BusinessLogRecord<?> logRecord : toProcess) {
-        final AppendEntry logAppendEntry =
-            RecordAppendEntryFactory.of(
-                logRecord.getKey(), logRecord.getMetadata(), logRecord.getValue());
-        toWrite.add(logAppendEntry);
+      for (final QueuedCommand queued : toProcess) {
+        final DirectBufferWriter snapshotWriter =
+            new DirectBufferWriter().wrap(queued.buffer(), queued.offset(), queued.length());
+        toWrite.add(AppendEntry.of(queued.key(), queued.metadata(), snapshotWriter));
       }
     }
     return toWrite;
   }
 
   public List<BusinessLogRecord<?>> waitProcess() {
-    return new ArrayList<>(toProcess);
+    final List<BusinessLogRecord<?>> pending =
+        new ArrayList<>(toProcess.size() + (initCommand != null ? 1 : 0));
+    if (initCommand != null) {
+      pending.add(initCommand);
+    }
+    for (final QueuedCommand queued : toProcess) {
+      final UnifiedRecordValue value = valueMapper.getValue(queued.metadata().getLifeCycle());
+      if (queued.length() > 0) {
+        value.wrap(queued.buffer(), queued.offset(), queued.length());
+      }
+      pending.add(new UnwrittenRecord(queued.key(), partitionId, value, queued.metadata()));
+    }
+    return pending;
   }
 
   public List<SideEffectProducer> sideEffect() {
-    return new ArrayList<>(sideEffectProducers);
+    return sideEffectProducers.isEmpty() ? List.of() : new ArrayList<>(sideEffectProducers);
   }
 
   public int processSize() {

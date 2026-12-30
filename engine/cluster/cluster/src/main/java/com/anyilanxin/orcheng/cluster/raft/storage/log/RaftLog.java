@@ -40,11 +40,14 @@ import org.slf4j.LoggerFactory;
 public final class RaftLog implements Closeable {
   private static final Logger LOGGER = LoggerFactory.getLogger(RaftLog.class);
 
+  private record CommittedPositionCache(long commitIndex, long position) {}
+
   private final RaftEntrySerializer serializer = new RaftEntrySBESerializer();
   private final Journal journal;
   private final RaftLogFlusher flusher;
   private IndexedRaftLogEntry lastAppendedEntry;
   private volatile long commitIndex;
+  private volatile CommittedPositionCache committedPositionCache;
 
   RaftLog(final Journal journal, final RaftLogFlusher flusher) {
     this.journal = journal;
@@ -114,18 +117,38 @@ public final class RaftLog implements Closeable {
    * @param index The index up to which to commit entries.
    */
   public void setCommitIndex(final long index) {
+    final long previous = commitIndex;
+    final IndexedRaftLogEntry last = lastAppendedEntry;
+    final CommittedPositionCache prevCache = committedPositionCache;
+    if (index > previous && last != null && last.index() == index) {
+      if (last.isApplicationEntry()) {
+        committedPositionCache =
+            new CommittedPositionCache(index, last.getApplicationEntry().highestPosition());
+      } else if (prevCache != null && prevCache.commitIndex() == index - 1) {
+        committedPositionCache = new CommittedPositionCache(index, prevCache.position());
+      } else {
+        committedPositionCache = null;
+      }
+    } else if (prevCache == null || prevCache.commitIndex() != index) {
+      committedPositionCache = null;
+    }
     commitIndex = index;
   }
 
   /**
    * 最后已提交 position：末个已提交应用条目的 highestPosition，无已提交应用条目返回 0（position 从 1 起）。
    *
-   * <p>走 index 寻位（idx 持久化索引冷启动可用，段内最多顺扫 density 条），从 commitIndex 起回退越过非应用条目
-   * （initial/config，ASQN_IGNORE）。ASQN 只存在于记录体内且内存 asqn 索引不持久化，冷启动经 {@code seekToAsqn}
-   * 取末位会退化为全日志顺序扫描，故这里必须走 index 寻位路径。
+   * <p>热路径优先命中随 {@link #setCommitIndex(long)} 同步维护的 O(1) 缓存，避免每次提交在 raft-server 线程上 重复新建 reader
+   * 与顺扫段帧；缓存未命中（冷启动/批量非末端提交/截断后）回退 index 寻位并回填缓存。
    */
   public long getLastCommittedPosition() {
-    long index = commitIndex;
+    final long targetIndex = commitIndex;
+    final CommittedPositionCache cached = committedPositionCache;
+    if (cached != null && cached.commitIndex() == targetIndex) {
+      return cached.position();
+    }
+    long index = targetIndex;
+    long resolved = 0;
     try (final RaftLogReader reader = openUncommittedReader()) {
       while (index >= journal.getFirstIndex()) {
         reader.seek(index);
@@ -134,12 +157,16 @@ public final class RaftLog implements Closeable {
         }
         final IndexedRaftLogEntry entry = reader.next();
         if (entry.isApplicationEntry()) {
-          return entry.getApplicationEntry().highestPosition();
+          resolved = entry.getApplicationEntry().highestPosition();
+          break;
         }
         index--;
       }
     }
-    return 0;
+    if (commitIndex == targetIndex) {
+      committedPositionCache = new CommittedPositionCache(targetIndex, resolved);
+    }
+    return resolved;
   }
 
   public boolean flushesDirectly() {
@@ -214,6 +241,7 @@ public final class RaftLog implements Closeable {
     }
     journal.reset(index);
     lastAppendedEntry = null;
+    committedPositionCache = null;
   }
 
   public void deleteAfter(final long index) throws FlushException {
@@ -230,6 +258,7 @@ public final class RaftLog implements Closeable {
     }
     journal.deleteAfter(index);
     lastAppendedEntry = null;
+    committedPositionCache = null;
 
     // we have to force-flush here to ensure the truncated log is durably represented on disk
     forceFlush();

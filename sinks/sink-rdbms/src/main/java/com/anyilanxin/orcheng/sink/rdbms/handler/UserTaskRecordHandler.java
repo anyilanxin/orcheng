@@ -109,7 +109,11 @@ public final class UserTaskRecordHandler implements RecordModelHandler {
     model.setRevision(value.getRev());
     fillAddSign(model, value);
     buffer.offer(RowChange.update(USER_TASK, List.of(value.getTaskId()), model));
-    offerCandidates(buffer, value, record.getShardId(), true);
+    // 仅任务属性更新（UPDATING/UPDATED）可能变更候选人/候选组；认领、完成、终止、取消等状态流转不改动候选集合，跳过无效全任务 DELETE
+    if (record.getValueState() == UserTaskLifeCycle.UPDATING
+        || record.getValueState() == UserTaskLifeCycle.UPDATED) {
+      offerCandidates(buffer, value, record.getShardId(), true);
+    }
   }
 
   /**

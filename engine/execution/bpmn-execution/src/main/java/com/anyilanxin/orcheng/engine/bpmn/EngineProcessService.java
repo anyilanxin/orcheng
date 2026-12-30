@@ -485,8 +485,7 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
         final RecordType recordType = metadata.getRecordType();
         final long key = loggedEvent.getKey();
         if (recordType == RecordType.EVENT) {
-          final UnifiedRecordValue recordValue = recordValueMapper.getCacheValue(lifeCycle);
-          recordValue.reset();
+          final UnifiedRecordValue recordValue = recordValueMapper.getCacheValueForRead(lifeCycle);
           loggedEvent.readValue(recordValue);
           appliers.applyState(key, valueType, lifeCycle, recordValue);
         }
@@ -1209,7 +1208,7 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
       try {
         currentTransaction.run(() -> {
           final ValueLifeCycle lifeCycle = metadata.getLifeCycle();
-          final UnifiedRecordValue recordValue = recordValueMapper.getCacheValue(lifeCycle);
+          final UnifiedRecordValue recordValue = recordValueMapper.getCacheValueForRead(lifeCycle);
           loggedEvent.readValue(recordValue);
           if (lifeCycle == TimerLifeCycle.TRIGGER
               && recordValue

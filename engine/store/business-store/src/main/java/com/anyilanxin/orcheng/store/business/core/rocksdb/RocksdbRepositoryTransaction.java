@@ -45,6 +45,7 @@ public final class RocksdbRepositoryTransaction implements RepositoryTransaction
   }
 
   private boolean inCurrentTransaction;
+  private boolean readLockHeld;
   private Transaction transaction;
   private long nativeHandle;
   private final TransactionRenovator transactionRenovator;
@@ -89,14 +90,23 @@ public final class RocksdbRepositoryTransaction implements RepositoryTransaction
     return inCurrentTransaction;
   }
 
+  boolean isReadLockHeld() {
+    return readLockHeld;
+  }
+
   /**
-   * 在当前事务中执行给定操作，可恢复的 RocksDB 异常会被包装为 {@link KvStoreException} 抛出
+   * 在当前事务中执行给定操作，并在事务外层统一持有库级读锁（避免事务内每次列族操作重复加解锁），可恢复的 RocksDB 异常会被包装为 {@link KvStoreException} 抛出
    *
    * @param operations 要执行的事务操作
    * @throws Exception 操作执行过程中发生的异常
    */
   @Override
   public void run(final TransactionOperation operations) throws Exception {
+    final boolean acquired = db != null && !readLockHeld;
+    if (acquired) {
+      db.lockRead();
+      readLockHeld = true;
+    }
     try {
       operations.run();
     } catch (final RocksDBException rdbex) {
@@ -105,6 +115,11 @@ public final class RocksdbRepositoryTransaction implements RepositoryTransaction
         throw new KvStoreException(errorMessage, rdbex);
       }
       throw rdbex;
+    } finally {
+      if (acquired) {
+        readLockHeld = false;
+        db.unlockRead();
+      }
     }
   }
 

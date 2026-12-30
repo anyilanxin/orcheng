@@ -293,6 +293,13 @@ public class ActivityInstanceBehavior {
 
   private void reevaluateWaitingInclusiveGateways(
       final long parentActivityInstanceId, final ActivityContent activityContext) {
+    final var bpmnResource = writer.getRepository().bpmnResourceRepository();
+    if (bpmnResource != null) {
+      final var runtime = bpmnResource.getRuntime(activityContext.getProcessDefinitionId());
+      if (runtime != null && !runtime.executableProcess().hasInclusiveGateway()) {
+        return;
+      }
+    }
     final java.util.Map<String, java.util.List<ActivityInstanceRecord>> waitingGateways =
         new java.util.LinkedHashMap<>();
     activityInstance.getChildRecord(
@@ -311,7 +318,6 @@ public class ActivityInstanceBehavior {
     if (waitingGateways.isEmpty()) {
       return;
     }
-    final var bpmnResource = writer.getRepository().bpmnResourceRepository();
     for (final var entry : waitingGateways.entrySet()) {
       final var instances = entry.getValue();
       final int waiting =
