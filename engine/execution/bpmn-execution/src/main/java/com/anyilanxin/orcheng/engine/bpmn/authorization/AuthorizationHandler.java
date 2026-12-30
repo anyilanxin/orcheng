@@ -204,6 +204,11 @@ public final class AuthorizationHandler {
     requireAuthenticatedOperator("评估条件开始事件(" + scope + ")");
   }
 
+  /** 评估表达式：启用鉴权时须携带已认证操作人身份，未启用放行。 */
+  public void checkEvaluateExpression() {
+    requireAuthenticatedOperator("评估表达式");
+  }
+
   private void requireAuthenticatedOperator(final String action) {
     final AuthorizationCfg cfg = cfg();
     if (!enabled(cfg)) {

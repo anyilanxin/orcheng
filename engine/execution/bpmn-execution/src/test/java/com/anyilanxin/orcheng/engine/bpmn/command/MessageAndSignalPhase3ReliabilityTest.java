@@ -740,12 +740,13 @@ class MessageAndSignalPhase3ReliabilityTest {
     final MessageCorrelationRequestRecord msgReq =
         new MessageCorrelationRequestRecord().setMessageName("m1").setCorrelationKey("k1");
     new MessageCorrelationApiProcessor(writer).processRecord(mockLogRecord(1L, -1L, msgReq));
-    verify(writer).adErrorResponse(eq(REQ_ID), eq(-1), any());
+    verify(writer).adErrorResponse(eq(REQ_ID), eq(AuthorizationDeniedException.CODE), any());
 
     final SignalCorrelationRequestRecord sigReq =
         new SignalCorrelationRequestRecord().setSignalName("s1");
     new SignalCorrelationApiProcessor(writer).processRecord(mockLogRecord(2L, -1L, sigReq));
-    verify(writer, times(2)).adErrorResponse(eq(REQ_ID), eq(-1), any());
+    verify(writer, times(2))
+        .adErrorResponse(eq(REQ_ID), eq(AuthorizationDeniedException.CODE), any());
 
     // 已认证普通用户 -> 放行
     when(writer.currentAuthorizationMetadata()).thenReturn("{\"userId\":\"u1\",\"groups\":[]}");

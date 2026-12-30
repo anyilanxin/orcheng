@@ -17,6 +17,8 @@
 package com.anyilanxin.orcheng.engine.bpmn.commandapi.deployment.processor;
 
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
+import com.anyilanxin.orcheng.engine.bpmn.authorization.AuthorizationDeniedException;
+import com.anyilanxin.orcheng.engine.bpmn.authorization.AuthorizationHandler;
 import com.anyilanxin.orcheng.engine.bpmn.commandapi.deployment.DeploymentApiAbstractProcessor;
 import com.anyilanxin.orcheng.protocol.business.impl.eventlog.BusinessLogRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.DeploymentRecord;
@@ -24,6 +26,7 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.R
 import com.anyilanxin.orcheng.protocol.business.impl.record.commandapi.deployment.create.DeploymentCreateRequestRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.deployment.DeploymentLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.record.deployment.CommandApiDeploymentValueLifeCycle;
+import com.anyilanxin.orcheng.structpack.util.BufferUtil;
 import org.agrona.DirectBuffer;
 
 /**
@@ -35,16 +38,26 @@ import org.agrona.DirectBuffer;
 public class DeploymentCreateApiProcessor
     extends DeploymentApiAbstractProcessor<DeploymentCreateRequestRecord> {
   private final LogEventWriter writer;
+  private final AuthorizationHandler authorizationHandler;
   private final DeploymentRecord deploymentRecord;
 
   public DeploymentCreateApiProcessor(final LogEventWriter writer) {
     this.writer = writer;
+    this.authorizationHandler = new AuthorizationHandler(writer);
     deploymentRecord = new DeploymentRecord();
   }
 
   @Override
   public void processRecord(final BusinessLogRecord<DeploymentCreateRequestRecord> record) {
     final DeploymentCreateRequestRecord value = record.getValue();
+    try {
+      authorizationHandler.checkAdmin("创建部署");
+      authorizationHandler.checkTenantMatch(BufferUtil.bufferAsString(value.getTenantId()), "创建部署");
+    } catch (final AuthorizationDeniedException e) {
+      writer.adErrorResponse(
+          record.getRequestId(), AuthorizationDeniedException.CODE, e.getMessage());
+      return;
+    }
     deploymentRecord.reset();
     deploymentRecord.setDeploymentId(writer.nextGlobalKey());
     deploymentRecord.setActivateProcessDefinitionsOn(value.getProcessDefinitionsActivate());

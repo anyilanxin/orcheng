@@ -59,8 +59,10 @@ public class SignalCorrelationApiProcessor
     }
     try {
       authorization.checkBroadcastSignal(signalName);
+      authorization.checkTenantMatch(value.getTenantId(), "广播信号");
     } catch (final AuthorizationDeniedException e) {
-      writer.adErrorResponse(record.getRequestId(), -1, e.getMessage());
+      writer.adErrorResponse(
+          record.getRequestId(), AuthorizationDeniedException.CODE, e.getMessage());
       return;
     }
     final Optional<String> reserved =

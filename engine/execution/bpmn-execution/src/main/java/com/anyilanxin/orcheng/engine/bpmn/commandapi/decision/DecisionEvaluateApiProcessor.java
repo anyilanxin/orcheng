@@ -19,6 +19,8 @@ package com.anyilanxin.orcheng.engine.bpmn.commandapi.decision;
 import com.anyilanxin.orcheng.bpm.parse.dmn.element.DmnDecisionRequirementsGraph;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventProcessorSingleState;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
+import com.anyilanxin.orcheng.engine.bpmn.authorization.AuthorizationDeniedException;
+import com.anyilanxin.orcheng.engine.bpmn.authorization.AuthorizationHandler;
 import com.anyilanxin.orcheng.engine.bpmn.commandapi.decision.DecisionEvaluationAuditSupport.BoundedJson;
 import com.anyilanxin.orcheng.engine.dmn.DmnEngine;
 import com.anyilanxin.orcheng.engine.dmn.DmnEvaluationOutcome;
@@ -47,11 +49,13 @@ public class DecisionEvaluateApiProcessor
   private final LogEventWriter writer;
   private final ImmutableDmnResourceRepository dmnResource;
   private final DmnEngine dmnEngine;
+  private final AuthorizationHandler authorizationHandler;
 
   public DecisionEvaluateApiProcessor(final LogEventWriter writer) {
     this.writer = writer;
     this.dmnResource = writer.getRepository().dmnResourceRepository();
     this.dmnEngine = writer.getDmnEngine();
+    this.authorizationHandler = new AuthorizationHandler(writer);
   }
 
   @Override
@@ -59,6 +63,12 @@ public class DecisionEvaluateApiProcessor
     final long requestId = record.getRequestId();
     final DecisionEvaluateRequestRecord request = record.getValue();
     final String tenantId = request.getTenantId();
+    try {
+      authorizationHandler.checkTenantMatch(tenantId, "评估决策");
+    } catch (final AuthorizationDeniedException e) {
+      writer.adErrorResponse(requestId, AuthorizationDeniedException.CODE, e.getMessage());
+      return;
+    }
 
     final DecisionDefinitionRecord decisionDef = resolveDecision(request, tenantId);
     if (decisionDef == null) {

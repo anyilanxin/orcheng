@@ -19,6 +19,8 @@ package com.anyilanxin.orcheng.engine.bpmn.commandapi.expression;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.BpmnFactory;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventProcessorSingleState;
 import com.anyilanxin.orcheng.engine.bpmn.LogEventWriter;
+import com.anyilanxin.orcheng.engine.bpmn.authorization.AuthorizationDeniedException;
+import com.anyilanxin.orcheng.engine.bpmn.authorization.AuthorizationHandler;
 import com.anyilanxin.orcheng.engine.script.ScriptEngine;
 import com.anyilanxin.orcheng.engine.script.ScriptExpression;
 import com.anyilanxin.orcheng.protocol.business.ValueType;
@@ -39,14 +41,23 @@ public class ExpressionEvaluateApiProcessor
     implements LogEventProcessorSingleState<EvaluateExpressionRequestRecord> {
   private final LogEventWriter writer;
   private final ScriptEngine scriptEngine;
+  private final AuthorizationHandler authorizationHandler;
 
   public ExpressionEvaluateApiProcessor(final LogEventWriter writer) {
     this.writer = writer;
     scriptEngine = BpmnFactory.createExpressionLanguage(writer.getBeanFactory());
+    authorizationHandler = new AuthorizationHandler(writer);
   }
 
   @Override
   public void processRecord(final BusinessLogRecord<EvaluateExpressionRequestRecord> record) {
+    try {
+      authorizationHandler.checkEvaluateExpression();
+    } catch (final AuthorizationDeniedException e) {
+      writer.adErrorResponse(
+          record.getRequestId(), AuthorizationDeniedException.CODE, e.getMessage());
+      return;
+    }
     final EvaluateExpressionRequestRecord value = record.getValue();
     final ScriptExpression expression = scriptEngine.parse(value.getExpression());
     if (!expression.isValid()) {
