@@ -16,6 +16,7 @@ import static com.anyilanxin.orcheng.client.command.ArgumentUtil.ensureNotNull;
 
 import com.anyilanxin.orcheng.bpm.model.bpmn.Bpmn;
 import com.anyilanxin.orcheng.bpm.model.bpmn.BpmnModelInstance;
+import com.anyilanxin.orcheng.client.AuthorizationHeaders;
 import com.anyilanxin.orcheng.client.OrchengClientConfiguration;
 import com.anyilanxin.orcheng.client.command.*;
 import com.anyilanxin.orcheng.gateway.grpc.service.DeploymentServiceGrpc;
@@ -38,6 +39,7 @@ public final class DeployResourceCommandImpl
   private final DeploymentServiceOuterClass.DeployResourceRequest.Builder requestBuilder =
       DeploymentServiceOuterClass.DeployResourceRequest.newBuilder();
   private final DeploymentServiceGrpc.DeploymentServiceStub asyncStub;
+  private final OrchengClientConfiguration config;
   private final Predicate<CredentialsProvider.StatusCode> retryPredicate;
   private Duration requestTimeout;
   private final JsonMapper jsonMapper;
@@ -49,6 +51,7 @@ public final class DeployResourceCommandImpl
       final Predicate<CredentialsProvider.StatusCode> retryPredicate,
       final JsonMapper jsonMapper) {
     this.asyncStub = asyncStub;
+    this.config = config;
     requestTimeout = config.getDefaultRequestTimeout();
     this.retryPredicate = retryPredicate;
     tenantId(CommandWithTenantStep.normalizeTenantId(config.getDefaultTenantId()));
@@ -179,6 +182,8 @@ public final class DeployResourceCommandImpl
 
   private OrchengFuture<DeployResourceCommandResponse> sendGrpcRequest() {
     final DeploymentServiceOuterClass.DeployResourceRequest request = requestBuilder.build();
+    final DeploymentServiceGrpc.DeploymentServiceStub attached =
+        AuthorizationHeaders.attach(asyncStub, null, null, config);
 
     final RetriableClientFutureImpl<
             DeployResourceCommandResponse, DeploymentServiceOuterClass.DeployResourceResponse>
@@ -186,17 +191,18 @@ public final class DeployResourceCommandImpl
             new RetriableClientFutureImpl<>(
                 DeployResourceCommandResponseImpl::new,
                 retryPredicate,
-                streamObserver -> sendGrpcRequest(request, streamObserver));
+                streamObserver -> sendGrpcRequest(attached, request, streamObserver));
 
-    sendGrpcRequest(request, future);
+    sendGrpcRequest(attached, request, future);
 
     return future;
   }
 
   private void sendGrpcRequest(
+      final DeploymentServiceGrpc.DeploymentServiceStub attached,
       final DeploymentServiceOuterClass.DeployResourceRequest request,
       final StreamObserver<DeploymentServiceOuterClass.DeployResourceResponse> streamObserver) {
-    asyncStub
+    attached
         .withDeadlineAfter(requestTimeout.toMillis(), TimeUnit.MILLISECONDS)
         .deployResource(request, streamObserver);
   }

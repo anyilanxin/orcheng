@@ -12,6 +12,7 @@
  */
 package com.anyilanxin.orcheng.client.command.secret;
 
+import com.anyilanxin.orcheng.client.AuthorizationHeaders;
 import com.anyilanxin.orcheng.client.OrchengClientConfiguration;
 import com.anyilanxin.orcheng.client.command.CommandWithTenantStep;
 import com.anyilanxin.orcheng.client.command.CredentialsProvider;
@@ -31,6 +32,7 @@ public class ListSecretsCommandImpl implements ListSecretsCommand {
   private final SecretServiceOuterClass.ListSecretsRequest.Builder requestBuilder =
       SecretServiceOuterClass.ListSecretsRequest.newBuilder();
   private final SecretServiceGrpc.SecretServiceStub asyncStub;
+  private final OrchengClientConfiguration config;
   private final Predicate<CredentialsProvider.StatusCode> retryPredicate;
   private Duration requestTimeout;
 
@@ -39,6 +41,7 @@ public class ListSecretsCommandImpl implements ListSecretsCommand {
       final Predicate<CredentialsProvider.StatusCode> retryPredicate,
       final OrchengClientConfiguration config) {
     this.asyncStub = asyncStub;
+    this.config = config;
     this.retryPredicate = retryPredicate;
     tenantId(CommandWithTenantStep.normalizeTenantId(config.getDefaultTenantId()));
     requestTimeout = config.getDefaultRequestTimeout();
@@ -80,6 +83,8 @@ public class ListSecretsCommandImpl implements ListSecretsCommand {
           ListSecretsResponse, SecretServiceOuterClass.ListSecretsResponse>
       sendGrpcRequest() {
     final SecretServiceOuterClass.ListSecretsRequest request = requestBuilder.build();
+    final SecretServiceGrpc.SecretServiceStub attached =
+        AuthorizationHeaders.attach(asyncStub, null, null, config);
 
     final RetriableClientFutureImpl<
             ListSecretsResponse, SecretServiceOuterClass.ListSecretsResponse>
@@ -87,17 +92,18 @@ public class ListSecretsCommandImpl implements ListSecretsCommand {
             new RetriableClientFutureImpl<>(
                 ListSecretsResponse::new,
                 retryPredicate,
-                streamObserver -> sendGrpcRequest(request, streamObserver));
+                streamObserver -> sendGrpcRequest(attached, request, streamObserver));
 
-    sendGrpcRequest(request, future);
+    sendGrpcRequest(attached, request, future);
 
     return future;
   }
 
   private void sendGrpcRequest(
+      final SecretServiceGrpc.SecretServiceStub attached,
       final SecretServiceOuterClass.ListSecretsRequest request,
       final StreamObserver<SecretServiceOuterClass.ListSecretsResponse> streamObserver) {
-    asyncStub
+    attached
         .withDeadlineAfter(requestTimeout.toMillis(), TimeUnit.MILLISECONDS)
         .listSecrets(request, streamObserver);
   }

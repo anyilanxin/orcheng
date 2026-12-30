@@ -12,6 +12,7 @@
  */
 package com.anyilanxin.orcheng.client;
 
+import io.grpc.CallOptions;
 import io.grpc.Metadata;
 import io.grpc.stub.AbstractStub;
 import io.grpc.stub.MetadataUtils;
@@ -36,7 +37,23 @@ public final class AuthorizationHeaders {
   static final Metadata.Key<String> AUTHORIZATION_METADATA_HEADER =
       Metadata.Key.of("x-authorization-metadata", Metadata.ASCII_STRING_MARSHALLER);
 
+  /** 命令级显式 Bearer token 覆盖键（供 {@link AuthorizationHeaderInterceptor} 读取） */
+  public static final CallOptions.Key<String> AUTHORIZATION_TOKEN_OPTION =
+      CallOptions.Key.create("orcheng-authorization-token");
+
+  /** 命令级显式授权元数据覆盖键（供 {@link AuthorizationHeaderInterceptor} 读取） */
+  public static final CallOptions.Key<Map<String, Object>> AUTHORIZATION_METADATA_OPTION =
+      CallOptions.Key.create("orcheng-authorization-metadata");
+
+  /** 标记本调用已由 {@link #attach} 在发送线程物化授权头，避免拦截器重复解析或重复附加 */
+  static final CallOptions.Key<Boolean> AUTHORIZATION_HEADERS_ATTACHED_OPTION =
+      CallOptions.Key.create("orcheng-authorization-headers-attached");
+
   private AuthorizationHeaders() {}
+
+  static String serializeMetadata(final Map<String, Object> metadata) {
+    return OBJECT_MAPPER.writeValueAsString(metadata);
+  }
 
   /**
    * 按需给 stub 附着授权头：显式 token/元数据优先，缺省回落到配置里的 provider；两者皆无返回原 stub。
@@ -65,11 +82,12 @@ public final class AuthorizationHeaders {
     }
     final Metadata headers = new Metadata();
     if (metadata != null && !metadata.isEmpty()) {
-      headers.put(AUTHORIZATION_METADATA_HEADER, OBJECT_MAPPER.writeValueAsString(metadata));
+      headers.put(AUTHORIZATION_METADATA_HEADER, serializeMetadata(metadata));
     }
     if (token != null) {
       headers.put(AUTHORIZATION_HEADER, "Bearer " + token);
     }
-    return stub.withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers));
+    return stub.withOption(AUTHORIZATION_HEADERS_ATTACHED_OPTION, Boolean.TRUE)
+        .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers));
   }
 }

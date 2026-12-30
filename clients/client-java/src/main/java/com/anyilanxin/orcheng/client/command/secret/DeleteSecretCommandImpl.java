@@ -12,6 +12,7 @@
  */
 package com.anyilanxin.orcheng.client.command.secret;
 
+import com.anyilanxin.orcheng.client.AuthorizationHeaders;
 import com.anyilanxin.orcheng.client.OrchengClientConfiguration;
 import com.anyilanxin.orcheng.client.command.CommandWithTenantStep;
 import com.anyilanxin.orcheng.client.command.CredentialsProvider;
@@ -31,6 +32,7 @@ public class DeleteSecretCommandImpl implements DeleteSecretCommand {
   private final SecretServiceOuterClass.DeleteSecretRequest.Builder requestBuilder =
       SecretServiceOuterClass.DeleteSecretRequest.newBuilder();
   private final SecretServiceGrpc.SecretServiceStub asyncStub;
+  private final OrchengClientConfiguration config;
   private final Predicate<CredentialsProvider.StatusCode> retryPredicate;
   private Duration requestTimeout;
 
@@ -40,6 +42,7 @@ public class DeleteSecretCommandImpl implements DeleteSecretCommand {
       final Predicate<CredentialsProvider.StatusCode> retryPredicate,
       final OrchengClientConfiguration config) {
     this.asyncStub = asyncStub;
+    this.config = config;
     this.retryPredicate = retryPredicate;
     requestBuilder.setSecretName(secretName);
     tenantId(CommandWithTenantStep.normalizeTenantId(config.getDefaultTenantId()));
@@ -68,6 +71,8 @@ public class DeleteSecretCommandImpl implements DeleteSecretCommand {
           DeleteSecretResponse, SecretServiceOuterClass.DeleteSecretResponse>
       sendGrpcRequest() {
     final SecretServiceOuterClass.DeleteSecretRequest request = requestBuilder.build();
+    final SecretServiceGrpc.SecretServiceStub attached =
+        AuthorizationHeaders.attach(asyncStub, null, null, config);
 
     final RetriableClientFutureImpl<
             DeleteSecretResponse, SecretServiceOuterClass.DeleteSecretResponse>
@@ -75,17 +80,18 @@ public class DeleteSecretCommandImpl implements DeleteSecretCommand {
             new RetriableClientFutureImpl<>(
                 DeleteSecretResponse::new,
                 retryPredicate,
-                streamObserver -> sendGrpcRequest(request, streamObserver));
+                streamObserver -> sendGrpcRequest(attached, request, streamObserver));
 
-    sendGrpcRequest(request, future);
+    sendGrpcRequest(attached, request, future);
 
     return future;
   }
 
   private void sendGrpcRequest(
+      final SecretServiceGrpc.SecretServiceStub attached,
       final SecretServiceOuterClass.DeleteSecretRequest request,
       final StreamObserver<SecretServiceOuterClass.DeleteSecretResponse> streamObserver) {
-    asyncStub
+    attached
         .withDeadlineAfter(requestTimeout.toMillis(), TimeUnit.MILLISECONDS)
         .deleteSecret(request, streamObserver);
   }

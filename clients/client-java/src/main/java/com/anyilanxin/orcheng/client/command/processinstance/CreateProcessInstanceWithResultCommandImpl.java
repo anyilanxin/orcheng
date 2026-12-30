@@ -12,6 +12,7 @@
  */
 package com.anyilanxin.orcheng.client.command.processinstance;
 
+import com.anyilanxin.orcheng.client.AuthorizationHeaders;
 import com.anyilanxin.orcheng.client.OrchengClientConfiguration;
 import com.anyilanxin.orcheng.client.command.*;
 import com.anyilanxin.orcheng.gateway.grpc.service.ProcessInstanceServiceGrpc;
@@ -20,6 +21,7 @@ import io.grpc.stub.StreamObserver;
 import java.time.Duration;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
@@ -33,6 +35,7 @@ public class CreateProcessInstanceWithResultCommandImpl
 
   private static final Duration DEADLINE_OFFSET = Duration.ofSeconds(10);
   private final ProcessInstanceServiceGrpc.ProcessInstanceServiceStub asyncStub;
+  private final OrchengClientConfiguration config;
   private final JsonMapper jsonMapper;
   private final Predicate<CredentialsProvider.StatusCode> retryPredicate;
   private final ProcessInstanceServiceOuterClass.CreateProcessInstanceWithResultRequest.Builder
@@ -40,6 +43,8 @@ public class CreateProcessInstanceWithResultCommandImpl
   private Duration requestTimeout;
   private final Set<String> defaultTenantIds;
   private final Set<String> customTenantIds;
+  private final String authorizationToken;
+  private final Map<String, Object> authorizationMetadata;
 
   public CreateProcessInstanceWithResultCommandImpl(
       final ProcessInstanceServiceGrpc.ProcessInstanceServiceStub asyncStub,
@@ -47,9 +52,23 @@ public class CreateProcessInstanceWithResultCommandImpl
       final JsonMapper jsonMapper,
       final Predicate<CredentialsProvider.StatusCode> retryPredicate,
       final ProcessInstanceServiceOuterClass.CreateProcessInstanceRequest createRequest) {
+    this(asyncStub, config, jsonMapper, retryPredicate, createRequest, null, null);
+  }
+
+  public CreateProcessInstanceWithResultCommandImpl(
+      final ProcessInstanceServiceGrpc.ProcessInstanceServiceStub asyncStub,
+      final OrchengClientConfiguration config,
+      final JsonMapper jsonMapper,
+      final Predicate<CredentialsProvider.StatusCode> retryPredicate,
+      final ProcessInstanceServiceOuterClass.CreateProcessInstanceRequest createRequest,
+      final String authorizationToken,
+      final Map<String, Object> authorizationMetadata) {
     this.asyncStub = asyncStub;
+    this.config = config;
     this.jsonMapper = jsonMapper;
     this.retryPredicate = retryPredicate;
+    this.authorizationToken = authorizationToken;
+    this.authorizationMetadata = authorizationMetadata;
 
     requestBuilder =
         ProcessInstanceServiceOuterClass.CreateProcessInstanceWithResultRequest.newBuilder()
@@ -98,6 +117,9 @@ public class CreateProcessInstanceWithResultCommandImpl
   private OrchengFuture<CreateProcessInstanceWithResultCommandResponse> sendGrpcRequest() {
     final ProcessInstanceServiceOuterClass.CreateProcessInstanceWithResultRequest request =
         requestBuilder.build();
+    // 授权头在请求线程一次性物化到 stub：重试跑在 gRPC 回调线程，宿主 ThreadLocal 身份不可见
+    final ProcessInstanceServiceGrpc.ProcessInstanceServiceStub attached =
+        AuthorizationHeaders.attach(asyncStub, authorizationToken, authorizationMetadata, config);
     final RetriableClientFutureImpl<
             CreateProcessInstanceWithResultCommandResponse,
             ProcessInstanceServiceOuterClass.CreateProcessInstanceWithResultResponse>
@@ -105,18 +127,19 @@ public class CreateProcessInstanceWithResultCommandImpl
             new RetriableClientFutureImpl<>(
                 CreateProcessInstanceWithResultCommandResponseImpl::new,
                 retryPredicate,
-                streamObserver -> sendGrpcRequest(request, streamObserver));
+                streamObserver -> sendGrpcRequest(attached, request, streamObserver));
 
-    sendGrpcRequest(request, future);
+    sendGrpcRequest(attached, request, future);
 
     return future;
   }
 
   private void sendGrpcRequest(
+      final ProcessInstanceServiceGrpc.ProcessInstanceServiceStub attached,
       final ProcessInstanceServiceOuterClass.CreateProcessInstanceWithResultRequest request,
       final StreamObserver<ProcessInstanceServiceOuterClass.CreateProcessInstanceWithResultResponse>
           streamObserver) {
-    asyncStub
+    attached
         .withDeadlineAfter(requestTimeout.toMillis(), TimeUnit.MILLISECONDS)
         .createProcessInstanceWithResult(request, streamObserver);
   }

@@ -12,6 +12,7 @@
  */
 package com.anyilanxin.orcheng.client.command.expression;
 
+import com.anyilanxin.orcheng.client.AuthorizationHeaders;
 import com.anyilanxin.orcheng.client.OrchengClientConfiguration;
 import com.anyilanxin.orcheng.client.command.ArgumentUtil;
 import com.anyilanxin.orcheng.client.command.CommandWithTenantStep;
@@ -33,6 +34,7 @@ public final class EvaluateExpressionCommandImpl
     implements EvaluateExpressionCommand {
 
   private final ExpressionServiceGrpc.ExpressionServiceStub asyncStub;
+  private final OrchengClientConfiguration config;
   private final Predicate<CredentialsProvider.StatusCode> retryPredicate;
   private final ExpressionServiceOuterClass.EvaluateExpressionRequest.Builder requestBuilder;
   private Duration requestTimeout;
@@ -44,6 +46,7 @@ public final class EvaluateExpressionCommandImpl
       final Predicate<CredentialsProvider.StatusCode> retryPredicate) {
     super(jsonMapper);
     this.asyncStub = asyncStub;
+    this.config = config;
     this.retryPredicate = retryPredicate;
 
     requestBuilder = ExpressionServiceOuterClass.EvaluateExpressionRequest.newBuilder();
@@ -71,6 +74,8 @@ public final class EvaluateExpressionCommandImpl
 
   private OrchengFuture<EvaluateExpressionCommandResponse> sendGrpcRequest() {
     final ExpressionServiceOuterClass.EvaluateExpressionRequest request = requestBuilder.build();
+    final ExpressionServiceGrpc.ExpressionServiceStub attached =
+        AuthorizationHeaders.attach(asyncStub, null, null, config);
 
     final RetriableClientFutureImpl<
             EvaluateExpressionCommandResponse,
@@ -79,15 +84,16 @@ public final class EvaluateExpressionCommandImpl
             new RetriableClientFutureImpl<>(
                 response -> new EvaluateExpressionCommandResponseImpl(response, objectMapper),
                 retryPredicate,
-                streamObserver -> sendGrpcRequest(request, streamObserver));
-    sendGrpcRequest(request, future);
+                streamObserver -> sendGrpcRequest(attached, request, streamObserver));
+    sendGrpcRequest(attached, request, future);
     return future;
   }
 
   private void sendGrpcRequest(
+      final ExpressionServiceGrpc.ExpressionServiceStub attached,
       final ExpressionServiceOuterClass.EvaluateExpressionRequest request,
       final StreamObserver<ExpressionServiceOuterClass.EvaluateExpressionResponse> streamObserver) {
-    asyncStub
+    attached
         .withDeadlineAfter(requestTimeout.toMillis(), TimeUnit.MILLISECONDS)
         .evaluateExpression(request, streamObserver);
   }
