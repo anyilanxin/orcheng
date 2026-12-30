@@ -42,8 +42,7 @@ import java.util.Set;
 final class OrchengLoadBalancer extends LoadBalancer {
 
   private final Helper helper;
-  private final Map<List<EquivalentAddressGroup>, TrackedSubchannel> subchannels =
-      new LinkedHashMap<>();
+  private final Map<EquivalentAddressGroup, TrackedSubchannel> subchannels = new LinkedHashMap<>();
   private final Map<Subchannel, ConnectivityState> stateBySubchannel = new HashMap<>();
 
   OrchengLoadBalancer(final Helper helper) {
@@ -53,15 +52,15 @@ final class OrchengLoadBalancer extends LoadBalancer {
   @Override
   public Status acceptResolvedAddresses(final ResolvedAddresses resolvedAddresses) {
     final List<EquivalentAddressGroup> newAddrs = resolvedAddresses.getAddresses();
-    final Set<List<EquivalentAddressGroup>> newKeys = new HashSet<>();
+    final Set<EquivalentAddressGroup> newKeys = new HashSet<>();
     for (final EquivalentAddressGroup eag : newAddrs) {
-      newKeys.add(List.of(eag));
+      newKeys.add(stripAttributes(eag));
     }
 
     // Remove subchannels that disappeared.
-    final Set<Entry<List<EquivalentAddressGroup>, TrackedSubchannel>> old =
+    final Set<Entry<EquivalentAddressGroup, TrackedSubchannel>> old =
         new HashSet<>(subchannels.entrySet());
-    for (final Entry<List<EquivalentAddressGroup>, TrackedSubchannel> entry : old) {
+    for (final Entry<EquivalentAddressGroup, TrackedSubchannel> entry : old) {
       if (!newKeys.contains(entry.getKey())) {
         entry.getValue().subchannel().shutdown();
         subchannels.remove(entry.getKey());
@@ -72,7 +71,7 @@ final class OrchengLoadBalancer extends LoadBalancer {
     // Add subchannels that are new; refresh gateway-reported activeConnections / online on both new
     // and existing entries so load-poll updates flow through without bouncing connections.
     for (final EquivalentAddressGroup eag : newAddrs) {
-      final List<EquivalentAddressGroup> key = List.of(eag);
+      final EquivalentAddressGroup key = stripAttributes(eag);
       final Integer reported =
           eag.getAttributes().get(OrchengLoadBalancerAttributes.ACTIVE_CONNECTIONS);
       final int activeConnections = reported == null ? 0 : reported;
@@ -86,7 +85,7 @@ final class OrchengLoadBalancer extends LoadBalancer {
       }
       final Subchannel sub =
           helper.createSubchannel(
-              CreateSubchannelArgs.newBuilder().setAddresses(List.of(eag)).build());
+              CreateSubchannelArgs.newBuilder().setAddresses(List.of(key)).build());
       final GatewayMetrics metrics = new GatewayMetrics();
       metrics.setActiveConnections(activeConnections);
       metrics.setOnline(online);
@@ -98,6 +97,10 @@ final class OrchengLoadBalancer extends LoadBalancer {
     }
     rebuildPicker();
     return Status.OK;
+  }
+
+  private static EquivalentAddressGroup stripAttributes(final EquivalentAddressGroup eag) {
+    return new EquivalentAddressGroup(eag.getAddresses());
   }
 
   @Override
@@ -146,7 +149,7 @@ final class OrchengLoadBalancer extends LoadBalancer {
   }
 
   // Test-only accessors
-  Map<List<EquivalentAddressGroup>, TrackedSubchannel> subchannels() {
+  Map<EquivalentAddressGroup, TrackedSubchannel> subchannels() {
     return subchannels;
   }
 
