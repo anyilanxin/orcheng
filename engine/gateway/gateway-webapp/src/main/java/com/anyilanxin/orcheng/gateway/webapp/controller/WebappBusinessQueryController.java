@@ -300,6 +300,7 @@ public class WebappBusinessQueryController {
       @RequestParam(name = "partitionId", required = false) final Integer partitionId,
       @RequestParam(name = "after", defaultValue = "0") final long afterId,
       @RequestParam(name = "limit", defaultValue = "0") final int limit,
+      @RequestParam(name = "subscriptionType", required = false) final String subscriptionType,
       @RequestParam(name = "definitionKey", required = false) final String definitionKey,
       @RequestParam(name = "tenantId", required = false) final String tenantId,
       @RequestHeader(name = LanguageConstant.X_ORCHENG_LANGUAGE, required = false)
@@ -310,7 +311,13 @@ public class WebappBusinessQueryController {
                   startEvent ? DEPLOYMENT_PARTITION : requirePositivePartitionId(partitionId);
               return queryService.conditionalSubscriptions(
                   new ConditionalSubscriptionQueryVo(
-                      targetPartition, startEvent, afterId, limit, definitionKey, tenantId),
+                      targetPartition,
+                      startEvent,
+                      afterId,
+                      limit,
+                      subscriptionType,
+                      definitionKey,
+                      tenantId),
                   resolveLanguage(languageHeader));
             })
         .map(WebappResult::ok);
