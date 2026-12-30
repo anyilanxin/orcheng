@@ -274,4 +274,9 @@ public class AdminDispatchPlanExecutionRecord
     dispatchPlanIdProp.setValue(dispatchPlanId);
     return this;
   }
+
+  @Override
+  protected AdminDispatchPlanExecutionRecord newRecord() {
+    return new AdminDispatchPlanExecutionRecord();
+  }
 }

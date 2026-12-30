@@ -80,4 +80,9 @@ public class NodeOrdinalRecord extends UnifiedRecordValue<NodeOrdinalRecord>
     nodeOrdinalProp.setValue(nodeOrdinal);
     return this;
   }
+
+  @Override
+  protected NodeOrdinalRecord newRecord() {
+    return new NodeOrdinalRecord();
+  }
 }

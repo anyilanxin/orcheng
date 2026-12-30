@@ -154,4 +154,9 @@ public class PartitionShardRecord extends UnifiedRecordValue<PartitionShardRecor
     sourcePartitionIdProp.setValue(targetPartitionId);
     return this;
   }
+
+  @Override
+  protected PartitionShardRecord newRecord() {
+    return new PartitionShardRecord();
+  }
 }

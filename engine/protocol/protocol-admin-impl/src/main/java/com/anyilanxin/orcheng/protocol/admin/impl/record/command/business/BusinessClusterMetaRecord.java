@@ -202,4 +202,9 @@ public class BusinessClusterMetaRecord extends UnifiedRecordValue<BusinessCluste
     }
     return false;
   }
+
+  @Override
+  protected BusinessClusterMetaRecord newRecord() {
+    return new BusinessClusterMetaRecord();
+  }
 }

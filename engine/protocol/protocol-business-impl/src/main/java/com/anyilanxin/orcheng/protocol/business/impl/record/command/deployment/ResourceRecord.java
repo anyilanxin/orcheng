@@ -133,4 +133,9 @@ public class ResourceRecord extends UnifiedRecordValue<ResourceRecord>
     extendedDataProp.setValue(extendedData);
     return this;
   }
+
+  @Override
+  protected ResourceRecord newRecord() {
+    return new ResourceRecord();
+  }
 }

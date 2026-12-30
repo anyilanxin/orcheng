@@ -222,4 +222,9 @@ public class HistoryCleanupRecord extends UnifiedRecordValue<HistoryCleanupRecor
     }
     return this;
   }
+
+  @Override
+  protected HistoryCleanupRecord newRecord() {
+    return new HistoryCleanupRecord();
+  }
 }

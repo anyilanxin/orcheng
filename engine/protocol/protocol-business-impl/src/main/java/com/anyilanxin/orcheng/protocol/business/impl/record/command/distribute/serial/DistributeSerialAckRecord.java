@@ -26,6 +26,7 @@ import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
 import com.anyilanxin.orcheng.structpack.AutoDeclareProperties;
 import com.anyilanxin.orcheng.structpack.PackerReader;
 import com.anyilanxin.orcheng.structpack.property.BooleanProperty;
+import com.anyilanxin.orcheng.structpack.property.EnumProperty;
 import com.anyilanxin.orcheng.structpack.property.LongProperty;
 import com.anyilanxin.orcheng.structpack.property.ObjectProperty;
 import com.anyilanxin.orcheng.structpack.property.ShortProperty;
@@ -48,16 +49,19 @@ public class DistributeSerialAckRecord extends UnifiedRecordValue<DistributeSeri
       new ObjectProperty<>(3, "RECORD_VALUE", new UnifiedRecordValue(10));
   private final BooleanProperty businessSuccessProp =
       new BooleanProperty(4, "BUSINESS_SUCCESS", false);
+  private final EnumProperty<ValueType> recordValueTypeProp =
+      new EnumProperty<>(5, "RECORD_VALUE_TYPE", ValueType.class, ValueType.UNKNOW);
 
   private final PackerReader commandValueReader = new PackerReader();
   private static final RecordValueMapper VALUE_MAPPER = DefaultRecordValueMapper.getInstance();
 
   public DistributeSerialAckRecord() {
-    super(4);
+    super(5);
     declareProperty(idProp)
         .declareProperty(recordLifeCycleProp)
         .declareProperty(recordValueProp)
-        .declareProperty(businessSuccessProp);
+        .declareProperty(businessSuccessProp)
+        .declareProperty(recordValueTypeProp);
   }
 
   @Override
@@ -73,10 +77,11 @@ public class DistributeSerialAckRecord extends UnifiedRecordValue<DistributeSeri
   @Override
   public CommandValueLifeCycle getRecordLifeCycle() {
     final short value = recordLifeCycleProp.getValue();
-    if (value == -1) {
+    final ValueType valueType = recordValueTypeProp.getValue();
+    if (value == -1 || valueType == ValueType.UNKNOW) {
       return null;
     }
-    final ValueLifeCycle lifeCycle = ValueLifeCycle.fromProtocolValue(ValueType.UNKNOW, value);
+    final ValueLifeCycle lifeCycle = ValueLifeCycle.fromProtocolValue(valueType, value);
     if (lifeCycle instanceof final CommandValueLifeCycle commandValueLifeCycle) {
       return commandValueLifeCycle;
     }
@@ -86,8 +91,10 @@ public class DistributeSerialAckRecord extends UnifiedRecordValue<DistributeSeri
   public DistributeSerialAckRecord setRecordLifeCycle(final CommandValueLifeCycle recordLifeCycle) {
     if (recordLifeCycle == null) {
       recordLifeCycleProp.setValue((short) -1);
+      recordValueTypeProp.setValue(ValueType.UNKNOW);
     } else {
       recordLifeCycleProp.setValue(recordLifeCycle.value());
+      recordValueTypeProp.setValue(recordLifeCycle.getValueType());
     }
     return this;
   }
