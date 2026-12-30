@@ -38,6 +38,8 @@ public final class Database implements AutoCloseable {
   private final ConnectionPool.PooledDataSource pool;
   private final Dialect dialect;
   private final SqlSessionFactory sessionFactory;
+  private final java.util.concurrent.atomic.AtomicBoolean closed =
+      new java.util.concurrent.atomic.AtomicBoolean();
 
   private Database(
       final ConnectionPool.PooledDataSource pool,
@@ -62,7 +64,13 @@ public final class Database implements AutoCloseable {
             settings.getUserName(),
             settings.getPassword(),
             settings.getMaxPoolSize());
-    final var sessionFactory = buildSessionFactory(pool, settings);
+    final SqlSessionFactory sessionFactory;
+    try {
+      sessionFactory = buildSessionFactory(pool, settings);
+    } catch (final RuntimeException e) {
+      pool.release();
+      throw e;
+    }
     return new Database(pool, dialect, sessionFactory);
   }
 
@@ -180,9 +188,11 @@ public final class Database implements AutoCloseable {
     }
   }
 
-  /** 释放本句柄对共享连接池的引用。 */
+  /** 释放本句柄对共享连接池的引用（幂等）。 */
   @Override
   public void close() {
-    pool.release();
+    if (closed.compareAndSet(false, true)) {
+      pool.release();
+    }
   }
 }

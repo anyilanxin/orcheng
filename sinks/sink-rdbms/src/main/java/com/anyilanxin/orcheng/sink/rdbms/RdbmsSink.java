@@ -104,11 +104,6 @@ public final class RdbmsSink implements RecordSink {
     settings.validate();
     partitionId = context.getPartitionId();
     log = context.getLogger();
-    database = Database.open(settings);
-    if (settings.isAutoDdl()) {
-      database.migrate(settings);
-    }
-    warnIfSuboptimalMysqlUrl(settings.getUrl(), database.dialect());
     flusher = new BatchFlusher();
     buffer = new ChangeBuffer();
     routes = defaultRoutes();
@@ -122,9 +117,8 @@ public final class RdbmsSink implements RecordSink {
             .description("failed flush attempts")
             .register(meters);
     log.info(
-        "Rdbms sink initialized against {} ({}, asyncFlush={}, flushThreshold={})",
+        "Rdbms sink initialized against {} (asyncFlush={}, flushThreshold={})",
         settings.getUrl(),
-        database.dialect(),
         settings.isAsyncFlush(),
         settings.getFlushThreshold());
   }
@@ -148,6 +142,20 @@ public final class RdbmsSink implements RecordSink {
   @Override
   public void start(final SinkController controller) {
     this.controller = controller;
+    // 建池与 Liquibase 迁移延后至 start()，满足 RecordSink SPI 无重 IO initialize() 契约并兼容 DB 晚就绪重试（ENG-P2-43）
+    if (database == null) {
+      final var opened = Database.open(settings);
+      try {
+        if (settings.isAutoDdl()) {
+          opened.migrate(settings);
+        }
+        database = opened;
+      } catch (final RuntimeException e) {
+        opened.close();
+        throw e;
+      }
+      warnIfSuboptimalMysqlUrl(settings.getUrl(), database.dialect());
+    }
     if (settings.isAsyncFlush()) {
       final int pid = partitionId;
       flushExecutor =
@@ -193,7 +201,9 @@ public final class RdbmsSink implements RecordSink {
       flushTask.cancel();
       flushTask = null;
     }
-    flushQuietly("pause");
+    if (database != null && buffer != null) {
+      flushQuietly("pause");
+    }
   }
 
   @Override
@@ -205,11 +215,19 @@ public final class RdbmsSink implements RecordSink {
   public void close() {
     if (flushTask != null) {
       flushTask.cancel();
+      flushTask = null;
     }
-    flushQuietly("close");
+    if (database != null && buffer != null) {
+      flushQuietly("close");
+    }
     shutdownFlushExecutor();
-    database.close();
-    log.info("Rdbms sink closed");
+    if (database != null) {
+      database.close();
+      database = null;
+    }
+    if (log != null) {
+      log.info("Rdbms sink closed");
+    }
   }
 
   @Override
@@ -228,7 +246,7 @@ public final class RdbmsSink implements RecordSink {
   @Override
   public void onPartitionRemoved() {
     // 本 sink 的行都带 shard_id 列（分片 id，分区移除时按列清理对应数据）
-    if (partitionId == SinkContext.PARTITION_ID_UNSET) {
+    if (partitionId == SinkContext.PARTITION_ID_UNSET || database == null) {
       return;
     }
     database.removePartitionData(partitionId);
