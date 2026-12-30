@@ -195,10 +195,10 @@ public final class AeronMessagingService implements ManagedMessagingService {
     delivery.whenComplete(
         (ignored, error) -> {
           if (error != null && pendingRequests.remove(correlationId, pending)) {
-            pending.future.completeExceptionally(error);
+            completeExceptionally(pending, error);
           }
         });
-    submitFrame(address, frame, delivery);
+    submitFrame(address, frame, delivery, effectiveTimeout);
     return pending.future;
   }
 
@@ -260,10 +260,15 @@ public final class AeronMessagingService implements ManagedMessagingService {
   }
 
   private void submitFrame(
-      final Address destination, final byte[] frame, final CompletableFuture<Void> completion) {
+      final Address destination,
+      final byte[] frame,
+      final CompletableFuture<Void> completion,
+      final Duration effectiveTimeout) {
     final String channel =
         transport.publicationChannel(destination, aeronConfig.getTermBufferLength());
-    final long deadlineNs = System.nanoTime() + aeronConfig.getConnectTimeout().toNanos();
+    final long deadlineNs =
+        System.nanoTime()
+            + Math.min(aeronConfig.getConnectTimeout().toNanos(), effectiveTimeout.toNanos());
     transport.submit(
         new AeronTransport.SendTask(
             channel, aeronConfig.getStreamId(), frame, completion, deadlineNs));
@@ -420,7 +425,8 @@ public final class AeronMessagingService implements ManagedMessagingService {
         .removeIf(
             pending -> {
               if (nowNs - pending.startNs >= pending.timeout.toNanos()) {
-                pending.future.completeExceptionally(
+                completeExceptionally(
+                    pending,
                     new TimeoutException(
                         String.format(
                             "Request %s to %s timed out in %s",
