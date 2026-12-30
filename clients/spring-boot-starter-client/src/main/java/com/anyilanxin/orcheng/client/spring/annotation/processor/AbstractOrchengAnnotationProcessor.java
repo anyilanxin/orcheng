@@ -42,7 +42,23 @@ public abstract class AbstractOrchengAnnotationProcessor
 
   @Override
   public void onStart(final OrchengClient client) {
+    final var beanFactory =
+        applicationContext.getAutowireCapableBeanFactory()
+                instanceof
+                org.springframework.beans.factory.config.ConfigurableListableBeanFactory clf
+            ? clf
+            : null;
     for (final String beanName : applicationContext.getBeanDefinitionNames()) {
+      if (beanFactory != null && beanFactory.containsBeanDefinition(beanName)) {
+        final var bd = beanFactory.getBeanDefinition(beanName);
+        if (bd.isAbstract() || !bd.isSingleton() || bd.isLazyInit()) {
+          continue;
+        }
+      }
+      final Class<?> beanType = applicationContext.getType(beanName, false);
+      if (beanType == null) {
+        continue;
+      }
       final Object bean = applicationContext.getBean(beanName);
       final ClassInfo classInfo = ClassInfo.builder().beanName(beanName).bean(bean).build();
       if (isApplicableFor(classInfo)) {
