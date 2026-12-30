@@ -40,6 +40,9 @@ public enum SchedulerMetricsDoc implements MeterDocumentation {
   JOB_SUBMITTED("scheduler.job.submitted", Type.COUNTER, "job 提交数"),
   JOB_EXECUTED("scheduler.job.executed", Type.COUNTER, "job 执行数"),
   JOB_REJECTED("scheduler.job.rejected", Type.COUNTER, "job 拒绝数"),
+  DRAIN_YIELDED("scheduler.drain.yielded", Type.COUNTER, "排空让位次数"),
+  STEAL_COUNT("scheduler.steal.count", Type.COUNTER, "跨线程工作窃取次数"),
+  DRAIN_DURATION("scheduler.drain.duration", Type.TIMER, "单次排空耗时"),
   QUEUE_DEPTH("scheduler.queue.depth", Type.GAUGE, "池内待执行 cell 深度");
 
   private final String name;

@@ -18,23 +18,33 @@ package com.anyilanxin.orcheng.actor.runtime.core;
 
 import com.anyilanxin.orcheng.actor.runtime.SchedulerLoggers;
 import com.anyilanxin.orcheng.actor.runtime.clock.ActorClock;
+import com.anyilanxin.orcheng.actor.runtime.clock.ControlledActorClock;
 import com.anyilanxin.orcheng.actor.runtime.clock.DefaultActorClock;
+import io.micrometer.core.instrument.Counter;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.LockSupport;
-import org.agrona.concurrent.BackoffIdleStrategy;
-import org.agrona.concurrent.IdleStrategy;
 import org.slf4j.MDC;
 
 /**
- * 平台线程载体：固定线程 + 偷取主循环。
+ * 平台线程载体：固定线程 + 偷取主循环 + 动态定时 park。
  *
- * <p>主循环：跨线程回调排空 → 时钟步进 + 到期定时器扫描 → 本队列取 cell（空则偷）→ 执行 （MDC 注入 actor 上下文）→ idle 退避。
+ * <p>主循环：跨线程回调排空 → 时钟步进 + 到期定时器扫描 → 本队列取 cell（空则偷）→ 执行（MDC 注入 actor 上下文）→ 短暂自旋/yield
+ * 热窗口后按最早定时器截止时间动态 {@code parkNanos}（无定时器时无限期 park，由 {@code route}/{@code callbacks}/{@code
+ * ControlledActorClock}/{@code signalStop} 即时 unpark）。
  *
  * @author zxuanhong
  * @since 2026.9.0
  */
 public final class StealingRunner implements CellRunner {
+
+  private static final int MAX_SPINS = 64;
+  private static final int MAX_YIELDS = 16;
+  // 非 DefaultActorClock / 非 ControlledActorClock 的自定义测试时钟无 wakeListener 通知，有定时器时封顶 1ms 轮询
+  private static final long CUSTOM_CLOCK_MAX_PARK_NANOS = 1_000_000L;
 
   private final RunnerPool pool;
   private final Thread thread;
@@ -43,7 +53,11 @@ public final class StealingRunner implements CellRunner {
   private final TimerHub timers;
   private final BlockingRunner blocking;
   private final ActorClock clock;
-  private final IdleStrategy idle = new BackoffIdleStrategy(100, 100, 1, 1_000_000L);
+  private final boolean defaultOrControlledClock;
+  private final Counter stealCounter;
+  private final AtomicBoolean parked = new AtomicBoolean();
+  private final AtomicLong parkCycles = new AtomicLong();
+  private int idleCount;
   private volatile boolean stopping;
 
   public StealingRunner(
@@ -52,12 +66,16 @@ public final class StealingRunner implements CellRunner {
       final ThreadFactory threadFactory,
       final BlockingRunner blocking,
       final ActorClock sharedClock,
-      final SchedulerMetrics metrics) {
+      final SchedulerMetrics metrics,
+      final Counter stealCounter) {
     this.pool = pool;
     this.callbacks = new CallbackQueue(this::hint);
     this.timers = new TimerHub(this, metrics);
     this.blocking = blocking;
     this.clock = sharedClock != null ? sharedClock : new DefaultActorClock();
+    this.defaultOrControlledClock =
+        clock instanceof DefaultActorClock || clock instanceof ControlledActorClock;
+    this.stealCounter = stealCounter;
     this.thread = threadFactory.newThread(this::runBody);
     this.thread.setName(name);
   }
@@ -68,6 +86,24 @@ public final class StealingRunner implements CellRunner {
 
   public RunnerQueue getQueue() {
     return queue;
+  }
+
+  boolean isParked() {
+    return parked.get();
+  }
+
+  /** 若本 runner 处于 parked 状态，原子清除标记、更新池计数并立即 unpark。 */
+  boolean unparkIfParked() {
+    if (parked.compareAndSet(true, false)) {
+      pool.onRunnerUnparked();
+      LockSupport.unpark(thread);
+      return true;
+    }
+    return false;
+  }
+
+  long parkCycles() {
+    return parkCycles.get();
   }
 
   void signalStop() {
@@ -85,6 +121,12 @@ public final class StealingRunner implements CellRunner {
 
   private void runBody() {
     final var context = CarrierContext.bind(clock);
+    final ControlledActorClock controlledClock =
+        clock instanceof final ControlledActorClock cc ? cc : null;
+    final Runnable wakeListener = this::hint;
+    if (controlledClock != null) {
+      controlledClock.registerWakeListener(wakeListener);
+    }
     try {
       while (!stopping) {
         callbacks.drain();
@@ -111,13 +153,75 @@ public final class StealingRunner implements CellRunner {
                     + "): scheduler gate invariant violated");
           }
           execute(context, cell);
-          idle.reset();
+          idleCount = 0;
         } else {
-          idle.idle();
+          idleWait();
         }
       }
     } finally {
+      if (controlledClock != null) {
+        controlledClock.unregisterWakeListener(wakeListener);
+      }
       CarrierContext.unbind();
+    }
+  }
+
+  private void idleWait() {
+    if (idleCount < MAX_SPINS) {
+      idleCount++;
+      Thread.onSpinWait();
+      return;
+    }
+    if (idleCount < MAX_SPINS + MAX_YIELDS) {
+      idleCount++;
+      Thread.yield();
+      return;
+    }
+    parkUntilNextEvent();
+  }
+
+  /**
+   * 进入深度 park 前先递增池 parkedCount 再 volatile 写 parked=true（StoreLoad 屏障），随后复查全部工作源
+   * （关停/回调/本队/同池可窃取任务/到期定时器），封死与并发 route / callbacks.submit 的丢唤醒竞态。
+   */
+  private void parkUntilNextEvent() {
+    pool.onRunnerParked();
+    parked.set(true);
+    try {
+      if (hasWorkBeforePark()) {
+        return;
+      }
+      final long nextDeadline = timers.nextDeadlineMillis();
+      if (nextDeadline == Long.MAX_VALUE) {
+        parkCycles.incrementAndGet();
+        LockSupport.park();
+        return;
+      }
+      clock.update();
+      final long now = clock.getTimeMillis();
+      final long waitMillis = nextDeadline - now;
+      if (waitMillis <= 0) {
+        return;
+      }
+      final long parkNanos = TimeUnit.MILLISECONDS.toNanos(waitMillis);
+      parkCycles.incrementAndGet();
+      if (defaultOrControlledClock) {
+        LockSupport.parkNanos(parkNanos);
+      } else {
+        LockSupport.parkNanos(Math.min(parkNanos, CUSTOM_CLOCK_MAX_PARK_NANOS));
+      }
+    } finally {
+      clearParked();
+    }
+  }
+
+  private boolean hasWorkBeforePark() {
+    return stopping || !callbacks.isEmpty() || !queue.isEmpty() || pool.hasAnyStealableWork(this);
+  }
+
+  private void clearParked() {
+    if (parked.compareAndSet(true, false)) {
+      pool.onRunnerUnparked();
     }
   }
 
@@ -133,6 +237,9 @@ public final class StealingRunner implements CellRunner {
       if (victim != this && !victim.queue.isEmpty()) {
         final ActorCell cell = victim.queue.poll();
         if (cell != null) {
+          if (stealCounter != null) {
+            stealCounter.increment();
+          }
           return cell;
         }
       }

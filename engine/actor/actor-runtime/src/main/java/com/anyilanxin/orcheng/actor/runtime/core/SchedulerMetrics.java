@@ -19,7 +19,9 @@ package com.anyilanxin.orcheng.actor.runtime.core;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 /**
@@ -47,13 +49,17 @@ public final class SchedulerMetrics {
   private final Counter timerCancelled;
   private final Counter blockingSubmitted;
   private final Counter blockingCompleted;
-  // 池名 → 该池的 job 计数器。池数量固定且很少，首个 job 注册一次，之后热路径只做一次 map 读取
+  // 池名 → 该池的 job/drain 计数器。池数量固定且很少，首个 actor 调度注册一次，之后热路径直接字段访问
   private final ConcurrentHashMap<String, JobCounters> jobCounters = new ConcurrentHashMap<>();
+  private final ConcurrentHashMap<String, Counter> stealCounters = new ConcurrentHashMap<>();
 
-  /** 单个池的 job 计数器（提交/执行/拒绝，拒绝按原因打标；拒绝是冷路径，按需注册） */
+  /** 单个池的 job 与排空计数器（提交/执行/让位/排空耗时/拒绝，拒绝是冷路径按需注册） */
   static final class JobCounters {
     private final Counter submitted;
     private final Counter executed;
+    private final Counter drainYieldedBudget;
+    private final Counter drainYieldedDeadline;
+    private final Timer drainDuration;
     private final ConcurrentHashMap<String, Counter> rejected = new ConcurrentHashMap<>();
 
     private JobCounters(
@@ -68,6 +74,21 @@ public final class SchedulerMetrics {
               .tags("scheduler", schedulerTag, "pool", pool)
               .description(SchedulerMetricsDoc.JOB_EXECUTED.getDescription())
               .register(registry);
+      drainYieldedBudget =
+          Counter.builder(SchedulerMetricsDoc.DRAIN_YIELDED.getName())
+              .tags("scheduler", schedulerTag, "pool", pool, "reason", "budget")
+              .description(SchedulerMetricsDoc.DRAIN_YIELDED.getDescription())
+              .register(registry);
+      drainYieldedDeadline =
+          Counter.builder(SchedulerMetricsDoc.DRAIN_YIELDED.getName())
+              .tags("scheduler", schedulerTag, "pool", pool, "reason", "deadline")
+              .description(SchedulerMetricsDoc.DRAIN_YIELDED.getDescription())
+              .register(registry);
+      drainDuration =
+          Timer.builder(SchedulerMetricsDoc.DRAIN_DURATION.getName())
+              .tags("scheduler", schedulerTag, "pool", pool)
+              .description(SchedulerMetricsDoc.DRAIN_DURATION.getDescription())
+              .register(registry);
     }
 
     void incSubmitted() {
@@ -76,6 +97,18 @@ public final class SchedulerMetrics {
 
     void incExecuted(final long count) {
       executed.increment(count);
+    }
+
+    void incDrainYieldedBudget() {
+      drainYieldedBudget.increment();
+    }
+
+    void incDrainYieldedDeadline() {
+      drainYieldedDeadline.increment();
+    }
+
+    void recordDrainDuration(final long durationNanos) {
+      drainDuration.record(durationNanos, TimeUnit.NANOSECONDS);
     }
 
     private void incRejected(
@@ -257,6 +290,25 @@ public final class SchedulerMetrics {
       return;
     }
     jobCounters(pool).incRejected(registry, schedulerTag, pool, reason);
+  }
+
+  /** 平台池工作窃取计数器（池构造时缓存一次，热路径直接 increment；registry 为 null 返回 null） */
+  Counter stealCounter(final String pool) {
+    if (registry == null) {
+      return null;
+    }
+    Counter counter = stealCounters.get(pool);
+    if (counter == null) {
+      counter =
+          stealCounters.computeIfAbsent(
+              pool,
+              key ->
+                  Counter.builder(SchedulerMetricsDoc.STEAL_COUNT.getName())
+                      .tags("scheduler", schedulerTag, "pool", key)
+                      .description(SchedulerMetricsDoc.STEAL_COUNT.getDescription())
+                      .register(registry));
+    }
+    return counter;
   }
 
   /** 每个 job 的必经路径：先 get，未注册才走 computeIfAbsent（后者每次都要构造捕获 lambda）；registry 为 null 时返回 null */

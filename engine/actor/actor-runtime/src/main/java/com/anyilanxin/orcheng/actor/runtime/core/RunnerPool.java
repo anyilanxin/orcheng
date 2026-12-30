@@ -17,11 +17,13 @@
 package com.anyilanxin.orcheng.actor.runtime.core;
 
 import com.anyilanxin.orcheng.actor.runtime.clock.ActorClock;
+import io.micrometer.core.instrument.Counter;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * 平台线程池（CPU/IO 各一实例）：固定 runner + 随机路由 + 软上限溢出转移。
+ * 平台线程池（CPU/IO 各一实例）：固定 runner + home 亲和 / P2C 初始选槽 + 忙碌溢出唤醒空闲窃取。
  *
  * @author zxuanhong
  * @since 2026.9.0
@@ -32,6 +34,7 @@ public final class RunnerPool implements CellPool {
   private final String name;
   private final String poolShortName;
   private final SchedulerMetrics metrics;
+  private final AtomicInteger parkedCount = new AtomicInteger();
 
   public RunnerPool(
       final int threadCount,
@@ -43,11 +46,18 @@ public final class RunnerPool implements CellPool {
     this.name = namePrefix;
     this.poolShortName = derivePoolName(namePrefix);
     this.metrics = metrics;
+    final Counter stealCounter = metrics.stealCounter(poolShortName);
     this.runners = new StealingRunner[threadCount];
     for (int i = 0; i < threadCount; i++) {
       runners[i] =
           new StealingRunner(
-              this, namePrefix + "-" + i, threadFactory, blocking, sharedClock, metrics);
+              this,
+              namePrefix + "-" + i,
+              threadFactory,
+              blocking,
+              sharedClock,
+              metrics,
+              stealCounter);
     }
     metrics.registerQueueDepthGauge(
         poolShortName,
@@ -90,32 +100,72 @@ public final class RunnerPool implements CellPool {
     }
   }
 
-  /** 唤醒路由：优先 home runner（缓存局部性）, 饱和则轮转, 全饱和挑最浅强投——永不丢弃唤醒 */
+  /**
+   * 唤醒路由：优先 home runner（缓存局部性），首次调度用 P2C 择优。
+   *
+   * <p>若目标 runner 已处于 parked 状态，直接唤醒目标即可；若目标 runner 正在忙碌或自旋，则在存在空闲 parked runner 时顺带唤醒至多 1 条空闲
+   * runner 起来窃取（防惊群、保障深度 park 下的零延迟窃取）。
+   */
   public void route(final ActorCell cell) {
     final CellRunner home = cell.getHomeRunner();
-    if (home instanceof final StealingRunner homeRunner
-        && homeRunner.getQueue().offerIfNotSaturated(cell)) {
-      homeRunner.hint();
-      return;
+    final StealingRunner target =
+        home instanceof final StealingRunner homeRunner ? homeRunner : selectRunnerP2C();
+    target.getQueue().offer(cell);
+    if (!target.unparkIfParked()) {
+      target.hint();
+      if (runners.length > 1 && parkedCount.get() > 0) {
+        wakeOneParked(target);
+      }
     }
-    final int begin = ThreadLocalRandom.current().nextInt(runners.length);
-    for (int i = 0; i < runners.length; i++) {
-      final StealingRunner runner = runners[(begin + i) % runners.length];
-      if (runner.getQueue().offerIfNotSaturated(cell)) {
-        runner.hint();
+  }
+
+  /** Power-of-Two-Choices 初始路由：优先挑空闲 parked runner，同态下选队列更浅者。 */
+  private StealingRunner selectRunnerP2C() {
+    final int count = runners.length;
+    if (count == 1) {
+      return runners[0];
+    }
+    final ThreadLocalRandom rng = ThreadLocalRandom.current();
+    final int first = rng.nextInt(count);
+    final int second = count == 2 ? (1 - first) : (first + 1 + rng.nextInt(count - 1)) % count;
+    final StealingRunner a = runners[first];
+    final StealingRunner b = runners[second];
+    final boolean aParked = a.isParked();
+    final boolean bParked = b.isParked();
+    if (aParked != bParked) {
+      return aParked ? a : b;
+    }
+    return a.getQueue().size() <= b.getQueue().size() ? a : b;
+  }
+
+  /** 唤醒至多 1 条除 exclude 之外的 parked runner 协助窃取。 */
+  private void wakeOneParked(final StealingRunner exclude) {
+    final int count = runners.length;
+    final int start = ThreadLocalRandom.current().nextInt(count);
+    for (int i = 0; i < count; i++) {
+      final StealingRunner candidate = runners[(start + i) % count];
+      if (candidate != exclude && candidate.unparkIfParked()) {
         return;
       }
     }
-    // 全部饱和（cell 数远超软上限的极端态）: 挑当前最浅的队列强制入队——
-    // 丢唤醒会让 cell 永久卡死 WAKING_UP（gate 再无人 CAS 成功）, 宁可超限
-    StealingRunner shallowest = runners[0];
+  }
+
+  void onRunnerParked() {
+    parkedCount.incrementAndGet();
+  }
+
+  void onRunnerUnparked() {
+    parkedCount.decrementAndGet();
+  }
+
+  /** 供 runner park 前复查：检查同池其他 runner 队列中是否已有可窃取任务。 */
+  boolean hasAnyStealableWork(final StealingRunner self) {
     for (final StealingRunner runner : runners) {
-      if (runner.getQueue().size() < shallowest.getQueue().size()) {
-        shallowest = runner;
+      if (runner != self && !runner.getQueue().isEmpty()) {
+        return true;
       }
     }
-    shallowest.getQueue().offer(cell);
-    shallowest.hint();
+    return false;
   }
 
   public int runnerCount() {

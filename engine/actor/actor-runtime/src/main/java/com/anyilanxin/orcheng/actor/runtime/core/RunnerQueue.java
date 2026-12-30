@@ -29,28 +29,10 @@ import java.util.concurrent.atomic.LongAdder;
  */
 public final class RunnerQueue {
 
-  private static final int SOFT_CAP = 4096;
-
   private final Queue<ActorCell> queue = new ConcurrentLinkedQueue<>();
   private final LongAdder size = new LongAdder();
 
-  /**
-   * 未饱和才入队（路由偏好用）。
-   *
-   * <p>check-then-act 下并发提交可能使计数短暂超限——软上限只是路由提示, 不承载正确性。
-   *
-   * @return false 表示软上限饱和, 调用方应换队列
-   */
-  public boolean offerIfNotSaturated(final ActorCell cell) {
-    if (size.sum() >= SOFT_CAP) {
-      return false;
-    }
-    size.increment();
-    queue.offer(cell);
-    return true;
-  }
-
-  /** 无条件入队（全池饱和时的兜底; 丢唤醒会让 cell 永久卡死 WAKING_UP, 宁可突破软上限） */
+  /** 无条件入队（热路径不再调用 LongAdder.sum()，size 仅用于低频 Gauge 观测与冷路径初次 P2C 选槽） */
   public void offer(final ActorCell cell) {
     size.increment();
     queue.offer(cell);
