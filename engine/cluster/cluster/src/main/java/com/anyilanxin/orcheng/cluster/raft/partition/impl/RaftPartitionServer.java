@@ -230,19 +230,18 @@ public class RaftPartitionServer implements HealthMonitorable {
     final long bootstrapStartTime = System.currentTimeMillis();
     return server
         .bootstrap(partition.members())
-        .whenComplete(
-            (r, e) -> {
-              if (e == null) {
-                final long endTime = System.currentTimeMillis();
-                raftStartupMetrics.observeBootstrapDuration(endTime - bootstrapStartTime);
-                LOGGER.info(
-                    "Server successfully bootstrapped partition {} in {}ms",
-                    partition.id(),
-                    endTime - bootstrapStartTime);
-              } else {
-                LOGGER.warn("Server bootstrap failed for partition {}", partition.id(), e);
-              }
-            })
+        .whenComplete((r, e) -> {
+          if (e == null) {
+            final long endTime = System.currentTimeMillis();
+            raftStartupMetrics.observeBootstrapDuration(endTime - bootstrapStartTime);
+            LOGGER.info(
+                "Server successfully bootstrapped partition {} in {}ms",
+                partition.id(),
+                endTime - bootstrapStartTime);
+          } else {
+            LOGGER.warn("Server bootstrap failed for partition {}", partition.id(), e);
+          }
+        })
         .thenApply(v -> this);
   }
 
@@ -252,19 +251,18 @@ public class RaftPartitionServer implements HealthMonitorable {
     LOGGER.info("Server joining partition {}", partition.id());
     return server
         .join(partitionMetadata.members())
-        .whenComplete(
-            (r, e) -> {
-              if (e == null) {
-                final long endTime = System.currentTimeMillis();
-                metrics.observeJoinDuration(endTime - joinStartTime);
-                LOGGER.info(
-                    "Server successfully joined partition {} in {}ms",
-                    partition.id(),
-                    endTime - joinStartTime);
-              } else {
-                LOGGER.warn("Server join failed for partition {}", partition.id(), e);
-              }
-            })
+        .whenComplete((r, e) -> {
+          if (e == null) {
+            final long endTime = System.currentTimeMillis();
+            metrics.observeJoinDuration(endTime - joinStartTime);
+            LOGGER.info(
+                "Server successfully joined partition {} in {}ms",
+                partition.id(),
+                endTime - joinStartTime);
+          } else {
+            LOGGER.warn("Server join failed for partition {}", partition.id(), e);
+          }
+        })
         .thenApply(v -> this);
   }
 
@@ -478,24 +476,22 @@ public class RaftPartitionServer implements HealthMonitorable {
             BusinessMetaSync::decodeSyncResponse,
             leader.memberId(),
             requestTimeout)
-        .thenApply(
-            payload -> {
-              if (payload == null) {
-                // leader 易主瞬间旧 leader 应答不可用，读取失败由调用方重试
-                throw new IllegalStateException(
-                    "leader returned no business meta for partition " + partition.name());
-              }
-              final var state =
-                  BusinessMetaStore.decode(payload)
-                      .orElseThrow(
-                          () ->
-                              new IllegalStateException(
-                                  "leader returned unreadable business meta for partition "
-                                      + partition.name()));
-              final PartitionBusinessMeta view = new PartitionBusinessMeta();
-              view.apply(state.index(), state.term(), state.entries());
-              return view;
-            });
+        .thenApply(payload -> {
+          if (payload == null) {
+            // leader 易主瞬间旧 leader 应答不可用，读取失败由调用方重试
+            throw new IllegalStateException(
+                "leader returned no business meta for partition " + partition.name());
+          }
+          final var state =
+              BusinessMetaStore.decode(payload)
+                  .orElseThrow(() ->
+                      new IllegalStateException(
+                          "leader returned unreadable business meta for partition "
+                              + partition.name()));
+          final PartitionBusinessMeta view = new PartitionBusinessMeta();
+          view.apply(state.index(), state.term(), state.entries());
+          return view;
+        });
   }
 
   /**
@@ -521,16 +517,15 @@ public class RaftPartitionServer implements HealthMonitorable {
         .getContext()
         .appendBusinessMeta(entries)
         .thenApply(BusinessMetaUpdateResponse::ok)
-        .exceptionally(
-            error -> {
-              final Throwable cause =
-                  error instanceof CompletionException && error.getCause() != null
-                      ? error.getCause()
-                      : error;
-              return cause instanceof RaftException.NoLeader
-                  ? BusinessMetaUpdateResponse.noLeader()
-                  : BusinessMetaUpdateResponse.error("append failed: " + cause.getMessage());
-            });
+        .exceptionally(error -> {
+          final Throwable cause =
+              error instanceof CompletionException && error.getCause() != null
+                  ? error.getCause()
+                  : error;
+          return cause instanceof RaftException.NoLeader
+              ? BusinessMetaUpdateResponse.noLeader()
+              : BusinessMetaUpdateResponse.error("append failed: " + cause.getMessage());
+        });
   }
 
   /** 非 leader 路径：把更新转发到 leader 所在成员（forwarded=true 防环）。 */

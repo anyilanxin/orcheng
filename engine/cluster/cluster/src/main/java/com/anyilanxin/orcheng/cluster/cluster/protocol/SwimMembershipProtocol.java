@@ -769,16 +769,15 @@ public class SwimMembershipProtocol
             config.getProbeTimeout().multipliedBy(2))
         .<Boolean>thenApply(SERIALIZER::decode)
         .exceptionally(e -> false)
-        .thenApply(
-            succeeded -> {
-              PROBE_LOGGER.debug(
-                  "{} - Probe request of {} from {} {}",
-                  localMember.id(),
-                  suspect,
-                  member,
-                  succeeded ? "succeeded" : "failed");
-              return succeeded;
-            });
+        .thenApply(succeeded -> {
+          PROBE_LOGGER.debug(
+              "{} - Probe request of {} from {} {}",
+              localMember.id(),
+              suspect,
+              member,
+              succeeded ? "succeeded" : "failed");
+          return succeeded;
+        });
   }
 
   /**
@@ -792,9 +791,8 @@ public class SwimMembershipProtocol
       final int count, final ImmutableMember exclude) {
     final List<SwimMember> members =
         this.members.values().stream()
-            .filter(
-                member ->
-                    !member.id().equals(localMember.id()) && !member.id().equals(exclude.id()))
+            .filter(member ->
+                !member.id().equals(localMember.id()) && !member.id().equals(exclude.id()))
             .collect(Collectors.toList());
     Collections.shuffle(members);
     return members.subList(0, Math.min(members.size(), count));
@@ -807,28 +805,27 @@ public class SwimMembershipProtocol
    */
   private CompletableFuture<Boolean> handleProbeRequest(final ImmutableMember member) {
     final CompletableFuture<Boolean> future = new CompletableFuture<>();
-    swimScheduler.execute(
-        () -> {
-          PROBE_LOGGER.trace("{} - Probing {}", localMember.id(), member);
-          bootstrapService
-              .getMessagingService()
-              .sendAndReceive(
-                  member.address(),
-                  MEMBERSHIP_PROBE,
-                  SERIALIZER.encode(Pair.of(wireCopy(localMember), member)),
-                  false,
-                  config.getProbeTimeout())
-              .whenCompleteAsync(
-                  (response, error) -> {
-                    if (error != null) {
-                      PROBE_LOGGER.info("{} - Failed to probe {}", localMember.id(), member.id());
-                      future.complete(false);
-                    } else {
-                      future.complete(true);
-                    }
-                  },
-                  swimScheduler);
-        });
+    swimScheduler.execute(() -> {
+      PROBE_LOGGER.trace("{} - Probing {}", localMember.id(), member);
+      bootstrapService
+          .getMessagingService()
+          .sendAndReceive(
+              member.address(),
+              MEMBERSHIP_PROBE,
+              SERIALIZER.encode(Pair.of(wireCopy(localMember), member)),
+              false,
+              config.getProbeTimeout())
+          .whenCompleteAsync(
+              (response, error) -> {
+                if (error != null) {
+                  PROBE_LOGGER.info("{} - Failed to probe {}", localMember.id(), member.id());
+                  future.complete(false);
+                } else {
+                  future.complete(true);
+                }
+              },
+              swimScheduler);
+    });
     return future;
   }
 
@@ -1135,19 +1132,18 @@ public class SwimMembershipProtocol
     if (!started.get()) {
       return;
     }
-    swimScheduler.execute(
-        () -> {
-          switch (event.type()) {
-            case JOIN:
-              handleJoinEvent(event.subject());
-              break;
-            case LEAVE:
-              handleLeaveEvent(event.subject());
-              break;
-            default:
-              throw new AssertionError();
-          }
-        });
+    swimScheduler.execute(() -> {
+      switch (event.type()) {
+        case JOIN:
+          handleJoinEvent(event.subject());
+          break;
+        case LEAVE:
+          handleLeaveEvent(event.subject());
+          break;
+        default:
+          throw new AssertionError();
+      }
+    });
   }
 
   /** Handles a node join event. */

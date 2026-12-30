@@ -78,13 +78,12 @@ final class AddressInitializations {
     final InetAddress[] firstPerFamily = new InetAddress[2];
     interfaceAddresses
         .filter(address -> !address.isLoopbackAddress())
-        .forEach(
-            address -> {
-              final int familyIndex = address instanceof Inet6Address ? 1 : 0;
-              if (firstPerFamily[familyIndex] == null) {
-                firstPerFamily[familyIndex] = address;
-              }
-            });
+        .forEach(address -> {
+          final int familyIndex = address instanceof Inet6Address ? 1 : 0;
+          if (firstPerFamily[familyIndex] == null) {
+            firstPerFamily[familyIndex] = address;
+          }
+        });
     return firstPerFamily;
   }
 

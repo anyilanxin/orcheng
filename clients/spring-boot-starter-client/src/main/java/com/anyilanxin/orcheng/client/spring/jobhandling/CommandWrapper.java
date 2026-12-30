@@ -57,16 +57,15 @@ public class CommandWrapper {
     invocationCounter++;
     command
         .send()
-        .exceptionally(
-            t -> {
-              try {
-                commandExceptionHandlingStrategy.handleCommandError(this, t);
-              } catch (final RuntimeException e) {
-                // 该 future 无人消费，终态失败必须落日志，否则静默丢失
-                LOG.error("Failed to execute command {}", this, e);
-              }
-              return null;
-            });
+        .exceptionally(t -> {
+          try {
+            commandExceptionHandlingStrategy.handleCommandError(this, t);
+          } catch (final RuntimeException e) {
+            // 该 future 无人消费，终态失败必须落日志，否则静默丢失
+            LOG.error("Failed to execute command {}", this, e);
+          }
+          return null;
+        });
   }
 
   public void executeAsyncWithMetrics(
@@ -74,21 +73,19 @@ public class CommandWrapper {
     invocationCounter++;
     command
         .send()
-        .thenApply(
-            result -> {
-              metricsRecorder.increase(metricName, action, type);
-              return result;
-            })
-        .exceptionally(
-            t -> {
-              try {
-                commandExceptionHandlingStrategy.handleCommandError(this, t);
-              } catch (final RuntimeException e) {
-                // 该 future 无人消费，终态失败必须落日志，否则静默丢失
-                LOG.error("Failed to execute command {}", this, e);
-              }
-              return null;
-            });
+        .thenApply(result -> {
+          metricsRecorder.increase(metricName, action, type);
+          return result;
+        })
+        .exceptionally(t -> {
+          try {
+            commandExceptionHandlingStrategy.handleCommandError(this, t);
+          } catch (final RuntimeException e) {
+            // 该 future 无人消费，终态失败必须落日志，否则静默丢失
+            LOG.error("Failed to execute command {}", this, e);
+          }
+          return null;
+        });
   }
 
   public void increaseBackoffUsing(final BackoffSupplier backoffSupplier) {

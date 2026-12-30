@@ -85,14 +85,13 @@ public final class SinkPositionsMessage
 
   private int entryBytes() {
     final var total = new MutableInteger();
-    positions.forEach(
-        (id, state) ->
-            total.addAndGet(
-                SinkPositionsEncoder.EntryEncoder.positionEncodingLength()
-                    + SinkPositionsEncoder.EntryEncoder.sinkIdHeaderLength()
-                    + SinkPositionsEncoder.EntryEncoder.metadataHeaderLength()
-                    + id.getBytes(StandardCharsets.UTF_8).length
-                    + state.metadata().capacity()));
+    positions.forEach((id, state) ->
+        total.addAndGet(
+            SinkPositionsEncoder.EntryEncoder.positionEncodingLength()
+                + SinkPositionsEncoder.EntryEncoder.sinkIdHeaderLength()
+                + SinkPositionsEncoder.EntryEncoder.metadataHeaderLength()
+                + id.getBytes(StandardCharsets.UTF_8).length
+                + state.metadata().capacity()));
     return total.get();
   }
 
@@ -101,15 +100,14 @@ public final class SinkPositionsMessage
     super.write(buffer, offset);
 
     final var group = encoder.entryCount(positions.size());
-    positions.forEach(
-        (id, state) -> {
-          final var idBuffer = BufferUtil.wrapString(id);
-          group
-              .next()
-              .position(state.position())
-              .putSinkId(idBuffer, 0, idBuffer.capacity())
-              .putMetadata(state.metadata(), 0, state.metadata().capacity());
-        });
+    positions.forEach((id, state) -> {
+      final var idBuffer = BufferUtil.wrapString(id);
+      group
+          .next()
+          .position(state.position())
+          .putSinkId(idBuffer, 0, idBuffer.capacity())
+          .putMetadata(state.metadata(), 0, state.metadata().capacity());
+    });
   }
 
   @Override

@@ -67,12 +67,12 @@ import com.anyilanxin.connector.rest.model.HttpJsonRequest;
     version = 13,
     defaultResultExpression =
         """
-                            {
-                              myResponseBody: response.body
-                              // Use Expression to extract values, e.g.,:
-                              // myUserId: response.body.post.userId
-                            }
-                            """,
+        {
+          myResponseBody: response.body
+          // Use Expression to extract values, e.g.,:
+          // myUserId: response.body.post.userId
+        }
+        """,
     propertyGroups = {
       @PropertyGroup(id = "authentication", label = "Authentication"),
       @PropertyGroup(id = "endpoint", label = "HTTP endpoint"),

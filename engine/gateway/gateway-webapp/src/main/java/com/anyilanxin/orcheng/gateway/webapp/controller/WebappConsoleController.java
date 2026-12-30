@@ -156,10 +156,9 @@ public class WebappConsoleController {
   @PostMapping("/dispatch/replication")
   public Mono<WebappResult<WebappConsoleService.DispatchOpVo>> dispatchChangeReplication(
       @RequestBody final ReplicationRequest request) {
-    return Mono.fromFuture(
-            () ->
-                consoleService.dispatchChangeReplication(
-                    request.expectReplicationFactor(), request.apply()))
+    return Mono.fromFuture(() ->
+            consoleService.dispatchChangeReplication(
+                request.expectReplicationFactor(), request.apply()))
         .map(WebappResult::ok);
   }
 
@@ -167,10 +166,9 @@ public class WebappConsoleController {
   @PostMapping("/dispatch/partitions")
   public Mono<WebappResult<WebappConsoleService.DispatchOpVo>> dispatchChangePartitions(
       @RequestBody final PartitionsRequest request) {
-    return Mono.fromFuture(
-            () ->
-                consoleService.dispatchChangePartitions(
-                    request.expectPartitionsCount(), request.apply()))
+    return Mono.fromFuture(() ->
+            consoleService.dispatchChangePartitions(
+                request.expectPartitionsCount(), request.apply()))
         .map(WebappResult::ok);
   }
 
@@ -178,10 +176,9 @@ public class WebappConsoleController {
   @PostMapping("/dispatch/admin/replication")
   public Mono<WebappResult<WebappConsoleService.AdminDispatchOpVo>> dispatchAdminChangeReplication(
       @RequestBody final ReplicationRequest request) {
-    return Mono.fromFuture(
-            () ->
-                consoleService.dispatchAdminChangeReplication(
-                    request.expectReplicationFactor(), request.apply()))
+    return Mono.fromFuture(() ->
+            consoleService.dispatchAdminChangeReplication(
+                request.expectReplicationFactor(), request.apply()))
         .map(WebappResult::ok);
   }
 

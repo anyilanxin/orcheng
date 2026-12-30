@@ -88,12 +88,11 @@ public final class DiskDirectoryMonitor implements AutoCloseable {
       return;
     }
     scheduler =
-        Executors.newSingleThreadScheduledExecutor(
-            runnable -> {
-              final var thread = new Thread(runnable, "disk-directory-monitor");
-              thread.setDaemon(true);
-              return thread;
-            });
+        Executors.newSingleThreadScheduledExecutor(runnable -> {
+          final var thread = new Thread(runnable, "disk-directory-monitor");
+          thread.setDaemon(true);
+          return thread;
+        });
     scheduler.scheduleWithFixedDelay(this::sweep, 0, interval.toMillis(), TimeUnit.MILLISECONDS);
     LOG.info("磁盘目录监控组件已启动: interval={}ms, directories={}", interval.toMillis(), entries.size());
   }
@@ -132,10 +131,9 @@ public final class DiskDirectoryMonitor implements AutoCloseable {
   /** 当前全部监听目录的最后已知占用（按路径排序稳定输出；当前监控快照直读 MeterRegistry gauge，此方法供本地诊断与测试） */
   public List<DiskDirectoryInfo> snapshot() {
     return entries.values().stream()
-        .map(
-            entry ->
-                new DiskDirectoryInfo(
-                    entry.directory(), entry.kind(), entry.partitionId(), entry.bytes().get()))
+        .map(entry ->
+            new DiskDirectoryInfo(
+                entry.directory(), entry.kind(), entry.partitionId(), entry.bytes().get()))
         .sorted(Comparator.comparing(DiskDirectoryInfo::directory))
         .toList();
   }

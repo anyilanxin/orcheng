@@ -52,15 +52,14 @@ public final class ClusterManageTopologyStep extends AbstractBrokerStartupStep {
     brokerStartupContext
         .getActorSchedulingService()
         .submitActor(topologyManager)
-        .onComplete(
-            (_, throwable) -> {
-              if (throwable != null) {
-                startupFuture.completeExceptionally(throwable);
-              } else {
-                brokerStartupContext.setClusterPartitionTopology(topologyManager);
-                startupFuture.complete(brokerStartupContext);
-              }
-            });
+        .onComplete((_, throwable) -> {
+          if (throwable != null) {
+            startupFuture.completeExceptionally(throwable);
+          } else {
+            brokerStartupContext.setClusterPartitionTopology(topologyManager);
+            startupFuture.complete(brokerStartupContext);
+          }
+        });
   }
 
   @Override
@@ -73,15 +72,14 @@ public final class ClusterManageTopologyStep extends AbstractBrokerStartupStep {
     if (topologyManager != null) {
       topologyManager
           .closeAsync()
-          .onComplete(
-              (_, throwable) -> {
-                if (throwable != null) {
-                  shutdownFuture.completeExceptionally(throwable);
-                } else {
-                  brokerShutdownContext.setClusterPartitionTopology(null);
-                  shutdownFuture.complete(brokerShutdownContext);
-                }
-              });
+          .onComplete((_, throwable) -> {
+            if (throwable != null) {
+              shutdownFuture.completeExceptionally(throwable);
+            } else {
+              brokerShutdownContext.setClusterPartitionTopology(null);
+              shutdownFuture.complete(brokerShutdownContext);
+            }
+          });
     } else {
       shutdownFuture.complete(brokerShutdownContext);
     }

@@ -189,11 +189,10 @@ final class DefaultConstructableSnapshot implements ConstructableSnapshot {
   @Override
   public ActorFuture<Void> abort() {
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
-    actor.run(
-        () -> {
-          abortInternal();
-          future.complete(null);
-        });
+    actor.run(() -> {
+      abortInternal();
+      future.complete(null);
+    });
     return future;
   }
 

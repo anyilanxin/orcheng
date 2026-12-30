@@ -192,12 +192,11 @@ public final class AeronMessagingService implements ManagedMessagingService {
     final byte[] frame =
         AeronFrameCodec.encodeRequest(correlationId, advertisedAddress, type, payload);
     final CompletableFuture<Void> delivery = new CompletableFuture<>();
-    delivery.whenComplete(
-        (ignored, error) -> {
-          if (error != null && pendingRequests.remove(correlationId, pending)) {
-            completeExceptionally(pending, error);
-          }
-        });
+    delivery.whenComplete((ignored, error) -> {
+      if (error != null && pendingRequests.remove(correlationId, pending)) {
+        completeExceptionally(pending, error);
+      }
+    });
     submitFrame(address, frame, delivery, effectiveTimeout);
     return pending.future;
   }
@@ -241,11 +240,10 @@ public final class AeronMessagingService implements ManagedMessagingService {
     transport.addTickable(this::onTick);
     return transport
         .retain()
-        .thenApply(
-            ignored -> {
-              started.set(true);
-              return this;
-            });
+        .thenApply(ignored -> {
+          started.set(true);
+          return this;
+        });
   }
 
   @Override
@@ -332,21 +330,19 @@ public final class AeronMessagingService implements ManagedMessagingService {
       case ONE_WAY ->
           handler.executor.execute(() -> handler.oneWay.accept(frame.sender, frame.payload));
       case SYNC ->
-          handler.executor.execute(
-              () -> {
-                try {
-                  final byte[] response = handler.sync.apply(frame.sender, frame.payload);
-                  reply(frame.sender, frame.correlationId, AeronFrameCodec.STATUS_OK, response);
-                } catch (final Exception error) {
-                  LOGGER.warn(
-                      "处理器同步执行失败: subject={}, sender={}", frame.subject, frame.sender, error);
-                  reply(
-                      frame.sender,
-                      frame.correlationId,
-                      AeronFrameCodec.STATUS_HANDLER_EXCEPTION,
-                      errorMessage(error));
-                }
-              });
+          handler.executor.execute(() -> {
+            try {
+              final byte[] response = handler.sync.apply(frame.sender, frame.payload);
+              reply(frame.sender, frame.correlationId, AeronFrameCodec.STATUS_OK, response);
+            } catch (final Exception error) {
+              LOGGER.warn("处理器同步执行失败: subject={}, sender={}", frame.subject, frame.sender, error);
+              reply(
+                  frame.sender,
+                  frame.correlationId,
+                  AeronFrameCodec.STATUS_HANDLER_EXCEPTION,
+                  errorMessage(error));
+            }
+          });
       case ASYNC -> {
         final CompletableFuture<byte[]> future;
         try {
@@ -361,19 +357,18 @@ public final class AeronMessagingService implements ManagedMessagingService {
               errorMessage(error));
           return;
         }
-        future.whenComplete(
-            (response, error) -> {
-              if (error == null) {
-                reply(frame.sender, frame.correlationId, AeronFrameCodec.STATUS_OK, response);
-              } else {
-                LOGGER.warn("处理器异步执行失败: subject={}, sender={}", frame.subject, frame.sender, error);
-                reply(
-                    frame.sender,
-                    frame.correlationId,
-                    AeronFrameCodec.STATUS_HANDLER_EXCEPTION,
-                    errorMessage(error));
-              }
-            });
+        future.whenComplete((response, error) -> {
+          if (error == null) {
+            reply(frame.sender, frame.correlationId, AeronFrameCodec.STATUS_OK, response);
+          } else {
+            LOGGER.warn("处理器异步执行失败: subject={}, sender={}", frame.subject, frame.sender, error);
+            reply(
+                frame.sender,
+                frame.correlationId,
+                AeronFrameCodec.STATUS_HANDLER_EXCEPTION,
+                errorMessage(error));
+          }
+        });
       }
     }
   }
@@ -422,19 +417,18 @@ public final class AeronMessagingService implements ManagedMessagingService {
     lastRequestSweepNs = nowNs;
     pendingRequests
         .values()
-        .removeIf(
-            pending -> {
-              if (nowNs - pending.startNs >= pending.timeout.toNanos()) {
-                completeExceptionally(
-                    pending,
-                    new TimeoutException(
-                        String.format(
-                            "Request %s to %s timed out in %s",
-                            pending.subject, pending.address, pending.timeout)));
-                return true;
-              }
-              return false;
-            });
+        .removeIf(pending -> {
+          if (nowNs - pending.startNs >= pending.timeout.toNanos()) {
+            completeExceptionally(
+                pending,
+                new TimeoutException(
+                    String.format(
+                        "Request %s to %s timed out in %s",
+                        pending.subject, pending.address, pending.timeout)));
+            return true;
+          }
+          return false;
+        });
   }
 
   private static final class PendingRequest {

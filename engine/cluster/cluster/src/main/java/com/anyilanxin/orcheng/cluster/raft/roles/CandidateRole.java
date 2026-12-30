@@ -113,19 +113,18 @@ public final class CandidateRole extends ActiveRole {
     // indicates that another vote is already going on.
     final var quorum =
         raft.getCluster()
-            .getVoteQuorum(
-                elected -> {
-                  if (!isRunning()) {
-                    return;
-                  }
+            .getVoteQuorum(elected -> {
+              if (!isRunning()) {
+                return;
+              }
 
-                  complete.set(true);
-                  if (elected) {
-                    raft.transition(RaftServer.Role.LEADER);
-                  } else {
-                    raft.transition(RaftServer.Role.FOLLOWER);
-                  }
-                });
+              complete.set(true);
+              if (elected) {
+                raft.transition(RaftServer.Role.LEADER);
+              } else {
+                raft.transition(RaftServer.Role.FOLLOWER);
+              }
+            });
 
     final Duration delay =
         raft.getElectionTimeout()

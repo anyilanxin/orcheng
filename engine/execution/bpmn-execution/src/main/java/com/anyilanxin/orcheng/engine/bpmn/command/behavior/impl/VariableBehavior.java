@@ -55,11 +55,10 @@ public class VariableBehavior {
     variables.keySet().stream()
         .filter(VariableBehavior::isReservedName)
         .findFirst()
-        .ifPresent(
-            name -> {
-              throw new IllegalArgumentException(
-                  "变量名不允许使用引擎保留前缀 " + ENGINE_RESERVED_PREFIX + ": " + name);
-            });
+        .ifPresent(name -> {
+          throw new IllegalArgumentException(
+              "变量名不允许使用引擎保留前缀 " + ENGINE_RESERVED_PREFIX + ": " + name);
+        });
   }
 
   private final LogEventWriter writer;
@@ -337,20 +336,18 @@ public class VariableBehavior {
   public void variableHistory(final long requestId, final ProcessInstanceRecord instanceRecord) {
     final Optional<VariableRecord> optional =
         variable.getRecord(instanceRecord.getProcessInstanceId());
-    optional.ifPresent(
-        variableRecord ->
-            writer.addEvent(
-                variableRecord.getScopId(), VariableLifeCycle.HISTORY, requestId, variableRecord));
+    optional.ifPresent(variableRecord ->
+        writer.addEvent(
+            variableRecord.getScopId(), VariableLifeCycle.HISTORY, requestId, variableRecord));
   }
 
   public void variableHistory(final ActivityContent content) {
     final Optional<VariableRecord> optional = variable.getRecord(content.getActivityInstanceId());
-    optional.ifPresent(
-        variableRecord ->
-            writer.addEvent(
-                variableRecord.getScopId(),
-                VariableLifeCycle.HISTORY,
-                content.getRequestId(),
-                variableRecord));
+    optional.ifPresent(variableRecord ->
+        writer.addEvent(
+            variableRecord.getScopId(),
+            VariableLifeCycle.HISTORY,
+            content.getRequestId(),
+            variableRecord));
   }
 }

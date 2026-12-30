@@ -58,21 +58,19 @@ public class GatewayDiscoveryNameResolver extends NameResolver {
   private final Duration gatewayDiscover;
   private final Duration gatewayLoadQuery;
   private final ScheduledExecutorService executor =
-      Executors.newSingleThreadScheduledExecutor(
-          r -> {
-            final Thread t = new Thread(r, "orcheng-gateway-discover");
-            t.setDaemon(true);
-            return t;
-          });
+      Executors.newSingleThreadScheduledExecutor(r -> {
+        final Thread t = new Thread(r, "orcheng-gateway-discover");
+        t.setDaemon(true);
+        return t;
+      });
   // Bounded only by gateway count — daemons, idle between cycles. Lets one slow/dead gateway's
   // timeout overlap with the others instead of stacking N × timeout per cycle.
   private final ExecutorService queryPool =
-      Executors.newCachedThreadPool(
-          r -> {
-            final Thread t = new Thread(r, "orcheng-gateway-discover-query");
-            t.setDaemon(true);
-            return t;
-          });
+      Executors.newCachedThreadPool(r -> {
+        final Thread t = new Thread(r, "orcheng-gateway-discover-query");
+        t.setDaemon(true);
+        return t;
+      });
   private final Map<URI, GatewayLoadState> discovered = new LinkedHashMap<>();
 
   private ScheduledFuture<?> discoverTask;

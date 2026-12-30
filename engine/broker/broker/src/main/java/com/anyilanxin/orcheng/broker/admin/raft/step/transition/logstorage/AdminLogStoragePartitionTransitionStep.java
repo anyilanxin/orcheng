@@ -61,15 +61,14 @@ public final class AdminLogStoragePartitionTransitionStep
     final ActorFuture<Void> future = context.getConcurrencyControl().createFuture();
     context
         .getConcurrencyControl()
-        .run(
-            () -> {
-              final var logStorage = context.getEventStore();
-              if (logStorage != null) {
-                context.getRaftPartition().getServer().removeCommitListener(logStorage);
-                context.setEventStore(null);
-              }
-              future.complete(null);
-            });
+        .run(() -> {
+          final var logStorage = context.getEventStore();
+          if (logStorage != null) {
+            context.getRaftPartition().getServer().removeCommitListener(logStorage);
+            context.setEventStore(null);
+          }
+          future.complete(null);
+        });
     return future;
   }
 
@@ -78,24 +77,23 @@ public final class AdminLogStoragePartitionTransitionStep
     final ActorFuture<Void> future = context.getConcurrencyControl().createFuture();
     context
         .getConcurrencyControl()
-        .run(
-            () -> {
-              final var existing = context.getEventStore();
-              if (existing != null) {
-                // 直转角色（如 FOLLOWER->LEADER 或 LEADER->FOLLOWER 无 INACTIVE）也必须拆除旧存储
-                context.getRaftPartition().getServer().removeCommitListener(existing);
-                context.setEventStore(null);
-              }
-              final var logStorageOrException = buildEventStore(context, currentTerm, isLeader);
-              if (logStorageOrException.isRight()) {
-                final var logStorage = logStorageOrException.get();
-                context.setEventStore(logStorage);
-                context.getRaftPartition().getServer().addCommitListener(logStorage);
-                future.complete(null);
-              } else {
-                future.completeExceptionally(logStorageOrException.getLeft());
-              }
-            });
+        .run(() -> {
+          final var existing = context.getEventStore();
+          if (existing != null) {
+            // 直转角色（如 FOLLOWER->LEADER 或 LEADER->FOLLOWER 无 INACTIVE）也必须拆除旧存储
+            context.getRaftPartition().getServer().removeCommitListener(existing);
+            context.setEventStore(null);
+          }
+          final var logStorageOrException = buildEventStore(context, currentTerm, isLeader);
+          if (logStorageOrException.isRight()) {
+            final var logStorage = logStorageOrException.get();
+            context.setEventStore(logStorage);
+            context.getRaftPartition().getServer().addCommitListener(logStorage);
+            future.complete(null);
+          } else {
+            future.completeExceptionally(logStorageOrException.getLeft());
+          }
+        });
     return future;
   }
 
@@ -126,11 +124,10 @@ public final class AdminLogStoragePartitionTransitionStep
     final var appenderOptional = server.getAppender();
     return appenderOptional
         .map(logAppender -> checkAndCreateEventStore(context, server, logAppender, targetTerm))
-        .orElseGet(
-            () ->
-                left(
-                    new NotLeaderException(
-                        "Expected to get writable log storage, but the node is not the leader for the partition anymore. Failing installation of 'LogStoragePartitionStep'.")));
+        .orElseGet(() ->
+            left(
+                new NotLeaderException(
+                    "Expected to get writable log storage, but the node is not the leader for the partition anymore. Failing installation of 'LogStoragePartitionStep'.")));
   }
 
   private Either<Exception, AdminRaftEventStore> checkAndCreateEventStore(

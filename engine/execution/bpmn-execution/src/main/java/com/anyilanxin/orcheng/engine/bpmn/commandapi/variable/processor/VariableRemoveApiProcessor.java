@@ -103,10 +103,9 @@ public class VariableRemoveApiProcessor
       final boolean hasReserved =
           variable
               .getRecord(variableRecord.getScopId())
-              .map(
-                  existing ->
-                      existing.getVariables().keySet().stream()
-                          .anyMatch(VariableBehavior::isReservedName))
+              .map(existing ->
+                  existing.getVariables().keySet().stream()
+                      .anyMatch(VariableBehavior::isReservedName))
               .orElse(false);
       if (hasReserved) {
         writer.adErrorResponse(

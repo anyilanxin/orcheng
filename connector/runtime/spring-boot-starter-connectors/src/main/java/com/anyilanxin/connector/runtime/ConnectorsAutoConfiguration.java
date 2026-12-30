@@ -221,10 +221,9 @@ public class ConnectorsAutoConfiguration {
   VerifiedHostValidator verifiedHostValidator(final ConnectorProperties connectorProperties) {
     final var validation =
         Optional.ofNullable(connectorProperties.validation())
-            .orElseGet(
-                () ->
-                    new ConnectorProperties.Validation(
-                        new ConnectorProperties.Validation.Hosts(false, null, null, false, false)));
+            .orElseGet(() ->
+                new ConnectorProperties.Validation(
+                    new ConnectorProperties.Validation.Hosts(false, null, null, false, false)));
     final var allowRanges =
         Optional.ofNullable(validation.hosts().allowRanges()).orElseGet(List::of).stream()
             .map(CidrRange::parse)

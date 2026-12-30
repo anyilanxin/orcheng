@@ -145,27 +145,26 @@ public class BusinessRepositoryProcessService extends Actor implements RecordAva
     final long[] batchLastPosition = {processPosition};
     currentTransaction = context.getCurrentTransaction();
     try {
-      currentTransaction.run(
-          () -> {
-            while (batch.hasNext()) {
-              final LoggedEntry loggedEvent = batch.next();
-              metadata.reset();
-              loggedEvent.readMetadata(metadata);
-              final ValueType valueType = metadata.getValueType();
-              final ValueLifeCycle lifeCycle = metadata.getLifeCycle();
-              final RecordType recordType = metadata.getRecordType();
-              final long key = loggedEvent.getKey();
-              if (recordType == RecordType.EVENT) {
-                final UnifiedRecordValue recordValue = valueMapper.getCacheValue(lifeCycle);
-                recordValue.reset();
-                loggedEvent.readValue(recordValue);
-                applier.applyState(key, valueType, lifeCycle, recordValue);
-              }
-              batchLastPosition[0] = loggedEvent.getPosition();
-              repositoryKey.setKeyIfHigher(key);
-            }
-            repositoryPosition.markAsProcessed(batchLastPosition[0]);
-          });
+      currentTransaction.run(() -> {
+        while (batch.hasNext()) {
+          final LoggedEntry loggedEvent = batch.next();
+          metadata.reset();
+          loggedEvent.readMetadata(metadata);
+          final ValueType valueType = metadata.getValueType();
+          final ValueLifeCycle lifeCycle = metadata.getLifeCycle();
+          final RecordType recordType = metadata.getRecordType();
+          final long key = loggedEvent.getKey();
+          if (recordType == RecordType.EVENT) {
+            final UnifiedRecordValue recordValue = valueMapper.getCacheValue(lifeCycle);
+            recordValue.reset();
+            loggedEvent.readValue(recordValue);
+            applier.applyState(key, valueType, lifeCycle, recordValue);
+          }
+          batchLastPosition[0] = loggedEvent.getPosition();
+          repositoryKey.setKeyIfHigher(key);
+        }
+        repositoryPosition.markAsProcessed(batchLastPosition[0]);
+      });
       currentTransaction.commit();
       currentTransaction = null;
       processPosition = batchLastPosition[0];

@@ -336,15 +336,14 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
             namedThreads("%s-%s-%d".formatted(name, localMemberId, partitionId.id()), LOGGER),
             this::onUncaughtException);
     // in order to set the partition id once in the raft thread
-    context.execute(
-        () -> {
-          MDC.put("partitionId", String.valueOf(partitionId.id()));
-          // matches Actor.ACTOR_PROP_PHYSICAL_TENANT
-          MDC.put("physicalTenant", partitionId.group());
-          MDC.put("actor-name", name + "-" + partitionId.id());
-          MDC.put("actor-scheduler", "Broker-" + localMemberId);
-          MDC.put(RAFT_ROLE_KEY, Role.INACTIVE.name());
-        });
+    context.execute(() -> {
+      MDC.put("partitionId", String.valueOf(partitionId.id()));
+      // matches Actor.ACTOR_PROP_PHYSICAL_TENANT
+      MDC.put("physicalTenant", partitionId.group());
+      MDC.put("actor-name", name + "-" + partitionId.id());
+      MDC.put("actor-scheduler", "Broker-" + localMemberId);
+      MDC.put(RAFT_ROLE_KEY, Role.INACTIVE.name());
+    });
     return context;
   }
 
@@ -378,10 +377,10 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     try {
       if (error instanceof UnrecoverableException) {
         health = HealthReport.dead(this).withIssue(error, Instant.now());
-        failureListeners.forEach((l) -> l.onUnrecoverableFailure(health));
+        failureListeners.forEach(l -> l.onUnrecoverableFailure(health));
       } else {
         health = HealthReport.unhealthy(this).withIssue(error, Instant.now());
-        failureListeners.forEach((l) -> l.onFailure(health));
+        failureListeners.forEach(l -> l.onFailure(health));
       }
     } catch (final Exception e) {
       LOGGER.error("Could not notify failure listeners", e);
@@ -390,72 +389,55 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
 
   /** Registers server handlers on the configured protocol. */
   private void registerHandlers(final RaftServerProtocol protocol) {
-    protocol.registerConfigureHandler(
-        request ->
-            handleRequestOnContext(
-                request, () -> role.onConfigure(request), ConfigureResponse::builder));
-    protocol.registerInstallHandler(
-        request ->
-            handleRequestOnContext(
-                request, () -> role.onInstall(request), InstallResponse::builder));
-    protocol.registerReconfigureHandler(
-        request ->
-            handleRequestOnContext(
-                request, () -> role.onReconfigure(request), ReconfigureResponse::builder));
-    protocol.registerForceConfigureHandler(
-        request ->
-            handleRequestOnContext(
-                request, () -> role.onForceConfigure(request), ForceConfigureResponse::builder));
-    protocol.registerJoinHandler(
-        request ->
-            handleRequestOnContext(request, () -> role.onJoin(request), JoinResponse::builder));
-    protocol.registerLeaveHandler(
-        request ->
-            handleRequestOnContext(request, () -> role.onLeave(request), LeaveResponse::builder));
-    protocol.registerTransferHandler(
-        request ->
-            handleRequestOnContext(
-                request, () -> role.onTransfer(request), TransferResponse::builder));
-    protocol.registerTimeoutNowHandler(
-        request ->
-            handleRequestOnContext(
-                request, () -> role.onTimeoutNow(request), TimeoutNowResponse::builder));
-    protocol.registerLeadershipTransferInitiateHandler(
-        request ->
-            handleRequestOnContext(
-                request,
-                () -> role.onLeadershipTransferInitiate(request),
-                LeadershipTransferInitiateResponse::builder));
-    protocol.registerLeadershipTransferResultHandler(
-        request -> {
-          final CompletableFuture<LeadershipTransferResultResponse> responseFuture =
-              new CompletableFuture<>();
-          threadContext.execute(
-              () -> {
-                handleLocalLeadershipTransferResult(request);
-                responseFuture.complete(
-                    LeadershipTransferResultResponse.builder().withStatus(Status.OK).build());
-              });
-          return responseFuture;
-        });
-    protocol.registerAppendV1Handler(
-        request ->
-            handleRequestOnContext(
-                request,
-                () -> role.onAppend(ProtocolVersionHandler.transform(request)),
-                AppendResponse::builder));
-    protocol.registerAppendV2Handler(
-        request ->
-            handleRequestOnContext(
-                request,
-                () -> role.onAppend(ProtocolVersionHandler.transform(request)),
-                AppendResponse::builder));
-    protocol.registerPollHandler(
-        request ->
-            handleRequestOnContext(request, () -> role.onPoll(request), PollResponse::builder));
-    protocol.registerVoteHandler(
-        request ->
-            handleRequestOnContext(request, () -> role.onVote(request), VoteResponse::builder));
+    protocol.registerConfigureHandler(request ->
+        handleRequestOnContext(
+            request, () -> role.onConfigure(request), ConfigureResponse::builder));
+    protocol.registerInstallHandler(request ->
+        handleRequestOnContext(request, () -> role.onInstall(request), InstallResponse::builder));
+    protocol.registerReconfigureHandler(request ->
+        handleRequestOnContext(
+            request, () -> role.onReconfigure(request), ReconfigureResponse::builder));
+    protocol.registerForceConfigureHandler(request ->
+        handleRequestOnContext(
+            request, () -> role.onForceConfigure(request), ForceConfigureResponse::builder));
+    protocol.registerJoinHandler(request ->
+        handleRequestOnContext(request, () -> role.onJoin(request), JoinResponse::builder));
+    protocol.registerLeaveHandler(request ->
+        handleRequestOnContext(request, () -> role.onLeave(request), LeaveResponse::builder));
+    protocol.registerTransferHandler(request ->
+        handleRequestOnContext(request, () -> role.onTransfer(request), TransferResponse::builder));
+    protocol.registerTimeoutNowHandler(request ->
+        handleRequestOnContext(
+            request, () -> role.onTimeoutNow(request), TimeoutNowResponse::builder));
+    protocol.registerLeadershipTransferInitiateHandler(request ->
+        handleRequestOnContext(
+            request,
+            () -> role.onLeadershipTransferInitiate(request),
+            LeadershipTransferInitiateResponse::builder));
+    protocol.registerLeadershipTransferResultHandler(request -> {
+      final CompletableFuture<LeadershipTransferResultResponse> responseFuture =
+          new CompletableFuture<>();
+      threadContext.execute(() -> {
+        handleLocalLeadershipTransferResult(request);
+        responseFuture.complete(
+            LeadershipTransferResultResponse.builder().withStatus(Status.OK).build());
+      });
+      return responseFuture;
+    });
+    protocol.registerAppendV1Handler(request ->
+        handleRequestOnContext(
+            request,
+            () -> role.onAppend(ProtocolVersionHandler.transform(request)),
+            AppendResponse::builder));
+    protocol.registerAppendV2Handler(request ->
+        handleRequestOnContext(
+            request,
+            () -> role.onAppend(ProtocolVersionHandler.transform(request)),
+            AppendResponse::builder));
+    protocol.registerPollHandler(request ->
+        handleRequestOnContext(request, () -> role.onPoll(request), PollResponse::builder));
+    protocol.registerVoteHandler(request ->
+        handleRequestOnContext(request, () -> role.onVote(request), VoteResponse::builder));
   }
 
   private <T extends Builder<T, R>, R extends RaftResponse>
@@ -465,27 +447,25 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
           final Supplier<RaftResponse.Builder<T, R>> responseBuilder) {
 
     final CompletableFuture<R> future = new CompletableFuture<>();
-    threadContext.execute(
-        () ->
-            role.shouldAcceptRequest(request)
-                .ifRightOrLeft(
-                    ignore ->
-                        function
-                            .get()
-                            .whenComplete(
-                                (response, error) -> {
-                                  if (error == null) {
-                                    future.complete(response);
-                                  } else {
-                                    future.completeExceptionally(error);
-                                  }
-                                }),
-                    error -> {
-                      final R response =
-                          responseBuilder.get().withStatus(Status.ERROR).withError(error).build();
-                      LOGGER.trace("Sending {}", response);
-                      future.complete(response);
-                    }));
+    threadContext.execute(() ->
+        role.shouldAcceptRequest(request)
+            .ifRightOrLeft(
+                ignore ->
+                    function
+                        .get()
+                        .whenComplete((response, error) -> {
+                          if (error == null) {
+                            future.complete(response);
+                          } else {
+                            future.completeExceptionally(error);
+                          }
+                        }),
+                error -> {
+                  final R response =
+                      responseBuilder.get().withStatus(Status.ERROR).withError(error).build();
+                  LOGGER.trace("Sending {}", response);
+                  future.complete(response);
+                }));
 
     return future;
   }
@@ -505,18 +485,17 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
    * @param listener The role change listener.
    */
   public void addRoleChangeListener(final RaftRoleChangeListener listener) {
-    threadContext.execute(
-        () -> {
-          roleChangeListeners.add(listener);
+    threadContext.execute(() -> {
+      roleChangeListeners.add(listener);
 
-          // When a transition is currently ongoing, then the given
-          // listener will be called when the transition completes.
-          if (!ongoingTransition) {
-            // Otherwise, the listener will called directly for the last
-            // completed transition.
-            listener.onNewRole(getRole(), getTerm());
-          }
-        });
+      // When a transition is currently ongoing, then the given
+      // listener will be called when the transition completes.
+      if (!ongoingTransition) {
+        // Otherwise, the listener will called directly for the last
+        // completed transition.
+        listener.onNewRole(getRole(), getTerm());
+      }
+    });
   }
 
   /**
@@ -631,24 +610,21 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
    */
   public CompletableFuture<Long> appendBusinessMeta(final Map<String, String> entries) {
     final CompletableFuture<Long> future = new CompletableFuture<>();
-    threadContext.execute(
-        () -> {
-          if (role instanceof final LeaderRole leaderRole) {
-            leaderRole
-                .appendBusinessMetaEntry(new BusinessMetaEntry(entries))
-                .whenComplete(
-                    (index, error) -> {
-                      if (error != null) {
-                        future.completeExceptionally(error);
-                      } else {
-                        future.complete(index);
-                      }
-                    });
-          } else {
-            future.completeExceptionally(
-                new RaftException.NoLeader("Local role is not the leader"));
-          }
-        });
+    threadContext.execute(() -> {
+      if (role instanceof final LeaderRole leaderRole) {
+        leaderRole
+            .appendBusinessMetaEntry(new BusinessMetaEntry(entries))
+            .whenComplete((index, error) -> {
+              if (error != null) {
+                future.completeExceptionally(error);
+              } else {
+                future.complete(index);
+              }
+            });
+      } else {
+        future.completeExceptionally(new RaftException.NoLeader("Local role is not the leader"));
+      }
+    });
     return future;
   }
 
@@ -658,24 +634,21 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
    */
   public CompletableFuture<Long> appendMergeRecord(final PartitionId sourcePartition) {
     final CompletableFuture<Long> future = new CompletableFuture<>();
-    threadContext.execute(
-        () -> {
-          if (role instanceof final LeaderRole leaderRole) {
-            leaderRole
-                .appendMergeRecordEntry(new MergeRecordEntry(sourcePartition))
-                .whenComplete(
-                    (index, error) -> {
-                      if (error != null) {
-                        future.completeExceptionally(error);
-                      } else {
-                        future.complete(index);
-                      }
-                    });
-          } else {
-            future.completeExceptionally(
-                new RaftException.NoLeader("Local role is not the leader"));
-          }
-        });
+    threadContext.execute(() -> {
+      if (role instanceof final LeaderRole leaderRole) {
+        leaderRole
+            .appendMergeRecordEntry(new MergeRecordEntry(sourcePartition))
+            .whenComplete((index, error) -> {
+              if (error != null) {
+                future.completeExceptionally(error);
+              } else {
+                future.complete(index);
+              }
+            });
+      } else {
+        future.completeExceptionally(new RaftException.NoLeader("Local role is not the leader"));
+      }
+    });
     return future;
   }
 
@@ -686,22 +659,20 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
    */
   public CompletableFuture<Long> forceSnapshotReplication() {
     final CompletableFuture<Long> future = new CompletableFuture<>();
-    threadContext.execute(
-        () -> {
-          if (role instanceof final LeaderRole leaderRole) {
-            try {
-              // 先刷新 currentSnapshot，确保读到刚拍摄的最新快照
-              updateCurrentSnapshot();
-              leaderRole.replicateSnapshotToAll();
-              future.complete(getCurrentSnapshotIndex());
-            } catch (final Exception error) {
-              future.completeExceptionally(error);
-            }
-          } else {
-            future.completeExceptionally(
-                new RaftException.NoLeader("Local role is not the leader"));
-          }
-        });
+    threadContext.execute(() -> {
+      if (role instanceof final LeaderRole leaderRole) {
+        try {
+          // 先刷新 currentSnapshot，确保读到刚拍摄的最新快照
+          updateCurrentSnapshot();
+          leaderRole.replicateSnapshotToAll();
+          future.complete(getCurrentSnapshotIndex());
+        } catch (final Exception error) {
+          future.completeExceptionally(error);
+        }
+      } else {
+        future.completeExceptionally(new RaftException.NoLeader("Local role is not the leader"));
+      }
+    });
     return future;
   }
 
@@ -728,22 +699,20 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     final Role currentRole = role.role();
     final long currentTerm = term;
     final Map<String, String> entries = businessMetaManager.current().entries();
-    businessMetaListeners.forEach(
-        listener -> {
-          listener.onStarted(partitionId, entries, currentTerm, currentRole);
-          listener.onCompleted(partitionId, entries, currentTerm, currentRole);
-        });
+    businessMetaListeners.forEach(listener -> {
+      listener.onStarted(partitionId, entries, currentTerm, currentRole);
+      listener.onCompleted(partitionId, entries, currentTerm, currentRole);
+    });
   }
 
   /** 注册业务元数据变更监听器（Raft 线程执行；注册时以当前状态补发一次成对回调，重启后无需等待新状态推进）。 */
   public void addBusinessMetaListener(final RaftBusinessMetaListener listener) {
-    threadContext.execute(
-        () -> {
-          final Map<String, String> entries = businessMetaManager.current().entries();
-          listener.onStarted(partitionId, entries, term, role.role());
-          listener.onCompleted(partitionId, entries, term, role.role());
-          businessMetaListeners.add(listener);
-        });
+    threadContext.execute(() -> {
+      final Map<String, String> entries = businessMetaManager.current().entries();
+      listener.onStarted(partitionId, entries, term, role.role());
+      listener.onCompleted(partitionId, entries, term, role.role());
+      businessMetaListeners.add(listener);
+    });
   }
 
   /** 注销业务元数据变更监听器。 */
@@ -865,22 +834,21 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
    */
   public void addSnapshotReplicationListener(
       final SnapshotReplicationListener snapshotReplicationListener) {
-    threadContext.execute(
-        () -> {
-          snapshotReplicationListeners.add(snapshotReplicationListener);
-          // Notify listener immediately if it registered during an ongoing replication.
-          // This is to prevent missing necessary state transitions.
-          if (role.role() == Role.FOLLOWER) {
-            switch (missedSnapshotReplicationEvents) {
-              case STARTED -> snapshotReplicationListener.onSnapshotReplicationStarted();
-              case COMPLETED -> {
-                snapshotReplicationListener.onSnapshotReplicationStarted();
-                snapshotReplicationListener.onSnapshotReplicationCompleted(term);
-              }
-              default -> {}
-            }
+    threadContext.execute(() -> {
+      snapshotReplicationListeners.add(snapshotReplicationListener);
+      // Notify listener immediately if it registered during an ongoing replication.
+      // This is to prevent missing necessary state transitions.
+      if (role.role() == Role.FOLLOWER) {
+        switch (missedSnapshotReplicationEvents) {
+          case STARTED -> snapshotReplicationListener.onSnapshotReplicationStarted();
+          case COMPLETED -> {
+            snapshotReplicationListener.onSnapshotReplicationStarted();
+            snapshotReplicationListener.onSnapshotReplicationCompleted(term);
           }
-        });
+          default -> {}
+        }
+      }
+    });
   }
 
   /**
@@ -899,16 +867,15 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
    * @param roleStateListener 业务监听器
    */
   public void addRoleStateListener(final RaftRoleStateListener roleStateListener) {
-    threadContext.execute(
-        () -> {
-          final RaftRoleStateAdapter adapter = new RaftRoleStateAdapter(roleStateListener);
-          roleStateAdapters.put(roleStateListener, adapter);
-          roleChangeListeners.add(adapter);
-          snapshotReplicationListeners.add(adapter);
-          // 先回调当前角色状态，再补发错过的快照复制周期，保证终止状态与真实进度一致
-          adapter.onNewRole(role.role(), term);
-          replayMissedReplicationEvents(adapter);
-        });
+    threadContext.execute(() -> {
+      final RaftRoleStateAdapter adapter = new RaftRoleStateAdapter(roleStateListener);
+      roleStateAdapters.put(roleStateListener, adapter);
+      roleChangeListeners.add(adapter);
+      snapshotReplicationListeners.add(adapter);
+      // 先回调当前角色状态，再补发错过的快照复制周期，保证终止状态与真实进度一致
+      adapter.onNewRole(role.role(), term);
+      replayMissedReplicationEvents(adapter);
+    });
   }
 
   /** 为晚注册的监听器补发错过的快照复制事件，映射与运行期完全一致（开始→INACTIVE，结束→FOLLOWER）。 */
@@ -930,14 +897,13 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
 
   /** 注销业务三态状态监听器。 */
   public void removeRoleStateListener(final RaftRoleStateListener roleStateListener) {
-    threadContext.execute(
-        () -> {
-          final RaftRoleStateAdapter adapter = roleStateAdapters.remove(roleStateListener);
-          if (adapter != null) {
-            roleChangeListeners.remove(adapter);
-            snapshotReplicationListeners.remove(adapter);
-          }
-        });
+    threadContext.execute(() -> {
+      final RaftRoleStateAdapter adapter = roleStateAdapters.remove(roleStateListener);
+      if (adapter != null) {
+        roleChangeListeners.remove(adapter);
+        snapshotReplicationListeners.remove(adapter);
+      }
+    });
   }
 
   /** 把 Raft 角色变更与快照复制事件聚合为业务三态视图的适配器（包可见供测试）。 */
@@ -1010,32 +976,29 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
    */
   public CompletableFuture<Void> installSnapshot() {
     final CompletableFuture<Void> future = new CompletableFuture<>();
-    threadContext.execute(
-        () -> {
-          try {
-            final long snapshotIndex = getCurrentSnapshotIndex();
-            if (snapshotIndex <= 0) {
-              future.completeExceptionally(
-                  new SnapshotException(
-                      "No snapshot to install for partition "
-                          + partitionId.id()
-                          + "; expected one landed in the snapshot store"));
-              return;
-            }
-            LOGGER.info(
-                "Installing snapshot at index {} for partition {}",
-                snapshotIndex,
-                partitionId.id());
-            snapshotReplicationStarted();
-            // 日志重置到镜像 index+1：新分区从此起点开始追加自己的条目
-            raftLog.reset(snapshotIndex + 1);
-            updateCurrentSnapshot();
-            snapshotReplicationCompleted();
-            future.complete(null);
-          } catch (final Exception e) {
-            future.completeExceptionally(e);
-          }
-        });
+    threadContext.execute(() -> {
+      try {
+        final long snapshotIndex = getCurrentSnapshotIndex();
+        if (snapshotIndex <= 0) {
+          future.completeExceptionally(
+              new SnapshotException(
+                  "No snapshot to install for partition "
+                      + partitionId.id()
+                      + "; expected one landed in the snapshot store"));
+          return;
+        }
+        LOGGER.info(
+            "Installing snapshot at index {} for partition {}", snapshotIndex, partitionId.id());
+        snapshotReplicationStarted();
+        // 日志重置到镜像 index+1：新分区从此起点开始追加自己的条目
+        raftLog.reset(snapshotIndex + 1);
+        updateCurrentSnapshot();
+        snapshotReplicationCompleted();
+        future.complete(null);
+      } catch (final Exception e) {
+        future.completeExceptionally(e);
+      }
+    });
     return future;
   }
 
@@ -1147,15 +1110,14 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
         // It is safe to assume that transition to leader is only complete after the initial entries
         // are committed.
         final LeaderRole leaderRole = (LeaderRole) this.role;
-        leaderRole.onInitialEntriesCommitted(
-            () -> {
-              if (this.role == leaderRole) { // ensure no other role change happened in between
-                notifyRoleChangeListeners();
-                // Transitioning to leader completes
-                // once the initial entry gets committed
-                completeTransition();
-              }
-            });
+        leaderRole.onInitialEntriesCommitted(() -> {
+          if (this.role == leaderRole) { // ensure no other role change happened in between
+            notifyRoleChangeListeners();
+            // Transitioning to leader completes
+            // once the initial entry gets committed
+            completeTransition();
+          }
+        });
       } else {
         notifyRoleChangeListeners();
         completeTransition();
@@ -1390,13 +1352,14 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
         final var errorMessage =
             String.format(
                 """
-              Expected to set first commit position to after restart, but firstCommitIndex(%d), lastflushedIndex(%d) < commitIndex(%d). \
-              While commitIndex is the last committed index, persisted in the metadata file. \
-              This means a majority of nodes has lost committed data: \
-              This node will become inactive to avoid overwriting previously committed data, \
-              but the leader have formed a quorum and will continue to commit new events, \
-              creating an inconsistent timeline of events: \
-              THE CLUSTER SHOULD BE STOPPED IMMEDIATELY to further prevent inconsistencies.""",
+                Expected to set first commit position to after restart, but firstCommitIndex(%d), lastflushedIndex(%d) < commitIndex(%d). \
+                While commitIndex is the last committed index, persisted in the metadata file. \
+                This means a majority of nodes has lost committed data: \
+                This node will become inactive to avoid overwriting previously committed data, \
+                but the leader have formed a quorum and will continue to commit new events, \
+                creating an inconsistent timeline of events: \
+                THE CLUSTER SHOULD BE STOPPED IMMEDIATELY to further prevent inconsistencies.\
+                """,
                 firstCommitIndex, lastFlushedIndex, commitIndex);
         throw new IllegalStateException(errorMessage);
       }
@@ -1468,11 +1431,10 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
   public CompletableFuture<Void> setLeadershipTransferCoordinatorCheck(
       final LeadershipTransferCoordinatorCheck check) {
     final var applied = new CompletableFuture<Void>();
-    threadContext.execute(
-        () -> {
-          leadershipTransferCoordinatorCheck = check;
-          applied.complete(null);
-        });
+    threadContext.execute(() -> {
+      leadershipTransferCoordinatorCheck = check;
+      applied.complete(null);
+    });
     return applied;
   }
 
@@ -1794,16 +1756,15 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
 
   public CompletableFuture<Void> reconfigurePriority(final int newPriority) {
     final CompletableFuture<Void> configureFuture = new CompletableFuture<>();
-    threadContext.execute(
-        () -> {
-          electionConfig.setNodePriority(newPriority);
-          if (role instanceof final FollowerRole followerRole
-              && followerRole.getElectionTimer()
-                  instanceof final PriorityElectionTimer priorityElectionTimer) {
-            priorityElectionTimer.setNodePriority(newPriority);
-          }
-          configureFuture.complete(null);
-        });
+    threadContext.execute(() -> {
+      electionConfig.setNodePriority(newPriority);
+      if (role instanceof final FollowerRole followerRole
+          && followerRole.getElectionTimer()
+              instanceof final PriorityElectionTimer priorityElectionTimer) {
+        priorityElectionTimer.setNodePriority(newPriority);
+      }
+      configureFuture.complete(null);
+    });
     return configureFuture;
   }
 
@@ -1893,12 +1854,11 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
                     new ProtocolException(
                         "Leadership transfer to %s timed out after %s"
                             .formatted(targetMember, timeout))));
-    result.whenComplete(
-        (ignored, error) -> {
-          removeLeaderElectionListener(electionListener);
-          pendingLocalTransfers.remove(correlationId);
-          timeoutTask.cancel();
-        });
+    result.whenComplete((ignored, error) -> {
+      removeLeaderElectionListener(electionListener);
+      pendingLocalTransfers.remove(correlationId);
+      timeoutTask.cancel();
+    });
 
     final var request =
         LeadershipTransferInitiateRequest.builder()
@@ -1974,15 +1934,14 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
 
   public CompletableFuture<SegmentInfo> getTailSegments(final long index) {
     final var fut = new CompletableFuture<SegmentInfo>();
-    threadContext.execute(
-        () -> {
-          try {
-            final var segments = raftLog.getTailSegments(index);
-            fut.complete(segments);
-          } catch (final Exception e) {
-            fut.completeExceptionally(e);
-          }
-        });
+    threadContext.execute(() -> {
+      try {
+        final var segments = raftLog.getTailSegments(index);
+        fut.complete(segments);
+      } catch (final Exception e) {
+        fut.completeExceptionally(e);
+      }
+    });
     return fut;
   }
 

@@ -164,10 +164,8 @@ public class BrokerClientImpl extends Actor implements BrokerClient {
     final long deadlineNs = System.nanoTime() + requestTimeout.toNanos();
     // 寻址与编码都必须在 actor 线程内执行：sendRequest 由多个调用方线程并发调用，
     // 而 reusableValueBytes/Buffer 是实例字段。在 actor.run 内串行化，既消除竞态，又能让池化跨请求真正安全生效。
-    actor.run(
-        () ->
-            resolveAndSend(
-                new Call<>(request, retry, requestTimeout, deadlineNs, 0, responseFuture)));
+    actor.run(() ->
+        resolveAndSend(new Call<>(request, retry, requestTimeout, deadlineNs, 0, responseFuture)));
   }
 
   /** 一次请求从首次发送到最后一次重试的调用上下文：各次尝试共用截止预算与响应 future，只有重试序号在变。 */
@@ -330,18 +328,17 @@ public class BrokerClientImpl extends Actor implements BrokerClient {
   private void failRequestsToFormerLeaders() {
     // 遍历副本：终止请求会同步触发摘除登记，直接遍历原表会被打断
     final Map<CompletableFuture, BrokerPlane.LeaderKey> snapshot = new HashMap<>(inFlightRequests);
-    snapshot.forEach(
-        (responseFuture, sentTo) -> {
-          final PartitionLeaderInfo current =
-              topologyService.getPartitionLeaderInfo(sentTo.partitionId());
-          final boolean sameLeader =
-              current != null
-                  && current.term() == sentTo.term()
-                  && current.memberId().equals(sentTo.memberId());
-          if (!sameLeader) {
-            responseFuture.completeExceptionally(new LeaderChangedException(sentTo.partitionId()));
-          }
-        });
+    snapshot.forEach((responseFuture, sentTo) -> {
+      final PartitionLeaderInfo current =
+          topologyService.getPartitionLeaderInfo(sentTo.partitionId());
+      final boolean sameLeader =
+          current != null
+              && current.term() == sentTo.term()
+              && current.memberId().equals(sentTo.memberId());
+      if (!sameLeader) {
+        responseFuture.completeExceptionally(new LeaderChangedException(sentTo.partitionId()));
+      }
+    });
   }
 
   private <Request extends RequestRecordValue, Response extends ResponseRecordValue>
@@ -353,16 +350,14 @@ public class BrokerClientImpl extends Actor implements BrokerClient {
             requestContext.topicName(),
             requestContext.data(),
             requestContext.requestTimeout())
-        .whenComplete(
-            (bytes, throwable) ->
-                actor.run(
-                    () -> {
-                      if (throwable != null) {
-                        failOrRetry(call, throwable);
-                      } else {
-                        handleResponse(call, bytes);
-                      }
-                    }));
+        .whenComplete((bytes, throwable) ->
+            actor.run(() -> {
+              if (throwable != null) {
+                failOrRetry(call, throwable);
+              } else {
+                handleResponse(call, bytes);
+              }
+            }));
   }
 
   private <Request extends RequestRecordValue, Response extends ResponseRecordValue>

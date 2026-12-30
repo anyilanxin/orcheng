@@ -55,10 +55,9 @@ public class EscalationValidator implements ModelElementValidator<Escalation> {
 
     return throwEvents.stream()
         .flatMap(i -> i.getEventDefinitions().stream())
-        .anyMatch(
-            e ->
-                e instanceof EscalationEventDefinition
-                    && ((EscalationEventDefinition) e).getEscalation() == element);
+        .anyMatch(e ->
+            e instanceof EscalationEventDefinition
+                && ((EscalationEventDefinition) e).getEscalation() == element);
   }
 
   private <T extends ModelElementInstance> Collection<T> getAllElementsByType(

@@ -96,11 +96,10 @@ public class AdminCommandApiHandleImpl implements AdminCommandApiHandle, Closeab
     // 先失败在途请求：注销处理器后响应无法送回，立即失败避免调用方悬挂到超时
     partitionsRequestMap
         .values()
-        .forEach(
-            request ->
-                request
-                    .responseFuture()
-                    .completeExceptionally(new IllegalStateException("Command API handle closed")));
+        .forEach(request ->
+            request
+                .responseFuture()
+                .completeExceptionally(new IllegalStateException("Command API handle closed")));
     partitionsRequestMap.clear();
     removeRequestHandlers();
   }
@@ -125,37 +124,36 @@ public class AdminCommandApiHandleImpl implements AdminCommandApiHandle, Closeab
   private CompletableFuture<byte[]> handleRequest(
       final byte[] requestBytes, final EventLogWriter logStreamWriter) {
     final var completableFuture = new CompletableFuture<byte[]>();
-    actor.run(
-        () -> {
-          if (!isDiskSpaceAvailable) {
-            completableFuture.completeExceptionally(
-                new RuntimeException("Broker is out of disk space"));
-            return;
-          }
-          final long requestId = idGenerator.nextId();
-          try {
-            // 统一响应格式解码
-            reusableRequestBuffer.wrap(requestBytes);
-            final ApiRequestReaderImpl requestReader = reusableRequestReader;
-            requestReader.reset();
-            requestReader.wrap(reusableRequestBuffer, 0, reusableRequestBuffer.capacity());
+    actor.run(() -> {
+      if (!isDiskSpaceAvailable) {
+        completableFuture.completeExceptionally(
+            new RuntimeException("Broker is out of disk space"));
+        return;
+      }
+      final long requestId = idGenerator.nextId();
+      try {
+        // 统一响应格式解码
+        reusableRequestBuffer.wrap(requestBytes);
+        final ApiRequestReaderImpl requestReader = reusableRequestReader;
+        requestReader.reset();
+        requestReader.wrap(reusableRequestBuffer, 0, reusableRequestBuffer.capacity());
 
-            partitionsRequestMap.put(
-                requestId,
-                new PartitionRequest(
-                    completableFuture,
-                    requestReader.requestType(),
-                    requestReader.valueType(),
-                    System.nanoTime() + REQUEST_TTL_NANOS));
-            evictExpiredRequests();
+        partitionsRequestMap.put(
+            requestId,
+            new PartitionRequest(
+                completableFuture,
+                requestReader.requestType(),
+                requestReader.valueType(),
+                System.nanoTime() + REQUEST_TTL_NANOS));
+        evictExpiredRequests();
 
-            // 数据写入日志中
-            writeCommand(requestId, logStreamWriter, requestReader);
-          } catch (final Exception e) {
-            partitionsRequestMap.remove(requestId);
-            completableFuture.completeExceptionally(e);
-          }
-        });
+        // 数据写入日志中
+        writeCommand(requestId, logStreamWriter, requestReader);
+      } catch (final Exception e) {
+        partitionsRequestMap.remove(requestId);
+        completableFuture.completeExceptionally(e);
+      }
+    });
     return completableFuture;
   }
 
@@ -232,42 +230,41 @@ public class AdminCommandApiHandleImpl implements AdminCommandApiHandle, Closeab
   @Override
   public <Response extends UnifiedRecordValue> void sendResponse(
       final BrokerResponseWriter<Response> response) {
-    actor.run(
-        () -> {
-          final long requestId = response.getRequestId();
-          final var partitionRequest = partitionsRequestMap.remove(requestId);
-          if (partitionRequest != null) {
-            if (LOG.isTraceEnabled()) {
-              LOG.trace("Send response to request {}", requestId);
-            }
-            // 统一响应
-            final ApiResponseWriterImpl apiResponseWriter = reusableResponseWriter.reset();
-            apiResponseWriter.requestType(partitionRequest.requestType);
-            apiResponseWriter.valueType(partitionRequest.valueType);
-            apiResponseWriter.lifeCycle(response.getLifeCycle());
-            // 数据
-            if (response.isSuccess()) {
-              final UnifiedRecordValue value = response.getResponse();
-              final int valueLength = value.getLength();
-              if (reusableResponseDataBytes.length < valueLength) {
-                reusableResponseDataBytes = new byte[valueLength];
-              }
-              reusableResponseDataBuffer.wrap(reusableResponseDataBytes, 0, valueLength);
-              value.write(reusableResponseDataBuffer, 0);
-              apiResponseWriter.data(reusableResponseDataBuffer);
-              apiResponseWriter.success();
-            } else {
-              apiResponseWriter.fail(response.getCode(), response.getMessage());
-            }
-            // 统一请求格式编码 byte[]
-            final MutableDirectBuffer responseDataBuffer =
-                new UnsafeBuffer(new byte[apiResponseWriter.getLength()]);
-            apiResponseWriter.write(responseDataBuffer, 0);
-            partitionRequest.responseFuture.complete(responseDataBuffer.byteArray());
-          } else if (LOG.isTraceEnabled()) {
-            LOG.trace("Wasn't able to send response to request {}", requestId);
+    actor.run(() -> {
+      final long requestId = response.getRequestId();
+      final var partitionRequest = partitionsRequestMap.remove(requestId);
+      if (partitionRequest != null) {
+        if (LOG.isTraceEnabled()) {
+          LOG.trace("Send response to request {}", requestId);
+        }
+        // 统一响应
+        final ApiResponseWriterImpl apiResponseWriter = reusableResponseWriter.reset();
+        apiResponseWriter.requestType(partitionRequest.requestType);
+        apiResponseWriter.valueType(partitionRequest.valueType);
+        apiResponseWriter.lifeCycle(response.getLifeCycle());
+        // 数据
+        if (response.isSuccess()) {
+          final UnifiedRecordValue value = response.getResponse();
+          final int valueLength = value.getLength();
+          if (reusableResponseDataBytes.length < valueLength) {
+            reusableResponseDataBytes = new byte[valueLength];
           }
-        });
+          reusableResponseDataBuffer.wrap(reusableResponseDataBytes, 0, valueLength);
+          value.write(reusableResponseDataBuffer, 0);
+          apiResponseWriter.data(reusableResponseDataBuffer);
+          apiResponseWriter.success();
+        } else {
+          apiResponseWriter.fail(response.getCode(), response.getMessage());
+        }
+        // 统一请求格式编码 byte[]
+        final MutableDirectBuffer responseDataBuffer =
+            new UnsafeBuffer(new byte[apiResponseWriter.getLength()]);
+        apiResponseWriter.write(responseDataBuffer, 0);
+        partitionRequest.responseFuture.complete(responseDataBuffer.byteArray());
+      } else if (LOG.isTraceEnabled()) {
+        LOG.trace("Wasn't able to send response to request {}", requestId);
+      }
+    });
   }
 
   private static final long REQUEST_TTL_NANOS = java.util.concurrent.TimeUnit.MINUTES.toNanos(5);
@@ -278,12 +275,11 @@ public class AdminCommandApiHandleImpl implements AdminCommandApiHandle, Closeab
     }
     final long now = System.nanoTime();
     final java.util.List<Long> expired = new java.util.ArrayList<>();
-    partitionsRequestMap.forEach(
-        (id, req) -> {
-          if (now - req.deadlineNs() >= 0) {
-            expired.add(id);
-          }
-        });
+    partitionsRequestMap.forEach((id, req) -> {
+      if (now - req.deadlineNs() >= 0) {
+        expired.add(id);
+      }
+    });
     for (final Long id : expired) {
       final var removed = partitionsRequestMap.remove(id);
       if (removed != null) {

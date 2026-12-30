@@ -71,10 +71,9 @@ public class MessageValidator implements ModelElementValidator<Message> {
       final long numReferredStartEvents =
           process.getChildElementsByType(StartEvent.class).stream()
               .flatMap(i -> i.getEventDefinitions().stream())
-              .filter(
-                  e ->
-                      e instanceof MessageEventDefinition
-                          && ((MessageEventDefinition) e).getMessage() == element)
+              .filter(e ->
+                  e instanceof MessageEventDefinition
+                      && ((MessageEventDefinition) e).getMessage() == element)
               .count();
       if (numReferredStartEvents > 1) {
         validationResultCollector.addError(
@@ -98,10 +97,9 @@ public class MessageValidator implements ModelElementValidator<Message> {
 
     return Stream.concat(intermediateCatchEvents.stream(), boundaryEvents.stream())
         .flatMap(i -> i.getEventDefinitions().stream())
-        .anyMatch(
-            e ->
-                e instanceof MessageEventDefinition
-                    && ((MessageEventDefinition) e).getMessage() == element);
+        .anyMatch(e ->
+            e instanceof MessageEventDefinition
+                && ((MessageEventDefinition) e).getMessage() == element);
   }
 
   private boolean isReferredByThrowEvent(final Message element) {
@@ -134,10 +132,9 @@ public class MessageValidator implements ModelElementValidator<Message> {
         .filter(SubProcess::triggeredByEvent)
         .flatMap(p -> p.getChildElementsByType(StartEvent.class).stream())
         .flatMap(i -> i.getEventDefinitions().stream())
-        .anyMatch(
-            e ->
-                e instanceof MessageEventDefinition
-                    && ((MessageEventDefinition) e).getMessage() == element);
+        .anyMatch(e ->
+            e instanceof MessageEventDefinition
+                && ((MessageEventDefinition) e).getMessage() == element);
   }
 
   private <T extends ModelElementInstance> Collection<T> getAllElementsByType(

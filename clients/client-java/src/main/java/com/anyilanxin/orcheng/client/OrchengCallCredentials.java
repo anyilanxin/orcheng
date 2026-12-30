@@ -46,17 +46,16 @@ public final class OrchengCallCredentials extends io.grpc.CallCredentials {
       securityWarningIssued = true;
     }
 
-    appExecutor.execute(
-        () -> {
-          try {
-            final Metadata headers = new Metadata();
-            credentialsProvider.applyCredentials(
-                CredentialsProvider.CredentialsApplier.ofMetadata(headers));
-            applier.apply(headers);
-          } catch (final IOException e) {
-            applier.fail(Status.CANCELLED.withCause(e));
-          }
-        });
+    appExecutor.execute(() -> {
+      try {
+        final Metadata headers = new Metadata();
+        credentialsProvider.applyCredentials(
+            CredentialsProvider.CredentialsApplier.ofMetadata(headers));
+        applier.apply(headers);
+      } catch (final IOException e) {
+        applier.fail(Status.CANCELLED.withCause(e));
+      }
+    });
   }
 
   @Override

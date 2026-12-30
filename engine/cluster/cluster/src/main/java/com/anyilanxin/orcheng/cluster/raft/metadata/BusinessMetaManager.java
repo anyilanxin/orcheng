@@ -76,16 +76,15 @@ public final class BusinessMetaManager implements AutoCloseable {
     try {
       store
           .load()
-          .ifPresent(
-              state -> {
-                current.apply(state.index(), state.term(), state.entries());
-                scannedIndex = Math.max(scannedIndex, state.index());
-                LOGGER.info(
-                    "Loaded business meta from projection: index={}, term={}, keys={}",
-                    state.index(),
-                    state.term(),
-                    state.entries().keySet());
-              });
+          .ifPresent(state -> {
+            current.apply(state.index(), state.term(), state.entries());
+            scannedIndex = Math.max(scannedIndex, state.index());
+            LOGGER.info(
+                "Loaded business meta from projection: index={}, term={}, keys={}",
+                state.index(),
+                state.term(),
+                state.entries().keySet());
+          });
     } catch (final IOException e) {
       LOGGER.warn("Failed to load business meta projection, starting empty", e);
     }

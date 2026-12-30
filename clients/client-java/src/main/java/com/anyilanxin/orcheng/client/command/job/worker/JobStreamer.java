@@ -28,14 +28,13 @@ interface JobStreamer extends AutoCloseable {
   void openStreamer(final Consumer<ActivatedJob> jobConsumer);
 
   default void openStreamer(final BiConsumer<ActivatedJob, Runnable> jobConsumer) {
-    openStreamer(
-        job -> {
-          try {
-            jobConsumer.accept(job, () -> {});
-          } catch (final RuntimeException e) {
-            throw e;
-          }
-        });
+    openStreamer(job -> {
+      try {
+        jobConsumer.accept(job, () -> {});
+      } catch (final RuntimeException e) {
+        throw e;
+      }
+    });
   }
 
   static JobStreamer noop() {

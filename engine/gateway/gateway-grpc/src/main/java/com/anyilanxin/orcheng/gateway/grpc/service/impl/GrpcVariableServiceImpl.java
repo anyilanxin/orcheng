@@ -60,21 +60,20 @@ public class GrpcVariableServiceImpl extends VariableServiceGrpc.VariableService
         .setTaskId(request.getTaskId());
     commands
         .updateVariable(brokerRequest)
-        .whenComplete(
-            (brokerResponse, throwable) -> {
-              if (throwable != null) {
-                responseObserver.onError(handle.error(responseObserver, throwable));
-              } else {
-                if (brokerResponse.isSuccess()) {
-                  final VariableServiceOuterClass.VariableUpdateResponse response =
-                      VariableServiceOuterClass.VariableUpdateResponse.newBuilder().build();
-                  responseObserver.onNext(response);
-                  responseObserver.onCompleted();
-                } else {
-                  responseObserver.onError(handle.error(responseObserver, brokerResponse));
-                }
-              }
-            });
+        .whenComplete((brokerResponse, throwable) -> {
+          if (throwable != null) {
+            responseObserver.onError(handle.error(responseObserver, throwable));
+          } else {
+            if (brokerResponse.isSuccess()) {
+              final VariableServiceOuterClass.VariableUpdateResponse response =
+                  VariableServiceOuterClass.VariableUpdateResponse.newBuilder().build();
+              responseObserver.onNext(response);
+              responseObserver.onCompleted();
+            } else {
+              responseObserver.onError(handle.error(responseObserver, brokerResponse));
+            }
+          }
+        });
   }
 
   @Override
@@ -89,20 +88,19 @@ public class GrpcVariableServiceImpl extends VariableServiceGrpc.VariableService
         .setTaskId(request.getTaskId());
     commands
         .removeVariable(brokerRequest)
-        .whenComplete(
-            (brokerResponse, throwable) -> {
-              if (throwable != null) {
-                responseObserver.onError(handle.error(responseObserver, throwable));
-              } else {
-                if (brokerResponse.isSuccess()) {
-                  final VariableServiceOuterClass.VariableRemoveResponse response =
-                      VariableServiceOuterClass.VariableRemoveResponse.newBuilder().build();
-                  responseObserver.onNext(response);
-                  responseObserver.onCompleted();
-                } else {
-                  responseObserver.onError(handle.error(responseObserver, brokerResponse));
-                }
-              }
-            });
+        .whenComplete((brokerResponse, throwable) -> {
+          if (throwable != null) {
+            responseObserver.onError(handle.error(responseObserver, throwable));
+          } else {
+            if (brokerResponse.isSuccess()) {
+              final VariableServiceOuterClass.VariableRemoveResponse response =
+                  VariableServiceOuterClass.VariableRemoveResponse.newBuilder().build();
+              responseObserver.onNext(response);
+              responseObserver.onCompleted();
+            } else {
+              responseObserver.onError(handle.error(responseObserver, brokerResponse));
+            }
+          }
+        });
   }
 }

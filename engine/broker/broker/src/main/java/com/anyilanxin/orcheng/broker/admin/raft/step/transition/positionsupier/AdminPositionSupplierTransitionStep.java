@@ -65,16 +65,14 @@ public final class AdminPositionSupplierTransitionStep
   private ActorFuture<Void> start(final AdminTransitionContent context) {
     final ConcurrencyControl concurrencyControl = context.getConcurrencyControl();
     final ActorFuture<Void> future = concurrencyControl.createFuture();
-    concurrencyControl.run(
-        () -> {
-          final SqliteAdminStore store = context.getStore();
-          final PositionStore positionRepository = store.positionRepository();
-          context
-              .getSnapshotProvider()
-              .setProcessPositionSupplier(
-                  positionRepository::getLastSuccessfulProcessedRecordPosition);
-          future.complete(null);
-        });
+    concurrencyControl.run(() -> {
+      final SqliteAdminStore store = context.getStore();
+      final PositionStore positionRepository = store.positionRepository();
+      context
+          .getSnapshotProvider()
+          .setProcessPositionSupplier(positionRepository::getLastSuccessfulProcessedRecordPosition);
+      future.complete(null);
+    });
     return future;
   }
 }

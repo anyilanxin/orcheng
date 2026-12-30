@@ -102,17 +102,15 @@ public class DefaultClusterMembershipService
       protocol.addListener(membershipEventListener);
       return discoveryService
           .start()
-          .thenCompose(
-              v -> {
-                localMember.setActive(true);
-                localMember.setReachable(true);
-                return protocol.join(bootstrapService, discoveryService, localMember);
-              })
-          .thenApply(
-              v -> {
-                LOGGER.info("Started cluster membership service for member {}", localMember);
-                return this;
-              });
+          .thenCompose(v -> {
+            localMember.setActive(true);
+            localMember.setReachable(true);
+            return protocol.join(bootstrapService, discoveryService, localMember);
+          })
+          .thenApply(v -> {
+            LOGGER.info("Started cluster membership service for member {}", localMember);
+            return this;
+          });
     }
 
     return CompletableFuture.completedFuture(null);
@@ -129,13 +127,12 @@ public class DefaultClusterMembershipService
       return protocol
           .leave(localMember)
           .thenCompose(v -> discoveryService.stop())
-          .thenRun(
-              () -> {
-                localMember.setActive(false);
-                localMember.setReachable(false);
-                protocol.removeListener(membershipEventListener);
-                LOGGER.info("Stopped cluster membership service for member {}", localMember);
-              });
+          .thenRun(() -> {
+            localMember.setActive(false);
+            localMember.setReachable(false);
+            protocol.removeListener(membershipEventListener);
+            LOGGER.info("Stopped cluster membership service for member {}", localMember);
+          });
     }
 
     return CompletableFuture.completedFuture(null);

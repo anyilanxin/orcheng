@@ -129,21 +129,20 @@ public class GrpcClusterManageServiceImpl
         ClusterManageServiceOuterClass.QueryGatewayResponse.newBuilder();
     // 处理获取 gateway 信息
     final List<GatewayInfo> gateways = gatewayTopologyManager.getGateways();
-    gateways.forEach(
-        v -> {
-          if (!v.isAllowClientDiscovery()) {
-            return;
-          }
-          final ClusterManageServiceOuterClass.GatewayInfo.Builder builder =
-              ClusterManageServiceOuterClass.GatewayInfo.newBuilder();
-          builder
-              .setVersion(v.getVersion())
-              .setNodeId(v.getNodeId())
-              .setGrpcAddress(v.getGrpcAddress())
-              .setGatewayAddress(v.getGrpcAddress())
-              .setAllowClientDiscovery(v.isAllowClientDiscovery());
-          queryGatewayResponseBuilder.addGateways(builder.build());
-        });
+    gateways.forEach(v -> {
+      if (!v.isAllowClientDiscovery()) {
+        return;
+      }
+      final ClusterManageServiceOuterClass.GatewayInfo.Builder builder =
+          ClusterManageServiceOuterClass.GatewayInfo.newBuilder();
+      builder
+          .setVersion(v.getVersion())
+          .setNodeId(v.getNodeId())
+          .setGrpcAddress(v.getGrpcAddress())
+          .setGatewayAddress(v.getGrpcAddress())
+          .setAllowClientDiscovery(v.isAllowClientDiscovery());
+      queryGatewayResponseBuilder.addGateways(builder.build());
+    });
     final ClusterManageServiceOuterClass.QueryGatewayResponse response =
         queryGatewayResponseBuilder.build();
     responseObserver.onNext(response);
@@ -157,19 +156,17 @@ public class GrpcClusterManageServiceImpl
           responseObserver) {
     final CompletableFuture<GatewayConnectorRecord> gatewayLoad =
         gatewayTopologyManager.getGatewayLoad(request.getTargetGrpcAddress());
-    gatewayLoad.whenComplete(
-        (record, ex) -> {
-          if (ex != null) {
-            responseObserver.onError(
-                Status.UNAVAILABLE.withDescription(ex.getMessage()).asException());
-            return;
-          }
-          responseObserver.onNext(
-              ClusterManageServiceOuterClass.QueryGatewayLoadResponse.newBuilder()
-                  .setNodeId(record.nodeId())
-                  .setActiveConnections(record.connectorNum())
-                  .build());
-          responseObserver.onCompleted();
-        });
+    gatewayLoad.whenComplete((record, ex) -> {
+      if (ex != null) {
+        responseObserver.onError(Status.UNAVAILABLE.withDescription(ex.getMessage()).asException());
+        return;
+      }
+      responseObserver.onNext(
+          ClusterManageServiceOuterClass.QueryGatewayLoadResponse.newBuilder()
+              .setNodeId(record.nodeId())
+              .setActiveConnections(record.connectorNum())
+              .build());
+      responseObserver.onCompleted();
+    });
   }
 }

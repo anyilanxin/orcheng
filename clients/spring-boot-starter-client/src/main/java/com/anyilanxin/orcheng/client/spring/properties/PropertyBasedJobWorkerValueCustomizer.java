@@ -105,10 +105,9 @@ public class PropertyBasedJobWorkerValueCustomizer implements JobWorkerValueCust
   private List<String> readVariablesAsTypeParameters(final MethodInfo methodInfo) {
     final List<String> result = new ArrayList<>();
     final List<ParameterInfo> parameters = getVariablesAsTypeParameters(methodInfo);
-    parameters.forEach(
-        pi ->
-            ReflectionUtils.doWithFields(
-                pi.getParameterInfo().getType(), f -> result.add(extractFieldName(f))));
+    parameters.forEach(pi ->
+        ReflectionUtils.doWithFields(
+            pi.getParameterInfo().getType(), f -> result.add(extractFieldName(f))));
     return result;
   }
 
@@ -130,11 +129,10 @@ public class PropertyBasedJobWorkerValueCustomizer implements JobWorkerValueCust
     }
     final String workerType = editedJobWorkerValue.getType();
     findWorkerOverride(workerType)
-        .ifPresent(
-            jobWorkerValue -> {
-              LOG.debug("Worker '{}': Applying overrides {}", workerType, jobWorkerValue);
-              copyProperties(jobWorkerValue, editedJobWorkerValue, OverrideSource.worker);
-            });
+        .ifPresent(jobWorkerValue -> {
+          LOG.debug("Worker '{}': Applying overrides {}", workerType, jobWorkerValue);
+          copyProperties(jobWorkerValue, editedJobWorkerValue, OverrideSource.worker);
+        });
   }
 
   private Optional<OrchengClientJobWorkerProperties> findWorkerOverride(final String type) {

@@ -63,14 +63,13 @@ public class DelayRepository implements MutableDelayRepository, RockShardDataSpl
 
   @Override
   public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
-    delayColumnFamily.forEach(
-        (_, _) -> {
-          if (check(delayIdDbKey.getValue(), shardId)) {
-            visitor.visit(
-                writeKey(delayIdDbKey, BusinessRepositoryColumnFamilies.DELAY_EVENT_COMMAND),
-                writeValue(entityDbValue));
-          }
-        });
+    delayColumnFamily.forEach((_, _) -> {
+      if (check(delayIdDbKey.getValue(), shardId)) {
+        visitor.visit(
+            writeKey(delayIdDbKey, BusinessRepositoryColumnFamilies.DELAY_EVENT_COMMAND),
+            writeValue(entityDbValue));
+      }
+    });
   }
 
   @Override

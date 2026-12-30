@@ -165,14 +165,13 @@ public final class DefaultFileSnapshotStore implements FileSnapshotStore {
     enforceRetention();
     LOGGER.debug("Committed new snapshot {} at {}", snapshotId, destination);
     // 镜像已登记即持久化成功: 监听器异常只告警不回传, 否则调用方会把半提交误报为失败
-    listeners.forEach(
-        listener -> {
-          try {
-            listener.onNewPersistedSnapshot(persisted);
-          } catch (final Exception e) {
-            LOGGER.warn("Snapshot persisted listener failed after committing {}", snapshotId, e);
-          }
-        });
+    listeners.forEach(listener -> {
+      try {
+        listener.onNewPersistedSnapshot(persisted);
+      } catch (final Exception e) {
+        LOGGER.warn("Snapshot persisted listener failed after committing {}", snapshotId, e);
+      }
+    });
     return persisted;
   }
 
@@ -280,20 +279,19 @@ public final class DefaultFileSnapshotStore implements FileSnapshotStore {
   @Override
   public ActorFuture<Void> abortPendingSnapshots() {
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
-    actor.run(
-        () -> {
-          final var aborted = pendingSnapshots.stream().map(PersistableSnapshot::abort).toList();
-          actor.runOnCompletion(
-              aborted,
-              error -> {
-                if (error != null) {
-                  future.completeExceptionally(error);
-                } else {
-                  purgeTemporaryDirectories();
-                  future.complete(null);
-                }
-              });
-        });
+    actor.run(() -> {
+      final var aborted = pendingSnapshots.stream().map(PersistableSnapshot::abort).toList();
+      actor.runOnCompletion(
+          aborted,
+          error -> {
+            if (error != null) {
+              future.completeExceptionally(error);
+            } else {
+              purgeTemporaryDirectories();
+              future.complete(null);
+            }
+          });
+    });
     return future;
   }
 
@@ -324,25 +322,20 @@ public final class DefaultFileSnapshotStore implements FileSnapshotStore {
 
   @Override
   public ActorFuture<Long> getCompactionBound() {
-    return actor.call(
-        () ->
-            availableSnapshots.stream()
-                .mapToLong(FilePersistedSnapshot::getIndex)
-                .min()
-                .orElse(0L));
+    return actor.call(() ->
+        availableSnapshots.stream().mapToLong(FilePersistedSnapshot::getIndex).min().orElse(0L));
   }
 
   /** 删除整个镜像根目录并清空内存状态。 */
   @Override
   public ActorFuture<Void> delete() {
-    return actor.call(
-        () -> {
-          currentSnapshot.set(null);
-          availableSnapshots.clear();
-          pendingSnapshots.clear();
-          FilePersistedSnapshot.deleteRecursively(snapshotPath);
-          return null;
-        });
+    return actor.call(() -> {
+      currentSnapshot.set(null);
+      availableSnapshots.clear();
+      pendingSnapshots.clear();
+      FilePersistedSnapshot.deleteRecursively(snapshotPath);
+      return null;
+    });
   }
 
   /**
@@ -350,29 +343,27 @@ public final class DefaultFileSnapshotStore implements FileSnapshotStore {
    * bootstrap）按需删除。
    */
   public ActorFuture<Void> deleteSnapshot(final SnapshotId snapshotId) {
-    return actor.call(
-        () -> {
+    return actor.call(() -> {
+      availableSnapshots.stream()
+          .filter(snapshot -> snapshot.snapshotId().equals(snapshotId))
+          .toList()
+          .forEach(this::deleteSnapshot);
+      currentSnapshot.set(
           availableSnapshots.stream()
-              .filter(snapshot -> snapshot.snapshotId().equals(snapshotId))
-              .toList()
-              .forEach(this::deleteSnapshot);
-          currentSnapshot.set(
-              availableSnapshots.stream()
-                  .max(Comparator.comparing(FilePersistedSnapshot::snapshotId))
-                  .orElse(null));
-          return null;
-        });
+              .max(Comparator.comparing(FilePersistedSnapshot::snapshotId))
+              .orElse(null));
+      return null;
+    });
   }
 
   /** 删除本存储内全部已提交镜像（磁盘与内存），保留根目录本身；引导镜像不跨重启存活时用于启动清理。 */
   public ActorFuture<Void> deleteAllSnapshots() {
-    return actor.call(
-        () -> {
-          availableSnapshots.forEach(this::deleteSnapshotFiles);
-          availableSnapshots.clear();
-          currentSnapshot.set(null);
-          return null;
-        });
+    return actor.call(() -> {
+      availableSnapshots.forEach(this::deleteSnapshotFiles);
+      availableSnapshots.clear();
+      currentSnapshot.set(null);
+      return null;
+    });
   }
 
   @Override

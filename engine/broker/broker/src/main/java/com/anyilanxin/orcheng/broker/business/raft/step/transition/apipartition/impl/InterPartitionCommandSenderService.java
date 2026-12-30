@@ -133,28 +133,27 @@ public final class InterPartitionCommandSenderService extends Actor
       final Long recordKey,
       final Long operationReference,
       final UnifiedRecordValue command) {
-    actor.submit(
-        () -> {
-          if (pendingCommandCount >= MAX_PENDING_COMMANDS) {
-            LOG.error(
-                "Dropping command {} {} to partition of source {}: {} commands are already awaiting acknowledgement",
-                lifeCycle.getValueType(),
-                lifeCycle,
-                receiverShardId,
-                pendingCommandCount);
-            return;
-          }
-          final byte[] message =
-              encode(receiverShardId, lifeCycle, recordKey, operationReference, command);
-          pendingCommandCount++;
-          deliver(
-              new PendingCommand(
-                  receiverShardId,
-                  lifeCycle,
-                  message,
-                  System.nanoTime() + DELIVERY_BUDGET.toNanos(),
-                  0));
-        });
+    actor.submit(() -> {
+      if (pendingCommandCount >= MAX_PENDING_COMMANDS) {
+        LOG.error(
+            "Dropping command {} {} to partition of source {}: {} commands are already awaiting acknowledgement",
+            lifeCycle.getValueType(),
+            lifeCycle,
+            receiverShardId,
+            pendingCommandCount);
+        return;
+      }
+      final byte[] message =
+          encode(receiverShardId, lifeCycle, recordKey, operationReference, command);
+      pendingCommandCount++;
+      deliver(
+          new PendingCommand(
+              receiverShardId,
+              lifeCycle,
+              message,
+              System.nanoTime() + DELIVERY_BUDGET.toNanos(),
+              0));
+    });
   }
 
   /** 向目标分区当前的 leader 发出一次交付；每次重发都重新寻址（leader 可能已经切换）。 */

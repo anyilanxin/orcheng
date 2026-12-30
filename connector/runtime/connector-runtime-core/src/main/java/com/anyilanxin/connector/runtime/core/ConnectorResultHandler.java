@@ -101,21 +101,18 @@ public class ConnectorResultHandler {
     // The !isEmpty() filter below runs on the evaluated json: an error expression that evaluates
     // to {} is filtered out ("not actually an error").
     return Optional.ofNullable(evaluatedJson)
-        .filter(
-            json ->
-                !parseJsonVarsAsTypeOrThrow(json, Map.class, errorExpression, "Error expression")
-                    .isEmpty())
-        .map(
-            json ->
-                parseJsonVarsAsTypeOrThrow(
-                    json, ConnectorError.class, errorExpression, "Error expression"))
-        .filter(
-            error -> {
-              if (error instanceof BpmnError bpmnError) {
-                return bpmnError.hasCode();
-              }
-              return true;
-            });
+        .filter(json ->
+            !parseJsonVarsAsTypeOrThrow(json, Map.class, errorExpression, "Error expression")
+                .isEmpty())
+        .map(json ->
+            parseJsonVarsAsTypeOrThrow(
+                json, ConnectorError.class, errorExpression, "Error expression"))
+        .filter(error -> {
+          if (error instanceof BpmnError bpmnError) {
+            return bpmnError.hasCode();
+          }
+          return true;
+        });
   }
 
   /**

@@ -48,25 +48,22 @@ public final class InterPartitionCommandServiceStep
       final BusinessTransitionContent context, final long currentTerm) {
     final ConcurrencyControl concurrencyControl = context.getConcurrencyControl();
     final ActorFuture<Void> future = concurrencyControl.createFuture();
-    concurrencyControl.run(
-        () ->
-            installReceiver(context)
-                .onComplete(
-                    (ignored, error) -> {
-                      if (error != null) {
-                        future.completeExceptionally(error);
-                        return;
-                      }
-                      installSender(context)
-                          .onComplete(
-                              (ignored2, error2) -> {
-                                if (error2 != null) {
-                                  future.completeExceptionally(error2);
-                                } else {
-                                  future.complete(null);
-                                }
-                              });
-                    }));
+    concurrencyControl.run(() ->
+        installReceiver(context)
+            .onComplete((ignored, error) -> {
+              if (error != null) {
+                future.completeExceptionally(error);
+                return;
+              }
+              installSender(context)
+                  .onComplete((ignored2, error2) -> {
+                    if (error2 != null) {
+                      future.completeExceptionally(error2);
+                    } else {
+                      future.complete(null);
+                    }
+                  });
+            }));
     return future;
   }
 
@@ -92,11 +89,10 @@ public final class InterPartitionCommandServiceStep
     return context
         .getSchedulingService()
         .submitActor(receiver)
-        .thenApply(
-            ignored -> {
-              context.setPartitionCommandReceiver(receiver);
-              return null;
-            });
+        .thenApply(ignored -> {
+          context.setPartitionCommandReceiver(receiver);
+          return null;
+        });
   }
 
   private ActorFuture<Void> installSender(final BusinessTransitionContent context) {
@@ -106,34 +102,30 @@ public final class InterPartitionCommandServiceStep
     return context
         .getSchedulingService()
         .submitActor(sender)
-        .thenApply(
-            ignored -> {
-              context.setPartitionCommandSender(sender);
-              return null;
-            });
+        .thenApply(ignored -> {
+          context.setPartitionCommandSender(sender);
+          return null;
+        });
   }
 
   /** 非 leader 角色关闭两者：发送器停止未完成交付的重发，接收器不再收命令；两者都关完才算关闭完成。 */
   private ActorFuture<Void> close(final BusinessTransitionContent context) {
     final ConcurrencyControl concurrencyControl = context.getConcurrencyControl();
     final ActorFuture<Void> future = concurrencyControl.createFuture();
-    concurrencyControl.run(
-        () -> {
-          final ActorFuture<Void> senderClosed = close(context.getPartitionCommandSender());
-          final ActorFuture<Void> receiverClosed = close(context.getPartitionCommandReceiver());
-          senderClosed.onComplete(
-              (ignored, error) ->
-                  receiverClosed.onComplete(
-                      (unused, throwable) -> {
-                        if (error != null) {
-                          future.completeExceptionally(error);
-                        } else if (throwable != null) {
-                          future.completeExceptionally(throwable);
-                        } else {
-                          future.complete(null);
-                        }
-                      }));
-        });
+    concurrencyControl.run(() -> {
+      final ActorFuture<Void> senderClosed = close(context.getPartitionCommandSender());
+      final ActorFuture<Void> receiverClosed = close(context.getPartitionCommandReceiver());
+      senderClosed.onComplete((ignored, error) ->
+          receiverClosed.onComplete((unused, throwable) -> {
+            if (error != null) {
+              future.completeExceptionally(error);
+            } else if (throwable != null) {
+              future.completeExceptionally(throwable);
+            } else {
+              future.complete(null);
+            }
+          }));
+    });
     return future;
   }
 

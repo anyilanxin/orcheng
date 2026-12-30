@@ -548,15 +548,14 @@ public final class AeronTransport {
    */
   private void runBounded(final String what, final Runnable action) {
     final CompletableFuture<Void> completion =
-        CompletableFuture.runAsync(
-            () -> {
-              try {
-                action.run();
-              } catch (final Throwable error) {
-                // 关闭动作自身的异常（如 conductor 已死时 subscription.close 抛 AeronException）不阻断关闭链
-                LOGGER.warn("{} 关闭动作异常(忽略, 继续后续清理)", what, error);
-              }
-            });
+        CompletableFuture.runAsync(() -> {
+          try {
+            action.run();
+          } catch (final Throwable error) {
+            // 关闭动作自身的异常（如 conductor 已死时 subscription.close 抛 AeronException）不阻断关闭链
+            LOGGER.warn("{} 关闭动作异常(忽略, 继续后续清理)", what, error);
+          }
+        });
     try {
       completion.get(config.getShutdownTimeoutMs(), TimeUnit.MILLISECONDS);
     } catch (final TimeoutException error) {
@@ -775,24 +774,20 @@ public final class AeronTransport {
     private long lastDestinationSweepNs;
     private long lastPublicationSweepNs;
     private final FragmentAssembler messagingAssembler =
-        new FragmentAssembler(
-            (buffer, offset, length, header) ->
-                dispatchFrame(messagingListener, buffer, offset, length));
+        new FragmentAssembler((buffer, offset, length, header) ->
+            dispatchFrame(messagingListener, buffer, offset, length));
     private final FragmentAssembler unicastAssembler =
-        new FragmentAssembler(
-            (buffer, offset, length, header) ->
-                dispatchFrame(unicastListener, buffer, offset, length));
+        new FragmentAssembler((buffer, offset, length, header) ->
+            dispatchFrame(unicastListener, buffer, offset, length));
 
     // IPC 入流必须各持独立重组器：FragmentAssembler 的重组缓冲按 sessionId 键控，
     // UDP 与 IPC 两条入流的会话号空间独立，共享实例在会话号撞车且分片在途时会串包
     private final FragmentAssembler ipcMessagingAssembler =
-        new FragmentAssembler(
-            (buffer, offset, length, header) ->
-                dispatchFrame(messagingListener, buffer, offset, length));
+        new FragmentAssembler((buffer, offset, length, header) ->
+            dispatchFrame(messagingListener, buffer, offset, length));
     private final FragmentAssembler ipcUnicastAssembler =
-        new FragmentAssembler(
-            (buffer, offset, length, header) ->
-                dispatchFrame(unicastListener, buffer, offset, length));
+        new FragmentAssembler((buffer, offset, length, header) ->
+            dispatchFrame(unicastListener, buffer, offset, length));
 
     @Override
     public String roleName() {
@@ -1101,22 +1096,20 @@ public final class AeronTransport {
         return;
       }
       lastDestinationSweepNs = nowNs;
-      broadcastDestinations.forEach(
-          (streamId, destinations) -> {
-            final ExclusivePublication publication = broadcastPublications.get(streamId);
-            destinations
-                .entrySet()
-                .removeIf(
-                    entry -> {
-                      if (nowNs - entry.getValue() >= BROADCAST_DESTINATION_TTL_NS) {
-                        if (publication != null) {
-                          publication.asyncRemoveDestination(entry.getKey());
-                        }
-                        return true;
-                      }
-                      return false;
-                    });
-          });
+      broadcastDestinations.forEach((streamId, destinations) -> {
+        final ExclusivePublication publication = broadcastPublications.get(streamId);
+        destinations
+            .entrySet()
+            .removeIf(entry -> {
+              if (nowNs - entry.getValue() >= BROADCAST_DESTINATION_TTL_NS) {
+                if (publication != null) {
+                  publication.asyncRemoveDestination(entry.getKey());
+                }
+                return true;
+              }
+              return false;
+            });
+      });
     }
 
     /** 单播发布通道空闲驱逐：成员下线后其通道不再使用，按 TTL 回收（后续任务到来时按需重建） */

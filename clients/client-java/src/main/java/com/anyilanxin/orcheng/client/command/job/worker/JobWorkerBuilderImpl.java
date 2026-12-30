@@ -183,12 +183,11 @@ public final class JobWorkerBuilderImpl
       }
       // 调度器（轮询定时器/流重连/租约轮换）与 handler 业务执行池隔离，防止默认单线程共享池饥饿自锁
       workerScheduler =
-          Executors.newSingleThreadScheduledExecutor(
-              r -> {
-                final Thread thread = new Thread(r, "orcheng-job-worker-" + jobType);
-                thread.setDaemon(true);
-                return thread;
-              });
+          Executors.newSingleThreadScheduledExecutor(r -> {
+            final Thread thread = new Thread(r, "orcheng-job-worker-" + jobType);
+            thread.setDaemon(true);
+            return thread;
+          });
       ownsWorkerScheduler = true;
       jobStreamer =
           new JobStreamerImpl(

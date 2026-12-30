@@ -99,19 +99,18 @@ public final class FollowerRole extends ActiveRole {
   /** Handles a cluster event. */
   private void handleClusterEvent(final ClusterMembershipEvent event) {
     raft.getThreadContext()
-        .execute(
-            () -> {
-              final RaftMember leader = raft.getLeader();
-              if (leader != null
-                  && event.type() == ClusterMembershipEvent.Type.MEMBER_REMOVED
-                  && event.subject().id().equals(leader.memberId())) {
-                log.info(
-                    "Known leader {} was removed from cluster, sending poll requests",
-                    leader.memberId());
-                raft.setLeader(null);
-                sendPollRequests();
-              }
-            });
+        .execute(() -> {
+          final RaftMember leader = raft.getLeader();
+          if (leader != null
+              && event.type() == ClusterMembershipEvent.Type.MEMBER_REMOVED
+              && event.subject().id().equals(leader.memberId())) {
+            log.info(
+                "Known leader {} was removed from cluster, sending poll requests",
+                leader.memberId());
+            raft.setLeader(null);
+            sendPollRequests();
+          }
+        });
   }
 
   /**
@@ -134,18 +133,17 @@ public final class FollowerRole extends ActiveRole {
 
     final var quorum =
         raft.getCluster()
-            .getVoteQuorum(
-                elected -> {
-                  // If a majority of the cluster indicated they would vote for us then transition
-                  // to
-                  // candidate.
-                  complete.set(true);
-                  if (raft.getLeader() == null && elected) {
-                    raft.transition(RaftServer.Role.CANDIDATE);
-                  } else {
-                    electionTimer.reset();
-                  }
-                });
+            .getVoteQuorum(elected -> {
+              // If a majority of the cluster indicated they would vote for us then transition
+              // to
+              // candidate.
+              complete.set(true);
+              if (raft.getLeader() == null && elected) {
+                raft.transition(RaftServer.Role.CANDIDATE);
+              } else {
+                electionTimer.reset();
+              }
+            });
 
     // First, load the last log entry to get its index and term, falling back to the current
     // snapshot when the log is empty so compacted entries still protect election safety.

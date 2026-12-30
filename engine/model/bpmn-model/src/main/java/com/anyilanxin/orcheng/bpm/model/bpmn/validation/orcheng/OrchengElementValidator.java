@@ -40,16 +40,15 @@ public final class OrchengElementValidator<T extends ModelElementInstance>
   @Override
   public void validate(final T element, final ValidationResultCollector validationResultCollector) {
 
-    singleAttributeAssertions.forEach(
-        assertions -> {
-          final String attributeValue = assertions.attributeSupplier.apply(element);
-          if (attributeValue == null || attributeValue.isEmpty()) {
-            validationResultCollector.addError(
-                0,
-                String.format(
-                    "Attribute '%s' must be present and not empty", assertions.attributeName));
-          }
-        });
+    singleAttributeAssertions.forEach(assertions -> {
+      final String attributeValue = assertions.attributeSupplier.apply(element);
+      if (attributeValue == null || attributeValue.isEmpty()) {
+        validationResultCollector.addError(
+            0,
+            String.format(
+                "Attribute '%s' must be present and not empty", assertions.attributeName));
+      }
+    });
 
     if (!groupAttributesAssertions.isEmpty()) {
       final long matchCount = countMatchingGroupAttributesAssertions(element);
@@ -78,10 +77,8 @@ public final class OrchengElementValidator<T extends ModelElementInstance>
 
   public OrchengElementValidator<T> hasOnlyOneAttributeInGroup(
       final Map<String, Function<T, String>> nameToAttributeSupplier) {
-    nameToAttributeSupplier.forEach(
-        (attributeName, attributeSupplier) ->
-            groupAttributesAssertions.add(
-                new AttributeAssertion<>(attributeSupplier, attributeName)));
+    nameToAttributeSupplier.forEach((attributeName, attributeSupplier) ->
+        groupAttributesAssertions.add(new AttributeAssertion<>(attributeSupplier, attributeName)));
     return this;
   }
 
@@ -92,11 +89,10 @@ public final class OrchengElementValidator<T extends ModelElementInstance>
 
   private long countMatchingGroupAttributesAssertions(final T element) {
     return groupAttributesAssertions.stream()
-        .filter(
-            assertion -> {
-              final String attributeValue = assertion.attributeSupplier.apply(element);
-              return attributeValue != null && !attributeValue.trim().isEmpty();
-            })
+        .filter(assertion -> {
+          final String attributeValue = assertion.attributeSupplier.apply(element);
+          return attributeValue != null && !attributeValue.trim().isEmpty();
+        })
         .count();
   }
 

@@ -58,23 +58,21 @@ public class AdminCommandApiServiceImpl extends Actor implements AdminCommandApi
   @Override
   public ActorFuture<Void> registerHandlers(final EventLog logStream) {
     final var future = actor.<Void>createFuture();
-    actor.run(
-        () -> {
-          final var logStreamWriter = logStream.newWriter();
-          handle.registerHandlers(logStreamWriter);
-          future.complete(null);
-        });
+    actor.run(() -> {
+      final var logStreamWriter = logStream.newWriter();
+      handle.registerHandlers(logStreamWriter);
+      future.complete(null);
+    });
     return future;
   }
 
   @Override
   public ActorFuture<Void> unregisterHandlers() {
     final var future = actor.<Void>createFuture();
-    actor.run(
-        () -> {
-          handle.unregisterHandlers();
-          future.complete(null);
-        });
+    actor.run(() -> {
+      handle.unregisterHandlers();
+      future.complete(null);
+    });
     return future;
   }
 

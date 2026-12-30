@@ -70,11 +70,10 @@ public class BpmnJobDeliveryBehavior {
     final Optional<JobDeliveryPort.DeliveryChannel> stream =
         deliveryPort.pickStream(jobKey, jobType, tenantId);
     if (stream.isEmpty()) {
-      writer.addSideEffect(
-          () -> {
-            deliveryPort.announceAvailable(jobType);
-            return true;
-          });
+      writer.addSideEffect(() -> {
+        deliveryPort.announceAvailable(jobType);
+        return true;
+      });
       return;
     }
     final JobDeliveryPort.DeliveryChannel channel = stream.get();
@@ -93,19 +92,18 @@ public class BpmnJobDeliveryBehavior {
 
     final int partitionId = writer.getPartitionId();
     final var fetchVariables = channel.fetchVariables();
-    writer.addSideEffect(
-        () -> {
-          // 推送前水合作用域变量（按流订阅声明的 fetchVariables 裁剪，空列表=全量直传）
-          final Map<String, Object> scope =
-              scopeVariables(
-                  jobRecord.getProcessInstanceId(),
-                  jobRecord.getActivityInstanceId(),
-                  jobRecord.getJobKind());
-          jobRecord.setVariables(filterVariables(scope, fetchVariables));
-          // 推送失败不回滚激活态：broker 侧写 WITHDRAW 回退，或由到期扫描回 READY（at-most-once 自愈）
-          channel.push(jobKey, partitionId, deadline, jobRecord);
-          return true;
-        });
+    writer.addSideEffect(() -> {
+      // 推送前水合作用域变量（按流订阅声明的 fetchVariables 裁剪，空列表=全量直传）
+      final Map<String, Object> scope =
+          scopeVariables(
+              jobRecord.getProcessInstanceId(),
+              jobRecord.getActivityInstanceId(),
+              jobRecord.getJobKind());
+      jobRecord.setVariables(filterVariables(scope, fetchVariables));
+      // 推送失败不回滚激活态：broker 侧写 WITHDRAW 回退，或由到期扫描回 READY（at-most-once 自愈）
+      channel.push(jobKey, partitionId, deadline, jobRecord);
+      return true;
+    });
   }
 
   private static Map<String, Object> filterVariables(

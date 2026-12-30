@@ -55,9 +55,8 @@ public final class VersionUtil {
     final var foundVersion =
         Optional.ofNullable(System.getenv(VERSION_OVERRIDE_ENV_NAME))
             .or(() -> Optional.ofNullable(readProperty(VERSION_PROPERTY_NAME)))
-            .or(
-                () ->
-                    Optional.ofNullable(VersionUtil.class.getPackage().getImplementationVersion()));
+            .or(() ->
+                Optional.ofNullable(VersionUtil.class.getPackage().getImplementationVersion()));
     if (foundVersion.isPresent()) {
       version = foundVersion.get();
     } else {

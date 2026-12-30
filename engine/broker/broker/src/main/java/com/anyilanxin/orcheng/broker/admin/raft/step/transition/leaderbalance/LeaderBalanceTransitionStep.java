@@ -39,33 +39,31 @@ public final class LeaderBalanceTransitionStep implements TransitionStep<AdminTr
   public ActorFuture<Void> onLeader(final AdminTransitionContent context, final long currentTerm) {
     final var concurrencyControl = context.getConcurrencyControl();
     final ActorFuture<Void> future = concurrencyControl.createFuture();
-    concurrencyControl.run(
-        () -> {
-          if (!context.getBrokerCfg().getManage().getLeaderBalance().isEnabled()) {
-            // 总开关关闭：不创建均衡器，零巡检开销
-            future.complete(null);
-            return;
-          }
-          final var schedulingService = context.getSchedulingService();
-          final var balanceService =
-              new LeaderBalanceService(
-                  context.getCommunicationService(),
-                  context.getClusterTopologyService(),
-                  context.getMembershipService(),
-                  context.getMeterRegistry(),
-                  context.getBrokerCfg().getManage().getLeaderBalance());
-          schedulingService
-              .submitActor(balanceService)
-              .onComplete(
-                  (_, throwable) -> {
-                    if (throwable != null) {
-                      future.completeExceptionally(throwable);
-                    } else {
-                      context.setLeaderBalanceService(balanceService);
-                      future.complete(null);
-                    }
-                  });
-        });
+    concurrencyControl.run(() -> {
+      if (!context.getBrokerCfg().getManage().getLeaderBalance().isEnabled()) {
+        // 总开关关闭：不创建均衡器，零巡检开销
+        future.complete(null);
+        return;
+      }
+      final var schedulingService = context.getSchedulingService();
+      final var balanceService =
+          new LeaderBalanceService(
+              context.getCommunicationService(),
+              context.getClusterTopologyService(),
+              context.getMembershipService(),
+              context.getMeterRegistry(),
+              context.getBrokerCfg().getManage().getLeaderBalance());
+      schedulingService
+          .submitActor(balanceService)
+          .onComplete((_, throwable) -> {
+            if (throwable != null) {
+              future.completeExceptionally(throwable);
+            } else {
+              context.setLeaderBalanceService(balanceService);
+              future.complete(null);
+            }
+          });
+    });
     return future;
   }
 
@@ -84,24 +82,23 @@ public final class LeaderBalanceTransitionStep implements TransitionStep<AdminTr
   private ActorFuture<Void> close(final AdminTransitionContent context) {
     final var concurrencyControl = context.getConcurrencyControl();
     final ActorFuture<Void> future = concurrencyControl.createFuture();
-    concurrencyControl.run(
-        () -> {
-          final var balanceService = context.getLeaderBalanceService();
-          if (balanceService == null) {
-            future.complete(null);
-            return;
-          }
-          context.setLeaderBalanceService(null);
-          concurrencyControl.runOnCompletion(
-              balanceService.closeAsync(),
-              (ignored, error) -> {
-                if (error != null) {
-                  future.completeExceptionally(error);
-                } else {
-                  future.complete(null);
-                }
-              });
-        });
+    concurrencyControl.run(() -> {
+      final var balanceService = context.getLeaderBalanceService();
+      if (balanceService == null) {
+        future.complete(null);
+        return;
+      }
+      context.setLeaderBalanceService(null);
+      concurrencyControl.runOnCompletion(
+          balanceService.closeAsync(),
+          (ignored, error) -> {
+            if (error != null) {
+              future.completeExceptionally(error);
+            } else {
+              future.complete(null);
+            }
+          });
+    });
     return future;
   }
 }

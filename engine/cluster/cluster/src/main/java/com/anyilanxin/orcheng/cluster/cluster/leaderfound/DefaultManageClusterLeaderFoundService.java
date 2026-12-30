@@ -79,10 +79,8 @@ public class DefaultManageClusterLeaderFoundService implements ManageClusterLead
     started.set(false);
     membershipService.removeListener(this);
     threadContext.close();
-    pendingLeaderFutures.forEach(
-        future ->
-            future.completeExceptionally(
-                new IllegalStateException("Leader found service is stopped")));
+    pendingLeaderFutures.forEach(future ->
+        future.completeExceptionally(new IllegalStateException("Leader found service is stopped")));
     pendingLeaderFutures.clear();
     return CompletableFuture.completedFuture(null);
   }
@@ -92,14 +90,13 @@ public class DefaultManageClusterLeaderFoundService implements ManageClusterLead
     final CompletableFuture<LeaderInfo> future = new CompletableFuture<>();
     final CompletableFuture<MemberId> result = new CompletableFuture<>();
     getLeader(future);
-    future.whenComplete(
-        (leader, throwable) -> {
-          if (throwable != null) {
-            result.completeExceptionally(throwable);
-          } else {
-            result.complete(leader.memberId());
-          }
-        });
+    future.whenComplete((leader, throwable) -> {
+      if (throwable != null) {
+        result.completeExceptionally(throwable);
+      } else {
+        result.complete(leader.memberId());
+      }
+    });
     return result;
   }
 
@@ -108,14 +105,13 @@ public class DefaultManageClusterLeaderFoundService implements ManageClusterLead
     final CompletableFuture<LeaderInfo> future = new CompletableFuture<>();
     final CompletableFuture<Address> result = new CompletableFuture<>();
     getLeader(future);
-    future.whenComplete(
-        (leader, throwable) -> {
-          if (throwable != null) {
-            result.completeExceptionally(throwable);
-          } else {
-            result.complete(leader.address());
-          }
-        });
+    future.whenComplete((leader, throwable) -> {
+      if (throwable != null) {
+        result.completeExceptionally(throwable);
+      } else {
+        result.complete(leader.address());
+      }
+    });
     return result;
   }
 
@@ -241,27 +237,24 @@ public class DefaultManageClusterLeaderFoundService implements ManageClusterLead
     } else {
       LOGGER.info("[{}]集群领导{}", localMember.id().id(), lose ? "丢失" : "发现");
     }
-    threadContext.execute(
-        () ->
-            changeListeners.forEach(
-                v -> {
-                  if (!lose) {
-                    v.foundLeader(leader);
-                  } else {
-                    v.loseLeader(leader);
-                  }
-                }));
+    threadContext.execute(() ->
+        changeListeners.forEach(v -> {
+          if (!lose) {
+            v.foundLeader(leader);
+          } else {
+            v.loseLeader(leader);
+          }
+        }));
   }
 
   @Override
   public void addLeaderChangeListener(final ClusterLeaderChangeListener listener) {
-    threadContext.execute(
-        () -> {
-          changeListeners.add(listener);
-          if (leader != null) {
-            listener.foundLeader(leader);
-          }
-        });
+    threadContext.execute(() -> {
+      changeListeners.add(listener);
+      if (leader != null) {
+        listener.foundLeader(leader);
+      }
+    });
   }
 
   @Override

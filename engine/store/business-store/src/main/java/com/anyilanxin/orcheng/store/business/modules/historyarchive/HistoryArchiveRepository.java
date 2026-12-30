@@ -252,9 +252,8 @@ public class HistoryArchiveRepository
           (key, value) ->
               callback.apply(~key.getValue(), decodeFrame(value, processInstanceRecordBuffer)));
     } else {
-      processInstanceColumnFamily.whileTrue(
-          (key, value) ->
-              callback.apply(~key.getValue(), decodeFrame(value, processInstanceRecordBuffer)));
+      processInstanceColumnFamily.whileTrue((key, value) ->
+          callback.apply(~key.getValue(), decodeFrame(value, processInstanceRecordBuffer)));
     }
   }
 
@@ -278,9 +277,8 @@ public class HistoryArchiveRepository
           (key, value) ->
               callback.apply(~key.getValue(), decodeFrame(value, userTaskRecordBuffer)));
     } else {
-      userTaskColumnFamily.whileTrue(
-          (key, value) ->
-              callback.apply(~key.getValue(), decodeFrame(value, userTaskRecordBuffer)));
+      userTaskColumnFamily.whileTrue((key, value) ->
+          callback.apply(~key.getValue(), decodeFrame(value, userTaskRecordBuffer)));
     }
   }
 
@@ -366,46 +364,41 @@ public class HistoryArchiveRepository
 
   @Override
   public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
-    processInstanceColumnFamily.forEach(
-        (key, value) -> {
-          if (check(~key.getValue(), shardId)) {
-            visitor.visit(
-                writeKey(key, BusinessRepositoryColumnFamilies.HISTORY_ARCHIVE_PROCESS_INSTANCE),
-                writeValue(value));
-          }
-        });
-    userTaskColumnFamily.forEach(
-        (key, value) -> {
-          if (check(~key.getValue(), shardId)) {
-            visitor.visit(
-                writeKey(key, BusinessRepositoryColumnFamilies.HISTORY_ARCHIVE_USER_TASK),
-                writeValue(value));
-          }
-        });
-    processUserTaskColumnFamily.forEach(
-        (key, value) -> {
-          if (check(key.getFirst().getValue(), shardId)) {
-            visitor.visit(
-                writeKey(key, BusinessRepositoryColumnFamilies.HISTORY_ARCHIVE_PROCESS_USER_TASK),
-                writeValue(value));
-          }
-        });
-    activityColumnFamily.forEach(
-        (key, value) -> {
-          if (check(key.getFirst().getValue(), shardId)) {
-            visitor.visit(
-                writeKey(key, BusinessRepositoryColumnFamilies.HISTORY_ARCHIVE_ACTIVITY_INSTANCE),
-                writeValue(value));
-          }
-        });
-    variableColumnFamily.forEach(
-        (key, value) -> {
-          if (check(~key.getValue(), shardId)) {
-            visitor.visit(
-                writeKey(key, BusinessRepositoryColumnFamilies.HISTORY_ARCHIVE_VARIABLE),
-                writeValue(value));
-          }
-        });
+    processInstanceColumnFamily.forEach((key, value) -> {
+      if (check(~key.getValue(), shardId)) {
+        visitor.visit(
+            writeKey(key, BusinessRepositoryColumnFamilies.HISTORY_ARCHIVE_PROCESS_INSTANCE),
+            writeValue(value));
+      }
+    });
+    userTaskColumnFamily.forEach((key, value) -> {
+      if (check(~key.getValue(), shardId)) {
+        visitor.visit(
+            writeKey(key, BusinessRepositoryColumnFamilies.HISTORY_ARCHIVE_USER_TASK),
+            writeValue(value));
+      }
+    });
+    processUserTaskColumnFamily.forEach((key, value) -> {
+      if (check(key.getFirst().getValue(), shardId)) {
+        visitor.visit(
+            writeKey(key, BusinessRepositoryColumnFamilies.HISTORY_ARCHIVE_PROCESS_USER_TASK),
+            writeValue(value));
+      }
+    });
+    activityColumnFamily.forEach((key, value) -> {
+      if (check(key.getFirst().getValue(), shardId)) {
+        visitor.visit(
+            writeKey(key, BusinessRepositoryColumnFamilies.HISTORY_ARCHIVE_ACTIVITY_INSTANCE),
+            writeValue(value));
+      }
+    });
+    variableColumnFamily.forEach((key, value) -> {
+      if (check(~key.getValue(), shardId)) {
+        visitor.visit(
+            writeKey(key, BusinessRepositoryColumnFamilies.HISTORY_ARCHIVE_VARIABLE),
+            writeValue(value));
+      }
+    });
   }
 
   private void deleteVariableIfExists(final long scopeId) {

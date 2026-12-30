@@ -66,9 +66,8 @@ public class ModelUtil {
       if (executionListeners.size() == 1) {
         executionListeners.stream()
             .findFirst()
-            .ifPresent(
-                listeners ->
-                    executionListenersSupportValidation.accept(listeners.getExecutionListeners()));
+            .ifPresent(listeners ->
+                executionListenersSupportValidation.accept(listeners.getExecutionListeners()));
       } else {
         validationResultCollector.addError(
             0, "Element must not have more than one execution listeners definition");
@@ -199,31 +198,27 @@ public class ModelUtil {
       final Map<BpmnModelElementInstance, Set<String>> catchEventsGroupByScope,
       final Map<BpmnModelElementInstance, Set<String>> throwEventsGroupByScope,
       final Consumer<String> errorCollector) {
-    throwEventsGroupByScope.forEach(
-        (scope, items) -> {
-          for (final String item : items) {
-            if (!catchEventsGroupByScope
-                .getOrDefault(scope, Collections.emptySet())
-                .contains(item)) {
-              errorCollector.accept(noPairedLinkNames(item));
-            }
-          }
-        });
+    throwEventsGroupByScope.forEach((scope, items) -> {
+      for (final String item : items) {
+        if (!catchEventsGroupByScope.getOrDefault(scope, Collections.emptySet()).contains(item)) {
+          errorCollector.accept(noPairedLinkNames(item));
+        }
+      }
+    });
   }
 
   public static void verifyEventDefinition(
       final BoundaryEvent boundaryEvent, final Consumer<String> errorCollector) {
     boundaryEvent
         .getEventDefinitions()
-        .forEach(
-            definition -> {
-              if (definition instanceof EscalationEventDefinition) {
-                verifyEscalationBoundaryEvent(boundaryEvent, errorCollector);
-              } else if (definition instanceof CancelEventDefinition) {
-                verifyCancelBoundaryEvent(boundaryEvent, errorCollector);
-              }
-              verifyEventDefinition(definition, boundaryEvent.cancelActivity(), errorCollector);
-            });
+        .forEach(definition -> {
+          if (definition instanceof EscalationEventDefinition) {
+            verifyEscalationBoundaryEvent(boundaryEvent, errorCollector);
+          } else if (definition instanceof CancelEventDefinition) {
+            verifyCancelBoundaryEvent(boundaryEvent, errorCollector);
+          }
+          verifyEventDefinition(definition, boundaryEvent.cancelActivity(), errorCollector);
+        });
   }
 
   public static void verifyEventDefinition(
@@ -231,9 +226,8 @@ public class ModelUtil {
 
     startEvent
         .getEventDefinitions()
-        .forEach(
-            definition ->
-                verifyEventDefinition(definition, startEvent.isInterrupting(), errorCollector));
+        .forEach(definition ->
+            verifyEventDefinition(definition, startEvent.isInterrupting(), errorCollector));
   }
 
   public static void verifyNoDuplicatedEventSubprocesses(
@@ -306,20 +300,19 @@ public class ModelUtil {
             .map(escalation -> Optional.ofNullable(escalation.getEscalationCode()))
             .collect(groupingBy(escalationCode -> escalationCode, counting()));
 
-    escalationCodeOccurrences.forEach(
-        (escalationCode, occurrences) -> {
-          if (occurrences > 1) {
-            errorCollector.accept(
-                escalationCode.isPresent()
-                    ? String.format(
-                        "Multiple escalation catch events with the same escalation code '%s' are "
-                            + "not supported on the same scope.",
-                        escalationCode.get())
-                    : "The same scope can not contain more than one escalation catch event without"
-                        + " escalation code. An escalation catch event without escalation code catches"
-                        + " all escalations.");
-          }
-        });
+    escalationCodeOccurrences.forEach((escalationCode, occurrences) -> {
+      if (occurrences > 1) {
+        errorCollector.accept(
+            escalationCode.isPresent()
+                ? String.format(
+                    "Multiple escalation catch events with the same escalation code '%s' are "
+                        + "not supported on the same scope.",
+                    escalationCode.get())
+                : "The same scope can not contain more than one escalation catch event without"
+                    + " escalation code. An escalation catch event without escalation code catches"
+                    + " all escalations.");
+      }
+    });
   }
 
   private static void verifyNoDuplicatedErrorHandler(
@@ -348,20 +341,19 @@ public class ModelUtil {
             .map(error -> Optional.ofNullable(error.getErrorCode()))
             .collect(groupingBy(errorCode -> errorCode, counting()));
 
-    errorCodeOccurrences.forEach(
-        (errorCode, occurrences) -> {
-          if (occurrences > 1) {
-            errorCollector.accept(
-                errorCode.isPresent()
-                    ? String.format(
-                        "Multiple error catch events with the same error code '%s' are "
-                            + "not supported on the same scope.",
-                        errorCode.get())
-                    : "The same scope can not contain more than one error catch event without"
-                        + " error code. An error catch event without error code catches"
-                        + " all errors.");
-          }
-        });
+    errorCodeOccurrences.forEach((errorCode, occurrences) -> {
+      if (occurrences > 1) {
+        errorCollector.accept(
+            errorCode.isPresent()
+                ? String.format(
+                    "Multiple error catch events with the same error code '%s' are "
+                        + "not supported on the same scope.",
+                    errorCode.get())
+                : "The same scope can not contain more than one error catch event without"
+                    + " error code. An error catch event without error code catches"
+                    + " all errors.");
+      }
+    });
   }
 
   public static <T extends EventDefinition> Stream<T> getEventDefinition(

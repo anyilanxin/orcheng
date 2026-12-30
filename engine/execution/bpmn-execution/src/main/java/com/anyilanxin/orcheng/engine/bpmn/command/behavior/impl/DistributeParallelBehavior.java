@@ -110,15 +110,14 @@ public class DistributeParallelBehavior {
     // 摘除编号与索引列族的计账体系一致：目标列表存分区 id，ACK 必须回填分区 id（ getShardId 是
     // resource 编号，两个体系错位会让 ackDistribute 永远摘不掉目标）
     distributeRecord.setCurrentDistributeIndex(writer.getPartitionId());
-    writer.addSideEffect(
-        () -> {
-          commandSender.sendCommand(
-              shardId,
-              DistributeParallelLifeCycle.DISTRIBUTE_ACK,
-              operationReference,
-              distributeRecord);
-          return true;
-        });
+    writer.addSideEffect(() -> {
+      commandSender.sendCommand(
+          shardId,
+          DistributeParallelLifeCycle.DISTRIBUTE_ACK,
+          operationReference,
+          distributeRecord);
+      return true;
+    });
   }
 
   public <T extends UnifiedRecordValue> void distributeParallelAfterAck(
@@ -132,15 +131,14 @@ public class DistributeParallelBehavior {
     distributeRecord.setDistributeId(operationReference);
     // 同 distributeParallelAck：摘除编号与计账体系（分区 id）保持一致
     distributeRecord.setCurrentDistributeIndex(writer.getPartitionId());
-    writer.addSideEffect(
-        () -> {
-          commandSender.sendCommand(
-              shardId,
-              DistributeParallelLifeCycle.DISTRIBUTE_AFTER_ACK,
-              operationReference,
-              distributeRecord);
-          return true;
-        });
+    writer.addSideEffect(() -> {
+      commandSender.sendCommand(
+          shardId,
+          DistributeParallelLifeCycle.DISTRIBUTE_AFTER_ACK,
+          operationReference,
+          distributeRecord);
+      return true;
+    });
   }
 
   public void distributeParallel(final DistributeParallelRecord record, final int partitionId) {
@@ -151,12 +149,11 @@ public class DistributeParallelBehavior {
     final UnifiedRecordValue payload = record.getDistributeRecord();
     final UnifiedRecordValue snapshot =
         payload == null ? null : valueMapper.copyValue(lifeCycle, payload);
-    writer.addSideEffect(
-        () -> {
-          commandSender.sendCommand(
-              partitionShardId, lifeCycle, distributeRecordId, distributeId, snapshot);
-          return true;
-        });
+    writer.addSideEffect(() -> {
+      commandSender.sendCommand(
+          partitionShardId, lifeCycle, distributeRecordId, distributeId, snapshot);
+      return true;
+    });
   }
 
   /** 目标分区向 1 分区回发携 {@code distSeq} 与 {@code catchUpOnly} 的有序分发 ACK（post-commit sideEffect）。 */
@@ -172,12 +169,11 @@ public class DistributeParallelBehavior {
             .setDistSeq(applyRecord.getDistSeq())
             .setCatchUpOnly(applyRecord.isCatchUpOnly())
             .setCurrentDistributeIndex(writer.getPartitionId());
-    writer.addSideEffect(
-        () -> {
-          commandSender.sendCommand(
-              targetShardId, DistributeParallelLifeCycle.DISTRIBUTE_ACK, distributeId, ackRecord);
-          return true;
-        });
+    writer.addSideEffect(() -> {
+      commandSender.sendCommand(
+          targetShardId, DistributeParallelLifeCycle.DISTRIBUTE_ACK, distributeId, ackRecord);
+      return true;
+    });
   }
 
   /** 1 分区向目标分区推送队首有序分发信封（{@code DISTRIBUTE_APPLY}）。 */
@@ -199,16 +195,15 @@ public class DistributeParallelBehavior {
             .setCurrentDistributeIndex(targetPartitionId)
             .setCatchUpOnly(catchUpOnly);
     final long distributeId = envelope.getDistributeId();
-    writer.addSideEffect(
-        () -> {
-          commandSender.sendCommand(
-              partitionShardId,
-              DistributeParallelLifeCycle.DISTRIBUTE_APPLY,
-              distributeId,
-              distributeId,
-              envelope);
-          return true;
-        });
+    writer.addSideEffect(() -> {
+      commandSender.sendCommand(
+          partitionShardId,
+          DistributeParallelLifeCycle.DISTRIBUTE_APPLY,
+          distributeId,
+          distributeId,
+          envelope);
+      return true;
+    });
   }
 
   /** 非 1 分区向 1 分区发起启动/空洞补拉同步检查。 */
@@ -218,12 +213,10 @@ public class DistributeParallelBehavior {
         new PartitionLifecycleRecord()
             .setPartitionId(selfPartitionId)
             .setLastAppliedDistSeq(localWatermark);
-    writer.addSideEffect(
-        () -> {
-          commandSender.sendCommand(
-              p1ShardId, PartitionLifecycleLifeCycle.PARTITION_SYNC_CHECK, req);
-          return true;
-        });
+    writer.addSideEffect(() -> {
+      commandSender.sendCommand(p1ShardId, PartitionLifecycleLifeCycle.PARTITION_SYNC_CHECK, req);
+      return true;
+    });
   }
 
   /** 1 分区向目标分区通知队列已清空且水位齐平，允许打开开始定时闸门并完成扩容同步。 */
@@ -233,12 +226,11 @@ public class DistributeParallelBehavior {
         new PartitionLifecycleRecord()
             .setPartitionId(targetPartitionId)
             .setLastAppliedDistSeq(readyDistSeq);
-    writer.addSideEffect(
-        () -> {
-          commandSender.sendCommand(
-              partitionShardId, PartitionLifecycleLifeCycle.PARTITION_SYNC_READY, ready);
-          return true;
-        });
+    writer.addSideEffect(() -> {
+      commandSender.sendCommand(
+          partitionShardId, PartitionLifecycleLifeCycle.PARTITION_SYNC_READY, ready);
+      return true;
+    });
   }
 
   public void distributeParallelAfter(
@@ -250,11 +242,10 @@ public class DistributeParallelBehavior {
     final UnifiedRecordValue payload = record.getDistributeRecord();
     final UnifiedRecordValue snapshot =
         payload == null ? null : valueMapper.copyValue(followUpLifeCycle, payload);
-    writer.addSideEffect(
-        () -> {
-          commandSender.sendCommand(
-              partitionShardId, followUpLifeCycle, distributeRecordId, distributeId, snapshot);
-          return true;
-        });
+    writer.addSideEffect(() -> {
+      commandSender.sendCommand(
+          partitionShardId, followUpLifeCycle, distributeRecordId, distributeId, snapshot);
+      return true;
+    });
   }
 }

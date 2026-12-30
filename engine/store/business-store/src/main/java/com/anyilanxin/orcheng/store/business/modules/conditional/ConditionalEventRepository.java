@@ -347,28 +347,25 @@ public class ConditionalEventRepository
 
   @Override
   public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
-    subscriptionColumnFamily.forEach(
-        (_, _) -> {
-          if (check(subscriptionIdDbKey.getValue(), shardId)) {
-            visitor.visit(
-                writeKey(
-                    subscriptionIdDbKey, BusinessRepositoryColumnFamilies.CONDITIONAL_SUBSCRIPTION),
-                writeValue(entityDbValue));
-            processInstanceIdDbKey.wrapLong(entityDbValue.getProcessInstanceId());
-            activityInstanceIdDbKey.wrapLong(entityDbValue.getActivityInstanceId());
-            visitor.visit(
-                writeKey(
-                    processInstanceIndexKey,
-                    BusinessRepositoryColumnFamilies
-                        .CONDITIONAL_SUBSCRIPTION_PROCESS_INSTANCE_INDEX),
-                writeValue(NilType.INSTANCE));
-            visitor.visit(
-                writeKey(
-                    activityInstanceIndexKey,
-                    BusinessRepositoryColumnFamilies
-                        .CONDITIONAL_SUBSCRIPTION_ACTIVITY_INSTANCE_INDEX),
-                writeValue(NilType.INSTANCE));
-          }
-        });
+    subscriptionColumnFamily.forEach((_, _) -> {
+      if (check(subscriptionIdDbKey.getValue(), shardId)) {
+        visitor.visit(
+            writeKey(
+                subscriptionIdDbKey, BusinessRepositoryColumnFamilies.CONDITIONAL_SUBSCRIPTION),
+            writeValue(entityDbValue));
+        processInstanceIdDbKey.wrapLong(entityDbValue.getProcessInstanceId());
+        activityInstanceIdDbKey.wrapLong(entityDbValue.getActivityInstanceId());
+        visitor.visit(
+            writeKey(
+                processInstanceIndexKey,
+                BusinessRepositoryColumnFamilies.CONDITIONAL_SUBSCRIPTION_PROCESS_INSTANCE_INDEX),
+            writeValue(NilType.INSTANCE));
+        visitor.visit(
+            writeKey(
+                activityInstanceIndexKey,
+                BusinessRepositoryColumnFamilies.CONDITIONAL_SUBSCRIPTION_ACTIVITY_INSTANCE_INDEX),
+            writeValue(NilType.INSTANCE));
+      }
+    });
   }
 }

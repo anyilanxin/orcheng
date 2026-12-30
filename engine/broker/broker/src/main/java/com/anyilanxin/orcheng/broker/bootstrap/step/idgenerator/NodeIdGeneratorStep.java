@@ -55,15 +55,14 @@ public class NodeIdGeneratorStep implements StartupStep<BrokerStartupContext> {
             messagingService);
     service
         .start()
-        .onComplete(
-            (unused, throwable) -> {
-              if (throwable != null) {
-                started.completeExceptionally(throwable);
-              } else {
-                brokerStartupContext.setRequestIdGenerator(service);
-                started.complete(brokerStartupContext);
-              }
-            });
+        .onComplete((unused, throwable) -> {
+          if (throwable != null) {
+            started.completeExceptionally(throwable);
+          } else {
+            brokerStartupContext.setRequestIdGenerator(service);
+            started.complete(brokerStartupContext);
+          }
+        });
     return started;
   }
 
@@ -81,14 +80,13 @@ public class NodeIdGeneratorStep implements StartupStep<BrokerStartupContext> {
     }
     requestIdGenerator
         .stop()
-        .onComplete(
-            (unused, throwable) -> {
-              if (throwable != null) {
-                stopFuture.completeExceptionally(throwable);
-              } else {
-                stopFuture.complete(brokerStartupContext);
-              }
-            });
+        .onComplete((unused, throwable) -> {
+          if (throwable != null) {
+            stopFuture.completeExceptionally(throwable);
+          } else {
+            stopFuture.complete(brokerStartupContext);
+          }
+        });
     return stopFuture;
   }
 }

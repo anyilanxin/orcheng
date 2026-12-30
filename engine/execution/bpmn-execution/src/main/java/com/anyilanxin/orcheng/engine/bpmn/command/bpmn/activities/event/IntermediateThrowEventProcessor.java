@@ -71,12 +71,11 @@ public class IntermediateThrowEventProcessor
       final BpmnIntermediateThrowEvent element, final ActivityContent activityContext) {
     inputOutputBehavior
         .createActivityInput(element, activityContext)
-        .ifRight(
-            _ -> {
-              final ActivityInstanceRecord value = activityContext.getValue();
-              value.setStartTime(writer.millis());
-              activityInstanceBehavior.onActivating(element, activityContext);
-            });
+        .ifRight(_ -> {
+          final ActivityInstanceRecord value = activityContext.getValue();
+          value.setStartTime(writer.millis());
+          activityInstanceBehavior.onActivating(element, activityContext);
+        });
   }
 
   @Override
@@ -111,17 +110,16 @@ public class IntermediateThrowEventProcessor
     value.setEndTime(writer.millis());
     inputOutputBehavior
         .createActivityOutput(element, activityContext)
-        .ifRight(
-            _ -> {
-              if (element.isLinkThrowEvent()) {
-                // 链接抛出事件跳转到配对捕获事件，不走自身顺序流且不触发父容器收口
-                activityInstanceBehavior.onCompleted(activityContext);
-              } else {
-                sequenceFlowBehavior.onTaking(
-                    element, activityContext, activityInstanceBehavior::onCompleted);
-              }
-              variableBehavior.variableHistory(activityContext);
-            });
+        .ifRight(_ -> {
+          if (element.isLinkThrowEvent()) {
+            // 链接抛出事件跳转到配对捕获事件，不走自身顺序流且不触发父容器收口
+            activityInstanceBehavior.onCompleted(activityContext);
+          } else {
+            sequenceFlowBehavior.onTaking(
+                element, activityContext, activityInstanceBehavior::onCompleted);
+          }
+          variableBehavior.variableHistory(activityContext);
+        });
   }
 
   @Override

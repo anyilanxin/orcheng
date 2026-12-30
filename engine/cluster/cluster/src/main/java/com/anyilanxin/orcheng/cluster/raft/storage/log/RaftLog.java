@@ -205,10 +205,11 @@ public final class RaftLog implements Closeable {
       throw new IllegalStateException(
           String.format(
               """
-               Expected to delete index after %d, but it is lower than the commit index %d.\
-               Deleting committed entries can lead to inconsistencies and is prohibited.\
-               This can happen if a quorum of nodes has experienced data loss and became leader.\
-               This situation probably requires manual intervention to resume operations""",
+              Expected to delete index after %d, but it is lower than the commit index %d.\
+              Deleting committed entries can lead to inconsistencies and is prohibited.\
+              This can happen if a quorum of nodes has experienced data loss and became leader.\
+              This situation probably requires manual intervention to resume operations\
+              """,
               index, commitIndex));
     }
     journal.reset(index);
@@ -220,10 +221,11 @@ public final class RaftLog implements Closeable {
       throw new IllegalStateException(
           String.format(
               """
-                 Expected to delete index after %d, but it is lower than the commit index %d.\
-                 Deleting committed entries can lead to inconsistencies and is prohibited.\
-               This can happen if a quorum of nodes has experienced data loss and became leader.\
-               This situation probably requires manual intervention to resume operations""",
+                Expected to delete index after %d, but it is lower than the commit index %d.\
+                Deleting committed entries can lead to inconsistencies and is prohibited.\
+              This can happen if a quorum of nodes has experienced data loss and became leader.\
+              This situation probably requires manual intervention to resume operations\
+              """,
               index, commitIndex));
     }
     journal.deleteAfter(index);

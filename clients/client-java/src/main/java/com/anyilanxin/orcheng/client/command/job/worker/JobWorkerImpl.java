@@ -186,15 +186,14 @@ public final class JobWorkerImpl implements JobWorker, Closeable {
 
   private void tryPoll() {
     tryClaimJobPoller()
-        .ifPresent(
-            poller -> {
-              try {
-                poll(poller);
-              } catch (final Exception error) {
-                LOG.warn("Unexpected failure to activate jobs", error);
-                onPollError(poller, error);
-              }
-            });
+        .ifPresent(poller -> {
+          try {
+            poll(poller);
+          } catch (final Exception error) {
+            LOG.warn("Unexpected failure to activate jobs", error);
+            onPollError(poller, error);
+          }
+        });
   }
 
   private Optional<JobPoller> tryClaimJobPoller() {

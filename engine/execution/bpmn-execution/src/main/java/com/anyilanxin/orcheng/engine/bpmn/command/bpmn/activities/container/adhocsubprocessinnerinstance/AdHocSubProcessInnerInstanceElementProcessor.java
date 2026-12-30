@@ -212,10 +212,8 @@ public class AdHocSubProcessInnerInstanceElementProcessor
     if (collection == null) {
       return Either.right(
           adHocSubProcess.getAdHocActivities().values().stream()
-              .filter(
-                  node ->
-                      node instanceof final BpmnActivity activity
-                          && activity.getIncoming().isEmpty())
+              .filter(node ->
+                  node instanceof final BpmnActivity activity && activity.getIncoming().isEmpty())
               .map(BpmnActivity.class::cast)
               .toList());
     }

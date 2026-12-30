@@ -77,22 +77,21 @@ public class HistoryCleanupRepository
 
   @Override
   public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
-    historyCleanupColumnFamily.forEach(
-        (_, _) -> {
-          if (check(historyCleanupIdDbKey.getValue(), shardId)) {
-            visitor.visit(
-                writeKey(historyCleanupIdDbKey, BusinessRepositoryColumnFamilies.HISTORY_CLEANUP),
-                writeValue(entityDbValue));
+    historyCleanupColumnFamily.forEach((_, _) -> {
+      if (check(historyCleanupIdDbKey.getValue(), shardId)) {
+        visitor.visit(
+            writeKey(historyCleanupIdDbKey, BusinessRepositoryColumnFamilies.HISTORY_CLEANUP),
+            writeValue(entityDbValue));
 
-            // save() 写入的到期时间索引
-            dueDateDbKey.wrapLong(entityDbValue.getDueDate());
-            visitor.visit(
-                writeKey(
-                    dueDateHistoryCleanupIdDbCompositeKey,
-                    BusinessRepositoryColumnFamilies.HISTORY_CLEANUP_DUE_DATE),
-                writeValue(NilType.INSTANCE));
-          }
-        });
+        // save() 写入的到期时间索引
+        dueDateDbKey.wrapLong(entityDbValue.getDueDate());
+        visitor.visit(
+            writeKey(
+                dueDateHistoryCleanupIdDbCompositeKey,
+                BusinessRepositoryColumnFamilies.HISTORY_CLEANUP_DUE_DATE),
+            writeValue(NilType.INSTANCE));
+      }
+    });
   }
 
   @Override

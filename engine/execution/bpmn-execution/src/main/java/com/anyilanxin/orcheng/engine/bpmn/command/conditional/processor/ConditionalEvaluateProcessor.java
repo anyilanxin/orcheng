@@ -119,14 +119,13 @@ public class ConditionalEvaluateProcessor implements LogEventProcessor<Condition
     }
     // 确定性排序：中断型边界事件与中断型事件子流程优先于非中断及普通捕获，确保同真时中断稳定抑制兄弟事件
     subscriptions.sort(
-        Comparator.comparingInt(
-            sub ->
-                (sub.getSubscriptionType() == ConditionalSubscriptionType.BOUNDARY_EVENT
-                            || sub.getSubscriptionType()
-                                == ConditionalSubscriptionType.EVENT_SUB_PROCESS)
-                        && sub.isInterrupting()
-                    ? 0
-                    : 1));
+        Comparator.comparingInt(sub ->
+            (sub.getSubscriptionType() == ConditionalSubscriptionType.BOUNDARY_EVENT
+                        || sub.getSubscriptionType()
+                            == ConditionalSubscriptionType.EVENT_SUB_PROCESS)
+                    && sub.isInterrupting()
+                ? 0
+                : 1));
 
     final Set<Long> interruptedHosts = new HashSet<>();
     final Set<Long> interruptedEspParents = new HashSet<>();

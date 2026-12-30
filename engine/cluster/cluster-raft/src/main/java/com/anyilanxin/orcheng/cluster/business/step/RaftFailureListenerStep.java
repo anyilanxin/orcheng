@@ -57,14 +57,11 @@ public abstract class RaftFailureListenerStep<CONTENT extends PartitionStartupCo
     final PartitionId partitionId = raftPartition.id();
     content
         .getConcurrencyControl()
-        .run(
-            () -> {
-              failureListeners.forEach(
-                  failureListener ->
-                      raftPartition.addFailureListener(
-                          adaptFailureListener(partitionId, failureListener)));
-              result.complete(content);
-            });
+        .run(() -> {
+          failureListeners.forEach(failureListener ->
+              raftPartition.addFailureListener(adaptFailureListener(partitionId, failureListener)));
+          result.complete(content);
+        });
     return result;
   }
 
@@ -79,14 +76,12 @@ public abstract class RaftFailureListenerStep<CONTENT extends PartitionStartupCo
     }
     content
         .getConcurrencyControl()
-        .run(
-            () -> {
-              failureListeners.forEach(
-                  failureListener ->
-                      raftPartition.removeFailureListener(
-                          failureAdapters.getOrDefault(failureListener, failureListener)));
-              result.complete(content);
-            });
+        .run(() -> {
+          failureListeners.forEach(failureListener ->
+              raftPartition.removeFailureListener(
+                  failureAdapters.getOrDefault(failureListener, failureListener)));
+          result.complete(content);
+        });
     return result;
   }
 

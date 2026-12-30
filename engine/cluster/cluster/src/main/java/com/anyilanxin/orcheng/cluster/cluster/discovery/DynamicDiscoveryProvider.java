@@ -101,12 +101,11 @@ public final class DynamicDiscoveryProvider
     this.fallbackPort = config.getDefaultPort();
     ensureValidRefreshInterval(config);
     this.refreshExecutor =
-        Executors.newSingleThreadScheduledExecutor(
-            task -> {
-              final Thread worker = new Thread(task, REFRESH_THREAD_NAME);
-              worker.setDaemon(true);
-              return worker;
-            });
+        Executors.newSingleThreadScheduledExecutor(task -> {
+          final Thread worker = new Thread(task, REFRESH_THREAD_NAME);
+          worker.setDaemon(true);
+          return worker;
+        });
   }
 
   @Override
@@ -123,11 +122,10 @@ public final class DynamicDiscoveryProvider
   public CompletableFuture<Void> join(final BootstrapService bootstrap, final Node localNode) {
     if (running.compareAndSet(false, true)) {
       // 首轮扫描放在调度线程里执行，避免在调用方线程上做阻塞式 DNS 查询
-      refreshExecutor.execute(
-          () -> {
-            runRefreshCycle();
-            LOGGER.debug("Dynamic discovery started, {} nodes known", knownNodes.size());
-          });
+      refreshExecutor.execute(() -> {
+        runRefreshCycle();
+        LOGGER.debug("Dynamic discovery started, {} nodes known", knownNodes.size());
+      });
     }
     return CompletableFuture.completedFuture(null);
   }

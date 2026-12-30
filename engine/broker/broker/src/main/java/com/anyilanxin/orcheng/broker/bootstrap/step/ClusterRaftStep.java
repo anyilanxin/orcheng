@@ -70,15 +70,14 @@ public final class ClusterRaftStep extends AbstractBrokerStartupStep {
     actorSchedulingService.submitActor(businessService);
     businessService
         .start()
-        .onComplete(
-            (_, throwable) -> {
-              if (throwable != null) {
-                startupFuture.completeExceptionally(throwable);
-              } else {
-                brokerStartupContext.setClusterBusinessService(businessService);
-                startupFuture.complete(brokerStartupContext);
-              }
-            });
+        .onComplete((_, throwable) -> {
+          if (throwable != null) {
+            startupFuture.completeExceptionally(throwable);
+          } else {
+            brokerStartupContext.setClusterBusinessService(businessService);
+            startupFuture.complete(brokerStartupContext);
+          }
+        });
   }
 
   @Override
@@ -96,15 +95,14 @@ public final class ClusterRaftStep extends AbstractBrokerStartupStep {
     if (businessService != null) {
       businessService
           .stop()
-          .onComplete(
-              (_, throwable) -> {
-                if (throwable != null) {
-                  shutdownFuture.completeExceptionally(throwable);
-                } else {
-                  brokerShutdownContext.setClusterBusinessService(null);
-                  shutdownFuture.complete(brokerShutdownContext);
-                }
-              });
+          .onComplete((_, throwable) -> {
+            if (throwable != null) {
+              shutdownFuture.completeExceptionally(throwable);
+            } else {
+              brokerShutdownContext.setClusterBusinessService(null);
+              shutdownFuture.complete(brokerShutdownContext);
+            }
+          });
     } else {
       shutdownFuture.complete(brokerShutdownContext);
     }

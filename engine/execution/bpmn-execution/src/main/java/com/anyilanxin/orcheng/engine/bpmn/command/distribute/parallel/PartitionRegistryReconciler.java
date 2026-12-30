@@ -178,10 +178,9 @@ public class PartitionRegistryReconciler implements SchedulerCheckerAware<ValueL
     try {
       client
           .queryBusinessPartitions()
-          .whenComplete(
-              (snapshot, error) ->
-                  // 严禁在外部 RPC 回调线程触碰 RocksDB 或可变字段，一律切回引擎 actor 线程串行处理
-                  actorExecutor.accept(() -> onQueryCompleted(snapshot, error)));
+          .whenComplete((snapshot, error) ->
+              // 严禁在外部 RPC 回调线程触碰 RocksDB 或可变字段，一律切回引擎 actor 线程串行处理
+              actorExecutor.accept(() -> onQueryCompleted(snapshot, error)));
     } catch (final Exception e) {
       queryInFlight.set(false);
       LOG.warn("Exception while invoking DispatchPartitionRegistryClient; will retry", e);
@@ -274,27 +273,24 @@ public class PartitionRegistryReconciler implements SchedulerCheckerAware<ValueL
     final AtomicInteger remaining = new AtomicInteger(futures.size());
     final AtomicBoolean anyFailed = new AtomicBoolean(false);
     for (final ActorFuture<Void> future : futures) {
-      future.onComplete(
-          (_, err) ->
-              actorExecutor.accept(
-                  () -> {
-                    if (err != null) {
-                      anyFailed.set(true);
-                      LOG.warn(
-                          "Partition registry reconcile command failed; will retry on next cycle",
-                          err);
-                    }
-                    if (remaining.decrementAndGet() == 0) {
-                      if (!anyFailed.get()) {
-                        LOG.info(
-                            "Authoritative partition registry reconcile commands committed on"
-                                + " partition 1");
-                        reconciled = true;
-                        stop();
-                      }
-                      queryInFlight.set(false);
-                    }
-                  }));
+      future.onComplete((_, err) ->
+          actorExecutor.accept(() -> {
+            if (err != null) {
+              anyFailed.set(true);
+              LOG.warn(
+                  "Partition registry reconcile command failed; will retry on next cycle", err);
+            }
+            if (remaining.decrementAndGet() == 0) {
+              if (!anyFailed.get()) {
+                LOG.info(
+                    "Authoritative partition registry reconcile commands committed on"
+                        + " partition 1");
+                reconciled = true;
+                stop();
+              }
+              queryInFlight.set(false);
+            }
+          }));
     }
   }
 

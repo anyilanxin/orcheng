@@ -115,11 +115,10 @@ public class PartitionSyncCheckProcessor extends AbstractPartitionLifecycleProce
     } else if (effectiveWm >= latest) {
       LOG.debug("Sync check ready for partition={} at latestDistSeq={}", targetPartitionId, latest);
       distributeParallelBehavior.sendSyncReady(targetPartitionId, latest);
-      writer.addSideEffect(
-          () -> {
-            writer.notifyPartitionScaleUpCompleted(targetPartitionId);
-            return true;
-          });
+      writer.addSideEffect(() -> {
+        writer.notifyPartitionScaleUpCompleted(targetPartitionId);
+        return true;
+      });
     }
   }
 

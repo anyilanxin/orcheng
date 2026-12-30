@@ -50,54 +50,51 @@ public record PostmanCollectionsGenerationSource(
 
     JsonNode collectionNode =
         Optional.ofNullable(collectionPathOrContent)
-            .map(
-                pathOrContent -> {
+            .map(pathOrContent -> {
+              try {
+                if (isValidJSON(pathOrContent)) {
                   try {
-                    if (isValidJSON(pathOrContent)) {
-                      try {
-                        return ObjectMapperProvider.getInstance()
-                            .readValue(pathOrContent, JsonNode.class);
-                      } catch (tools.jackson.core.JacksonException e) {
-                        throw new IllegalArgumentException(
-                            "Couldn't parse Postman Collection to v.2.1.0 standard", e);
-                      }
-                    } else if (isValidYAML(pathOrContent)) {
-                      final ObjectMapper mapper = new ObjectMapper(new YAMLFactory());
-                      return mapper.readValue(pathOrContent, JsonNode.class);
-                    }
-                    final File postmanCollectionsFileJson;
-                    if (pathOrContent.startsWith("http")) { // Network
-                      postmanCollectionsFileJson = File.createTempFile("postman-gen", "tmp");
-                      postmanCollectionsFileJson.deleteOnExit();
-                      final var conn = new URL(collectionPathOrContent).openConnection();
-                      conn.setConnectTimeout(10_000);
-                      conn.setReadTimeout(30_000);
-                      try (InputStream collectionUrl = conn.getInputStream()) {
-                        Files.copy(
-                            collectionUrl,
-                            postmanCollectionsFileJson.toPath(),
-                            StandardCopyOption.REPLACE_EXISTING);
-                      }
-                    } else { // Local file system
-                      postmanCollectionsFileJson = new File(collectionPathOrContent);
-                    }
-                    if (!postmanCollectionsFileJson.exists()
-                        || !postmanCollectionsFileJson.isFile()) {
-                      throw new IllegalArgumentException(
-                          "Incorrect Postman Collections file: "
-                              + postmanCollectionsFileJson.getName());
-                    }
-                    try (InputStream fileIn = new FileInputStream(postmanCollectionsFileJson)) {
-                      return ObjectMapperProvider.getInstance().readValue(fileIn, JsonNode.class);
-                    }
-                  } catch (IOException e) {
-                    throw new RuntimeException(e);
+                    return ObjectMapperProvider.getInstance()
+                        .readValue(pathOrContent, JsonNode.class);
+                  } catch (tools.jackson.core.JacksonException e) {
+                    throw new IllegalArgumentException(
+                        "Couldn't parse Postman Collection to v.2.1.0 standard", e);
                   }
-                })
-            .orElseThrow(
-                () ->
-                    new IllegalArgumentException(
-                        "Postman file path, URL, or content must be provided as first parameter"));
+                } else if (isValidYAML(pathOrContent)) {
+                  final ObjectMapper mapper = new ObjectMapper(new YAMLFactory());
+                  return mapper.readValue(pathOrContent, JsonNode.class);
+                }
+                final File postmanCollectionsFileJson;
+                if (pathOrContent.startsWith("http")) { // Network
+                  postmanCollectionsFileJson = File.createTempFile("postman-gen", "tmp");
+                  postmanCollectionsFileJson.deleteOnExit();
+                  final var conn = new URL(collectionPathOrContent).openConnection();
+                  conn.setConnectTimeout(10_000);
+                  conn.setReadTimeout(30_000);
+                  try (InputStream collectionUrl = conn.getInputStream()) {
+                    Files.copy(
+                        collectionUrl,
+                        postmanCollectionsFileJson.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING);
+                  }
+                } else { // Local file system
+                  postmanCollectionsFileJson = new File(collectionPathOrContent);
+                }
+                if (!postmanCollectionsFileJson.exists() || !postmanCollectionsFileJson.isFile()) {
+                  throw new IllegalArgumentException(
+                      "Incorrect Postman Collections file: "
+                          + postmanCollectionsFileJson.getName());
+                }
+                try (InputStream fileIn = new FileInputStream(postmanCollectionsFileJson)) {
+                  return ObjectMapperProvider.getInstance().readValue(fileIn, JsonNode.class);
+                }
+              } catch (IOException e) {
+                throw new RuntimeException(e);
+              }
+            })
+            .orElseThrow(() ->
+                new IllegalArgumentException(
+                    "Postman file path, URL, or content must be provided as first parameter"));
 
     try {
       PostmanCollectionV210 collection;

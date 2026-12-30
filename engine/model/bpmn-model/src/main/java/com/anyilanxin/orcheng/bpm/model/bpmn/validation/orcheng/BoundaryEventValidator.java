@@ -107,11 +107,10 @@ public class BoundaryEventValidator implements ModelElementValidator<BoundaryEve
     // handler is connected by an association.
     final Optional<Association> association =
         element.getModelInstance().getModelElementsByType(Association.class).stream()
-            .filter(
-                a ->
-                    a.getSource() != null
-                        && element.getId().equals(a.getSource().getId())
-                        && a.getTarget() instanceof Activity)
+            .filter(a ->
+                a.getSource() != null
+                    && element.getId().equals(a.getSource().getId())
+                    && a.getTarget() instanceof Activity)
             .findFirst();
     return element.getOutgoing().isEmpty()
         && association.isPresent()
@@ -126,25 +125,23 @@ public class BoundaryEventValidator implements ModelElementValidator<BoundaryEve
     if (eventDefinitions.isEmpty()) {
       validationResultCollector.addError(0, "Must have at least one event definition");
     } else if (eventDefinitions.size() > 1 && !element.isParallelMultiple()) {
-      eventDefinitions.forEach(
-          def -> {
-            if (MULTIPLE_ALLOWED_DEFINITIONS.stream().noneMatch(type -> type.isInstance(def))) {
-              validationResultCollector.addError(
-                  0,
-                  String.format(
-                      "Multiple boundary event only supports message, timer, conditional, and signal event definitions, found '%s'",
-                      def.getElementType().getInstanceType().getSimpleName()));
-            }
-          });
+      eventDefinitions.forEach(def -> {
+        if (MULTIPLE_ALLOWED_DEFINITIONS.stream().noneMatch(type -> type.isInstance(def))) {
+          validationResultCollector.addError(
+              0,
+              String.format(
+                  "Multiple boundary event only supports message, timer, conditional, and signal event definitions, found '%s'",
+                  def.getElementType().getInstanceType().getSimpleName()));
+        }
+      });
     } else {
-      eventDefinitions.forEach(
-          def -> {
-            if (SUPPORTED_EVENT_DEFINITIONS.stream().noneMatch(type -> type.isInstance(def))) {
-              validationResultCollector.addError(
-                  0,
-                  "Boundary events must be one of: timer, message, error, signal, escalation, compensation, conditional or cancel");
-            }
-          });
+      eventDefinitions.forEach(def -> {
+        if (SUPPORTED_EVENT_DEFINITIONS.stream().noneMatch(type -> type.isInstance(def))) {
+          validationResultCollector.addError(
+              0,
+              "Boundary events must be one of: timer, message, error, signal, escalation, compensation, conditional or cancel");
+        }
+      });
     }
 
     ModelUtil.verifyEventDefinition(element, error -> validationResultCollector.addError(0, error));

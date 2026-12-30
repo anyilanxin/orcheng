@@ -55,13 +55,12 @@ public class AdminCommandApiServiceTransitionStep
     final ActorFuture<Void> future = context.getConcurrencyControl().createFuture();
     context
         .getConcurrencyControl()
-        .run(
-            () -> {
-              if (context.getCommandApiService() != null && context.getEventLog() != null) {
-                context.getCommandApiService().registerHandlers(context.getEventLog());
-              }
-              future.complete(null);
-            });
+        .run(() -> {
+          if (context.getCommandApiService() != null && context.getEventLog() != null) {
+            context.getCommandApiService().registerHandlers(context.getEventLog());
+          }
+          future.complete(null);
+        });
     return future;
   }
 
@@ -69,13 +68,12 @@ public class AdminCommandApiServiceTransitionStep
     final ActorFuture<Void> future = context.getConcurrencyControl().createFuture();
     context
         .getConcurrencyControl()
-        .run(
-            () -> {
-              if (context.getCommandApiService() != null) {
-                context.getCommandApiService().unregisterHandlers();
-              }
-              future.complete(null);
-            });
+        .run(() -> {
+          if (context.getCommandApiService() != null) {
+            context.getCommandApiService().unregisterHandlers();
+          }
+          future.complete(null);
+        });
     return future;
   }
 }

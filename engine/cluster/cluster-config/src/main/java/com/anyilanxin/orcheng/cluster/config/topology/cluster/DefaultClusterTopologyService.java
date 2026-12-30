@@ -108,14 +108,13 @@ public class DefaultClusterTopologyService extends Actor
 
   @Override
   public void event(final ClusterMembershipEvent event) {
-    actor.submit(
-        () -> {
-          switch (event.type()) {
-            case MEMBER_ADDED, METADATA_CHANGED -> refreshMember(event.subject());
-            case MEMBER_REMOVED -> removeMember(event.subject().id());
-            default -> {}
-          }
-        });
+    actor.submit(() -> {
+      switch (event.type()) {
+        case MEMBER_ADDED, METADATA_CHANGED -> refreshMember(event.subject());
+        case MEMBER_REMOVED -> removeMember(event.subject().id());
+        default -> {}
+      }
+    });
   }
 
   /** 启动时补拉当前已在线成员的拓扑广播，避免依赖后续 gossip 事件 */
@@ -226,43 +225,38 @@ public class DefaultClusterTopologyService extends Actor
     final Int2ObjectHashMap<PartitionId> shardIds = new Int2ObjectHashMap<>();
     final IntHashSet shards = new IntHashSet();
     final IntHashSet business = new IntHashSet();
-    memberPartitionInfos.forEach(
-        (memberId, infos) ->
-            infos.forEach(
-                info -> {
-                  memberInfos
-                      .computeIfAbsent(
-                          info.getPartitionId(), ignored -> ConcurrentHashMap.newKeySet())
-                      .add(info);
-                  if (info.getRole() == PartitionRole.LEADER) {
-                    // 选举窗口期可能多个成员广播 LEADER：第一趟仅按最高 term 归并，防止旧主污染分片路由
-                    leaders.merge(
-                        info.getPartitionId(),
-                        info,
-                        (current, candidate) ->
-                            candidate.getTerm() > current.getTerm() ? candidate : current);
-                  }
-                }));
+    memberPartitionInfos.forEach((memberId, infos) ->
+        infos.forEach(info -> {
+          memberInfos
+              .computeIfAbsent(info.getPartitionId(), ignored -> ConcurrentHashMap.newKeySet())
+              .add(info);
+          if (info.getRole() == PartitionRole.LEADER) {
+            // 选举窗口期可能多个成员广播 LEADER：第一趟仅按最高 term 归并，防止旧主污染分片路由
+            leaders.merge(
+                info.getPartitionId(),
+                info,
+                (current, candidate) ->
+                    candidate.getTerm() > current.getTerm() ? candidate : current);
+          }
+        }));
     // 第二趟仅遍历已仲裁的最高 term Leader，且过滤管理分区以免 ADMIN_PARTITION_SHARD 污染业务路由表
     leaders
         .values()
-        .forEach(
-            info -> {
-              if (ADMIN_RAFT_GROUP.equalsIgnoreCase(info.getPartitionId().group())) {
-                return;
-              }
-              business.add(info.getPartitionId().id());
-              shardIds.put(info.getShardId(), info.getPartitionId());
-              shards.add(info.getShardId());
-              if (info.getProxiedShardIds() != null) {
-                info.getProxiedShardIds()
-                    .forEach(
-                        v -> {
-                          shards.add(v);
-                          shardIds.put(v, info.getPartitionId());
-                        });
-              }
-            });
+        .forEach(info -> {
+          if (ADMIN_RAFT_GROUP.equalsIgnoreCase(info.getPartitionId().group())) {
+            return;
+          }
+          business.add(info.getPartitionId().id());
+          shardIds.put(info.getShardId(), info.getPartitionId());
+          shards.add(info.getShardId());
+          if (info.getProxiedShardIds() != null) {
+            info.getProxiedShardIds()
+                .forEach(v -> {
+                  shards.add(v);
+                  shardIds.put(v, info.getPartitionId());
+                });
+          }
+        });
     views = new PartitionViews(memberInfos, leaders, shardIds, shards, business);
     topologyVersion++;
     topologyChangeListeners.forEach(Runnable::run);
@@ -311,12 +305,11 @@ public class DefaultClusterTopologyService extends Actor
     final Map<PartitionId, List<PartitionMemberInfo>> result = new ConcurrentHashMap<>();
     views
         .partitionMemberInfos()
-        .forEach(
-            (partitionId, infos) -> {
-              if (partitionId.group().equals(groupName)) {
-                result.put(partitionId, List.copyOf(infos));
-              }
-            });
+        .forEach((partitionId, infos) -> {
+          if (partitionId.group().equals(groupName)) {
+            result.put(partitionId, List.copyOf(infos));
+          }
+        });
     return result;
   }
 

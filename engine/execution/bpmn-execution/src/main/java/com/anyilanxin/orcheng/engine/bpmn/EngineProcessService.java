@@ -307,16 +307,15 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
                 "Scheduling lane actor rebuilt; rearming checkers. [lane: {}, partition: {}]",
                 lane,
                 partitionId);
-            actor.run(
-                () -> {
-                  if (isFrozen()) {
-                    LOGGER.info(
-                        "Partition {} is frozen; skipping checker rearm after lane recovery.",
-                        partitionId);
-                    return;
-                  }
-                  logEventWriter.schedulerCheckerAwares().forEach(SchedulerCheckerAware::rearm);
-                });
+            actor.run(() -> {
+              if (isFrozen()) {
+                LOGGER.info(
+                    "Partition {} is frozen; skipping checker rearm after lane recovery.",
+                    partitionId);
+                return;
+              }
+              logEventWriter.schedulerCheckerAwares().forEach(SchedulerCheckerAware::rearm);
+            });
             final var listener = scheduledTasksHealthListener;
             if (listener != null) {
               listener.onScheduledTasksHealth(true, "lane actor rebuilt: " + lane);
@@ -381,49 +380,46 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
   private void startProcessing() {
     final ActorFuture<Void> future = actor.createFuture();
     recover(future);
-    future.onComplete(
-        (_, throwable) -> {
-          if (throwable != null) {
-            LOGGER.error("Failed to recover engine state [partition: {}]", partitionId, throwable);
-            final var listener = scheduledTasksHealthListener;
-            if (listener != null) {
-              listener.onScheduledTasksHealth(false, "engine recovery failed: " + throwable);
-            }
-            actor.fail(throwable);
-            return;
-          }
-          // 调度器 attach(绑定 owner)必须发生在 STARTED 相位(STARTING 相位的投递不保证执行, 见调度器文档)
-          primaryScheduler.attach(actor);
-          lanePool
-              .launch(actor)
-              .onComplete(
-                  (ignored, error) -> {
-                    if (error != null) {
-                      LOGGER.error(
-                          "Failed to launch scheduling lane pool [partition: {}]",
-                          partitionId,
-                          error);
-                      final var listener = scheduledTasksHealthListener;
-                      if (listener != null) {
-                        listener.onScheduledTasksHealth(
-                            false, "scheduling lane pool launch failed: " + error);
-                      }
-                      actor.fail(error);
-                      return;
-                    }
-                    final Boolean frozenDrain = repository.frozenStateRepository().frozenMarker();
-                    logStreamReader.seekToNextEntry(processPosition);
-                    processing(frozenDrain != null);
-                    if (frozenDrain != null) {
-                      LOGGER.info(
-                          "Partition {} recovering frozen state from marker (drain={})",
-                          partitionId,
-                          frozenDrain);
-                      freezeAndDrain(frozenDrain);
-                    }
-                  },
-                  actor);
-        });
+    future.onComplete((_, throwable) -> {
+      if (throwable != null) {
+        LOGGER.error("Failed to recover engine state [partition: {}]", partitionId, throwable);
+        final var listener = scheduledTasksHealthListener;
+        if (listener != null) {
+          listener.onScheduledTasksHealth(false, "engine recovery failed: " + throwable);
+        }
+        actor.fail(throwable);
+        return;
+      }
+      // 调度器 attach(绑定 owner)必须发生在 STARTED 相位(STARTING 相位的投递不保证执行, 见调度器文档)
+      primaryScheduler.attach(actor);
+      lanePool
+          .launch(actor)
+          .onComplete(
+              (ignored, error) -> {
+                if (error != null) {
+                  LOGGER.error(
+                      "Failed to launch scheduling lane pool [partition: {}]", partitionId, error);
+                  final var listener = scheduledTasksHealthListener;
+                  if (listener != null) {
+                    listener.onScheduledTasksHealth(
+                        false, "scheduling lane pool launch failed: " + error);
+                  }
+                  actor.fail(error);
+                  return;
+                }
+                final Boolean frozenDrain = repository.frozenStateRepository().frozenMarker();
+                logStreamReader.seekToNextEntry(processPosition);
+                processing(frozenDrain != null);
+                if (frozenDrain != null) {
+                  LOGGER.info(
+                      "Partition {} recovering frozen state from marker (drain={})",
+                      partitionId,
+                      frozenDrain);
+                  freezeAndDrain(frozenDrain);
+                }
+              },
+              actor);
+    });
   }
 
   /**
@@ -479,28 +475,27 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
       throws Exception {
     final AtomicBoolean continueProcess = new AtomicBoolean(false);
     currentTransaction = context.getCurrentTransaction();
-    currentTransaction.run(
-        () -> {
-          while (batch.hasNext()) {
-            final LoggedEntry loggedEvent = batch.next();
-            metadata.reset();
-            loggedEvent.readMetadata(metadata);
-            final ValueType valueType = metadata.getValueType();
-            final ValueLifeCycle lifeCycle = metadata.getLifeCycle();
-            final RecordType recordType = metadata.getRecordType();
-            final long key = loggedEvent.getKey();
-            if (recordType == RecordType.EVENT) {
-              final UnifiedRecordValue recordValue = recordValueMapper.getCacheValue(lifeCycle);
-              recordValue.reset();
-              loggedEvent.readValue(recordValue);
-              appliers.applyState(key, valueType, lifeCycle, recordValue);
-            }
-            processPosition = loggedEvent.getPosition();
-            continueProcess.set(lastCommittedPosition > processPosition);
-            mutableKeyGenerator.setKeyIfHigher(key);
-          }
-          mutableProcessedPosition.markAsProcessed(processPosition);
-        });
+    currentTransaction.run(() -> {
+      while (batch.hasNext()) {
+        final LoggedEntry loggedEvent = batch.next();
+        metadata.reset();
+        loggedEvent.readMetadata(metadata);
+        final ValueType valueType = metadata.getValueType();
+        final ValueLifeCycle lifeCycle = metadata.getLifeCycle();
+        final RecordType recordType = metadata.getRecordType();
+        final long key = loggedEvent.getKey();
+        if (recordType == RecordType.EVENT) {
+          final UnifiedRecordValue recordValue = recordValueMapper.getCacheValue(lifeCycle);
+          recordValue.reset();
+          loggedEvent.readValue(recordValue);
+          appliers.applyState(key, valueType, lifeCycle, recordValue);
+        }
+        processPosition = loggedEvent.getPosition();
+        continueProcess.set(lastCommittedPosition > processPosition);
+        mutableKeyGenerator.setKeyIfHigher(key);
+      }
+      mutableProcessedPosition.markAsProcessed(processPosition);
+    });
     currentTransaction.commit();
     currentTransaction = null;
     return continueProcess.get();
@@ -511,14 +506,12 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
     actor.submit(this::processNextEvent);
     if (!startFrozen) {
       checkersRecovered = true;
-      actor.run(
-          () ->
-              logEventWriter
-                  .schedulerCheckerAwares()
-                  .forEach(
-                      v -> {
-                        v.onRecovered(schedulerContext);
-                      }));
+      actor.run(() ->
+          logEventWriter
+              .schedulerCheckerAwares()
+              .forEach(v -> {
+                v.onRecovered(schedulerContext);
+              }));
     }
   }
 
@@ -535,100 +528,87 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
       return CompletableActorFuture.completed();
     }
     final CompletableActorFuture<Void> drained = new CompletableActorFuture<>();
-    actor.run(
-        () -> {
-          if (logEventWriter != null) {
-            logEventWriter.schedulerCheckerAwares().forEach(SchedulerCheckerAware::onClose);
-          }
-          pendingScaleUpFutures.forEach(
-              (scaledId, scaleUpFuture) -> {
-                if (!scaleUpFuture.isDone()) {
-                  scaleUpFuture.completeExceptionally(
-                      new IllegalStateException(
-                          "partition "
-                              + partitionId
-                              + " closed before scaling up partition "
-                              + scaledId));
-                }
-              });
-          pendingScaleUpFutures.clear();
-          pendingRemoveFutures.forEach(
-              (removedId, removeFuture) -> {
-                if (!removeFuture.isDone()) {
-                  removeFuture.completeExceptionally(
-                      new IllegalStateException(
-                          "partition "
-                              + partitionId
-                              + " closed before removing partition "
-                              + removedId));
-                }
-              });
-          pendingRemoveFutures.clear();
-          pendingRegisterFutures.forEach(
-              (reqKey, registerFuture) -> {
-                if (!registerFuture.isDone()) {
-                  registerFuture.completeExceptionally(
-                      new IllegalStateException(
-                          "partition "
-                              + partitionId
-                              + " closed before registering partitions (key="
-                              + reqKey
-                              + ")"));
-                }
-              });
-          pendingRegisterFutures.clear();
-          if (currentTransaction != null) {
-            try {
-              currentTransaction.rollback();
-            } catch (final Exception e) {
-              LOGGER.warn("Failed to rollback active transaction during close", e);
-            } finally {
-              currentTransaction = null;
-            }
-          }
-          // 转移冻结只在本任期内有效：转移成功时老 leader 直接退位、没有人来解冻，随引擎关闭一并解除
-          final CompletableActorFuture<Void> transferFreeze;
-          synchronized (freezeLock) {
-            if (freezeFuture != null && freezeReason == FreezeReason.LEADERSHIP_TRANSFER) {
-              transferFreeze = freezeFuture;
-              freezeFuture = null;
-              freezeReason = null;
-              drainAfterQuiesce = false;
+    actor.run(() -> {
+      if (logEventWriter != null) {
+        logEventWriter.schedulerCheckerAwares().forEach(SchedulerCheckerAware::onClose);
+      }
+      pendingScaleUpFutures.forEach((scaledId, scaleUpFuture) -> {
+        if (!scaleUpFuture.isDone()) {
+          scaleUpFuture.completeExceptionally(
+              new IllegalStateException(
+                  "partition " + partitionId + " closed before scaling up partition " + scaledId));
+        }
+      });
+      pendingScaleUpFutures.clear();
+      pendingRemoveFutures.forEach((removedId, removeFuture) -> {
+        if (!removeFuture.isDone()) {
+          removeFuture.completeExceptionally(
+              new IllegalStateException(
+                  "partition " + partitionId + " closed before removing partition " + removedId));
+        }
+      });
+      pendingRemoveFutures.clear();
+      pendingRegisterFutures.forEach((reqKey, registerFuture) -> {
+        if (!registerFuture.isDone()) {
+          registerFuture.completeExceptionally(
+              new IllegalStateException(
+                  "partition "
+                      + partitionId
+                      + " closed before registering partitions (key="
+                      + reqKey
+                      + ")"));
+        }
+      });
+      pendingRegisterFutures.clear();
+      if (currentTransaction != null) {
+        try {
+          currentTransaction.rollback();
+        } catch (final Exception e) {
+          LOGGER.warn("Failed to rollback active transaction during close", e);
+        } finally {
+          currentTransaction = null;
+        }
+      }
+      // 转移冻结只在本任期内有效：转移成功时老 leader 直接退位、没有人来解冻，随引擎关闭一并解除
+      final CompletableActorFuture<Void> transferFreeze;
+      synchronized (freezeLock) {
+        if (freezeFuture != null && freezeReason == FreezeReason.LEADERSHIP_TRANSFER) {
+          transferFreeze = freezeFuture;
+          freezeFuture = null;
+          freezeReason = null;
+          drainAfterQuiesce = false;
+        } else {
+          transferFreeze = null;
+        }
+      }
+      if (transferFreeze != null) {
+        // 已静止的冻结 future 已经正常完成，只有还在等静止的才需要以失败完结
+        if (!transferFreeze.isDone()) {
+          transferFreeze.completeExceptionally(
+              new IllegalStateException(
+                  "partition " + partitionId + " closed while frozen for a leadership transfer"));
+        }
+        if (logStreamWriter != null) {
+          logStreamWriter.unfreeze();
+        }
+      }
+      if (logStreamWriter != null) {
+        logStreamWriter.close();
+      }
+      if (logStreamReader != null) {
+        logStreamReader.close();
+      }
+      lanePool
+          .shutdown(actor)
+          .onComplete((ignored, error) -> {
+            primaryScheduler.close();
+            if (error != null) {
+              drained.completeExceptionally(error);
             } else {
-              transferFreeze = null;
+              drained.complete(null);
             }
-          }
-          if (transferFreeze != null) {
-            // 已静止的冻结 future 已经正常完成，只有还在等静止的才需要以失败完结
-            if (!transferFreeze.isDone()) {
-              transferFreeze.completeExceptionally(
-                  new IllegalStateException(
-                      "partition "
-                          + partitionId
-                          + " closed while frozen for a leadership transfer"));
-            }
-            if (logStreamWriter != null) {
-              logStreamWriter.unfreeze();
-            }
-          }
-          if (logStreamWriter != null) {
-            logStreamWriter.close();
-          }
-          if (logStreamReader != null) {
-            logStreamReader.close();
-          }
-          lanePool
-              .shutdown(actor)
-              .onComplete(
-                  (ignored, error) -> {
-                    primaryScheduler.close();
-                    if (error != null) {
-                      drained.completeExceptionally(error);
-                    } else {
-                      drained.complete(null);
-                    }
-                  });
-        });
+          });
+    });
     return drained;
   }
 
@@ -683,44 +663,40 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
   /** 解除冻结（数据手术收尾，幂等）：取消排干轮询、恢复内部触发、恢复全部写入； 未排干即解冻按失败完成冻结 future（调用方据此走失败 ack 重试）。 */
   public ActorFuture<Void> resumeFromFreeze() {
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
-    actor.run(
-        () -> {
-          synchronized (freezeLock) {
-            if (freezeFuture != null && freezeReason == FreezeReason.LEADERSHIP_TRANSFER) {
-              // 手术收尾不能解开转移冻结：转移暂停期间 Raft 层要求分区零追加
-              future.completeExceptionally(
-                  new IllegalStateException(
-                      "partition " + partitionId + " is frozen for a leadership transfer"));
-              return;
-            }
-          }
-          // 先清标记再开闸：中途崩溃重启会凭残留标记重新冻结——保守方向无害（未冻当已冻只多等一次排干）
-          repository.frozenStateRepository().clearFrozen();
-          liftFreeze();
-          LOGGER.info("Partition {} resumed from freeze", partitionId);
-          future.complete(null);
-        });
+    actor.run(() -> {
+      synchronized (freezeLock) {
+        if (freezeFuture != null && freezeReason == FreezeReason.LEADERSHIP_TRANSFER) {
+          // 手术收尾不能解开转移冻结：转移暂停期间 Raft 层要求分区零追加
+          future.completeExceptionally(
+              new IllegalStateException(
+                  "partition " + partitionId + " is frozen for a leadership transfer"));
+          return;
+        }
+      }
+      // 先清标记再开闸：中途崩溃重启会凭残留标记重新冻结——保守方向无害（未冻当已冻只多等一次排干）
+      repository.frozenStateRepository().clearFrozen();
+      liftFreeze();
+      LOGGER.info("Partition {} resumed from freeze", partitionId);
+      future.complete(null);
+    });
     return future;
   }
 
   /** 解除 leader 转移冻结（幂等）：没有转移冻结时什么都不做，数据手术冻结不受影响。 */
   public ActorFuture<Void> unfreezeFromLeadershipTransfer() {
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
-    actor.run(
-        () -> {
-          final boolean shouldUnfreeze;
-          synchronized (freezeLock) {
-            shouldUnfreeze =
-                !closing
-                    && freezeFuture != null
-                    && freezeReason == FreezeReason.LEADERSHIP_TRANSFER;
-          }
-          if (shouldUnfreeze) {
-            liftFreeze();
-            LOGGER.info("Partition {} unfrozen after leadership transfer", partitionId);
-          }
-          future.complete(null);
-        });
+    actor.run(() -> {
+      final boolean shouldUnfreeze;
+      synchronized (freezeLock) {
+        shouldUnfreeze =
+            !closing && freezeFuture != null && freezeReason == FreezeReason.LEADERSHIP_TRANSFER;
+      }
+      if (shouldUnfreeze) {
+        liftFreeze();
+        LOGGER.info("Partition {} unfrozen after leadership transfer", partitionId);
+      }
+      future.complete(null);
+    });
     return future;
   }
 
@@ -782,28 +758,27 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
   /** 到引擎 actor 上让已登记的冻结生效；引擎没在服务（未启动完成或已在关闭）则撤回登记并以失败完结。 */
   private void queueFreeze(
       final CompletableActorFuture<Void> future, final FreezeReason reason, final boolean drain) {
-    actor.run(
-        () -> {
-          final boolean notServing;
-          synchronized (freezeLock) {
-            if (freezeFuture != future) {
-              return;
-            }
-            notServing = logStreamReader == null || closing;
-            if (notServing) {
-              freezeFuture = null;
-              freezeReason = null;
-              drainAfterQuiesce = false;
-            }
-          }
-          if (notServing) {
-            future.completeExceptionally(
-                new IllegalStateException(
-                    "partition " + partitionId + " is not serving; cannot freeze"));
-            return;
-          }
-          applyFreeze(reason, drain);
-        });
+    actor.run(() -> {
+      final boolean notServing;
+      synchronized (freezeLock) {
+        if (freezeFuture != future) {
+          return;
+        }
+        notServing = logStreamReader == null || closing;
+        if (notServing) {
+          freezeFuture = null;
+          freezeReason = null;
+          drainAfterQuiesce = false;
+        }
+      }
+      if (notServing) {
+        future.completeExceptionally(
+            new IllegalStateException(
+                "partition " + partitionId + " is not serving; cannot freeze"));
+        return;
+      }
+      applyFreeze(reason, drain);
+    });
   }
 
   /** 冻结生效（引擎 actor 上）：冻结全部外部写入、暂停内部触发，随后开始等静止。冻结已由调用方登记。 */
@@ -927,67 +902,65 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
   public ActorFuture<Void> scaleUpDistributionPartition(
       final int scaledUpPartitionId, final long snapDistSeq) {
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
-    actor.submit(
-        () -> {
-          if (partitionId.id() != Protocol.DEPLOYMENT_PARTITION) {
-            future.completeExceptionally(
-                new IllegalStateException(
-                    "PARTITION_SCALE_UP must run on partition 1, got " + partitionId.id()));
-            return;
-          }
-          if (closing) {
-            future.completeExceptionally(
-                new IllegalStateException(
-                    "partition 1 is closing while scaling up partition " + scaledUpPartitionId));
-            return;
-          }
-          if (isFrozen()) {
-            future.completeExceptionally(
-                new IllegalStateException(
-                    "partition 1 is frozen while scaling up partition " + scaledUpPartitionId));
-            return;
-          }
-          final CompletableActorFuture<Void> inFlight =
-              pendingScaleUpFutures.putIfAbsent(scaledUpPartitionId, future);
-          if (inFlight != null) {
-            inFlight.onComplete(
-                (ignored, err) -> {
-                  if (err != null) {
-                    future.completeExceptionally(err);
-                  } else {
-                    future.complete(null);
-                  }
-                });
-            return;
-          }
-          final PartitionLifecycleRecord scaleUpCmd =
-              new PartitionLifecycleRecord()
-                  .setPartitionId(scaledUpPartitionId)
-                  .setLastAppliedDistSeq(Math.max(0L, snapDistSeq));
-          final RecordMetadata cmdMeta =
-              new RecordMetadata()
-                  .recordType(RecordType.COMMAND)
-                  .valueType(ValueType.PARTITION_LIFECYCLE)
-                  .valueLifeCycle(PartitionLifecycleLifeCycle.PARTITION_SCALE_UP)
-                  .recordVersion(1)
-                  .brokerVersion(LogEventWriter.BROKER_VERSION)
-                  .batchOperationReference(-1)
-                  .operationReference(-1)
-                  .requestId(-1);
-          final AppendResult result =
-              logStreamWriter.tryAppend(
-                  WriteContext.INTERNAL,
-                  List.of(AppendEntry.of(scaledUpPartitionId, cmdMeta, scaleUpCmd)));
-          if (!(result instanceof AppendResult.Appended)) {
-            pendingScaleUpFutures.remove(scaledUpPartitionId, future);
-            future.completeExceptionally(
-                new IllegalStateException(
-                    "Failed to append PARTITION_SCALE_UP for partition "
-                        + scaledUpPartitionId
-                        + ": "
-                        + result));
+    actor.submit(() -> {
+      if (partitionId.id() != Protocol.DEPLOYMENT_PARTITION) {
+        future.completeExceptionally(
+            new IllegalStateException(
+                "PARTITION_SCALE_UP must run on partition 1, got " + partitionId.id()));
+        return;
+      }
+      if (closing) {
+        future.completeExceptionally(
+            new IllegalStateException(
+                "partition 1 is closing while scaling up partition " + scaledUpPartitionId));
+        return;
+      }
+      if (isFrozen()) {
+        future.completeExceptionally(
+            new IllegalStateException(
+                "partition 1 is frozen while scaling up partition " + scaledUpPartitionId));
+        return;
+      }
+      final CompletableActorFuture<Void> inFlight =
+          pendingScaleUpFutures.putIfAbsent(scaledUpPartitionId, future);
+      if (inFlight != null) {
+        inFlight.onComplete((ignored, err) -> {
+          if (err != null) {
+            future.completeExceptionally(err);
+          } else {
+            future.complete(null);
           }
         });
+        return;
+      }
+      final PartitionLifecycleRecord scaleUpCmd =
+          new PartitionLifecycleRecord()
+              .setPartitionId(scaledUpPartitionId)
+              .setLastAppliedDistSeq(Math.max(0L, snapDistSeq));
+      final RecordMetadata cmdMeta =
+          new RecordMetadata()
+              .recordType(RecordType.COMMAND)
+              .valueType(ValueType.PARTITION_LIFECYCLE)
+              .valueLifeCycle(PartitionLifecycleLifeCycle.PARTITION_SCALE_UP)
+              .recordVersion(1)
+              .brokerVersion(LogEventWriter.BROKER_VERSION)
+              .batchOperationReference(-1)
+              .operationReference(-1)
+              .requestId(-1);
+      final AppendResult result =
+          logStreamWriter.tryAppend(
+              WriteContext.INTERNAL,
+              List.of(AppendEntry.of(scaledUpPartitionId, cmdMeta, scaleUpCmd)));
+      if (!(result instanceof AppendResult.Appended)) {
+        pendingScaleUpFutures.remove(scaledUpPartitionId, future);
+        future.completeExceptionally(
+            new IllegalStateException(
+                "Failed to append PARTITION_SCALE_UP for partition "
+                    + scaledUpPartitionId
+                    + ": "
+                    + result));
+      }
+    });
     return future;
   }
 
@@ -1004,65 +977,63 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
    */
   public ActorFuture<Void> removeDistributionPartition(final int removedPartitionId) {
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
-    actor.submit(
-        () -> {
-          if (partitionId.id() != Protocol.DEPLOYMENT_PARTITION) {
-            future.completeExceptionally(
-                new IllegalStateException(
-                    "PARTITION_REMOVE must run on partition 1, got " + partitionId.id()));
-            return;
-          }
-          if (closing) {
-            future.completeExceptionally(
-                new IllegalStateException(
-                    "partition 1 is closing while removing partition " + removedPartitionId));
-            return;
-          }
-          if (isFrozen()) {
-            future.completeExceptionally(
-                new IllegalStateException(
-                    "partition 1 is frozen while removing partition " + removedPartitionId));
-            return;
-          }
-          final CompletableActorFuture<Void> inFlight =
-              pendingRemoveFutures.putIfAbsent(removedPartitionId, future);
-          if (inFlight != null) {
-            inFlight.onComplete(
-                (ignored, err) -> {
-                  if (err != null) {
-                    future.completeExceptionally(err);
-                  } else {
-                    future.complete(null);
-                  }
-                });
-            return;
-          }
-          final PartitionLifecycleRecord removeCmd =
-              new PartitionLifecycleRecord().setPartitionId(removedPartitionId);
-          final RecordMetadata cmdMeta =
-              new RecordMetadata()
-                  .recordType(RecordType.COMMAND)
-                  .valueType(ValueType.PARTITION_LIFECYCLE)
-                  .valueLifeCycle(PartitionLifecycleLifeCycle.PARTITION_REMOVE)
-                  .recordVersion(1)
-                  .brokerVersion(LogEventWriter.BROKER_VERSION)
-                  .batchOperationReference(-1)
-                  .operationReference(-1)
-                  .requestId(-1);
-          final AppendResult result =
-              logStreamWriter.tryAppend(
-                  WriteContext.INTERNAL,
-                  List.of(AppendEntry.of(removedPartitionId, cmdMeta, removeCmd)));
-          if (!(result instanceof AppendResult.Appended)) {
-            pendingRemoveFutures.remove(removedPartitionId, future);
-            future.completeExceptionally(
-                new IllegalStateException(
-                    "Failed to append PARTITION_REMOVE for partition "
-                        + removedPartitionId
-                        + ": "
-                        + result));
+    actor.submit(() -> {
+      if (partitionId.id() != Protocol.DEPLOYMENT_PARTITION) {
+        future.completeExceptionally(
+            new IllegalStateException(
+                "PARTITION_REMOVE must run on partition 1, got " + partitionId.id()));
+        return;
+      }
+      if (closing) {
+        future.completeExceptionally(
+            new IllegalStateException(
+                "partition 1 is closing while removing partition " + removedPartitionId));
+        return;
+      }
+      if (isFrozen()) {
+        future.completeExceptionally(
+            new IllegalStateException(
+                "partition 1 is frozen while removing partition " + removedPartitionId));
+        return;
+      }
+      final CompletableActorFuture<Void> inFlight =
+          pendingRemoveFutures.putIfAbsent(removedPartitionId, future);
+      if (inFlight != null) {
+        inFlight.onComplete((ignored, err) -> {
+          if (err != null) {
+            future.completeExceptionally(err);
+          } else {
+            future.complete(null);
           }
         });
+        return;
+      }
+      final PartitionLifecycleRecord removeCmd =
+          new PartitionLifecycleRecord().setPartitionId(removedPartitionId);
+      final RecordMetadata cmdMeta =
+          new RecordMetadata()
+              .recordType(RecordType.COMMAND)
+              .valueType(ValueType.PARTITION_LIFECYCLE)
+              .valueLifeCycle(PartitionLifecycleLifeCycle.PARTITION_REMOVE)
+              .recordVersion(1)
+              .brokerVersion(LogEventWriter.BROKER_VERSION)
+              .batchOperationReference(-1)
+              .operationReference(-1)
+              .requestId(-1);
+      final AppendResult result =
+          logStreamWriter.tryAppend(
+              WriteContext.INTERNAL,
+              List.of(AppendEntry.of(removedPartitionId, cmdMeta, removeCmd)));
+      if (!(result instanceof AppendResult.Appended)) {
+        pendingRemoveFutures.remove(removedPartitionId, future);
+        future.completeExceptionally(
+            new IllegalStateException(
+                "Failed to append PARTITION_REMOVE for partition "
+                    + removedPartitionId
+                    + ": "
+                    + result));
+      }
+    });
     return future;
   }
 
@@ -1088,67 +1059,63 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
   public ActorFuture<Void> registerDistributionPartitions(
       final List<Integer> partitionIds, final boolean scaleUpPreRegister) {
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
-    actor.submit(
-        () -> {
-          if (partitionId.id() != Protocol.DEPLOYMENT_PARTITION) {
-            future.completeExceptionally(
-                new IllegalStateException(
-                    "PARTITION_REGISTER must run on partition 1, got " + partitionId.id()));
-            return;
-          }
-          if (closing) {
-            future.completeExceptionally(
-                new IllegalStateException(
-                    "partition 1 is closing while registering partitions " + partitionIds));
-            return;
-          }
-          if (isFrozen()) {
-            future.completeExceptionally(
-                new IllegalStateException(
-                    "partition 1 is frozen while registering partitions " + partitionIds));
-            return;
-          }
-          final List<Integer> filtered =
-              partitionIds == null
-                  ? List.of()
-                  : partitionIds.stream()
-                      .filter(id -> id != null && id > 0 && id != Protocol.DEPLOYMENT_PARTITION)
-                      .distinct()
-                      .sorted()
-                      .toList();
-          if (filtered.isEmpty()) {
-            future.complete(null);
-            return;
-          }
-          final long requestKey = logEventWriter.nextShardKey();
-          pendingRegisterFutures.put(requestKey, future);
-          final PartitionLifecycleRecord registerCmd =
-              new PartitionLifecycleRecord()
-                  .setPartitionIds(filtered)
-                  .setScaleUpPreRegister(scaleUpPreRegister);
-          final RecordMetadata cmdMeta =
-              new RecordMetadata()
-                  .recordType(RecordType.COMMAND)
-                  .valueType(ValueType.PARTITION_LIFECYCLE)
-                  .valueLifeCycle(PartitionLifecycleLifeCycle.PARTITION_REGISTER)
-                  .recordVersion(1)
-                  .brokerVersion(LogEventWriter.BROKER_VERSION)
-                  .batchOperationReference(-1)
-                  .operationReference(-1)
-                  .requestId(-1);
-          final AppendResult result =
-              logStreamWriter.tryAppend(
-                  WriteContext.INTERNAL, List.of(AppendEntry.of(requestKey, cmdMeta, registerCmd)));
-          if (!(result instanceof AppendResult.Appended)) {
-            pendingRegisterFutures.remove(requestKey, future);
-            future.completeExceptionally(
-                new IllegalStateException(
-                    "Failed to append PARTITION_REGISTER for partitions "
-                        + filtered
-                        + ": "
-                        + result));
-          }
-        });
+    actor.submit(() -> {
+      if (partitionId.id() != Protocol.DEPLOYMENT_PARTITION) {
+        future.completeExceptionally(
+            new IllegalStateException(
+                "PARTITION_REGISTER must run on partition 1, got " + partitionId.id()));
+        return;
+      }
+      if (closing) {
+        future.completeExceptionally(
+            new IllegalStateException(
+                "partition 1 is closing while registering partitions " + partitionIds));
+        return;
+      }
+      if (isFrozen()) {
+        future.completeExceptionally(
+            new IllegalStateException(
+                "partition 1 is frozen while registering partitions " + partitionIds));
+        return;
+      }
+      final List<Integer> filtered =
+          partitionIds == null
+              ? List.of()
+              : partitionIds.stream()
+                  .filter(id -> id != null && id > 0 && id != Protocol.DEPLOYMENT_PARTITION)
+                  .distinct()
+                  .sorted()
+                  .toList();
+      if (filtered.isEmpty()) {
+        future.complete(null);
+        return;
+      }
+      final long requestKey = logEventWriter.nextShardKey();
+      pendingRegisterFutures.put(requestKey, future);
+      final PartitionLifecycleRecord registerCmd =
+          new PartitionLifecycleRecord()
+              .setPartitionIds(filtered)
+              .setScaleUpPreRegister(scaleUpPreRegister);
+      final RecordMetadata cmdMeta =
+          new RecordMetadata()
+              .recordType(RecordType.COMMAND)
+              .valueType(ValueType.PARTITION_LIFECYCLE)
+              .valueLifeCycle(PartitionLifecycleLifeCycle.PARTITION_REGISTER)
+              .recordVersion(1)
+              .brokerVersion(LogEventWriter.BROKER_VERSION)
+              .batchOperationReference(-1)
+              .operationReference(-1)
+              .requestId(-1);
+      final AppendResult result =
+          logStreamWriter.tryAppend(
+              WriteContext.INTERNAL, List.of(AppendEntry.of(requestKey, cmdMeta, registerCmd)));
+      if (!(result instanceof AppendResult.Appended)) {
+        pendingRegisterFutures.remove(requestKey, future);
+        future.completeExceptionally(
+            new IllegalStateException(
+                "Failed to append PARTITION_REGISTER for partitions " + filtered + ": " + result));
+      }
+    });
     return future;
   }
 
@@ -1240,45 +1207,44 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
     try (final var ignore = processingCollect) {
       currentTransaction = context.getCurrentTransaction();
       try {
-        currentTransaction.run(
-            () -> {
-              final ValueLifeCycle lifeCycle = metadata.getLifeCycle();
-              final UnifiedRecordValue recordValue = recordValueMapper.getCacheValue(lifeCycle);
-              loggedEvent.readValue(recordValue);
-              if (lifeCycle == TimerLifeCycle.TRIGGER
-                  && recordValue
-                      instanceof
-                      final com.anyilanxin.orcheng.protocol.business.impl.record.command.timer
-                              .TimerEventRecord
-                          timerRecord) {
-                lastTriggerDueDate = timerRecord.getDueDate();
-              }
-              initialCommand.wrap(loggedEvent, metadata, recordValue);
-              processingCollect.addInitCommand(initialCommand);
-              while (processingCollect.hasNext()) {
-                final int processSize = processingCollect.processSize();
-                final int stateSize = processingCollect.stateSize();
-                if (processSize >= maxBatch || stateSize >= maxBatch) {
-                  break;
-                }
-                bpmnEngine.processEvent(processingCollect.next(), processingCollect);
-              }
-              final List<AppendEntry> logAppendEntries = processingCollect.waitWrite();
-              if (!logAppendEntries.isEmpty()) {
-                final AppendResult result =
-                    logStreamWriter.tryAppend(
-                        WriteContext.PROCESSING_RESULT, logAppendEntries, processPosition);
-                if (!(result instanceof AppendResult.Appended)) {
-                  throw new EngineErrorHandleException(
-                      "Failed to append processing batch at position "
-                          + processPosition
-                          + ": "
-                          + result);
-                }
-                appended[0] = true;
-              }
-              mutableProcessedPosition.markAsProcessed(processPosition);
-            });
+        currentTransaction.run(() -> {
+          final ValueLifeCycle lifeCycle = metadata.getLifeCycle();
+          final UnifiedRecordValue recordValue = recordValueMapper.getCacheValue(lifeCycle);
+          loggedEvent.readValue(recordValue);
+          if (lifeCycle == TimerLifeCycle.TRIGGER
+              && recordValue
+                  instanceof
+                  final com.anyilanxin.orcheng.protocol.business.impl.record.command.timer
+                          .TimerEventRecord
+                      timerRecord) {
+            lastTriggerDueDate = timerRecord.getDueDate();
+          }
+          initialCommand.wrap(loggedEvent, metadata, recordValue);
+          processingCollect.addInitCommand(initialCommand);
+          while (processingCollect.hasNext()) {
+            final int processSize = processingCollect.processSize();
+            final int stateSize = processingCollect.stateSize();
+            if (processSize >= maxBatch || stateSize >= maxBatch) {
+              break;
+            }
+            bpmnEngine.processEvent(processingCollect.next(), processingCollect);
+          }
+          final List<AppendEntry> logAppendEntries = processingCollect.waitWrite();
+          if (!logAppendEntries.isEmpty()) {
+            final AppendResult result =
+                logStreamWriter.tryAppend(
+                    WriteContext.PROCESSING_RESULT, logAppendEntries, processPosition);
+            if (!(result instanceof AppendResult.Appended)) {
+              throw new EngineErrorHandleException(
+                  "Failed to append processing batch at position "
+                      + processPosition
+                      + ": "
+                      + result);
+            }
+            appended[0] = true;
+          }
+          mutableProcessedPosition.markAsProcessed(processPosition);
+        });
         currentTransaction.commit();
         currentTransaction = null;
         if (metadata.getValueType() == ValueType.DISTRIBUTE_PARALLEL) {

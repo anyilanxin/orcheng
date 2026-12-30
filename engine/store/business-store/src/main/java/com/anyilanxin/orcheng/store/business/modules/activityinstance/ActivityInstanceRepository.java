@@ -196,40 +196,38 @@ public class ActivityInstanceRepository
 
   @Override
   public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
-    activityInstanceColumnFamily.forEach(
-        (_, _) -> {
-          if (check(activityInstanceIdDbKey.getValue(), shardId)) {
-            visitor.visit(
-                writeKey(
-                    activityInstanceIdDbKey, BusinessRepositoryColumnFamilies.EXECUTION_INSTANCE),
-                writeValue(entityDbValue));
+    activityInstanceColumnFamily.forEach((_, _) -> {
+      if (check(activityInstanceIdDbKey.getValue(), shardId)) {
+        visitor.visit(
+            writeKey(activityInstanceIdDbKey, BusinessRepositoryColumnFamilies.EXECUTION_INSTANCE),
+            writeValue(entityDbValue));
 
-            parentActivityInstanceIdDbKey.wrapLong(entityDbValue.getParentActivityInstanceId());
-            visitor.visit(
-                writeKey(
-                    parentActivityInstanceChildActivityIdDbCompositeKey,
-                    BusinessRepositoryColumnFamilies.EXECUTION_PARENT_INSTANCE),
-                writeValue(NilType.INSTANCE));
+        parentActivityInstanceIdDbKey.wrapLong(entityDbValue.getParentActivityInstanceId());
+        visitor.visit(
+            writeKey(
+                parentActivityInstanceChildActivityIdDbCompositeKey,
+                BusinessRepositoryColumnFamilies.EXECUTION_PARENT_INSTANCE),
+            writeValue(NilType.INSTANCE));
 
-            processInstanceIdDbKey.wrapLong(entityDbValue.getProcessInstanceId());
-            activityDefinitionKeyDbValue.wrapBuffer(entityDbValue.getActivityDefinitionKeyBuffer());
-            visitor.visit(
-                writeKey(
-                    processInstanceActivityIdDbCompositeKey,
-                    BusinessRepositoryColumnFamilies.PROCESS_INSTANCE_CHILDREN),
-                writeValue(activityDefinitionKeyDbValue));
+        processInstanceIdDbKey.wrapLong(entityDbValue.getProcessInstanceId());
+        activityDefinitionKeyDbValue.wrapBuffer(entityDbValue.getActivityDefinitionKeyBuffer());
+        visitor.visit(
+            writeKey(
+                processInstanceActivityIdDbCompositeKey,
+                BusinessRepositoryColumnFamilies.PROCESS_INSTANCE_CHILDREN),
+            writeValue(activityDefinitionKeyDbValue));
 
-            processDefinitionIdIndexDbKey.wrapLong(entityDbValue.getProcessDefinitionId());
-            activityDefinitionKeyIndexDbValue.wrapBuffer(
-                entityDbValue.getActivityDefinitionKeyBuffer());
-            activityInstanceIdIndexDbKey.wrapLong(activityInstanceIdDbKey.getValue());
-            visitor.visit(
-                writeKey(
-                    activityDefinitionIndexDbCompositeKey,
-                    BusinessRepositoryColumnFamilies.ACTIVITY_DEFINITION_INDEX),
-                writeValue(NilType.INSTANCE));
-          }
-        });
+        processDefinitionIdIndexDbKey.wrapLong(entityDbValue.getProcessDefinitionId());
+        activityDefinitionKeyIndexDbValue.wrapBuffer(
+            entityDbValue.getActivityDefinitionKeyBuffer());
+        activityInstanceIdIndexDbKey.wrapLong(activityInstanceIdDbKey.getValue());
+        visitor.visit(
+            writeKey(
+                activityDefinitionIndexDbCompositeKey,
+                BusinessRepositoryColumnFamilies.ACTIVITY_DEFINITION_INDEX),
+            writeValue(NilType.INSTANCE));
+      }
+    });
   }
 
   @Override

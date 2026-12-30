@@ -37,10 +37,9 @@ public class SecretHandler {
         (name, context) -> {
           if (secretFilter.isAllowed(name)) {
             return Optional.ofNullable(secretProvider.getSecret(name, context))
-                .orElseThrow(
-                    () ->
-                        new ConnectorInputException(
-                            String.format("Secret with name '%s' is not available", name)));
+                .orElseThrow(() ->
+                    new ConnectorInputException(
+                        String.format("Secret with name '%s' is not available", name)));
           }
           LOG.debug("Secret '{}' not in allow-list — placeholder left unreplaced", name);
           return null;

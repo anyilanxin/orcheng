@@ -63,24 +63,23 @@ public class GrpcExpressionServiceImpl extends ExpressionServiceGrpc.ExpressionS
             .setScopeKey(scopeKey > 0 ? scopeKey : null);
     commands
         .evaluateExpression(brokerRequest)
-        .whenComplete(
-            (brokerResponse, throwable) -> {
-              if (throwable != null) {
-                responseObserver.onError(handle.error(responseObserver, throwable));
-              } else {
-                if (brokerResponse.isSuccess()) {
-                  final EvaluateExpressionResponseRecord value = brokerResponse.getValue();
-                  final ExpressionServiceOuterClass.EvaluateExpressionResponse response =
-                      ExpressionServiceOuterClass.EvaluateExpressionResponse.newBuilder()
-                          .setResult(convertToJson(value.getResultBuffer()))
-                          .build();
-                  responseObserver.onNext(response);
-                  value.reset();
-                  responseObserver.onCompleted();
-                } else {
-                  responseObserver.onError(handle.error(responseObserver, brokerResponse));
-                }
-              }
-            });
+        .whenComplete((brokerResponse, throwable) -> {
+          if (throwable != null) {
+            responseObserver.onError(handle.error(responseObserver, throwable));
+          } else {
+            if (brokerResponse.isSuccess()) {
+              final EvaluateExpressionResponseRecord value = brokerResponse.getValue();
+              final ExpressionServiceOuterClass.EvaluateExpressionResponse response =
+                  ExpressionServiceOuterClass.EvaluateExpressionResponse.newBuilder()
+                      .setResult(convertToJson(value.getResultBuffer()))
+                      .build();
+              responseObserver.onNext(response);
+              value.reset();
+              responseObserver.onCompleted();
+            } else {
+              responseObserver.onError(handle.error(responseObserver, brokerResponse));
+            }
+          }
+        });
   }
 }

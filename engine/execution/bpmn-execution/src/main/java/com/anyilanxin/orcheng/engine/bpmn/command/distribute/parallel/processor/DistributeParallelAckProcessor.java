@@ -130,11 +130,10 @@ public class DistributeParallelAckProcessor extends AbstractDistributeParallelPr
             && !managedAfter.awaitingScaleUp()
             && managedAfter.ackedDistSeq() >= latest) {
           distributeParallelBehavior.sendSyncReady(fromPartitionId, latest);
-          writer.addSideEffect(
-              () -> {
-                writer.notifyPartitionScaleUpCompleted(fromPartitionId);
-                return true;
-              });
+          writer.addSideEffect(() -> {
+            writer.notifyPartitionScaleUpCompleted(fromPartitionId);
+            return true;
+          });
         }
       }
       writer.triggerDistributeLogGc();

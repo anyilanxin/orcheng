@@ -102,9 +102,8 @@ final class AeronFrameCrypto {
       throw new IllegalArgumentException("启用传输加密必须至少配置一个密钥(addCryptoKey: keyId → 64 位十六进制字符)");
     }
     this.clusterKeys = new HashMap<>();
-    clusterKeysHex.forEach(
-        (keyId, keyHex) ->
-            clusterKeys.put(keyId, new SecretKeySpec(parseKey(keyId, keyHex), "AES")));
+    clusterKeysHex.forEach((keyId, keyHex) ->
+        clusterKeys.put(keyId, new SecretKeySpec(parseKey(keyId, keyHex), "AES")));
     int active = sendKeyId;
     if (active < 0) {
       // 默认取最大 keyId：轮换时先向全集群分发新密钥，配置重载后发送侧自动切到新世代

@@ -25,7 +25,7 @@ spotless {
     format 'misc', {
         target '*.gradle', '.gitattributes', '.gitignore'
         trimTrailingWhitespace()
-        indentWithTabs()
+        leadingSpacesToTabs()
         endWithNewline()
     }
     json {
@@ -44,7 +44,7 @@ spotless {
         target("**/src/main/java/**/*.java")
         googleJavaFormat()
         formatAnnotations()
-        indentWithSpaces()
+        leadingTabsToSpaces()
         importOrder()
         trimTrailingWhitespace()
         endWithNewline()

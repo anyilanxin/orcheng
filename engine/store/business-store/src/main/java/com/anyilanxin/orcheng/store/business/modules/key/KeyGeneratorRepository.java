@@ -63,14 +63,12 @@ public final class KeyGeneratorRepository
   @Override
   public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
     // key 即分片 id 的直映射列族: nextKey()/setKeyIfHigher() 写入
-    nextValueColumnFamily.forEach(
-        (_, _) -> {
-          if (nextValueDbKey.getValue() == shardId) {
-            visitor.visit(
-                writeKey(nextValueDbKey, BusinessRepositoryColumnFamilies.KEY),
-                writeValue(nextValue));
-          }
-        });
+    nextValueColumnFamily.forEach((_, _) -> {
+      if (nextValueDbKey.getValue() == shardId) {
+        visitor.visit(
+            writeKey(nextValueDbKey, BusinessRepositoryColumnFamilies.KEY), writeValue(nextValue));
+      }
+    });
   }
 
   private long getCurrentValue(final int shardId) {

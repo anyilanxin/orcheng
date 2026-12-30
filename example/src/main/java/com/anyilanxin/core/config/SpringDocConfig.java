@@ -97,13 +97,11 @@ public class SpringDocConfig {
 
     // 其他请求头key
     final Set<String> headers = property.getHeaders();
-    headers.forEach(
-        v -> {
-          components.addSecuritySchemes(
-              v,
-              new SecurityScheme().type(SecurityScheme.Type.APIKEY).in(SecurityScheme.In.HEADER));
-          security.add(new SecurityRequirement().addList(v));
-        });
+    headers.forEach(v -> {
+      components.addSecuritySchemes(
+          v, new SecurityScheme().type(SecurityScheme.Type.APIKEY).in(SecurityScheme.In.HEADER));
+      security.add(new SecurityRequirement().addList(v));
+    });
     int total = 0;
     final Map<RequestMappingInfo, HandlerMethod> handlerMethodMap =
         requestMappingHandlerMapping.getHandlerMethods();
@@ -153,17 +151,16 @@ public class SpringDocConfig {
     return openApi ->
         openApi.getPaths().values().stream()
             .flatMap(pathItem -> pathItem.readOperations().stream())
-            .forEach(
-                operation -> {
-                  try {
-                    final HttpServletRequest request = ServletUtils.getRequest();
-                    System.out.println(
-                        "-------customerGlobalHeaderOpenApiCustomizer--------" + request);
-                  } catch (final Exception e) {
-                    log.info("----e---------{}", e.getMessage());
-                  }
-                  operation.setTags(List.of("默认信息"));
-                });
+            .forEach(operation -> {
+              try {
+                final HttpServletRequest request = ServletUtils.getRequest();
+                System.out.println(
+                    "-------customerGlobalHeaderOpenApiCustomizer--------" + request);
+              } catch (final Exception e) {
+                log.info("----e---------{}", e.getMessage());
+              }
+              operation.setTags(List.of("默认信息"));
+            });
   }
 
   /**
@@ -201,40 +198,37 @@ public class SpringDocConfig {
       final DefaultListableBeanFactory defaultListableBeanFactory =
           (DefaultListableBeanFactory) applicationContext.getAutowireCapableBeanFactory();
       // @formatter:off
-      docInfoModelMap.forEach(
-          (k, v) -> {
-            final GroupedOpenApi build =
-                GroupedOpenApi.builder()
-                    .group(v.getVersion())
-                    .packagesToScan(property.getPackagesToScan().split("[,，]"))
-                    .addOpenApiCustomizer(
-                        sv ->
-                            sv.setInfo(
-                                new Info()
-                                    .title(property.getTitle() + "(总计:" + v.getTotal() + ")")
-                                    .version(v.getVersion())))
-                    .addOpenApiMethodFilter(
-                        sv -> {
-                          final Class<?> beanType = sv.getClass();
-                          final Hidden hidden = beanType.getAnnotation(Hidden.class);
-                          if (Objects.nonNull(hidden)) {
-                            return false;
-                          }
-                          final Operation annotation = sv.getAnnotation(Operation.class);
-                          if (Objects.isNull(annotation)) {
-                            return false;
-                          }
-                          final String[] tagInfos = annotation.tags();
-                          if (Objects.isNull(tagInfos) || tagInfos.length <= 0) {
-                            return false;
-                          }
-                          return Arrays.asList(tagInfos).contains(v.getVersion());
-                        })
-                    .build();
-            if (!defaultListableBeanFactory.containsBean(k)) {
-              defaultListableBeanFactory.registerSingleton(k, build);
-            }
-          });
+      docInfoModelMap.forEach((k, v) -> {
+        final GroupedOpenApi build =
+            GroupedOpenApi.builder()
+                .group(v.getVersion())
+                .packagesToScan(property.getPackagesToScan().split("[,，]"))
+                .addOpenApiCustomizer(sv ->
+                    sv.setInfo(
+                        new Info()
+                            .title(property.getTitle() + "(总计:" + v.getTotal() + ")")
+                            .version(v.getVersion())))
+                .addOpenApiMethodFilter(sv -> {
+                  final Class<?> beanType = sv.getClass();
+                  final Hidden hidden = beanType.getAnnotation(Hidden.class);
+                  if (Objects.nonNull(hidden)) {
+                    return false;
+                  }
+                  final Operation annotation = sv.getAnnotation(Operation.class);
+                  if (Objects.isNull(annotation)) {
+                    return false;
+                  }
+                  final String[] tagInfos = annotation.tags();
+                  if (Objects.isNull(tagInfos) || tagInfos.length <= 0) {
+                    return false;
+                  }
+                  return Arrays.asList(tagInfos).contains(v.getVersion());
+                })
+                .build();
+        if (!defaultListableBeanFactory.containsBean(k)) {
+          defaultListableBeanFactory.registerSingleton(k, build);
+        }
+      });
       // @formatter:off
     }
   }

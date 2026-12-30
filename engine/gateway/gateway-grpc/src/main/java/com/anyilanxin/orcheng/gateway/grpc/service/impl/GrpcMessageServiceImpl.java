@@ -74,29 +74,28 @@ public class GrpcMessageServiceImpl extends MessageServiceGrpc.MessageServiceImp
     }
     commands
         .correlateMessage(requestCorrelation)
-        .whenComplete(
-            (correlationResponse, messageThrowable) -> {
-              if (messageThrowable != null) {
-                responseObserver.onError(handle.error(responseObserver, messageThrowable));
-              } else {
-                if (correlationResponse.isSuccess()) {
-                  final MessageServiceOuterClass.MessageCorrelationResponse.Builder builder =
-                      MessageServiceOuterClass.MessageCorrelationResponse.newBuilder();
-                  final MessageCorrelationResponseRecord resp = correlationResponse.getValue();
-                  if (resp != null) {
-                    builder
-                        .setMessageCorrelationId(resp.getMessageCorrelationId())
-                        .setMessageName(resp.getMessageName())
-                        .setCorrelationKey(resp.getCorrelationKey())
-                        .setProcessInstanceId(resp.getProcessInstanceId())
-                        .setTenantId(resp.getTenantId());
-                  }
-                  responseObserver.onNext(builder.build());
-                  responseObserver.onCompleted();
-                } else {
-                  responseObserver.onError(handle.error(responseObserver, correlationResponse));
-                }
+        .whenComplete((correlationResponse, messageThrowable) -> {
+          if (messageThrowable != null) {
+            responseObserver.onError(handle.error(responseObserver, messageThrowable));
+          } else {
+            if (correlationResponse.isSuccess()) {
+              final MessageServiceOuterClass.MessageCorrelationResponse.Builder builder =
+                  MessageServiceOuterClass.MessageCorrelationResponse.newBuilder();
+              final MessageCorrelationResponseRecord resp = correlationResponse.getValue();
+              if (resp != null) {
+                builder
+                    .setMessageCorrelationId(resp.getMessageCorrelationId())
+                    .setMessageName(resp.getMessageName())
+                    .setCorrelationKey(resp.getCorrelationKey())
+                    .setProcessInstanceId(resp.getProcessInstanceId())
+                    .setTenantId(resp.getTenantId());
               }
-            });
+              responseObserver.onNext(builder.build());
+              responseObserver.onCompleted();
+            } else {
+              responseObserver.onError(handle.error(responseObserver, correlationResponse));
+            }
+          }
+        });
   }
 }

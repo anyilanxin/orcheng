@@ -74,10 +74,9 @@ public abstract class AbstractBusinessDispatchExecutionProcessor
     writer.addEvent(
         delayedRecord.getDelayedId(), DelayedLifeCycle.CREATED, requestId, delayedRecord);
     final long dueDate = delayedRecord.getDueDate();
-    writer.addSideEffect(
-        () -> {
-          delayChecker.schedule(dueDate);
-          return true;
-        });
+    writer.addSideEffect(() -> {
+      delayChecker.schedule(dueDate);
+      return true;
+    });
   }
 }

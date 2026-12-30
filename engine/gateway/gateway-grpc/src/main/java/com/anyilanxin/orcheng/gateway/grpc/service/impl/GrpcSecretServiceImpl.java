@@ -95,30 +95,29 @@ public class GrpcSecretServiceImpl extends SecretServiceGrpc.SecretServiceImplBa
             .setTenantId(normalizeTenant(request.getTenantId()));
     commands
         .deploySecret(brokerRequest)
-        .whenComplete(
-            (brokerResponse, throwable) -> {
-              if (throwable != null) {
-                responseObserver.onError(handle.error(responseObserver, throwable));
-              } else if (brokerResponse.isSuccess()) {
-                final SecretDeployResponseRecord responseRecord = brokerResponse.getValue();
-                try {
-                  responseObserver.onNext(
-                      SecretServiceOuterClass.DeploySecretResponse.newBuilder()
-                          .setSecretId(responseRecord.getSecretId())
-                          .setSecretName(responseRecord.getSecretName())
-                          .setSecretVersion(responseRecord.getSecretVersion())
-                          .build());
-                  responseObserver.onCompleted();
-                } catch (final Exception e) {
-                  LOG.error("Failed to build secret deploy response", e);
-                  responseObserver.onError(handle.error(responseObserver, e));
-                } finally {
-                  responseRecord.reset();
-                }
-              } else {
-                responseObserver.onError(handle.error(responseObserver, brokerResponse));
-              }
-            });
+        .whenComplete((brokerResponse, throwable) -> {
+          if (throwable != null) {
+            responseObserver.onError(handle.error(responseObserver, throwable));
+          } else if (brokerResponse.isSuccess()) {
+            final SecretDeployResponseRecord responseRecord = brokerResponse.getValue();
+            try {
+              responseObserver.onNext(
+                  SecretServiceOuterClass.DeploySecretResponse.newBuilder()
+                      .setSecretId(responseRecord.getSecretId())
+                      .setSecretName(responseRecord.getSecretName())
+                      .setSecretVersion(responseRecord.getSecretVersion())
+                      .build());
+              responseObserver.onCompleted();
+            } catch (final Exception e) {
+              LOG.error("Failed to build secret deploy response", e);
+              responseObserver.onError(handle.error(responseObserver, e));
+            } finally {
+              responseRecord.reset();
+            }
+          } else {
+            responseObserver.onError(handle.error(responseObserver, brokerResponse));
+          }
+        });
   }
 
   @Override
@@ -131,18 +130,17 @@ public class GrpcSecretServiceImpl extends SecretServiceGrpc.SecretServiceImplBa
             .setTenantId(normalizeTenant(request.getTenantId()));
     commands
         .deleteSecret(brokerRequest)
-        .whenComplete(
-            (brokerResponse, throwable) -> {
-              if (throwable != null) {
-                responseObserver.onError(handle.error(responseObserver, throwable));
-              } else if (brokerResponse.isSuccess()) {
-                responseObserver.onNext(
-                    SecretServiceOuterClass.DeleteSecretResponse.newBuilder().build());
-                responseObserver.onCompleted();
-              } else {
-                responseObserver.onError(handle.error(responseObserver, brokerResponse));
-              }
-            });
+        .whenComplete((brokerResponse, throwable) -> {
+          if (throwable != null) {
+            responseObserver.onError(handle.error(responseObserver, throwable));
+          } else if (brokerResponse.isSuccess()) {
+            responseObserver.onNext(
+                SecretServiceOuterClass.DeleteSecretResponse.newBuilder().build());
+            responseObserver.onCompleted();
+          } else {
+            responseObserver.onError(handle.error(responseObserver, brokerResponse));
+          }
+        });
   }
 
   @Override

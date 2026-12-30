@@ -328,11 +328,10 @@ public final class ReconfigurationHelper {
   private MemberId pickLeaveTarget() {
     return Optional.ofNullable(raftContext.getLeader())
         .map(DefaultRaftMember::memberId)
-        .or(
-            () ->
-                raftContext.getCluster().getVotingMembers().stream()
-                    .map(RaftMember::memberId)
-                    .findAny())
+        .or(() ->
+            raftContext.getCluster().getVotingMembers().stream()
+                .map(RaftMember::memberId)
+                .findAny())
         .orElse(null);
   }
 

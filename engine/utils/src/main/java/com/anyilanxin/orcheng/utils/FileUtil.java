@@ -186,16 +186,15 @@ public final class FileUtil {
       for (final Path file : files) {
         permits.acquireUninterruptibly();
         pending.add(
-            executor.submit(
-                () -> {
-                  try {
-                    copyFileZeroCopy(file, target.resolve(source.relativize(file)));
-                  } catch (final IOException e) {
-                    throw new UncheckedIOException(e);
-                  } finally {
-                    permits.release();
-                  }
-                }));
+            executor.submit(() -> {
+              try {
+                copyFileZeroCopy(file, target.resolve(source.relativize(file)));
+              } catch (final IOException e) {
+                throw new UncheckedIOException(e);
+              } finally {
+                permits.release();
+              }
+            }));
       }
       for (final Future<?> task : pending) {
         task.get();

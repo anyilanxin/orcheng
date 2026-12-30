@@ -65,15 +65,14 @@ public final class BusinessRaftBootstrapStep
     } else {
       bootstrap = partition.bootstrap();
     }
-    bootstrap.whenComplete(
-        (_, throwable) -> {
-          if (throwable == null) {
-            context.setRaftPartition(partition);
-            result.complete(context);
-          } else {
-            result.completeExceptionally(throwable);
-          }
-        });
+    bootstrap.whenComplete((_, throwable) -> {
+      if (throwable == null) {
+        context.setRaftPartition(partition);
+        result.complete(context);
+      } else {
+        result.completeExceptionally(throwable);
+      }
+    });
 
     return result;
   }

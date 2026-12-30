@@ -51,12 +51,11 @@ public final class AdminStorePartitionTransitionStep
       final AdminTransitionContent context, final long currentTerm) {
     final ConcurrencyControl concurrencyControl = context.getConcurrencyControl();
     final ActorFuture<Void> future = concurrencyControl.createFuture();
-    concurrencyControl.run(
-        () -> {
-          context.getSnapshotProvider().close();
-          context.setStore(null);
-          future.complete(null);
-        });
+    concurrencyControl.run(() -> {
+      context.getSnapshotProvider().close();
+      context.setStore(null);
+      future.complete(null);
+    });
     return future;
   }
 
@@ -67,16 +66,15 @@ public final class AdminStorePartitionTransitionStep
       context
           .getSnapshotProvider()
           .recover()
-          .onComplete(
-              (store, error) -> {
-                if (error != null) {
-                  future.completeExceptionally(
-                      new IllegalStateException("recover failed: " + error.getMessage()));
-                } else {
-                  context.setStore(store);
-                  future.complete(null);
-                }
-              });
+          .onComplete((store, error) -> {
+            if (error != null) {
+              future.completeExceptionally(
+                  new IllegalStateException("recover failed: " + error.getMessage()));
+            } else {
+              context.setStore(store);
+              future.complete(null);
+            }
+          });
     } else {
       future.complete(null);
     }

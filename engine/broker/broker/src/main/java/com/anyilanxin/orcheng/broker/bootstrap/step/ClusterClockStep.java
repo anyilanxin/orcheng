@@ -42,13 +42,12 @@ public final class ClusterClockStep extends AbstractBrokerStartupStep {
       final BrokerStartupContext brokerStartupContext,
       final ConcurrencyControl concurrencyControl,
       final ActorFuture<BrokerStartupContext> startupFuture) {
-    concurrencyControl.run(
-        () -> {
-          final var clockSource =
-              ActorClock.current() != null ? ActorClock.current() : InstantSource.system();
-          brokerStartupContext.setTimerClock(TimerClock.adjustable(clockSource));
-          startupFuture.complete(brokerStartupContext);
-        });
+    concurrencyControl.run(() -> {
+      final var clockSource =
+          ActorClock.current() != null ? ActorClock.current() : InstantSource.system();
+      brokerStartupContext.setTimerClock(TimerClock.adjustable(clockSource));
+      startupFuture.complete(brokerStartupContext);
+    });
   }
 
   @Override
@@ -56,10 +55,9 @@ public final class ClusterClockStep extends AbstractBrokerStartupStep {
       final BrokerStartupContext brokerShutdownContext,
       final ConcurrencyControl concurrencyControl,
       final ActorFuture<BrokerStartupContext> shutdownFuture) {
-    concurrencyControl.run(
-        () -> {
-          brokerShutdownContext.setTimerClock(null);
-          shutdownFuture.complete(brokerShutdownContext);
-        });
+    concurrencyControl.run(() -> {
+      brokerShutdownContext.setTimerClock(null);
+      shutdownFuture.complete(brokerShutdownContext);
+    });
   }
 }

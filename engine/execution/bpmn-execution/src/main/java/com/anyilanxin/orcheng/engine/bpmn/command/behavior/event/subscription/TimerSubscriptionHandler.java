@@ -69,20 +69,19 @@ public final class TimerSubscriptionHandler implements EventSubscriptionHandler 
     final TimerElementType elementType = mapElementType(context.target());
     final ActivityContent owner = context.ownerContext();
     return Either.right(
-        PreparedSubscription.deferred(
-            () ->
-                subscriber.subscribe(
-                    spec.timerProperties(),
-                    context.interrupting(),
-                    owner.getActivityInstanceId(),
-                    owner.getProcessInstanceId(),
-                    owner.getProcessDefinitionId(),
-                    owner.getProcessDefinitionKeyBuffer(),
-                    context.activityDefinitionKey(),
-                    owner.getTenantIdBuffer(),
-                    evaluatedTimer,
-                    elementType,
-                    context.eventDefinitionIndex())));
+        PreparedSubscription.deferred(() ->
+            subscriber.subscribe(
+                spec.timerProperties(),
+                context.interrupting(),
+                owner.getActivityInstanceId(),
+                owner.getProcessInstanceId(),
+                owner.getProcessDefinitionId(),
+                owner.getProcessDefinitionKeyBuffer(),
+                context.activityDefinitionKey(),
+                owner.getTenantIdBuffer(),
+                evaluatedTimer,
+                elementType,
+                context.eventDefinitionIndex())));
   }
 
   private static TimerElementType mapElementType(final SubscriptionTarget target) {

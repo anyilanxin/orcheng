@@ -109,12 +109,10 @@ public class CommandApiHandleImpl implements CommandApiHandle, CloseableSilently
       if (requestMap != null) {
         requestMap
             .values()
-            .forEach(
-                request ->
-                    request
-                        .responseFuture()
-                        .completeExceptionally(
-                            new IllegalStateException("Command API handle closed")));
+            .forEach(request ->
+                request
+                    .responseFuture()
+                    .completeExceptionally(new IllegalStateException("Command API handle closed")));
       }
       removePartition(partitionId);
     }
@@ -156,31 +154,29 @@ public class CommandApiHandleImpl implements CommandApiHandle, CloseableSilently
       final RaftPartitionShards partitionShards,
       final EventLogWriter logStreamWriter,
       final SinkBackpressureGate backpressureGate) {
-    actor.run(
-        () -> {
-          partitionsRequestMap.computeIfAbsent(
-              partitionShards.getPartitionId().id(), _ -> new Long2ObjectHashMap<>());
-          final int partitionId = partitionShards.getPartitionId().id();
-          final var previousGate =
-              backpressureGate == null
-                  ? backpressureGates.remove(partitionId)
-                  : backpressureGates.put(partitionId, backpressureGate);
-          if (previousGate != null && previousGate != backpressureGate) {
-            previousGate.close();
-          }
-          addRequestHandlers(partitionShards, logStreamWriter);
-        });
+    actor.run(() -> {
+      partitionsRequestMap.computeIfAbsent(
+          partitionShards.getPartitionId().id(), _ -> new Long2ObjectHashMap<>());
+      final int partitionId = partitionShards.getPartitionId().id();
+      final var previousGate =
+          backpressureGate == null
+              ? backpressureGates.remove(partitionId)
+              : backpressureGates.put(partitionId, backpressureGate);
+      if (previousGate != null && previousGate != backpressureGate) {
+        previousGate.close();
+      }
+      addRequestHandlers(partitionShards, logStreamWriter);
+    });
   }
 
   /** 绑定分区 sink 最低确认位 supplier（背压闸门信号源，repository 就绪后由 transition 装配） */
   void bindSinkPositionSupplier(final int partitionId, final LongSupplier lowestSinkPosition) {
-    actor.run(
-        () -> {
-          final var gate = backpressureGates.get(partitionId);
-          if (gate != null) {
-            gate.bindSinkPositionSupplier(lowestSinkPosition);
-          }
-        });
+    actor.run(() -> {
+      final var gate = backpressureGates.get(partitionId);
+      if (gate != null) {
+        gate.bindSinkPositionSupplier(lowestSinkPosition);
+      }
+    });
   }
 
   private CompletableFuture<byte[]> handleRequest(
@@ -188,73 +184,70 @@ public class CommandApiHandleImpl implements CommandApiHandle, CloseableSilently
       final RaftPartitionShards partitionShards,
       final EventLogWriter logStreamWriter) {
     final var completableFuture = new CompletableFuture<byte[]>();
-    actor.run(
-        () -> {
-          if (!isDiskSpaceAvailable) {
-            completableFuture.completeExceptionally(
-                new RuntimeException("Broker is out of disk space"));
-            return;
-          }
-          final long requestId = idGenerator.nextId();
-          final var requestMap = partitionsRequestMap.get(partitionShards.getPartitionId().id());
-          if (requestMap == null) {
-            final var errorMsg =
-                String.format(
-                    ERROR_MSG_MISSING_PARTITON_MAP, partitionShards.getPartitionId().id());
-            LOG.trace(errorMsg);
-            completableFuture.completeExceptionally(new IllegalStateException(errorMsg));
-            return;
-          }
+    actor.run(() -> {
+      if (!isDiskSpaceAvailable) {
+        completableFuture.completeExceptionally(
+            new RuntimeException("Broker is out of disk space"));
+        return;
+      }
+      final long requestId = idGenerator.nextId();
+      final var requestMap = partitionsRequestMap.get(partitionShards.getPartitionId().id());
+      if (requestMap == null) {
+        final var errorMsg =
+            String.format(ERROR_MSG_MISSING_PARTITON_MAP, partitionShards.getPartitionId().id());
+        LOG.trace(errorMsg);
+        completableFuture.completeExceptionally(new IllegalStateException(errorMsg));
+        return;
+      }
 
-          try {
-            // 统一响应格式解码
-            reusableRequestBuffer.wrap(requestBytes);
-            final ApiRequestReaderImpl requestReader = reusableRequestReader;
-            requestReader.reset();
-            requestReader.wrap(reusableRequestBuffer, 0, reusableRequestBuffer.capacity());
+      try {
+        // 统一响应格式解码
+        reusableRequestBuffer.wrap(requestBytes);
+        final ApiRequestReaderImpl requestReader = reusableRequestReader;
+        requestReader.reset();
+        requestReader.wrap(reusableRequestBuffer, 0, reusableRequestBuffer.capacity());
 
-            final var partitionRequest =
-                new PartitionRequest(
-                    completableFuture,
-                    requestReader.requestType(),
-                    requestReader.valueType(),
-                    System.nanoTime() + REQUEST_TTL_NANOS);
-            // leader 转移窗口：命令既不进日志也不进请求表，直接回 NOT_LEADER（命令确定没有执行，网关会退避后重新寻址再发）
-            if (leadershipTransferringPartitions.contains(partitionShards.getPartitionId().id())) {
-              final BrokerResponseWriter<UnifiedRecordValue> response =
-                  newResponse(null, requestId, partitionShards.getPartitionId().id());
-              response.setError(
-                  BrokerResponseCodes.NOT_LEADER,
-                  "Partition "
-                      + partitionShards.getPartitionId().id()
-                      + " is transferring leadership; resend the command to the new leader");
-              completableFuture.complete(encodeResponse(partitionRequest, response));
-              return;
-            }
+        final var partitionRequest =
+            new PartitionRequest(
+                completableFuture,
+                requestReader.requestType(),
+                requestReader.valueType(),
+                System.nanoTime() + REQUEST_TTL_NANOS);
+        // leader 转移窗口：命令既不进日志也不进请求表，直接回 NOT_LEADER（命令确定没有执行，网关会退避后重新寻址再发）
+        if (leadershipTransferringPartitions.contains(partitionShards.getPartitionId().id())) {
+          final BrokerResponseWriter<UnifiedRecordValue> response =
+              newResponse(null, requestId, partitionShards.getPartitionId().id());
+          response.setError(
+              BrokerResponseCodes.NOT_LEADER,
+              "Partition "
+                  + partitionShards.getPartitionId().id()
+                  + " is transferring leadership; resend the command to the new leader");
+          completableFuture.complete(encodeResponse(partitionRequest, response));
+          return;
+        }
 
-            requestMap.put(requestId, partitionRequest);
-            evictExpiredRequests(requestMap);
+        requestMap.put(requestId, partitionRequest);
+        evictExpiredRequests(requestMap);
 
-            // sink 滞后背压闸门：只拦业务面 USER_COMMAND 入口（本方法即唯一入口），超限立即回 code=2 失败应答
-            final var backpressureGate =
-                backpressureGates.get(partitionShards.getPartitionId().id());
-            if (backpressureGate != null && !backpressureGate.tryAdmit()) {
-              errorResponse(
-                  BrokerResponseCodes.SINK_BACKPRESSURE,
-                  "Rejected by sink backpressure gate: sink export backlog reached the configured"
-                      + " threshold, retry after the backlog drains",
-                  partitionShards,
-                  requestId);
-              return;
-            }
+        // sink 滞后背压闸门：只拦业务面 USER_COMMAND 入口（本方法即唯一入口），超限立即回 code=2 失败应答
+        final var backpressureGate = backpressureGates.get(partitionShards.getPartitionId().id());
+        if (backpressureGate != null && !backpressureGate.tryAdmit()) {
+          errorResponse(
+              BrokerResponseCodes.SINK_BACKPRESSURE,
+              "Rejected by sink backpressure gate: sink export backlog reached the configured"
+                  + " threshold, retry after the backlog drains",
+              partitionShards,
+              requestId);
+          return;
+        }
 
-            // 数据写入日志中
-            writeCommand(partitionShards, requestId, logStreamWriter, requestReader);
-          } catch (final Exception e) {
-            requestMap.remove(requestId);
-            completableFuture.completeExceptionally(e);
-          }
-        });
+        // 数据写入日志中
+        writeCommand(partitionShards, requestId, logStreamWriter, requestReader);
+      } catch (final Exception e) {
+        requestMap.remove(requestId);
+        completableFuture.completeExceptionally(e);
+      }
+    });
     return completableFuture;
   }
 
@@ -346,28 +339,27 @@ public class CommandApiHandleImpl implements CommandApiHandle, CloseableSilently
   @Override
   public <Response extends UnifiedRecordValue> void sendResponse(
       final BrokerResponseWriter<Response> response) {
-    actor.run(
-        () -> {
-          final int partitionId = response.getPartitionId();
-          final long requestId = response.getRequestId();
-          final var requestMap = partitionsRequestMap.get(partitionId);
-          if (requestMap == null) {
-            LOG.warn(
-                "Node is no longer leader for partition {}, tried to respond on request with id {}",
-                partitionId,
-                requestId);
-            return;
-          }
-          final var partitionRequest = requestMap.remove(requestId);
-          if (partitionRequest != null) {
-            if (LOG.isTraceEnabled()) {
-              LOG.trace("Send response to request {}", requestId);
-            }
-            partitionRequest.responseFuture.complete(encodeResponse(partitionRequest, response));
-          } else if (LOG.isTraceEnabled()) {
-            LOG.trace("Wasn't able to send response to request {}", requestId);
-          }
-        });
+    actor.run(() -> {
+      final int partitionId = response.getPartitionId();
+      final long requestId = response.getRequestId();
+      final var requestMap = partitionsRequestMap.get(partitionId);
+      if (requestMap == null) {
+        LOG.warn(
+            "Node is no longer leader for partition {}, tried to respond on request with id {}",
+            partitionId,
+            requestId);
+        return;
+      }
+      final var partitionRequest = requestMap.remove(requestId);
+      if (partitionRequest != null) {
+        if (LOG.isTraceEnabled()) {
+          LOG.trace("Send response to request {}", requestId);
+        }
+        partitionRequest.responseFuture.complete(encodeResponse(partitionRequest, response));
+      } else if (LOG.isTraceEnabled()) {
+        LOG.trace("Wasn't able to send response to request {}", requestId);
+      }
+    });
   }
 
   /** 把应答编码成统一响应格式（actor 线程上调用：复用编码缓冲区）。应答面别回显请求的面别，调用方据此物化结果。 */
@@ -467,12 +459,11 @@ public class CommandApiHandleImpl implements CommandApiHandle, CloseableSilently
     }
     final long now = System.nanoTime();
     final java.util.List<Long> expired = new java.util.ArrayList<>();
-    requestMap.forEach(
-        (id, req) -> {
-          if (now - req.deadlineNs() >= 0) {
-            expired.add(id);
-          }
-        });
+    requestMap.forEach((id, req) -> {
+      if (now - req.deadlineNs() >= 0) {
+        expired.add(id);
+      }
+    });
     for (final Long id : expired) {
       final var removed = requestMap.remove(id);
       if (removed != null) {

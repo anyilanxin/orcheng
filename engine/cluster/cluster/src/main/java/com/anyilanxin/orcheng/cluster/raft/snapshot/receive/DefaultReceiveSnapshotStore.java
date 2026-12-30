@@ -58,27 +58,26 @@ public class DefaultReceiveSnapshotStore implements ReceiveSnapshotStore {
       future.completeExceptionally(e);
       return future;
     }
-    actor.run(
-        () -> {
-          try {
-            // 已存在相同或更新的镜像则拒绝接收
-            final var current = snapshotStore.currentSnapshot();
-            if (current != null && current.snapshotId().compareTo(id) >= 0) {
-              throw new SnapshotAlreadyExistsException(
-                  "Cannot receive snapshot "
-                      + snapshotId
-                      + "; a same or newer snapshot exists: "
-                      + current.snapshotId());
-            }
-            final Path directory = snapshotStore.newTemporaryDirectory();
-            Files.createDirectories(directory);
-            final var pending = new DefaultReceivedSnapshot(id, directory, snapshotStore, actor);
-            snapshotStore.addPending(pending);
-            future.complete(pending);
-          } catch (final Exception e) {
-            future.completeExceptionally(e);
-          }
-        });
+    actor.run(() -> {
+      try {
+        // 已存在相同或更新的镜像则拒绝接收
+        final var current = snapshotStore.currentSnapshot();
+        if (current != null && current.snapshotId().compareTo(id) >= 0) {
+          throw new SnapshotAlreadyExistsException(
+              "Cannot receive snapshot "
+                  + snapshotId
+                  + "; a same or newer snapshot exists: "
+                  + current.snapshotId());
+        }
+        final Path directory = snapshotStore.newTemporaryDirectory();
+        Files.createDirectories(directory);
+        final var pending = new DefaultReceivedSnapshot(id, directory, snapshotStore, actor);
+        snapshotStore.addPending(pending);
+        future.complete(pending);
+      } catch (final Exception e) {
+        future.completeExceptionally(e);
+      }
+    });
     return future;
   }
 

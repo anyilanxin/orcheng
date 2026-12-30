@@ -88,14 +88,13 @@ public class SubProcessValidator implements ModelElementValidator<SubProcess> {
           0, "A compensation event subprocess is not allowed on the process level");
     }
 
-    eventDefinitions.forEach(
-        def -> {
-          if (SUPPORTED_START_TYPES.stream().noneMatch(type -> type.isInstance(def))) {
-            validationResultCollector.addError(
-                0,
-                "Start events in event subprocesses must be one of: message, timer, error, signal, escalation, conditional or compensation");
-          }
-        });
+    eventDefinitions.forEach(def -> {
+      if (SUPPORTED_START_TYPES.stream().noneMatch(type -> type.isInstance(def))) {
+        validationResultCollector.addError(
+            0,
+            "Start events in event subprocesses must be one of: message, timer, error, signal, escalation, conditional or compensation");
+      }
+    });
 
     ModelUtil.verifyEventDefinition(start, error -> validationResultCollector.addError(0, error));
   }

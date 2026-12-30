@@ -130,31 +130,30 @@ public final class JobStreamCoordinator extends Actor {
 
   /** 网关快照到达（SWIM 元数据通道解析后转入）：按 {@code (epoch, generation)} 字典序幂等合并。 */
   public void applySnapshot(final MemberId gateway, final SubscriptionSnapshot snapshot) {
-    actor.run(
-        () -> {
-          final GatewayBucket existing = buckets.get(gateway);
-          if (existing != null && !isNewer(snapshot, existing)) {
-            return; // 乱序迟到旧快照（反熵重拉等场景），无害忽略
-          }
+    actor.run(() -> {
+      final GatewayBucket existing = buckets.get(gateway);
+      if (existing != null && !isNewer(snapshot, existing)) {
+        return; // 乱序迟到旧快照（反熵重拉等场景），无害忽略
+      }
 
-          final Map<String, List<Session>> sessionsByType = new HashMap<>();
-          for (final SubscriptionSnapshot.Aggregate aggregate : snapshot.aggregates()) {
-            final String jobType = aggregate.jobType();
-            if (jobType == null || jobType.isEmpty()) {
-              LOG.warn("网关 {} 聚合注册 jobType 为空, 忽略该聚合", gateway);
-              continue;
-            }
-            if (aggregate.sessions() == null || aggregate.sessions().isEmpty()) {
-              LOG.warn("网关 {} 聚合注册 sessions 为空, 忽略该聚合 [type: {}]", gateway, jobType);
-              continue;
-            }
-            sessionsByType.put(jobType, List.copyOf(aggregate.sessions()));
-          }
+      final Map<String, List<Session>> sessionsByType = new HashMap<>();
+      for (final SubscriptionSnapshot.Aggregate aggregate : snapshot.aggregates()) {
+        final String jobType = aggregate.jobType();
+        if (jobType == null || jobType.isEmpty()) {
+          LOG.warn("网关 {} 聚合注册 jobType 为空, 忽略该聚合", gateway);
+          continue;
+        }
+        if (aggregate.sessions() == null || aggregate.sessions().isEmpty()) {
+          LOG.warn("网关 {} 聚合注册 sessions 为空, 忽略该聚合 [type: {}]", gateway, jobType);
+          continue;
+        }
+        sessionsByType.put(jobType, List.copyOf(aggregate.sessions()));
+      }
 
-          buckets.put(
-              gateway, new GatewayBucket(snapshot.epoch(), snapshot.generation(), sessionsByType));
-          rebuildView();
-        });
+      buckets.put(
+          gateway, new GatewayBucket(snapshot.epoch(), snapshot.generation(), sessionsByType));
+      rebuildView();
+    });
   }
 
   private static boolean isNewer(
@@ -167,14 +166,13 @@ public final class JobStreamCoordinator extends Actor {
 
   /** 网关成员离线：删桶重建视图并清除其熔断状态（由集群成员监听方转发） */
   public void removeGateway(final MemberId gateway) {
-    actor.run(
-        () -> {
-          gatewayCircuits.remove(gateway.id());
-          if (buckets.remove(gateway) != null) {
-            LOG.info("网关 {} 离开, 移除其订阅桶", gateway);
-            rebuildView();
-          }
-        });
+    actor.run(() -> {
+      gatewayCircuits.remove(gateway.id());
+      if (buckets.remove(gateway) != null) {
+        LOG.info("网关 {} 离开, 移除其订阅桶", gateway);
+        rebuildView();
+      }
+    });
   }
 
   private void rebuildView() {
@@ -184,21 +182,20 @@ public final class JobStreamCoordinator extends Actor {
       entry
           .getValue()
           .sessionsByType()
-          .forEach(
-              (jobType, sessions) -> {
-                final List<PushPoint> points =
-                    merged.computeIfAbsent(jobType, key -> new ArrayList<>(sessions.size()));
-                for (final Session session : sessions) {
-                  points.add(
-                      new PushPoint(
-                          gateway,
-                          session.sessionId(),
-                          session.worker(),
-                          session.timeoutMillis(),
-                          List.copyOf(session.tenantIds()),
-                          List.copyOf(session.fetchVariables())));
-                }
-              });
+          .forEach((jobType, sessions) -> {
+            final List<PushPoint> points =
+                merged.computeIfAbsent(jobType, key -> new ArrayList<>(sessions.size()));
+            for (final Session session : sessions) {
+              points.add(
+                  new PushPoint(
+                      gateway,
+                      session.sessionId(),
+                      session.worker(),
+                      session.timeoutMillis(),
+                      List.copyOf(session.tenantIds()),
+                      List.copyOf(session.fetchVariables())));
+            }
+          });
     }
     byType = Map.copyOf(merged);
     cursors.keySet().retainAll(merged.keySet());
@@ -335,18 +332,17 @@ public final class JobStreamCoordinator extends Actor {
     }
     if (state.trailingScheduled.compareAndSet(false, true)) {
       // actor.schedule 必须在 actor 线程内调用（announceAvailable 可能来自引擎副作用线程）
-      actor.run(
-          () ->
-              actor.schedule(
-                  Duration.ofMillis(ANNOUNCE_COALESCE_MILLIS),
-                  () -> {
-                    state.trailingScheduled.set(false);
-                    state.lastSentNs.set(System.nanoTime());
-                    eventService.broadcast(JobStreamSubjects.READY, jobType);
-                    if (announceStates.size() > 1024 && !byType.containsKey(jobType)) {
-                      announceStates.remove(jobType, state);
-                    }
-                  }));
+      actor.run(() ->
+          actor.schedule(
+              Duration.ofMillis(ANNOUNCE_COALESCE_MILLIS),
+              () -> {
+                state.trailingScheduled.set(false);
+                state.lastSentNs.set(System.nanoTime());
+                eventService.broadcast(JobStreamSubjects.READY, jobType);
+                if (announceStates.size() > 1024 && !byType.containsKey(jobType)) {
+                  announceStates.remove(jobType, state);
+                }
+              }));
     }
   }
 
@@ -387,19 +383,18 @@ public final class JobStreamCoordinator extends Actor {
       fail(pending, e);
       return;
     }
-    reply.whenComplete(
-        (result, error) -> {
-          if (error != null) {
-            recordGatewayFailure(pending.gatewayMemberId());
-            fail(pending, error);
-          } else if (result == null || !result.delivered()) {
-            // 单会话不可写/已下线仅记最近失败流，不触发整个网关熔断
-            fail(pending, new IllegalStateException(result == null ? "无应答" : result.reason()));
-          } else {
-            recordGatewaySuccess(pending.gatewayMemberId());
-            recentFailures.remove(pending.push().jobKey());
-          }
-        });
+    reply.whenComplete((result, error) -> {
+      if (error != null) {
+        recordGatewayFailure(pending.gatewayMemberId());
+        fail(pending, error);
+      } else if (result == null || !result.delivered()) {
+        // 单会话不可写/已下线仅记最近失败流，不触发整个网关熔断
+        fail(pending, new IllegalStateException(result == null ? "无应答" : result.reason()));
+      } else {
+        recordGatewaySuccess(pending.gatewayMemberId());
+        recentFailures.remove(pending.push().jobKey());
+      }
+    });
   }
 
   private void fail(final PendingPush pending, final Throwable failure) {

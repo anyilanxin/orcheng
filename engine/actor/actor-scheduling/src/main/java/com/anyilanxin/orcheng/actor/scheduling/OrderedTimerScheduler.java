@@ -718,25 +718,24 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
       cancelled = true;
       final ActorControl current = carrier;
       if (current != null) {
-        current.runVoid(
-            () -> {
-              if (!live) {
-                return;
-              }
-              live = false;
-              if (!enqueued) {
-                return;
-              }
-              metrics.onDequeue();
-              if (queue.peek() == this) {
-                // 被取消的是队首：立刻摘掉并连带清理后续死队首，否则排在它后面的条目只能等周期扫描
-                queue.poll();
-                ensureHeadWake();
-              } else {
-                cancelledCount++;
-                compactIfNeeded();
-              }
-            });
+        current.runVoid(() -> {
+          if (!live) {
+            return;
+          }
+          live = false;
+          if (!enqueued) {
+            return;
+          }
+          metrics.onDequeue();
+          if (queue.peek() == this) {
+            // 被取消的是队首：立刻摘掉并连带清理后续死队首，否则排在它后面的条目只能等周期扫描
+            queue.poll();
+            ensureHeadWake();
+          } else {
+            cancelledCount++;
+            compactIfNeeded();
+          }
+        });
       }
     }
 

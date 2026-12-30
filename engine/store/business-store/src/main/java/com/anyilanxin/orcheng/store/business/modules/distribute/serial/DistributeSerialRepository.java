@@ -82,22 +82,20 @@ public class DistributeSerialRepository
 
   @Override
   public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
-    distributeColumnFamily.forEach(
-        (_, _) -> {
-          if (check(distributeIdDbKey.getValue(), shardId)) {
-            visitor.visit(
-                writeKey(distributeIdDbKey, BusinessRepositoryColumnFamilies.DISTRIBUTE_SERIAL),
-                writeValue(distributeRecordEntityDbValue));
+    distributeColumnFamily.forEach((_, _) -> {
+      if (check(distributeIdDbKey.getValue(), shardId)) {
+        visitor.visit(
+            writeKey(distributeIdDbKey, BusinessRepositoryColumnFamilies.DISTRIBUTE_SERIAL),
+            writeValue(distributeRecordEntityDbValue));
 
-            // save()/ackDistribute() 维护的待确认索引(按当前实际内容重建)
-            if (distributeIndexColumnFamily.get(distributeIdDbKey) != null) {
-              visitor.visit(
-                  writeKey(
-                      distributeIdDbKey, BusinessRepositoryColumnFamilies.DISTRIBUTE_SERIAL_INDEX),
-                  writeValue(distributeIndexRecordEntityDbValue));
-            }
-          }
-        });
+        // save()/ackDistribute() 维护的待确认索引(按当前实际内容重建)
+        if (distributeIndexColumnFamily.get(distributeIdDbKey) != null) {
+          visitor.visit(
+              writeKey(distributeIdDbKey, BusinessRepositoryColumnFamilies.DISTRIBUTE_SERIAL_INDEX),
+              writeValue(distributeIndexRecordEntityDbValue));
+        }
+      }
+    });
   }
 
   @Override
@@ -154,33 +152,29 @@ public class DistributeSerialRepository
 
   @Override
   public void foreachRetriableDistribution(final WaitDistributionVisitor visitor) {
-    distributeIndexColumnFamily.forEach(
-        distributeIndexRecordEntity -> {
-          final List<Integer> distributeIndex = distributeIndexRecordEntity.getDistributeIndex();
-          // 空目标集合的分发（单分区集群）没有可重投对象，跳过以免 getFirst 越界
-          if (distributeIndex.isEmpty()) {
-            return;
-          }
-          final Integer first = distributeIndex.getFirst();
-          distributeIdDbKey.wrapLong(distributeIndexRecordEntity.getDistributeId());
-          distributeRecordEntityDbValue.reset();
-          distributeColumnFamily.get(distributeIdDbKey);
-          distributeRecordEntityDbValue.setCurrentDistributeShardId(first);
-          visitor.visit(
-              distributeIndexRecordEntity.getDistributeId(),
-              distributeRecordEntityDbValue.unwrap(recordBuffer));
-        });
+    distributeIndexColumnFamily.forEach(distributeIndexRecordEntity -> {
+      final List<Integer> distributeIndex = distributeIndexRecordEntity.getDistributeIndex();
+      // 空目标集合的分发（单分区集群）没有可重投对象，跳过以免 getFirst 越界
+      if (distributeIndex.isEmpty()) {
+        return;
+      }
+      final Integer first = distributeIndex.getFirst();
+      distributeIdDbKey.wrapLong(distributeIndexRecordEntity.getDistributeId());
+      distributeRecordEntityDbValue.reset();
+      distributeColumnFamily.get(distributeIdDbKey);
+      distributeRecordEntityDbValue.setCurrentDistributeShardId(first);
+      visitor.visit(
+          distributeIndexRecordEntity.getDistributeId(),
+          distributeRecordEntityDbValue.unwrap(recordBuffer));
+    });
   }
 
   @Override
   public void foreachRetriableDistributionAfter(final WaitDistributionVisitor visitor) {
-    distributeColumnFamily.forEach(
-        distributeRecord -> {
-          if (distributeRecord.getLifeCycle()
-              == DistributeSerialLifeCycle.DISTRIBUTE_AFTER_STARTED) {
-            visitor.visit(
-                distributeRecord.getDistributeId(), distributeRecord.unwrap(recordBuffer));
-          }
-        });
+    distributeColumnFamily.forEach(distributeRecord -> {
+      if (distributeRecord.getLifeCycle() == DistributeSerialLifeCycle.DISTRIBUTE_AFTER_STARTED) {
+        visitor.visit(distributeRecord.getDistributeId(), distributeRecord.unwrap(recordBuffer));
+      }
+    });
   }
 }

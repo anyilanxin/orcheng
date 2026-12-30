@@ -59,47 +59,46 @@ public class DefaultConstructableSnapshotStore {
       final boolean force,
       final SnapshotContentWriter contentWriter) {
     final CompletableActorFuture<ConstructableSnapshot> future = new CompletableActorFuture<>();
-    actor.run(
-        () -> {
-          final DefaultConstructableSnapshot pending;
-          try {
-            final var snapshotId = new SnapshotId(snapshotStore.nodeId(), index, term);
-            final var current = snapshotStore.currentSnapshot();
-            if (current != null) {
-              final int order = current.snapshotId().compareTo(snapshotId);
-              if (order == 0 && !force) {
-                // 前置跳过: 相同 id 视为重复拍摄, 不建目录、不触发业务拍摄, future 以 null 完成
-                future.complete(null);
-                return;
-              }
-              if (order > 0) {
-                throw new SnapshotAlreadyExistsException(
-                    "Cannot take snapshot "
-                        + snapshotId
-                        + "; a newer snapshot exists: "
-                        + current.snapshotId());
-              }
-            }
-            final Path directory = snapshotStore.newTemporaryDirectory();
-            Files.createDirectories(directory);
-            pending =
-                new DefaultConstructableSnapshot(
-                    snapshotId, directory, snapshotStore, actor, snapshotFileInfoProvider);
-            snapshotStore.addPending(pending);
-          } catch (final Exception e) {
-            future.completeExceptionally(e);
+    actor.run(() -> {
+      final DefaultConstructableSnapshot pending;
+      try {
+        final var snapshotId = new SnapshotId(snapshotStore.nodeId(), index, term);
+        final var current = snapshotStore.currentSnapshot();
+        if (current != null) {
+          final int order = current.snapshotId().compareTo(snapshotId);
+          if (order == 0 && !force) {
+            // 前置跳过: 相同 id 视为重复拍摄, 不建目录、不触发业务拍摄, future 以 null 完成
+            future.complete(null);
             return;
           }
-          actor.runOnCompletion(
-              pending.take(contentWriter),
-              (ignored, error) -> {
-                if (error != null) {
-                  future.completeExceptionally(error);
-                } else {
-                  future.complete(pending);
-                }
-              });
-        });
+          if (order > 0) {
+            throw new SnapshotAlreadyExistsException(
+                "Cannot take snapshot "
+                    + snapshotId
+                    + "; a newer snapshot exists: "
+                    + current.snapshotId());
+          }
+        }
+        final Path directory = snapshotStore.newTemporaryDirectory();
+        Files.createDirectories(directory);
+        pending =
+            new DefaultConstructableSnapshot(
+                snapshotId, directory, snapshotStore, actor, snapshotFileInfoProvider);
+        snapshotStore.addPending(pending);
+      } catch (final Exception e) {
+        future.completeExceptionally(e);
+        return;
+      }
+      actor.runOnCompletion(
+          pending.take(contentWriter),
+          (ignored, error) -> {
+            if (error != null) {
+              future.completeExceptionally(error);
+            } else {
+              future.complete(pending);
+            }
+          });
+    });
     return future;
   }
 }

@@ -60,27 +60,25 @@ public final class EngineLeadershipTransferWriteBarrier implements LeadershipTra
     return commandApiService
         .markLeadershipTransferring(partitionId, true)
         .toCompletableFuture()
-        .thenCompose(
-            ignored -> {
-              final long commandsRejectedSinceMs = System.currentTimeMillis();
-              return engineService
-                  .freezeForLeadershipTransfer()
-                  .toCompletableFuture()
-                  .thenApply(quiesced -> commandsRejectedSinceMs);
-            })
+        .thenCompose(ignored -> {
+          final long commandsRejectedSinceMs = System.currentTimeMillis();
+          return engineService
+              .freezeForLeadershipTransfer()
+              .toCompletableFuture()
+              .thenApply(quiesced -> commandsRejectedSinceMs);
+        })
         .orTimeout(timeout.toMillis(), TimeUnit.MILLISECONDS)
-        .whenComplete(
-            (ignored, error) -> {
-              if (error != null) {
-                LOG.warn(
-                    "Partition {} writes could not be frozen for leadership transfer within {};"
-                        + " resuming the partition",
-                    partitionId,
-                    timeout,
-                    error);
-                unfreeze();
-              }
-            });
+        .whenComplete((ignored, error) -> {
+          if (error != null) {
+            LOG.warn(
+                "Partition {} writes could not be frozen for leadership transfer within {};"
+                    + " resuming the partition",
+                partitionId,
+                timeout,
+                error);
+            unfreeze();
+          }
+        });
   }
 
   @Override
@@ -89,10 +87,7 @@ public final class EngineLeadershipTransferWriteBarrier implements LeadershipTra
     return engineService
         .unfreezeFromLeadershipTransfer()
         .toCompletableFuture()
-        .thenCompose(
-            ignored ->
-                commandApiService
-                    .markLeadershipTransferring(partitionId, false)
-                    .toCompletableFuture());
+        .thenCompose(ignored ->
+            commandApiService.markLeadershipTransferring(partitionId, false).toCompletableFuture());
   }
 }

@@ -86,24 +86,23 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   public CompletableFuture<Void> bootstrap(final Collection<MemberId> cluster) {
     final var bootstrapFuture = new CompletableFuture<Void>();
     raft.getThreadContext()
-        .execute(
-            () -> {
-              // Start from the stored configuration, which reflects the newest committed
-              // configuration, and apply any newer configuration entry from the log on top:
-              // configurations take effect as soon as they are appended, so an appended but not
-              // yet committed configuration must survive a restart. Only if neither source has a
-              // configuration, configure the server with the user provided configuration.
-              final var storedConfiguration = raft.getMetaStore().loadConfiguration();
-              if (storedConfiguration != null) {
-                updateConfiguration(storedConfiguration);
-              }
-              reloadConfigurationFromLog();
-              if (configuration == null) {
-                createInitialConfig(cluster);
-              }
-              raft.transition(localMember.getType());
-              bootstrapFuture.complete(null);
-            });
+        .execute(() -> {
+          // Start from the stored configuration, which reflects the newest committed
+          // configuration, and apply any newer configuration entry from the log on top:
+          // configurations take effect as soon as they are appended, so an appended but not
+          // yet committed configuration must survive a restart. Only if neither source has a
+          // configuration, configure the server with the user provided configuration.
+          final var storedConfiguration = raft.getMetaStore().loadConfiguration();
+          if (storedConfiguration != null) {
+            updateConfiguration(storedConfiguration);
+          }
+          reloadConfigurationFromLog();
+          if (configuration == null) {
+            createInitialConfig(cluster);
+          }
+          raft.transition(localMember.getType());
+          bootstrapFuture.complete(null);
+        });
 
     return bootstrapFuture;
   }

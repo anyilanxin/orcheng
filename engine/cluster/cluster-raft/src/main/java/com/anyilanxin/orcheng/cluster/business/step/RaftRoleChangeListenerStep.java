@@ -56,14 +56,12 @@ public abstract class RaftRoleChangeListenerStep<CONTENT extends PartitionStartu
     final PartitionId partitionId = raftPartition.id();
     content
         .getConcurrencyControl()
-        .run(
-            () -> {
-              raftRoleChangeListeners.forEach(
-                  roleChangeListener ->
-                      raftPartition.addRoleChangeListener(
-                          adaptRoleChangeListener(partitionId, roleChangeListener)));
-              result.complete(content);
-            });
+        .run(() -> {
+          raftRoleChangeListeners.forEach(roleChangeListener ->
+              raftPartition.addRoleChangeListener(
+                  adaptRoleChangeListener(partitionId, roleChangeListener)));
+          result.complete(content);
+        });
     return result;
   }
 
@@ -78,14 +76,12 @@ public abstract class RaftRoleChangeListenerStep<CONTENT extends PartitionStartu
     }
     content
         .getConcurrencyControl()
-        .run(
-            () -> {
-              raftRoleChangeListeners.forEach(
-                  roleChangeListener ->
-                      raftPartition.removeRoleChangeListener(
-                          roleAdapters.getOrDefault(roleChangeListener, roleChangeListener)));
-              result.complete(content);
-            });
+        .run(() -> {
+          raftRoleChangeListeners.forEach(roleChangeListener ->
+              raftPartition.removeRoleChangeListener(
+                  roleAdapters.getOrDefault(roleChangeListener, roleChangeListener)));
+          result.complete(content);
+        });
     return result;
   }
 

@@ -77,37 +77,35 @@ public class ClusterDispatchService {
   public ActorFuture<Void> start(
       final EventLogWriter logStreamWriter, final SqliteAdminStore store) {
     final ActorFuture<Void> future = concurrencyControl.createFuture();
-    concurrencyControl.run(
-        () -> {
-          this.logStreamWriter = logStreamWriter;
-          final SqliteAdminStore repository = store;
-          this.repository = repository;
-          repositoryAdmin = repository.adminRepository();
-          repositoryBusiness = repository.businessRepository();
-          messagingService.registerHandler(
-              CLUSTER_DISPATCH_TOPIC_ACK, this::handleDispatchAck, concurrencyControl);
-          messagingService.registerHandler(
-              CLUSTER_NODE_SOURCE_TOPIC, this::handleNodeOrdinal, concurrencyControl);
-          future.complete(null);
-        });
+    concurrencyControl.run(() -> {
+      this.logStreamWriter = logStreamWriter;
+      final SqliteAdminStore repository = store;
+      this.repository = repository;
+      repositoryAdmin = repository.adminRepository();
+      repositoryBusiness = repository.businessRepository();
+      messagingService.registerHandler(
+          CLUSTER_DISPATCH_TOPIC_ACK, this::handleDispatchAck, concurrencyControl);
+      messagingService.registerHandler(
+          CLUSTER_NODE_SOURCE_TOPIC, this::handleNodeOrdinal, concurrencyControl);
+      future.complete(null);
+    });
     return future;
   }
 
   public ActorFuture<Void> stop() {
     final ActorFuture<Void> future = concurrencyControl.createFuture();
-    concurrencyControl.run(
-        () -> {
-          messagingService.unregisterHandler(CLUSTER_DISPATCH_TOPIC_ACK);
-          messagingService.unregisterHandler(CLUSTER_NODE_SOURCE_TOPIC);
-          if (logStreamWriter != null) {
-            logStreamWriter.close();
-            logStreamWriter = null;
-          }
-          repository = null;
-          repositoryAdmin = null;
-          repositoryBusiness = null;
-          future.complete(null);
-        });
+    concurrencyControl.run(() -> {
+      messagingService.unregisterHandler(CLUSTER_DISPATCH_TOPIC_ACK);
+      messagingService.unregisterHandler(CLUSTER_NODE_SOURCE_TOPIC);
+      if (logStreamWriter != null) {
+        logStreamWriter.close();
+        logStreamWriter = null;
+      }
+      repository = null;
+      repositoryAdmin = null;
+      repositoryBusiness = null;
+      future.complete(null);
+    });
     return future;
   }
 

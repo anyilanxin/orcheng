@@ -114,14 +114,13 @@ public final class FilePersistedSnapshot implements PersistedSnapshot {
     try (final var stream = Files.walk(path)) {
       stream
           .sorted(Comparator.reverseOrder())
-          .forEach(
-              p -> {
-                try {
-                  Files.delete(p);
-                } catch (final IOException e) {
-                  LOGGER.warn("Failed to delete {}", p, e);
-                }
-              });
+          .forEach(p -> {
+            try {
+              Files.delete(p);
+            } catch (final IOException e) {
+              LOGGER.warn("Failed to delete {}", p, e);
+            }
+          });
     } catch (final IOException e) {
       LOGGER.warn("Failed to delete directory {}", path, e);
     }

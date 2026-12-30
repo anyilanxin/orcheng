@@ -59,25 +59,24 @@ public class EndEventValidator implements ModelElementValidator<EndEvent> {
           final Collection<EventDefinition> eventDefinitions = element.getEventDefinitions();
           eventDefinitions.stream()
               .findFirst()
-              .ifPresent(
-                  eventDefinition -> {
-                    if (eventDefinition instanceof ErrorEventDefinition
-                        || eventDefinition instanceof CancelEventDefinition) {
-                      final boolean endExecutionListenersDefined =
-                          listeners.stream()
-                              .map(OrchengExecutionListener::getEventType)
-                              .anyMatch(OrchengExecutionListenerEventType.end::equals);
-                      if (endExecutionListenersDefined) {
-                        final String typeName =
-                            eventDefinition instanceof ErrorEventDefinition ? "error" : "cancel";
-                        validationResultCollector.addError(
-                            0,
-                            String.format(
-                                "Execution listeners of type 'end' are not supported by [%s] end events",
-                                typeName));
-                      }
-                    }
-                  });
+              .ifPresent(eventDefinition -> {
+                if (eventDefinition instanceof ErrorEventDefinition
+                    || eventDefinition instanceof CancelEventDefinition) {
+                  final boolean endExecutionListenersDefined =
+                      listeners.stream()
+                          .map(OrchengExecutionListener::getEventType)
+                          .anyMatch(OrchengExecutionListenerEventType.end::equals);
+                  if (endExecutionListenersDefined) {
+                    final String typeName =
+                        eventDefinition instanceof ErrorEventDefinition ? "error" : "cancel";
+                    validationResultCollector.addError(
+                        0,
+                        String.format(
+                            "Execution listeners of type 'end' are not supported by [%s] end events",
+                            typeName));
+                  }
+                }
+              });
         });
   }
 
@@ -89,19 +88,17 @@ public class EndEventValidator implements ModelElementValidator<EndEvent> {
       validationResultCollector.addError(0, "Must have at most one event definition");
     }
 
-    eventDefinitions.forEach(
-        def -> {
-          if (SUPPORTED_EVENT_DEFINITIONS.stream().noneMatch(type -> type.isInstance(def))) {
-            validationResultCollector.addError(
-                0,
-                "End events must be one of: none, error, message, terminate, signal, escalation, compensation or cancel");
-          }
+    eventDefinitions.forEach(def -> {
+      if (SUPPORTED_EVENT_DEFINITIONS.stream().noneMatch(type -> type.isInstance(def))) {
+        validationResultCollector.addError(
+            0,
+            "End events must be one of: none, error, message, terminate, signal, escalation, compensation or cancel");
+      }
 
-          if (def instanceof CancelEventDefinition
-              && !(element.getScope() instanceof Transaction)) {
-            validationResultCollector.addError(
-                0, "A cancel end event is only allowed inside a transaction subprocess");
-          }
-        });
+      if (def instanceof CancelEventDefinition && !(element.getScope() instanceof Transaction)) {
+        validationResultCollector.addError(
+            0, "A cancel end event is only allowed inside a transaction subprocess");
+      }
+    });
   }
 }

@@ -51,15 +51,14 @@ public final class ClusterDispatchClientStep extends AbstractBrokerStartupStep {
     brokerStartupContext
         .getActorSchedulingService()
         .submitActor(dispatchClient)
-        .onComplete(
-            (_, throwable) -> {
-              if (throwable != null) {
-                startupFuture.completeExceptionally(throwable);
-              } else {
-                brokerStartupContext.setClusterDispatchClient(dispatchClient);
-                startupFuture.complete(brokerStartupContext);
-              }
-            });
+        .onComplete((_, throwable) -> {
+          if (throwable != null) {
+            startupFuture.completeExceptionally(throwable);
+          } else {
+            brokerStartupContext.setClusterDispatchClient(dispatchClient);
+            startupFuture.complete(brokerStartupContext);
+          }
+        });
   }
 
   @Override
@@ -74,15 +73,14 @@ public final class ClusterDispatchClientStep extends AbstractBrokerStartupStep {
           (DefaultClusterDispatchClient) clusterDispatchClient;
       dispatchClient
           .closeAsync()
-          .onComplete(
-              (_, throwable) -> {
-                if (throwable != null) {
-                  shutdownFuture.completeExceptionally(throwable);
-                } else {
-                  brokerShutdownContext.setClusterDispatchClient(null);
-                  shutdownFuture.complete(brokerShutdownContext);
-                }
-              });
+          .onComplete((_, throwable) -> {
+            if (throwable != null) {
+              shutdownFuture.completeExceptionally(throwable);
+            } else {
+              brokerShutdownContext.setClusterDispatchClient(null);
+              shutdownFuture.complete(brokerShutdownContext);
+            }
+          });
     } else {
       shutdownFuture.complete(brokerShutdownContext);
     }

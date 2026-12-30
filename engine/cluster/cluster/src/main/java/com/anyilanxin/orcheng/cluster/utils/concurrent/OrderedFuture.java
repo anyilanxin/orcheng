@@ -53,14 +53,13 @@ public class OrderedFuture<T> extends CompletableFuture<T> {
    */
   public static <T> CompletableFuture<T> wrap(final CompletableFuture<T> future) {
     final CompletableFuture<T> newFuture = new OrderedFuture<>();
-    future.whenComplete(
-        (result, error) -> {
-          if (error == null) {
-            newFuture.complete(result);
-          } else {
-            newFuture.completeExceptionally(error);
-          }
-        });
+    future.whenComplete((result, error) -> {
+      if (error == null) {
+        newFuture.complete(result);
+      } else {
+        newFuture.completeExceptionally(error);
+      }
+    });
     return newFuture;
   }
 

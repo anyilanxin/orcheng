@@ -73,20 +73,19 @@ public class IncidentRepository implements MutableIncidentRepository, RockShardD
 
   @Override
   public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
-    incidentColumnFamily.forEach(
-        (_, _) -> {
-          if (check(incidentIdDbKey.getValue(), shardId)) {
-            visitor.visit(
-                writeKey(incidentIdDbKey, BusinessRepositoryColumnFamilies.INCIDENT),
-                writeValue(entityDbValue));
+    incidentColumnFamily.forEach((_, _) -> {
+      if (check(incidentIdDbKey.getValue(), shardId)) {
+        visitor.visit(
+            writeKey(incidentIdDbKey, BusinessRepositoryColumnFamilies.INCIDENT),
+            writeValue(entityDbValue));
 
-            // save() 写入的业务 id 映射索引
-            businessIdDbKey.wrapLong(getBusinessId(entityDbValue.getIncidentType()));
-            visitor.visit(
-                writeKey(businessIdDbKey, BusinessRepositoryColumnFamilies.INCIDENT_TYPE_MAPPING),
-                writeValue(incidentIdDbKey));
-          }
-        });
+        // save() 写入的业务 id 映射索引
+        businessIdDbKey.wrapLong(getBusinessId(entityDbValue.getIncidentType()));
+        visitor.visit(
+            writeKey(businessIdDbKey, BusinessRepositoryColumnFamilies.INCIDENT_TYPE_MAPPING),
+            writeValue(incidentIdDbKey));
+      }
+    });
   }
 
   @Override

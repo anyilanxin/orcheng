@@ -63,39 +63,34 @@ public class WebappSecurityConfiguration {
   SecurityWebFilterChain webappSecurityFilterChain(final ServerHttpSecurity http) {
     return http.securityMatcher(
             ServerWebExchangeMatchers.pathMatchers("/webapp/**", "/api/*/webapp/**"))
-        .authorizeExchange(
-            exchanges ->
-                exchanges
-                    .pathMatchers("/api/*/webapp/login", "/api/*/webapp/me")
-                    .permitAll()
-                    .pathMatchers("/webapp/**")
-                    .permitAll()
-                    .pathMatchers(HttpMethod.POST, "/api/*/webapp/dispatch/**")
-                    .hasRole("ADMIN")
-                    .pathMatchers(HttpMethod.DELETE, "/api/*/webapp/business/instances/*/history")
-                    .hasRole("ADMIN")
-                    .anyExchange()
-                    .authenticated())
+        .authorizeExchange(exchanges ->
+            exchanges
+                .pathMatchers("/api/*/webapp/login", "/api/*/webapp/me")
+                .permitAll()
+                .pathMatchers("/webapp/**")
+                .permitAll()
+                .pathMatchers(HttpMethod.POST, "/api/*/webapp/dispatch/**")
+                .hasRole("ADMIN")
+                .pathMatchers(HttpMethod.DELETE, "/api/*/webapp/business/instances/*/history")
+                .hasRole("ADMIN")
+                .anyExchange()
+                .authenticated())
         .securityContextRepository(new WebSessionServerSecurityContextRepository())
-        .exceptionHandling(
-            handling ->
-                handling.authenticationEntryPoint(
-                    (exchange, ex) -> unauthorized(exchange.getResponse())))
+        .exceptionHandling(handling ->
+            handling.authenticationEntryPoint(
+                (exchange, ex) -> unauthorized(exchange.getResponse())))
         .httpBasic(ServerHttpSecurity.HttpBasicSpec::disable)
         .formLogin(ServerHttpSecurity.FormLoginSpec::disable)
         .logout(ServerHttpSecurity.LogoutSpec::disable)
-        .csrf(
-            csrf ->
-                csrf.csrfTokenRepository(CookieServerCsrfTokenRepository.withHttpOnlyFalse())
-                    .csrfTokenRequestHandler(new ServerCsrfTokenRequestAttributeHandler())
-                    .requireCsrfProtectionMatcher(
-                        new OrServerWebExchangeMatcher(
-                            ServerWebExchangeMatchers.pathMatchers(
-                                HttpMethod.POST,
-                                "/api/*/webapp/dispatch/**",
-                                "/api/*/webapp/logout"),
-                            ServerWebExchangeMatchers.pathMatchers(
-                                HttpMethod.DELETE, "/api/*/webapp/business/instances/*/history"))))
+        .csrf(csrf ->
+            csrf.csrfTokenRepository(CookieServerCsrfTokenRepository.withHttpOnlyFalse())
+                .csrfTokenRequestHandler(new ServerCsrfTokenRequestAttributeHandler())
+                .requireCsrfProtectionMatcher(
+                    new OrServerWebExchangeMatcher(
+                        ServerWebExchangeMatchers.pathMatchers(
+                            HttpMethod.POST, "/api/*/webapp/dispatch/**", "/api/*/webapp/logout"),
+                        ServerWebExchangeMatchers.pathMatchers(
+                            HttpMethod.DELETE, "/api/*/webapp/business/instances/*/history"))))
         .addFilterAfter(
             (exchange, chain) -> {
               final Mono<CsrfToken> csrfToken = exchange.getAttribute(CsrfToken.class.getName());
@@ -126,13 +121,12 @@ public class WebappSecurityConfiguration {
                 properties.getUsers().stream()
                     .filter(user -> user.getUsername().equals(username))
                     .findFirst())
-            .map(
-                user ->
-                    (UserDetails)
-                        User.withUsername(user.getUsername())
-                            .password(user.getPassword())
-                            .roles(user.getRoles().toArray(String[]::new))
-                            .build())
+            .map(user ->
+                (UserDetails)
+                    User.withUsername(user.getUsername())
+                        .password(user.getPassword())
+                        .roles(user.getRoles().toArray(String[]::new))
+                        .build())
             .switchIfEmpty(Mono.error(new UsernameNotFoundException(username)));
   }
 

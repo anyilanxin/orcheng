@@ -45,18 +45,17 @@ public final class ClusterConfigStep extends AbstractBrokerStartupStep {
       final ActorFuture<BrokerStartupContext> startupFuture) {
     brokerStartupContext
         .getConcurrencyControl()
-        .run(
-            () -> {
-              final BrokerCfg brokerCfg = brokerStartupContext.getBrokerConfiguration();
-              try {
-                final DefaultClusterMetaStore clusterMetaStore =
-                    new DefaultClusterMetaStore(Path.of(brokerCfg.getData().getDirectory()));
-                brokerStartupContext.setClusterMetaStore(clusterMetaStore);
-                startupFuture.complete(brokerStartupContext);
-              } catch (final Exception e) {
-                startupFuture.completeExceptionally(e);
-              }
-            });
+        .run(() -> {
+          final BrokerCfg brokerCfg = brokerStartupContext.getBrokerConfiguration();
+          try {
+            final DefaultClusterMetaStore clusterMetaStore =
+                new DefaultClusterMetaStore(Path.of(brokerCfg.getData().getDirectory()));
+            brokerStartupContext.setClusterMetaStore(clusterMetaStore);
+            startupFuture.complete(brokerStartupContext);
+          } catch (final Exception e) {
+            startupFuture.completeExceptionally(e);
+          }
+        });
   }
 
   @Override
@@ -66,14 +65,13 @@ public final class ClusterConfigStep extends AbstractBrokerStartupStep {
       final ActorFuture<BrokerStartupContext> shutdownFuture) {
     brokerShutdownContext
         .getConcurrencyControl()
-        .run(
-            () -> {
-              final ClusterMetaStore clusterMetaStore = brokerShutdownContext.getClusterMetaStore();
-              if (clusterMetaStore != null) {
-                clusterMetaStore.close();
-              }
-              brokerShutdownContext.setClusterMetaStore(null);
-              shutdownFuture.complete(brokerShutdownContext);
-            });
+        .run(() -> {
+          final ClusterMetaStore clusterMetaStore = brokerShutdownContext.getClusterMetaStore();
+          if (clusterMetaStore != null) {
+            clusterMetaStore.close();
+          }
+          brokerShutdownContext.setClusterMetaStore(null);
+          shutdownFuture.complete(brokerShutdownContext);
+        });
   }
 }

@@ -145,12 +145,11 @@ public class DistributeParallelChecker implements SchedulerCheckerAware<ValueLif
       if (!running) {
         return output.build();
       }
-      distribute.foreachRetriableDistributionAfter(
-          (distributionKey, distributeRecord) ->
-              output.appendCommand(
-                  distributeRecord.getDistributeId(),
-                  DistributeParallelLifeCycle.DISTRIBUTE_AFTER_START,
-                  distributeRecord));
+      distribute.foreachRetriableDistributionAfter((distributionKey, distributeRecord) ->
+          output.appendCommand(
+              distributeRecord.getDistributeId(),
+              DistributeParallelLifeCycle.DISTRIBUTE_AFTER_START,
+              distributeRecord));
       return output.build();
     }
   }

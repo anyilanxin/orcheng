@@ -217,29 +217,27 @@ public class DefaultRaftServer implements RaftServer {
       stopped = false;
       joiner
           .get()
-          .whenComplete(
-              (result, error) -> {
-                if (error == null) {
-                  LOGGER.info("Server join completed. Waiting for the server to be READY");
-                  context.addStateChangeListener(new StartedStateListener(this));
-                } else {
-                  openFutureRef.get().completeExceptionally(error);
-                }
-              });
+          .whenComplete((result, error) -> {
+            if (error == null) {
+              LOGGER.info("Server join completed. Waiting for the server to be READY");
+              context.addStateChangeListener(new StartedStateListener(this));
+            } else {
+              openFutureRef.get().completeExceptionally(error);
+            }
+          });
     }
 
     return openFutureRef
         .get()
-        .whenComplete(
-            (result, error) -> {
-              if (error == null) {
-                LOGGER.debug("Server started successfully!");
-              } else if (error instanceof CancelledBootstrapException) {
-                LOGGER.debug("Server bootstrap cancelled", error);
-              } else {
-                LOGGER.warn("Failed to start server", error);
-              }
-            });
+        .whenComplete((result, error) -> {
+          if (error == null) {
+            LOGGER.debug("Server started successfully!");
+          } else if (error instanceof CancelledBootstrapException) {
+            LOGGER.debug("Server bootstrap cancelled", error);
+          } else {
+            LOGGER.warn("Failed to start server", error);
+          }
+        });
   }
 
   /** Default Raft server builder. */

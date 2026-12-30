@@ -156,26 +156,24 @@ public abstract class AbstractSubProcessElementProcessor
   public void onCompleted(final BpmnContainer element, final ActivityContent activityContext) {
     inputOutputBehavior
         .createActivityOutput(element, activityContext)
-        .ifRight(
-            _ -> {
-              final ActivityInstanceRecord value = activityContext.getValue();
-              value.setEndTime(writer.millis());
-              if (activityContext.isFeedBackParentActivityInstance()) {
-                activityInstanceBehavior.onCompleted(activityContext);
-                final ActivityInstanceRecord parentActivity =
-                    activityInstance.getRecord(
-                        activityContext.getFeedBackParentActivityInstanceId());
-                writer.addCommand(
-                    parentActivity.getActivityInstanceId(),
-                    ActivityInstanceLifeCycle.COMPLETING,
-                    activityContext.getRequestId(),
-                    parentActivity);
-              } else {
-                sequenceFlowBehavior.onTaking(
-                    element, activityContext, activityInstanceBehavior::onCompleted);
-              }
-              variableBehavior.variableHistory(activityContext);
-            });
+        .ifRight(_ -> {
+          final ActivityInstanceRecord value = activityContext.getValue();
+          value.setEndTime(writer.millis());
+          if (activityContext.isFeedBackParentActivityInstance()) {
+            activityInstanceBehavior.onCompleted(activityContext);
+            final ActivityInstanceRecord parentActivity =
+                activityInstance.getRecord(activityContext.getFeedBackParentActivityInstanceId());
+            writer.addCommand(
+                parentActivity.getActivityInstanceId(),
+                ActivityInstanceLifeCycle.COMPLETING,
+                activityContext.getRequestId(),
+                parentActivity);
+          } else {
+            sequenceFlowBehavior.onTaking(
+                element, activityContext, activityInstanceBehavior::onCompleted);
+          }
+          variableBehavior.variableHistory(activityContext);
+        });
   }
 
   @Override

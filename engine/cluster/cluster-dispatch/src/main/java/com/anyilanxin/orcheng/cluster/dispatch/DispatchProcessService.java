@@ -237,9 +237,8 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
                 "Scheduling lane actor rebuilt; rearming checkers. [lane: {}, partition: {}]",
                 lane,
                 partitionId);
-            actor.run(
-                () ->
-                    logEventWriter.schedulerCheckerAwares().forEach(SchedulerCheckerAware::rearm));
+            actor.run(() ->
+                logEventWriter.schedulerCheckerAwares().forEach(SchedulerCheckerAware::rearm));
             final var listener = scheduledTasksHealthListener;
             if (listener != null) {
               listener.onScheduledTasksHealth(true, "lane actor rebuilt: " + lane);
@@ -369,28 +368,27 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
   boolean processReplayEvent(final BatchEntryReader.Batch batch, final long lastCommittedPosition)
       throws Exception {
     final AtomicBoolean continueProcess = new AtomicBoolean(false);
-    repository.runInTransaction(
-        () -> {
-          while (batch.hasNext()) {
-            final LoggedEntry loggedEvent = batch.next();
-            metadata.reset();
-            loggedEvent.readMetadata(metadata);
-            final AdminValueType valueType = metadata.getValueType();
-            final AdminValueLifeCycle lifeCycle = metadata.getLifeCycle();
-            final RecordType recordType = metadata.getRecordType();
-            final long key = loggedEvent.getKey();
-            if (recordType == RecordType.EVENT) {
-              final UnifiedRecordValue recordValue = recordValueMapper.getCacheValue(lifeCycle);
-              recordValue.reset();
-              loggedEvent.readValue(recordValue);
-              appliers.applyState(key, valueType, lifeCycle, recordValue);
-            }
-            processPosition = loggedEvent.getPosition();
-            continueProcess.set(lastCommittedPosition > processPosition);
-            mutableKeyGenerator.setKeyIfHigher(key);
-          }
-          mutableRepositoryPosition.markAsProcessed(processPosition);
-        });
+    repository.runInTransaction(() -> {
+      while (batch.hasNext()) {
+        final LoggedEntry loggedEvent = batch.next();
+        metadata.reset();
+        loggedEvent.readMetadata(metadata);
+        final AdminValueType valueType = metadata.getValueType();
+        final AdminValueLifeCycle lifeCycle = metadata.getLifeCycle();
+        final RecordType recordType = metadata.getRecordType();
+        final long key = loggedEvent.getKey();
+        if (recordType == RecordType.EVENT) {
+          final UnifiedRecordValue recordValue = recordValueMapper.getCacheValue(lifeCycle);
+          recordValue.reset();
+          loggedEvent.readValue(recordValue);
+          appliers.applyState(key, valueType, lifeCycle, recordValue);
+        }
+        processPosition = loggedEvent.getPosition();
+        continueProcess.set(lastCommittedPosition > processPosition);
+        mutableKeyGenerator.setKeyIfHigher(key);
+      }
+      mutableRepositoryPosition.markAsProcessed(processPosition);
+    });
     return continueProcess.get();
   }
 
@@ -398,16 +396,14 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
     logStream.registerRecordAvailableListener(this);
     dispatchService.start(logStream.newWriter(), store);
     actor.submit(this::processNextEvent);
-    actor.run(
-        () -> {
-          logEventWriter
-              .schedulerCheckerAwares()
-              .forEach(
-                  v -> {
-                    v.onRecovered(schedulerContext);
-                  });
-          adminInit();
-        });
+    actor.run(() -> {
+      logEventWriter
+          .schedulerCheckerAwares()
+          .forEach(v -> {
+            v.onRecovered(schedulerContext);
+          });
+      adminInit();
+    });
   }
 
   /**
@@ -423,58 +419,50 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
     logStream.removeRecordAvailableListener(this);
     logEventWriter.schedulerCheckerAwares().forEach(SchedulerCheckerAware::onClose);
     final CompletableActorFuture<Void> drained = new CompletableActorFuture<>();
-    dispatchStopped.onComplete(
-        (stopIgnored, stopError) ->
-            actor
-                .run(
-                    () -> {
-                      logStreamReader.close();
-                      logStreamWriter.close();
-                    })
-                .onComplete(
-                    (ignored, error) -> {
-                      if (error != null || stopError != null) {
-                        actor.close();
-                        drained.completeExceptionally(error != null ? error : stopError);
-                        return;
+    dispatchStopped.onComplete((stopIgnored, stopError) ->
+        actor
+            .run(() -> {
+              logStreamReader.close();
+              logStreamWriter.close();
+            })
+            .onComplete((ignored, error) -> {
+              if (error != null || stopError != null) {
+                actor.close();
+                drained.completeExceptionally(error != null ? error : stopError);
+                return;
+              }
+              if (lanePool == null) {
+                actor
+                    .close()
+                    .onComplete((cIgnored, cError) -> {
+                      if (cError != null) {
+                        drained.completeExceptionally(cError);
+                      } else {
+                        drained.complete(null);
                       }
-                      if (lanePool == null) {
+                    });
+                return;
+              }
+              // 本回调运行在完成方（如 PartitionTransition）线程；lanePool.shutdown 内部经
+              // runOnCompletion 订阅车道关闭 future，必须在 DispatchProcessService actor
+              // 线程内注册执行，故提交回本 actor
+              actor.run(() ->
+                  lanePool
+                      .shutdown(actor)
+                      .onComplete((ignored2, error2) -> {
+                        primaryScheduler.close();
                         actor
                             .close()
-                            .onComplete(
-                                (cIgnored, cError) -> {
-                                  if (cError != null) {
-                                    drained.completeExceptionally(cError);
-                                  } else {
-                                    drained.complete(null);
-                                  }
-                                });
-                        return;
-                      }
-                      // 本回调运行在完成方（如 PartitionTransition）线程；lanePool.shutdown 内部经
-                      // runOnCompletion 订阅车道关闭 future，必须在 DispatchProcessService actor
-                      // 线程内注册执行，故提交回本 actor
-                      actor.run(
-                          () ->
-                              lanePool
-                                  .shutdown(actor)
-                                  .onComplete(
-                                      (ignored2, error2) -> {
-                                        primaryScheduler.close();
-                                        actor
-                                            .close()
-                                            .onComplete(
-                                                (cIgnored, cError) -> {
-                                                  final Throwable failure =
-                                                      error2 != null ? error2 : cError;
-                                                  if (failure != null) {
-                                                    drained.completeExceptionally(failure);
-                                                  } else {
-                                                    drained.complete(null);
-                                                  }
-                                                });
-                                      }));
-                    }));
+                            .onComplete((cIgnored, cError) -> {
+                              final Throwable failure = error2 != null ? error2 : cError;
+                              if (failure != null) {
+                                drained.completeExceptionally(failure);
+                              } else {
+                                drained.complete(null);
+                              }
+                            });
+                      }));
+            }));
     return drained;
   }
 
@@ -536,40 +524,36 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
     final boolean[] appended = {false};
     try (final var ignore = processingCollect) {
       try {
-        repository.runInTransaction(
-            () -> {
-              final AdminValueLifeCycle lifeCycle = metadata.getLifeCycle();
-              final UnifiedRecordValue recordValue = recordValueMapper.getCacheValue(lifeCycle);
-              loggedEvent.readValue(recordValue);
-              final TypedRecordReader initialCommand = new TypedRecordReader(partitionId.id());
-              initialCommand.wrap(loggedEvent, metadata, recordValue);
-              processingCollect.addInitCommand(initialCommand);
-              while (processingCollect.hasNext()) {
-                final int processSize = processingCollect.processSize();
-                final int stateSize = processingCollect.stateSize();
-                if (processSize >= maxBatch || stateSize >= maxBatch) {
-                  break;
-                }
-                bpmnEngine.processEvent(processingCollect.next(), processingCollect);
-              }
-              final List<AppendEntry> logAppendEntries = processingCollect.waitWrite();
-              if (!logAppendEntries.isEmpty()) {
-                final AppendResult result =
-                    logStreamWriter.tryAppend(
-                        WriteContext.PROCESSING_RESULT,
-                        new ArrayList<>(logAppendEntries),
-                        processPosition);
-                if (!(result instanceof AppendResult.Appended)) {
-                  throw new EngineErrorHandleException(
-                      "Failed to append dispatch batch at position "
-                          + processPosition
-                          + ": "
-                          + result);
-                }
-                appended[0] = true;
-              }
-              mutableRepositoryPosition.markAsProcessed(processPosition);
-            });
+        repository.runInTransaction(() -> {
+          final AdminValueLifeCycle lifeCycle = metadata.getLifeCycle();
+          final UnifiedRecordValue recordValue = recordValueMapper.getCacheValue(lifeCycle);
+          loggedEvent.readValue(recordValue);
+          final TypedRecordReader initialCommand = new TypedRecordReader(partitionId.id());
+          initialCommand.wrap(loggedEvent, metadata, recordValue);
+          processingCollect.addInitCommand(initialCommand);
+          while (processingCollect.hasNext()) {
+            final int processSize = processingCollect.processSize();
+            final int stateSize = processingCollect.stateSize();
+            if (processSize >= maxBatch || stateSize >= maxBatch) {
+              break;
+            }
+            bpmnEngine.processEvent(processingCollect.next(), processingCollect);
+          }
+          final List<AppendEntry> logAppendEntries = processingCollect.waitWrite();
+          if (!logAppendEntries.isEmpty()) {
+            final AppendResult result =
+                logStreamWriter.tryAppend(
+                    WriteContext.PROCESSING_RESULT,
+                    new ArrayList<>(logAppendEntries),
+                    processPosition);
+            if (!(result instanceof AppendResult.Appended)) {
+              throw new EngineErrorHandleException(
+                  "Failed to append dispatch batch at position " + processPosition + ": " + result);
+            }
+            appended[0] = true;
+          }
+          mutableRepositoryPosition.markAsProcessed(processPosition);
+        });
         // Post-Commit：仅在 tryAppend 与 SQLite commit 均成功后才发送响应与网络副作用
         processingCollect.sendResponse();
         final List<SideEffectProducer> sideEffectProducers = processingCollect.sideEffect();

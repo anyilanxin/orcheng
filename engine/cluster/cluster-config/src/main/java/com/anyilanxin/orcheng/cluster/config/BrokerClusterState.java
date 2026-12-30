@@ -60,14 +60,12 @@ public final class BrokerClusterState {
     final var partitions = new HashSet<PartitionId>();
     memberPartitions
         .values()
-        .forEach(
-            infos ->
-                infos.forEach(
-                    info -> {
-                      if (info.getRole() == PartitionRole.LEADER && !info.isFrozen()) {
-                        partitions.add(info.getPartitionId());
-                      }
-                    }));
+        .forEach(infos ->
+            infos.forEach(info -> {
+              if (info.getRole() == PartitionRole.LEADER && !info.isFrozen()) {
+                partitions.add(info.getPartitionId());
+              }
+            }));
     return partitions;
   }
 

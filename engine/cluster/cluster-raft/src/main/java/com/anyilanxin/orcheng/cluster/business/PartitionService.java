@@ -87,48 +87,46 @@ public class PartitionService<CONTENT extends PartitionStartupContext>
   public ActorFuture<PartitionService<CONTENT>> start() {
     final var concurrencyControl = context.getConcurrencyControl();
     final var result = concurrencyControl.<PartitionService<CONTENT>>createFuture();
-    concurrencyControl.run(
-        () -> {
-          // 防重入：重复 start 会派出两条启动链跑同一个 context，失败链的 abort 会破坏成功链的共享状态
-          if (!started.compareAndSet(false, true)) {
-            result.completeExceptionally(
-                new IllegalStateException("Partition service has already been started"));
-            return;
-          }
-          final var start = startupProcess.startup(concurrencyControl, context);
-          concurrencyControl.runOnCompletion(
-              start,
-              (_, error) -> {
-                if (error != null) {
-                  // 失败后释放标志，允许后续重新启动
-                  started.set(false);
-                  result.completeExceptionally(error);
-                } else {
-                  result.complete(this);
-                }
-              });
-        });
+    concurrencyControl.run(() -> {
+      // 防重入：重复 start 会派出两条启动链跑同一个 context，失败链的 abort 会破坏成功链的共享状态
+      if (!started.compareAndSet(false, true)) {
+        result.completeExceptionally(
+            new IllegalStateException("Partition service has already been started"));
+        return;
+      }
+      final var start = startupProcess.startup(concurrencyControl, context);
+      concurrencyControl.runOnCompletion(
+          start,
+          (_, error) -> {
+            if (error != null) {
+              // 失败后释放标志，允许后续重新启动
+              started.set(false);
+              result.completeExceptionally(error);
+            } else {
+              result.complete(this);
+            }
+          });
+    });
     return result;
   }
 
   public ActorFuture<PartitionService<CONTENT>> stop() {
     final var concurrencyControl = context.getConcurrencyControl();
     final var result = concurrencyControl.<PartitionService<CONTENT>>createFuture();
-    concurrencyControl.run(
-        () -> {
-          final var start = startupProcess.shutdown(concurrencyControl, context);
-          concurrencyControl.runOnCompletion(
-              start,
-              (ok, error) -> {
-                if (error != null) {
-                  result.completeExceptionally(error);
-                } else {
-                  detachDiskMonitor();
-                  started.set(false);
-                  result.complete(this);
-                }
-              });
-        });
+    concurrencyControl.run(() -> {
+      final var start = startupProcess.shutdown(concurrencyControl, context);
+      concurrencyControl.runOnCompletion(
+          start,
+          (ok, error) -> {
+            if (error != null) {
+              result.completeExceptionally(error);
+            } else {
+              detachDiskMonitor();
+              started.set(false);
+              result.complete(this);
+            }
+          });
+    });
     return result;
   }
 
@@ -136,19 +134,17 @@ public class PartitionService<CONTENT extends PartitionStartupContext>
   public ActorFuture<PartitionService<CONTENT>> leave() {
     final var concurrencyControl = context.getConcurrencyControl();
     final var result = concurrencyControl.<PartitionService<CONTENT>>createFuture();
-    concurrencyControl.run(
-        () -> {
-          final var raftPartition = raftPartition();
-          if (raftPartition == null) {
-            result.completeExceptionally(errorPartitionNotAvailable("leave"));
-            return;
-          }
-          raftPartition
-              .leave()
-              .whenComplete(
-                  (_, leaveError) ->
-                      concurrencyControl.run(() -> onPartitionLeaveCompleted(leaveError, result)));
-        });
+    concurrencyControl.run(() -> {
+      final var raftPartition = raftPartition();
+      if (raftPartition == null) {
+        result.completeExceptionally(errorPartitionNotAvailable("leave"));
+        return;
+      }
+      raftPartition
+          .leave()
+          .whenComplete((_, leaveError) ->
+              concurrencyControl.run(() -> onPartitionLeaveCompleted(leaveError, result)));
+    });
     return result;
   }
 
@@ -156,15 +152,14 @@ public class PartitionService<CONTENT extends PartitionStartupContext>
   public ActorFuture<PartitionService<CONTENT>> stopAndDelete() {
     final var concurrencyControl = context.getConcurrencyControl();
     final var result = concurrencyControl.<PartitionService<CONTENT>>createFuture();
-    concurrencyControl.run(
-        () -> {
-          final var raftPartition = raftPartition();
-          if (raftPartition == null) {
-            result.completeExceptionally(errorPartitionNotAvailable("stopAndDelete"));
-            return;
-          }
-          onPartitionLeaveCompleted(null, result);
-        });
+    concurrencyControl.run(() -> {
+      final var raftPartition = raftPartition();
+      if (raftPartition == null) {
+        result.completeExceptionally(errorPartitionNotAvailable("stopAndDelete"));
+        return;
+      }
+      onPartitionLeaveCompleted(null, result);
+    });
     return result;
   }
 
@@ -208,25 +203,23 @@ public class PartitionService<CONTENT extends PartitionStartupContext>
   public ActorFuture<Void> reconfigurePriority(final int newPriority) {
     final var concurrencyControl = context.getConcurrencyControl();
     final var result = concurrencyControl.<Void>createFuture();
-    concurrencyControl.run(
-        () -> {
-          final var raftPartition = raftPartition();
-          if (raftPartition == null) {
-            result.completeExceptionally(errorPartitionNotAvailable("reconfigure priority of"));
-            return;
-          }
-          raftPartition
-              .getServer()
-              .reconfigurePriority(newPriority)
-              .whenComplete(
-                  (_, configureError) -> {
-                    if (configureError != null) {
-                      result.completeExceptionally(configureError);
-                    } else {
-                      result.complete(null);
-                    }
-                  });
-        });
+    concurrencyControl.run(() -> {
+      final var raftPartition = raftPartition();
+      if (raftPartition == null) {
+        result.completeExceptionally(errorPartitionNotAvailable("reconfigure priority of"));
+        return;
+      }
+      raftPartition
+          .getServer()
+          .reconfigurePriority(newPriority)
+          .whenComplete((_, configureError) -> {
+            if (configureError != null) {
+              result.completeExceptionally(configureError);
+            } else {
+              result.complete(null);
+            }
+          });
+    });
 
     return result;
   }
@@ -238,14 +231,13 @@ public class PartitionService<CONTENT extends PartitionStartupContext>
     context
         .getRaftPartition()
         .pushDataMerge(targetPartitionId, targetMemberId, java.util.Map.of())
-        .whenComplete(
-            (unused, throwable) -> {
-              if (throwable != null) {
-                future.completeExceptionally(throwable);
-              } else {
-                future.complete(null);
-              }
-            });
+        .whenComplete((unused, throwable) -> {
+          if (throwable != null) {
+            future.completeExceptionally(throwable);
+          } else {
+            future.complete(null);
+          }
+        });
     return future;
   }
 
@@ -256,42 +248,39 @@ public class PartitionService<CONTENT extends PartitionStartupContext>
     context
         .getRaftPartition()
         .pullDataMerge(targetPartitionId, targetMemberId, java.util.Map.of())
-        .whenComplete(
-            (unused, throwable) -> {
-              if (throwable != null) {
-                future.completeExceptionally(throwable);
-              } else {
-                future.complete(null);
-              }
-            });
+        .whenComplete((unused, throwable) -> {
+          if (throwable != null) {
+            future.completeExceptionally(throwable);
+          } else {
+            future.complete(null);
+          }
+        });
     return future;
   }
 
   public ActorFuture<Void> forceReconfigure(final Collection<MemberId> members) {
     final var concurrencyControl = context.getConcurrencyControl();
     final var result = concurrencyControl.<Void>createFuture();
-    concurrencyControl.run(
-        () -> {
-          final var raftPartition = raftPartition();
-          if (raftPartition == null) {
-            result.completeExceptionally(errorPartitionNotAvailable("force reconfigure"));
-            return;
-          }
-          // 这里假定所有成员均为 ACTIVE 类型，因为目前尚不支持 PASSIVE 成员。
-          final var membersWithType =
-              members.stream().collect(Collectors.toMap(m -> m, m -> RaftMember.Type.ACTIVE));
-          raftPartition
-              .getServer()
-              .forceReconfigure(membersWithType)
-              .whenComplete(
-                  (_, configureError) -> {
-                    if (configureError != null) {
-                      result.completeExceptionally(configureError);
-                    } else {
-                      result.complete(null);
-                    }
-                  });
-        });
+    concurrencyControl.run(() -> {
+      final var raftPartition = raftPartition();
+      if (raftPartition == null) {
+        result.completeExceptionally(errorPartitionNotAvailable("force reconfigure"));
+        return;
+      }
+      // 这里假定所有成员均为 ACTIVE 类型，因为目前尚不支持 PASSIVE 成员。
+      final var membersWithType =
+          members.stream().collect(Collectors.toMap(m -> m, m -> RaftMember.Type.ACTIVE));
+      raftPartition
+          .getServer()
+          .forceReconfigure(membersWithType)
+          .whenComplete((_, configureError) -> {
+            if (configureError != null) {
+              result.completeExceptionally(configureError);
+            } else {
+              result.complete(null);
+            }
+          });
+    });
 
     return result;
   }

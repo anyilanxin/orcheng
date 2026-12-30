@@ -145,23 +145,22 @@ public final class PartitionTopologyDiff {
     final int[] maxPriority = {Integer.MIN_VALUE};
     source
         .members()
-        .forEach(
-            member -> {
-              if (!removedMemberIds.contains(member.getMemberId())) {
-                removed
-                    .members()
-                    .add()
-                    .setMemberId(member.getMemberId())
-                    .setPriority(member.getPriority());
-                if (newPrimary[0] == null
-                    || member.getPriority() > maxPriority[0]
-                    || (member.getPriority() == maxPriority[0]
-                        && member.getMemberId().compareTo(newPrimary[0]) < 0)) {
-                  newPrimary[0] = member.getMemberId();
-                  maxPriority[0] = member.getPriority();
-                }
-              }
-            });
+        .forEach(member -> {
+          if (!removedMemberIds.contains(member.getMemberId())) {
+            removed
+                .members()
+                .add()
+                .setMemberId(member.getMemberId())
+                .setPriority(member.getPriority());
+            if (newPrimary[0] == null
+                || member.getPriority() > maxPriority[0]
+                || (member.getPriority() == maxPriority[0]
+                    && member.getMemberId().compareTo(newPrimary[0]) < 0)) {
+              newPrimary[0] = member.getMemberId();
+              maxPriority[0] = member.getPriority();
+            }
+          }
+        });
     if (removedMemberIds.contains(source.getPrimaryMemberId()) && newPrimary[0] != null) {
       removed.setPrimaryMemberId(newPrimary[0]).setTargetPriority(maxPriority[0]);
     }
@@ -187,9 +186,8 @@ public final class PartitionTopologyDiff {
         new TreeMap<>(Comparator.comparing(MemberId::id));
     source
         .members()
-        .forEach(
-            member ->
-                existingPriorities.put(MemberId.from(member.getMemberId()), member.getPriority()));
+        .forEach(member ->
+            existingPriorities.put(MemberId.from(member.getMemberId()), member.getPriority()));
     // 先按成员 ID 升序，再按优先级降序做稳定排序
     final List<MemberId> ranked = new ArrayList<>(existingPriorities.keySet());
     ranked.sort(
@@ -253,10 +251,9 @@ public final class PartitionTopologyDiff {
     if (primary == null || primary.isEmpty()) {
       return partition.members().stream()
           .findFirst()
-          .orElseThrow(
-              () ->
-                  new IllegalStateException(
-                      "Partition " + partitionKey(partition) + " has no members to pick primary"))
+          .orElseThrow(() ->
+              new IllegalStateException(
+                  "Partition " + partitionKey(partition) + " has no members to pick primary"))
           .getMemberId();
     }
     return primary;

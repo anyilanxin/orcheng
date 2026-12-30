@@ -46,16 +46,15 @@ public class ClusterLeaderStep implements StartupStep<AdminPartitionStartupConte
     final ActorSchedulingService actorSchedulingService = context.getActorSchedulingService();
     actorSchedulingService
         .submitActor(leaderManageService)
-        .onComplete(
-            (_, throwable) -> {
-              if (throwable != null) {
-                result.completeExceptionally(throwable);
-              } else {
-                context.setClusterLeaderManageService(leaderManageService);
-                context.getRaftPartition().addRoleChangeListener(leaderManageService);
-                result.complete(context);
-              }
-            });
+        .onComplete((_, throwable) -> {
+          if (throwable != null) {
+            result.completeExceptionally(throwable);
+          } else {
+            context.setClusterLeaderManageService(leaderManageService);
+            context.getRaftPartition().addRoleChangeListener(leaderManageService);
+            result.complete(context);
+          }
+        });
     return result;
   }
 
@@ -68,15 +67,14 @@ public class ClusterLeaderStep implements StartupStep<AdminPartitionStartupConte
     if (clusterLeaderManageService != null) {
       clusterLeaderManageService
           .closeAsync()
-          .onComplete(
-              (_, throwable) -> {
-                if (throwable != null) {
-                  result.completeExceptionally(throwable);
-                } else {
-                  context.setClusterLeaderManageService(null);
-                  result.complete(null);
-                }
-              });
+          .onComplete((_, throwable) -> {
+            if (throwable != null) {
+              result.completeExceptionally(throwable);
+            } else {
+              context.setClusterLeaderManageService(null);
+              result.complete(null);
+            }
+          });
     } else {
       result.complete(null);
     }

@@ -105,11 +105,10 @@ public class OutboundConnectorExceptionHandler {
         try {
           // keys are masked too, and collapsed keys simply overwrite rather than fail
           var masked = new LinkedHashMap<String, Object>();
-          map.forEach(
-              (key, entry) ->
-                  masked.put(
-                      hideSecretsFromMessage(String.valueOf(key), secrets),
-                      maskSecrets(entry, secrets, enclosing)));
+          map.forEach((key, entry) ->
+              masked.put(
+                  hideSecretsFromMessage(String.valueOf(key), secrets),
+                  maskSecrets(entry, secrets, enclosing)));
           yield masked;
         } finally {
           enclosing.remove(map);

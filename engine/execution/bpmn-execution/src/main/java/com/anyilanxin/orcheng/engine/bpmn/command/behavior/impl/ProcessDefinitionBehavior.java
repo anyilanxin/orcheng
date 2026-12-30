@@ -93,27 +93,25 @@ public class ProcessDefinitionBehavior {
 
   public void registerStartEvent(
       final ProcessDefinitionRecord processDefinition, final List<BpmnStartEvent> startEvents) {
-    startEvents.forEach(
-        v -> {
-          if (v.isMultiple()) {
-            for (final BpmnCatchEventDefinition def : v.getEventDefinitions()) {
-              if (def.isMessage()) {
-                registerStartMessageEvent(processDefinition, v, def.getMessage(), def.getIndex());
-              } else if (def.isSignal()) {
-                registerStartSignalEvent(processDefinition, v, def.getSignal(), def.getIndex());
-              } else if (def.isConditional()) {
-                registerStartConditionalEvent(
-                    processDefinition, v, def.getCondition(), def.getIndex());
-              }
-            }
-          } else if (v.isMessage()) {
-            registerStartMessageEvent(processDefinition, v);
-          } else if (v.isSignal()) {
-            registerStartSignalEvent(processDefinition, v);
-          } else if (v.isConditional()) {
-            registerStartConditionalEvent(processDefinition, v);
+    startEvents.forEach(v -> {
+      if (v.isMultiple()) {
+        for (final BpmnCatchEventDefinition def : v.getEventDefinitions()) {
+          if (def.isMessage()) {
+            registerStartMessageEvent(processDefinition, v, def.getMessage(), def.getIndex());
+          } else if (def.isSignal()) {
+            registerStartSignalEvent(processDefinition, v, def.getSignal(), def.getIndex());
+          } else if (def.isConditional()) {
+            registerStartConditionalEvent(processDefinition, v, def.getCondition(), def.getIndex());
           }
-        });
+        }
+      } else if (v.isMessage()) {
+        registerStartMessageEvent(processDefinition, v);
+      } else if (v.isSignal()) {
+        registerStartSignalEvent(processDefinition, v);
+      } else if (v.isConditional()) {
+        registerStartConditionalEvent(processDefinition, v);
+      }
+    });
   }
 
   public void registerStartEvent(final ProcessDefinitionRecord processDefinition) {
@@ -197,19 +195,18 @@ public class ProcessDefinitionBehavior {
   // --------------定时开始相关
   public void registerStartTimerEvent(
       final ProcessDefinitionRecord processDefinition, final List<BpmnStartEvent> startEvents) {
-    startEvents.forEach(
-        v -> {
-          if (v.isMultiple()) {
-            for (final BpmnCatchEventDefinition def : v.getEventDefinitions()) {
-              if (def.isTimer()) {
-                registerStartTimerDefinition(
-                    processDefinition, v, def.getTimerProperties(), def.getIndex());
-              }
-            }
-          } else if (v.isTimer()) {
-            registerStartTimerDefinition(processDefinition, v, v.getTimerProperties(), 0);
+    startEvents.forEach(v -> {
+      if (v.isMultiple()) {
+        for (final BpmnCatchEventDefinition def : v.getEventDefinitions()) {
+          if (def.isTimer()) {
+            registerStartTimerDefinition(
+                processDefinition, v, def.getTimerProperties(), def.getIndex());
           }
-        });
+        }
+      } else if (v.isTimer()) {
+        registerStartTimerDefinition(processDefinition, v, v.getTimerProperties(), 0);
+      }
+    });
   }
 
   private void registerStartTimerDefinition(
@@ -273,11 +270,10 @@ public class ProcessDefinitionBehavior {
         });
     for (final var record : toCancel) {
       final long timerId = record.getTimerId();
-      writer.addSideEffect(
-          () -> {
-            writer.timerChecker().onTimerCanceled(timerId);
-            return true;
-          });
+      writer.addSideEffect(() -> {
+        writer.timerChecker().onTimerCanceled(timerId);
+        return true;
+      });
       writer.addEvent(timerId, TimerLifeCycle.CANCELED, -1, record);
     }
   }

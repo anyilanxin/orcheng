@@ -45,16 +45,15 @@ public final class TemplateListProcessor implements QueryProcessor<TemplateListQ
             .listTemplates(query.tenantId(), query.afterResourceDefinitionId(), limit);
     final List<TemplateListVo.Row> rows =
         page.rows().stream()
-            .map(
-                row ->
-                    new TemplateListVo.Row(
-                        row.resourceDefinitionId(),
-                        row.deploymentId(),
-                        row.resourceName(),
-                        row.version(),
-                        row.tenantId(),
-                        row.content(),
-                        row.extendedData()))
+            .map(row ->
+                new TemplateListVo.Row(
+                    row.resourceDefinitionId(),
+                    row.deploymentId(),
+                    row.resourceName(),
+                    row.version(),
+                    row.tenantId(),
+                    row.content(),
+                    row.extendedData()))
             .toList();
     return new TemplateListVo(rows, page.nextCursor());
   }

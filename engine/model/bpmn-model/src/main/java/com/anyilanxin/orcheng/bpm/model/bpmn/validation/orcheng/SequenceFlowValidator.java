@@ -48,12 +48,11 @@ public class SequenceFlowValidator implements ModelElementValidator<SequenceFlow
                 .filter(x -> x.getConditionExpression() == null && x == element)
                 .findFirst();
 
-        sequenceFlow.ifPresent(
-            out -> {
-              if (gateway.getDefault() != element) {
-                validationResultCollector.addError(0, "Must have a condition");
-              }
-            });
+        sequenceFlow.ifPresent(out -> {
+          if (gateway.getDefault() != element) {
+            validationResultCollector.addError(0, "Must have a condition");
+          }
+        });
       }
     }
   }

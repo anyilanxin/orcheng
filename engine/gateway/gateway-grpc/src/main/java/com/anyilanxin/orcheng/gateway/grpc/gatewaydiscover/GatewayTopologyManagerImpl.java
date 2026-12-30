@@ -106,14 +106,13 @@ public final class GatewayTopologyManagerImpl extends Actor
                 GatewayConnectorInfoSerializer::decode,
                 MemberId.from(gatewayInfo.getNodeId()),
                 FORWARD_TIMEOUT)
-            .whenComplete(
-                (count, ex) -> {
-                  if (ex != null) {
-                    future.completeExceptionally(new IllegalStateException("网关信息未知"));
-                  } else {
-                    future.complete(count);
-                  }
-                });
+            .whenComplete((count, ex) -> {
+              if (ex != null) {
+                future.completeExceptionally(new IllegalStateException("网关信息未知"));
+              } else {
+                future.complete(count);
+              }
+            });
       }
     }
     return future;
@@ -171,25 +170,24 @@ public final class GatewayTopologyManagerImpl extends Actor
     final Member eventSource = clusterMembershipEvent.subject();
     final GatewayInfo gatewayInfo = GatewayInfo.fromProperties(eventSource.properties());
     if (gatewayInfo != null && !gatewayInfo.getNodeId().equals(localGateway.getNodeId())) {
-      actor.run(
-          () -> {
-            switch (clusterMembershipEvent.type()) {
-              case MEMBER_ADDED:
-              case METADATA_CHANGED:
-                onMetadataChanged(gatewayInfo);
-                break;
-              case MEMBER_REMOVED:
-                onMemberRemoved(gatewayInfo);
-                break;
-              case REACHABILITY_CHANGED:
-              default:
-                LOG.debug(
-                    "Gateway Topology Received {} from member {}, was not handled.",
-                    clusterMembershipEvent.type(),
-                    gatewayInfo.getNodeId());
-                break;
-            }
-          });
+      actor.run(() -> {
+        switch (clusterMembershipEvent.type()) {
+          case MEMBER_ADDED:
+          case METADATA_CHANGED:
+            onMetadataChanged(gatewayInfo);
+            break;
+          case MEMBER_REMOVED:
+            onMemberRemoved(gatewayInfo);
+            break;
+          case REACHABILITY_CHANGED:
+          default:
+            LOG.debug(
+                "Gateway Topology Received {} from member {}, was not handled.",
+                clusterMembershipEvent.type(),
+                gatewayInfo.getNodeId());
+            break;
+        }
+      });
     }
   }
 

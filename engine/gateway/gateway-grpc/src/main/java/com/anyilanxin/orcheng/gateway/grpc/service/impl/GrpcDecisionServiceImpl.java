@@ -90,40 +90,39 @@ public class GrpcDecisionServiceImpl extends DecisionServiceGrpc.DecisionService
 
     commands
         .evaluateDecision(brokerRequest)
-        .whenComplete(
-            (brokerResponse, throwable) -> {
-              if (throwable != null) {
-                responseObserver.onError(handle.error(responseObserver, throwable));
-              } else if (brokerResponse.isSuccess()) {
-                final DecisionEvaluateResponseRecord value = brokerResponse.getValue();
-                try {
-                  final DecisionServiceOuterClass.EvaluateDecisionResponse response =
-                      DecisionServiceOuterClass.EvaluateDecisionResponse.newBuilder()
-                          .setDecisionEvaluationId(value.getDecisionEvaluationId())
-                          .setDecisionDefinitionId(value.getDecisionDefinitionId())
-                          .setDecisionDefinitionKey(value.getDecisionDefinitionKey())
-                          .setDecisionDefinitionName(value.getDecisionDefinitionName())
-                          .setDecisionDefinitionVersion(value.getDecisionDefinitionVersion())
-                          .setDecisionRequirementDefinitionId(
-                              value.getDecisionRequirementDefinitionId())
-                          .setDecisionRequirementDefinitionKey(
-                              value.getDecisionRequirementDefinitionKey())
-                          .setDecisionOutputJson(value.getDecisionOutputJson())
-                          .setEvaluatedDecisionsJson(value.getEvaluatedDecisionsJson())
-                          .setTraceTruncated(value.isTraceTruncated())
-                          .setFailedDecisionKey(value.getFailedDecisionKey())
-                          .setFailureMessage(value.getFailureMessage())
-                          .build();
-                  responseObserver.onNext(response);
-                  responseObserver.onCompleted();
-                } catch (final Exception e) {
-                  responseObserver.onError(handle.error(responseObserver, e));
-                } finally {
-                  value.reset();
-                }
-              } else {
-                responseObserver.onError(handle.error(responseObserver, brokerResponse));
-              }
-            });
+        .whenComplete((brokerResponse, throwable) -> {
+          if (throwable != null) {
+            responseObserver.onError(handle.error(responseObserver, throwable));
+          } else if (brokerResponse.isSuccess()) {
+            final DecisionEvaluateResponseRecord value = brokerResponse.getValue();
+            try {
+              final DecisionServiceOuterClass.EvaluateDecisionResponse response =
+                  DecisionServiceOuterClass.EvaluateDecisionResponse.newBuilder()
+                      .setDecisionEvaluationId(value.getDecisionEvaluationId())
+                      .setDecisionDefinitionId(value.getDecisionDefinitionId())
+                      .setDecisionDefinitionKey(value.getDecisionDefinitionKey())
+                      .setDecisionDefinitionName(value.getDecisionDefinitionName())
+                      .setDecisionDefinitionVersion(value.getDecisionDefinitionVersion())
+                      .setDecisionRequirementDefinitionId(
+                          value.getDecisionRequirementDefinitionId())
+                      .setDecisionRequirementDefinitionKey(
+                          value.getDecisionRequirementDefinitionKey())
+                      .setDecisionOutputJson(value.getDecisionOutputJson())
+                      .setEvaluatedDecisionsJson(value.getEvaluatedDecisionsJson())
+                      .setTraceTruncated(value.isTraceTruncated())
+                      .setFailedDecisionKey(value.getFailedDecisionKey())
+                      .setFailureMessage(value.getFailureMessage())
+                      .build();
+              responseObserver.onNext(response);
+              responseObserver.onCompleted();
+            } catch (final Exception e) {
+              responseObserver.onError(handle.error(responseObserver, e));
+            } finally {
+              value.reset();
+            }
+          } else {
+            responseObserver.onError(handle.error(responseObserver, brokerResponse));
+          }
+        });
   }
 }

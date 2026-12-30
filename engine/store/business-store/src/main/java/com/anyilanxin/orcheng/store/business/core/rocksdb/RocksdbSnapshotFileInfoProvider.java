@@ -67,16 +67,13 @@ public class RocksdbSnapshotFileInfoProvider implements SnapshotFileInfoProvider
     try (final var stream = Files.walk(snapshotPath)) {
       stream
           .filter(Files::isRegularFile)
-          .forEach(
-              file -> {
-                final String name = snapshotPath.relativize(file).toString();
-                final SnapshotFileInfo rocksdbInfo = providedByRocksdb.get(name);
-                fileInfos.put(
-                    name,
-                    rocksdbInfo != null
-                        ? rocksdbInfo
-                        : DefaultSnapshotFileInfoProvider.ofFile(file));
-              });
+          .forEach(file -> {
+            final String name = snapshotPath.relativize(file).toString();
+            final SnapshotFileInfo rocksdbInfo = providedByRocksdb.get(name);
+            fileInfos.put(
+                name,
+                rocksdbInfo != null ? rocksdbInfo : DefaultSnapshotFileInfoProvider.ofFile(file));
+          });
     } catch (final IOException e) {
       throw new UncheckedIOException(e);
     }

@@ -120,11 +120,10 @@ public final class BootstrapSnapshotServer {
       registered = false;
       sessions
           .values()
-          .forEach(
-              session -> {
-                session.closeBatcher();
-                orphaned.add(session.snapshotId);
-              });
+          .forEach(session -> {
+            session.closeBatcher();
+            orphaned.add(session.snapshotId);
+          });
       sessions.clear();
     }
     orphaned.forEach(bootstrapSnapshotStore::deleteBootstrapSnapshot);
@@ -172,52 +171,48 @@ public final class BootstrapSnapshotServer {
     return (partition == null
             ? CompletableFuture.<Void>completedFuture(null)
             : partition.takeSnapshot().toCompletableFuture())
-        .thenCompose(
-            v -> {
-              synchronized (sessionLock) {
-                if (!registered) {
-                  return CompletableFuture.failedFuture(
-                      new SnapshotException("Bootstrap snapshot server unregistered mid-take"));
-                }
-              }
-              final long commitIndex = commitIndexSupplier.getAsLong();
-              final long term = termSupplier.getAsLong();
-              if (commitIndex <= 0) {
-                return CompletableFuture.failedFuture(
-                    new SnapshotException(
-                        "No committed data on partition; cannot take bootstrap snapshot"));
-              }
-              return bootstrapSnapshotStore
-                  .takeBootstrapSnapshot(commitIndex, term)
-                  .toCompletableFuture();
-            })
-        .thenApply(
-            snapshot -> {
-              final PullSession session = newSession(snapshot);
-              session.infoSent = true;
-              final PullSession registeredSession;
-              synchronized (sessionLock) {
-                if (!registered) {
-                  session.closeBatcher();
-                  throw new SnapshotException("Bootstrap snapshot server unregistered mid-take");
-                }
-                final var existing = sessions.putIfAbsent(transferId, session);
-                registeredSession = existing != null ? existing : session;
-                registeredSession.touch();
-                if (existing != null) {
-                  existing.infoSent = true;
-                }
-              }
-              if (registeredSession != session) {
-                session.closeBatcher();
-              } else {
-                LOGGER.info(
-                    "Bootstrap snapshot {} taken for transfer {}",
-                    snapshot.snapshotId(),
-                    transferId);
-              }
-              return infoChunk(registeredSession.snapshotId.asString());
-            });
+        .thenCompose(v -> {
+          synchronized (sessionLock) {
+            if (!registered) {
+              return CompletableFuture.failedFuture(
+                  new SnapshotException("Bootstrap snapshot server unregistered mid-take"));
+            }
+          }
+          final long commitIndex = commitIndexSupplier.getAsLong();
+          final long term = termSupplier.getAsLong();
+          if (commitIndex <= 0) {
+            return CompletableFuture.failedFuture(
+                new SnapshotException(
+                    "No committed data on partition; cannot take bootstrap snapshot"));
+          }
+          return bootstrapSnapshotStore
+              .takeBootstrapSnapshot(commitIndex, term)
+              .toCompletableFuture();
+        })
+        .thenApply(snapshot -> {
+          final PullSession session = newSession(snapshot);
+          session.infoSent = true;
+          final PullSession registeredSession;
+          synchronized (sessionLock) {
+            if (!registered) {
+              session.closeBatcher();
+              throw new SnapshotException("Bootstrap snapshot server unregistered mid-take");
+            }
+            final var existing = sessions.putIfAbsent(transferId, session);
+            registeredSession = existing != null ? existing : session;
+            registeredSession.touch();
+            if (existing != null) {
+              existing.infoSent = true;
+            }
+          }
+          if (registeredSession != session) {
+            session.closeBatcher();
+          } else {
+            LOGGER.info(
+                "Bootstrap snapshot {} taken for transfer {}", snapshot.snapshotId(), transferId);
+          }
+          return infoChunk(registeredSession.snapshotId.asString());
+        });
   }
 
   private byte[] servePull(final String transferId) {
@@ -255,12 +250,11 @@ public final class BootstrapSnapshotServer {
           "Last reference of bootstrap snapshot {} released, deleting it", session.snapshotId);
       bootstrapSnapshotStore
           .deleteBootstrapSnapshot(session.snapshotId)
-          .onComplete(
-              (ignored, error) -> {
-                if (error != null) {
-                  LOGGER.warn("Failed to delete bootstrap snapshot {}", session.snapshotId, error);
-                }
-              });
+          .onComplete((ignored, error) -> {
+            if (error != null) {
+              LOGGER.warn("Failed to delete bootstrap snapshot {}", session.snapshotId, error);
+            }
+          });
     } else {
       LOGGER.debug(
           "Bootstrap snapshot {} still has other pullers, kept after releasing {}",
@@ -295,16 +289,15 @@ public final class BootstrapSnapshotServer {
     synchronized (sessionLock) {
       sessions
           .entrySet()
-          .removeIf(
-              entry -> {
-                if (now - entry.getValue().lastAccessNanos > SESSION_IDLE_TTL_NANOS) {
-                  entry.getValue().closeBatcher();
-                  evicted.add(entry.getValue().snapshotId);
-                  return true;
-                }
-                activeIds.add(entry.getValue().snapshotId);
-                return false;
-              });
+          .removeIf(entry -> {
+            if (now - entry.getValue().lastAccessNanos > SESSION_IDLE_TTL_NANOS) {
+              entry.getValue().closeBatcher();
+              evicted.add(entry.getValue().snapshotId);
+              return true;
+            }
+            activeIds.add(entry.getValue().snapshotId);
+            return false;
+          });
     }
     for (final SnapshotId snapshotId : evicted) {
       if (!activeIds.contains(snapshotId)) {

@@ -55,10 +55,9 @@ public class SignalValidator implements ModelElementValidator<Signal> {
     final List<EventDefinition> referredStartEvents =
         startEvents.stream()
             .flatMap(i -> i.getEventDefinitions().stream())
-            .filter(
-                e ->
-                    e instanceof SignalEventDefinition
-                        && ((SignalEventDefinition) e).getSignal() == element)
+            .filter(e ->
+                e instanceof SignalEventDefinition
+                    && ((SignalEventDefinition) e).getSignal() == element)
             .collect(Collectors.toList());
 
     if (referredStartEvents.size() > 1) {
@@ -77,10 +76,9 @@ public class SignalValidator implements ModelElementValidator<Signal> {
 
     return Stream.concat(intermediateCatchEvents.stream(), boundaryEvents.stream())
         .flatMap(i -> i.getEventDefinitions().stream())
-        .anyMatch(
-            e ->
-                e instanceof SignalEventDefinition
-                    && ((SignalEventDefinition) e).getSignal() == element);
+        .anyMatch(e ->
+            e instanceof SignalEventDefinition
+                && ((SignalEventDefinition) e).getSignal() == element);
   }
 
   private boolean isReferredByThrowEvent(final Signal element) {
@@ -89,10 +87,9 @@ public class SignalValidator implements ModelElementValidator<Signal> {
 
     return intermediateThrowEvents.stream()
         .flatMap(i -> i.getEventDefinitions().stream())
-        .anyMatch(
-            e ->
-                e instanceof SignalEventDefinition
-                    && ((SignalEventDefinition) e).getSignal() == element);
+        .anyMatch(e ->
+            e instanceof SignalEventDefinition
+                && ((SignalEventDefinition) e).getSignal() == element);
   }
 
   private boolean isReferredByEndEvent(final Signal element) {
@@ -100,10 +97,9 @@ public class SignalValidator implements ModelElementValidator<Signal> {
 
     return endEvents.stream()
         .flatMap(i -> i.getEventDefinitions().stream())
-        .anyMatch(
-            e ->
-                e instanceof SignalEventDefinition
-                    && ((SignalEventDefinition) e).getSignal() == element);
+        .anyMatch(e ->
+            e instanceof SignalEventDefinition
+                && ((SignalEventDefinition) e).getSignal() == element);
   }
 
   private boolean isReferredByEventSubProcessStartEvent(final Signal element) {
@@ -112,10 +108,9 @@ public class SignalValidator implements ModelElementValidator<Signal> {
         .filter(SubProcess::triggeredByEvent)
         .flatMap(p -> p.getChildElementsByType(StartEvent.class).stream())
         .flatMap(i -> i.getEventDefinitions().stream())
-        .anyMatch(
-            e ->
-                e instanceof SignalEventDefinition
-                    && ((SignalEventDefinition) e).getSignal() == element);
+        .anyMatch(e ->
+            e instanceof SignalEventDefinition
+                && ((SignalEventDefinition) e).getSignal() == element);
   }
 
   private void validateName(
@@ -129,11 +124,10 @@ public class SignalValidator implements ModelElementValidator<Signal> {
       final List<EventDefinition> catchEvents,
       final ValidationResultCollector validationResultCollector) {
 
-    catchEvents.forEach(
-        event -> {
-          final SignalEventDefinition e = (SignalEventDefinition) event;
-          validateName(e.getSignal(), validationResultCollector);
-        });
+    catchEvents.forEach(event -> {
+      final SignalEventDefinition e = (SignalEventDefinition) event;
+      validateName(e.getSignal(), validationResultCollector);
+    });
   }
 
   private <T extends ModelElementInstance> Collection<T> getAllElementsByType(
