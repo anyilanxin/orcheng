@@ -17,6 +17,7 @@
  */
 package com.anyilanxin.orcheng.cluster.raft.roles;
 
+import com.anyilanxin.orcheng.cluster.cluster.MemberId;
 import com.anyilanxin.orcheng.cluster.raft.RaftError;
 import com.anyilanxin.orcheng.cluster.raft.RaftError.Type;
 import com.anyilanxin.orcheng.cluster.raft.RaftServer;
@@ -77,6 +78,7 @@ public class PassiveRole extends InactiveRole {
   /** 一条待确认的 Append 请求：flush 成功后依次 commit、ack。 */
   private record PendingAppendAck(
       CompletableFuture<AppendResponse> future,
+      long requestTerm,
       long lastLogIndex,
       long commitIndex,
       long prevLogIndex) {}
@@ -119,9 +121,19 @@ public class PassiveRole extends InactiveRole {
 
   private void truncateUncommittedEntries() throws CheckedJournalException {
     if (role() == RaftServer.Role.PASSIVE && raft.getLog().getLastIndex() > raft.getCommitIndex()) {
+      failPendingAcks();
       closeUncommittedReader();
       raft.getLog().deleteAfter(raft.getCommitIndex());
     }
+  }
+
+  @Override
+  protected boolean updateTermAndLeader(final long term, final MemberId leader) {
+    final boolean changed = super.updateTermAndLeader(term, leader);
+    if (changed) {
+      failPendingAcks();
+    }
+    return changed;
   }
 
   private RaftLogReader getUncommittedReader() {
@@ -319,12 +331,11 @@ public class PassiveRole extends InactiveRole {
                   .build()));
     } else {
       return forward(request, raft.getProtocol()::reconfigure)
-          .exceptionally(
-              error ->
-                  ReconfigureResponse.builder()
-                      .withStatus(RaftResponse.Status.ERROR)
-                      .withError(RaftError.Type.NO_LEADER)
-                      .build())
+          .exceptionally(error ->
+              ReconfigureResponse.builder()
+                  .withStatus(RaftResponse.Status.ERROR)
+                  .withError(RaftError.Type.NO_LEADER)
+                  .build())
           .thenApply(this::logResponse);
     }
   }
@@ -392,9 +403,8 @@ public class PassiveRole extends InactiveRole {
               JoinResponse.builder().withStatus(Status.ERROR).withError(Type.NO_LEADER).build()));
     } else {
       return forward(request, raft.getProtocol()::join)
-          .exceptionally(
-              error ->
-                  JoinResponse.builder().withStatus(Status.ERROR).withError(Type.NO_LEADER).build())
+          .exceptionally(error ->
+              JoinResponse.builder().withStatus(Status.ERROR).withError(Type.NO_LEADER).build())
           .thenApply(this::logResponse);
     }
   }
@@ -410,12 +420,8 @@ public class PassiveRole extends InactiveRole {
               LeaveResponse.builder().withStatus(Status.ERROR).withError(Type.NO_LEADER).build()));
     } else {
       return forward(request, raft.getProtocol()::leave)
-          .exceptionally(
-              error ->
-                  LeaveResponse.builder()
-                      .withStatus(Status.ERROR)
-                      .withError(Type.NO_LEADER)
-                      .build())
+          .exceptionally(error ->
+              LeaveResponse.builder().withStatus(Status.ERROR).withError(Type.NO_LEADER).build())
           .thenApply(this::logResponse);
     }
   }
@@ -944,6 +950,7 @@ public class PassiveRole extends InactiveRole {
       // Reset the log to the previous index plus one.
       if (request.prevLogTerm() == 0) {
         log.debug("Reset first index to {}", request.prevLogIndex() + 1);
+        failPendingAcks();
         closeUncommittedReader();
         raft.getLog().reset(request.prevLogIndex() + 1);
       }
@@ -982,7 +989,8 @@ public class PassiveRole extends InactiveRole {
     if (!request.entries().isEmpty()) {
       // 有新条目：flush 与 ack 一并延迟到合并任务，攒批 fsync 后统一 ack（ack 发出时必已持久化）
       pendingAcks.add(
-          new PendingAppendAck(future, lastLogIndex, commitIndex, request.prevLogIndex()));
+          new PendingAppendAck(
+              future, raft.getTerm(), lastLogIndex, commitIndex, request.prevLogIndex()));
       if (!flushAckPending) {
         flushAckPending = true;
         // 排到事件队列尾：先处理完已排队事件，它们的 ack 一并合并进同一次 fsync
@@ -1010,7 +1018,9 @@ public class PassiveRole extends InactiveRole {
       durableWatermark = 0L;
     }
     if (hasUnflushed) {
-      pendingAcks.add(new PendingAppendAck(future, lastLogIndex, commitIndex, durableWatermark));
+      pendingAcks.add(
+          new PendingAppendAck(
+              future, raft.getTerm(), lastLogIndex, commitIndex, durableWatermark));
       if (!flushAckPending) {
         flushAckPending = true;
         raft.getThreadContext().execute(this::flushAndAckPending);
@@ -1055,9 +1065,27 @@ public class PassiveRole extends InactiveRole {
     }
     final var acks = List.copyOf(pendingAcks);
     pendingAcks.clear();
+    final long currentTerm = raft.getTerm();
+    final List<PendingAppendAck> validAcks = new ArrayList<>(acks.size());
+    for (final var ack : acks) {
+      if (ack.requestTerm() != currentTerm) {
+        ack.future()
+            .completeExceptionally(
+                new IllegalStateException(
+                    "Follower term changed before flush completed: requestTerm="
+                        + ack.requestTerm()
+                        + ", currentTerm="
+                        + currentTerm));
+      } else {
+        validAcks.add(ack);
+      }
+    }
+    if (validAcks.isEmpty()) {
+      return;
+    }
     long failReportIndex = Long.MAX_VALUE;
     long maxCommitIndex = 0L;
-    for (final var ack : acks) {
+    for (final var ack : validAcks) {
       failReportIndex = Math.min(failReportIndex, ack.prevLogIndex());
       if (ack.commitIndex() > maxCommitIndex) {
         maxCommitIndex = ack.commitIndex();
@@ -1088,10 +1116,10 @@ public class PassiveRole extends InactiveRole {
       }
       log.warn(
           "Failed to flush {} pending appends, failing them at durable watermark {} for leader retry",
-          acks.size(),
+          validAcks.size(),
           safeWatermark,
           e);
-      for (final var ack : acks) {
+      for (final var ack : validAcks) {
         failAppend(safeWatermark, ack.future());
       }
       return;
@@ -1102,17 +1130,17 @@ public class PassiveRole extends InactiveRole {
         log.trace("Committed entries up to index {}", maxCommitIndex);
       }
     }
-    for (final var ack : acks) {
+    for (final var ack : validAcks) {
       // Return a successful append response.
       succeedAppend(ack.lastLogIndex(), ack.future());
     }
   }
 
   /**
-   * 角色停止（含角色转换）时失败所有在途合并 ack：原同步实现不存在跨事件在途，此窗口为合并化新增； leader 侧把 future 失败当作一次 append
-   * 传输失败处理（failAttempt 计数 + 心跳/重发兜底）， 条目会在后续 AppendRequest 中重传并在 ack 前重新刷盘。
+   * 角色停止（含角色转换）、任期/leader 变更或日志截断/重置时失败所有在途合并 ack：原同步实现不存在跨事件在途，此窗口为合并化新增； leader 侧把 future 失败当作一次
+   * append 传输失败处理（failAttempt 计数 + 心跳/重发兜底），条目会在后续 AppendRequest 中重传并在 ack 前重新刷盘。
    */
-  private void failPendingAcks() {
+  protected void failPendingAcks() {
     if (pendingAcks.isEmpty()) {
       return;
     }
@@ -1152,6 +1180,7 @@ public class PassiveRole extends InactiveRole {
         // the log and append the leader's entry.
         if (lastEntry.term() != entry.term()) {
           try {
+            failPendingAcks();
             closeUncommittedReader();
             raft.getLog().deleteAfter(index - 1);
           } catch (final FlushException e) {
@@ -1212,6 +1241,7 @@ public class PassiveRole extends InactiveRole {
     // the log and append the leader's entry.
     if (existingEntry.term() != entry.term()) {
       try {
+        failPendingAcks();
         closeUncommittedReader();
         raft.getLog().deleteAfter(index - 1);
       } catch (final FlushException e) {

@@ -700,11 +700,10 @@ final class LeaderAppender {
    */
   void completeCommits(final long commitIndex) {
     final var completable = appendFutures.headMap(commitIndex, true);
-    completable.forEach(
-        (index, future) -> {
-          metrics.observeCommit();
-          future.complete(index);
-        });
+    completable.forEach((index, future) -> {
+      metrics.observeCommit();
+      future.complete(index);
+    });
     completable.clear();
 
     observeNonCommittedEntries(commitIndex);
@@ -772,6 +771,20 @@ final class LeaderAppender {
       final SizedAppendRequest sizedRequest,
       final AppendResponse response,
       final long appendWatermark) {
+    // Raft §5.1：收到更高任期的响应必须立刻退位为 follower，即使 response.succeeded() 为 true
+    // 也不得在旧任期继续推进 matchIndex / commitIndex。
+    if (response.term() > raft.getTerm()) {
+      LOGGER.info(
+          "Received append response with higher term ({} > {}) from {}, implying there is a new leader - transitioning to follower",
+          response.term(),
+          raft.getTerm(),
+          member.getMember());
+      raft.setTerm(response.term());
+      raft.setLeader(null);
+      raft.transition(RaftServer.Role.FOLLOWER);
+      return;
+    }
+
     // Reset the member failure count and update the member's availability status if necessary.
     succeedAttempt(member);
 
@@ -795,17 +808,6 @@ final class LeaderAppender {
       if (hasMoreEntries(member)) {
         appendEntries(member);
       }
-    }
-    // If we've received a greater term, update the term and transition back to follower.
-    else if (response.term() > raft.getTerm()) {
-      LOGGER.info(
-          "Received successful append response higher term ({} > {}) from {}, implying there is a new leader - transitioning to follower",
-          response.term(),
-          raft.getTerm(),
-          member.getMember());
-      raft.setTerm(response.term());
-      raft.setLeader(null);
-      raft.transition(RaftServer.Role.FOLLOWER);
     }
     // If the response failed, the follower should have provided the correct last index in their
     // log. This helps
@@ -949,14 +951,11 @@ final class LeaderAppender {
     open = false;
     metrics.close();
     completeCommits(raft.getCommitIndex());
-    appendFutures.forEach(
-        (index, future) ->
-            future.completeExceptionally(
-                new AppendFailureException(index, "Leader stepping down")));
-    heartbeatFutures.forEach(
-        future ->
-            future.completeExceptionally(
-                new RaftException.ProtocolException("Failed to reach consensus")));
+    appendFutures.forEach((index, future) ->
+        future.completeExceptionally(new AppendFailureException(index, "Leader stepping down")));
+    heartbeatFutures.forEach(future ->
+        future.completeExceptionally(
+            new RaftException.ProtocolException("Failed to reach consensus")));
   }
 
   private void tryToReplicate(final RaftMemberContext member) {
