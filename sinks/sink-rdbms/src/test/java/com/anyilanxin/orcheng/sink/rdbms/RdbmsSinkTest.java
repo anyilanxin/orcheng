@@ -21,6 +21,7 @@ import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.
 import com.anyilanxin.orcheng.protocol.business.record.command.deployment.ProcessDefinitionLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.historycleanup.HistoryCleanupLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.incident.IncidentLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.job.JobBatchLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.job.JobLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.message.MessageSubscriptionLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.ProcessInstanceLifeCycle;
@@ -327,19 +328,95 @@ class RdbmsSinkTest {
     variables.variables.put("amount", 10);
     emit(3L, ValueType.VARIABLE, VariableLifeCycle.CREATED, variables);
     emit(4L, ValueType.USER_TASK, UserTaskLifeCycle.CREATED, new Fakes.UserTaskValue());
-    emit(5L, ValueType.INCIDENT, IncidentLifeCycle.CREATED, new Fakes.IncidentValue());
-    emit(6L, ValueType.TIMER, TimerLifeCycle.CREATED, new Fakes.TimerValue());
-    emit(7L, ValueType.MESSAGE_SUBSCRIPTION, MessageSubscriptionLifeCycle.CREATED, new Fakes.MessageSubscriptionValue());
-    emit(8L, ValueType.SIGNAL_SUBSCRIPTION, SignalSubscriptionLifeCycle.CREATED, new Fakes.SignalSubscriptionValue());
+    emit(5L, ValueType.JOB, JobLifeCycle.CREATED, new Fakes.JobValue());
+    emit(6L, ValueType.INCIDENT, IncidentLifeCycle.CREATED, new Fakes.IncidentValue());
+    emit(7L, ValueType.TIMER, TimerLifeCycle.CREATED, new Fakes.TimerValue());
+    emit(8L, ValueType.MESSAGE_SUBSCRIPTION, MessageSubscriptionLifeCycle.CREATED, new Fakes.MessageSubscriptionValue());
+    emit(9L, ValueType.SIGNAL_SUBSCRIPTION, SignalSubscriptionLifeCycle.CREATED, new Fakes.SignalSubscriptionValue());
     sink.flush();
 
-    emit(9L, ValueType.HISTORY_CLEANUP, HistoryCleanupLifeCycle.TRIGGERED, new Fakes.HistoryCleanupValue());
+    emit(10L, ValueType.HISTORY_CLEANUP, HistoryCleanupLifeCycle.TRIGGERED, new Fakes.HistoryCleanupValue());
     sink.flush();
 
     try (var session = verifyFactory.openSession()) {
       assertThat(session.getMapper(VerificationMapper.class).totalRows()).isZero();
     }
-    assertThat(controller.getPosition()).isEqualTo(9L);
+    assertThat(controller.getPosition()).isEqualTo(10L);
+  }
+
+  @Test
+  void shouldProjectJobBatchActivatedWithoutOverwritingJobMetadata() {
+    // 跨窗口：先落 JOB.CREATED（PENDING），再落 JOB_BATCH.ACTIVATED，仅更新 state / lock_owner / lock_expire_time
+    final var job = new Fakes.JobValue();
+    job.jobId = 6101L;
+    emit(1L, ValueType.JOB, JobLifeCycle.CREATED, job);
+    sink.flush();
+
+    final var batch = new Fakes.JobBatchValue();
+    batch.jobKeys = List.of(6101L);
+    batch.worker = "worker-pay-1";
+    batch.timeout = 88_000L;
+    emit(2L, ValueType.JOB_BATCH, JobBatchLifeCycle.ACTIVATED, batch);
+    sink.flush();
+
+    try (var session = verifyFactory.openSession()) {
+      final var row = session.getMapper(VerificationMapper.class).jobRow();
+      assertThat(row)
+          .containsEntry("JOB_ID", 6101L)
+          .containsEntry("STATE", "ACTIVE")
+          .containsEntry("LOCK_OWNER", "worker-pay-1")
+          .containsEntry("RETRIES", 3)
+          .containsEntry("PRIORITY", 10)
+          .containsEntry("JOB_TYPE", "pack-items");
+      assertThat(row.get("LOCK_EXPIRE_TIME")).isNotNull();
+      assertThat(row.get("START_TIME")).isNotNull();
+    }
+  }
+
+  @Test
+  void shouldProjectProcessDefinitionActivatedSuspendedAndDeleted() {
+    // 初始挂起部署 -> CREATED(SUSPENDED) -> ACTIVATED(含 starter_events 回填) -> SUSPENDED -> DELETED
+    final var created = new Fakes.ProcessDefinitionValue();
+    created.suspension = true;
+    emit(1L, ValueType.PROCESS_DEFINITION, ProcessDefinitionLifeCycle.CREATED, created);
+    sink.flush();
+
+    try (var session = verifyFactory.openSession()) {
+      assertThat(session.getMapper(VerificationMapper.class).processDefinitionRow())
+          .containsEntry("STATE", "SUSPENDED");
+    }
+
+    final var activated = new Fakes.ProcessDefinitionValue();
+    activated.suspension = false;
+    activated.starterEvents = List.of(new Fakes.StarterEventValue());
+    emit(2L, ValueType.PROCESS_DEFINITION, ProcessDefinitionLifeCycle.ACTIVATED, activated);
+    sink.flush();
+
+    try (var session = verifyFactory.openSession()) {
+      final var row = session.getMapper(VerificationMapper.class).processDefinitionRow();
+      assertThat(row).containsEntry("STATE", "ACTIVE");
+      assertThat(String.valueOf(row.get("STARTER_EVENTS"))).contains("order-created");
+    }
+
+    final var suspended = new Fakes.ProcessDefinitionValue();
+    suspended.suspension = true;
+    suspended.starterEvents = List.of(new Fakes.StarterEventValue());
+    emit(3L, ValueType.PROCESS_DEFINITION, ProcessDefinitionLifeCycle.SUSPENDED, suspended);
+    sink.flush();
+
+    try (var session = verifyFactory.openSession()) {
+      assertThat(session.getMapper(VerificationMapper.class).processDefinitionRow())
+          .containsEntry("STATE", "SUSPENDED");
+    }
+
+    emit(4L, ValueType.PROCESS_DEFINITION, ProcessDefinitionLifeCycle.DELETED, new Fakes.ProcessDefinitionValue());
+    sink.flush();
+
+    try (var session = verifyFactory.openSession()) {
+      final var row = session.getMapper(VerificationMapper.class).processDefinitionRow();
+      assertThat(row).containsEntry("STATE", "DELETED");
+      assertThat(String.valueOf(row.get("STARTER_EVENTS"))).contains("order-created");
+    }
   }
 
   @Test

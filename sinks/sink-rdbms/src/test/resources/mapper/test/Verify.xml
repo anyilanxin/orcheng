@@ -48,6 +48,15 @@
     SELECT * FROM kp_activity_instance
   </select>
 
+  <select id="jobRow" resultType="map">
+    SELECT * FROM kp_job
+  </select>
+
+  <select id="processDefinitionRow" resultType="map">
+    SELECT process_definition_id, state, CAST(starter_events AS VARCHAR) AS starter_events
+    FROM kp_process_definition
+  </select>
+
   <select id="sinkPositionRow" resultType="long">
     SELECT exported_position FROM kp_position WHERE partition_id = 1
   </select>

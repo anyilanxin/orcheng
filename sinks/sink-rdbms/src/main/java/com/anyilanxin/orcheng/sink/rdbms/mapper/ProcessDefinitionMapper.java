@@ -15,10 +15,12 @@ package com.anyilanxin.orcheng.sink.rdbms.mapper;
 import com.anyilanxin.orcheng.sink.rdbms.model.ProcessDefinitionDbModel;
 import org.apache.ibatis.annotations.Param;
 
-/** 流程定义表语句（XML：mapper/ProcessDefinitionMapper.xml）。定义只增不改，无 update。 */
+/** 流程定义表语句（XML：mapper/ProcessDefinitionMapper.xml）。 */
 public interface ProcessDefinitionMapper {
 
   int insert(ProcessDefinitionDbModel model);
+
+  int update(ProcessDefinitionDbModel model);
 
   int removePartition(@Param("shardId") int shardId);
 

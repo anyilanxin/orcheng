@@ -43,6 +43,7 @@ public final class Tables {
               "candidate_starter_groups",
               "candidate_starter_users",
               "resource_content",
+              "state",
               "shard_id",
               "extended_data"),
           List.of("process_definition_id"));

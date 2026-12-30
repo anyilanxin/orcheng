@@ -17,6 +17,7 @@ import static com.anyilanxin.orcheng.sink.rdbms.mapper.Tables.COMPENSATION_SUBSC
 import static com.anyilanxin.orcheng.sink.rdbms.mapper.Tables.CONDITIONAL_SUBSCRIPTION;
 import static com.anyilanxin.orcheng.sink.rdbms.mapper.Tables.DECISION_EVALUATION;
 import static com.anyilanxin.orcheng.sink.rdbms.mapper.Tables.INCIDENT;
+import static com.anyilanxin.orcheng.sink.rdbms.mapper.Tables.JOB;
 import static com.anyilanxin.orcheng.sink.rdbms.mapper.Tables.MESSAGE_SUBSCRIPTION;
 import static com.anyilanxin.orcheng.sink.rdbms.mapper.Tables.PROCESS_INSTANCE;
 import static com.anyilanxin.orcheng.sink.rdbms.mapper.Tables.SIGNAL_SUBSCRIPTION;
@@ -63,6 +64,7 @@ public final class HistoryCleanupRecordHandler implements RecordModelHandler {
     buffer.offer(RowChange.deleteByColumn(USER_TASK, "process_instance_id", processInstanceId));
     buffer.offer(
         RowChange.deleteByColumn(USER_TASK_CANDIDATE, "process_instance_id", processInstanceId));
+    buffer.offer(RowChange.deleteByColumn(JOB, "process_instance_id", processInstanceId));
     buffer.offer(RowChange.deleteByColumn(INCIDENT, "process_instance_id", processInstanceId));
     buffer.offer(RowChange.deleteByColumn(TIMER, "process_instance_id", processInstanceId));
     buffer.offer(

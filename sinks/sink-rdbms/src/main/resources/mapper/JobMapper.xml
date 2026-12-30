@@ -146,6 +146,19 @@
     WHERE job_id = #{jobId}
   </update>
 
+  <!-- JOB_BATCH.ACTIVATED 局部激活更新：仅写入 state / lock_owner / lock_expire_time，保留其余字段 -->
+  <update id="updateActivation" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.JobDbModel">
+    UPDATE ${table.job}
+    SET state = #{state},
+        lock_owner = #{lockOwner},
+        lock_expire_time = #{lockExpireTime,jdbcType=TIMESTAMP}
+    WHERE job_id = #{jobId}
+  </update>
+
+  <delete id="cleanupHistory">
+    DELETE FROM ${table.job} WHERE process_instance_id = #{processInstanceId}
+  </delete>
+
   <delete id="removePartition">
     DELETE FROM ${table.job} WHERE shard_id = #{shardId}
   </delete>

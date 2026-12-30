@@ -36,5 +36,6 @@
 
   <include file="changesets/baseline.xml" relativeToChangelogFile="true"/>
   <include file="changesets/002-mysql-json-longtext.xml" relativeToChangelogFile="true"/>
+  <include file="changesets/003-process-definition-state.xml" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>

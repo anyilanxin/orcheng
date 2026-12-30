@@ -34,6 +34,7 @@ final class RdbmsRecordMatcher implements RecordMatcher {
           Map.entry(ValueType.VARIABLE, true),
           Map.entry(ValueType.USER_TASK, true),
           Map.entry(ValueType.JOB, true),
+          Map.entry(ValueType.JOB_BATCH, true),
           Map.entry(ValueType.INCIDENT, true),
           Map.entry(ValueType.TIMER, true),
           Map.entry(ValueType.MESSAGE_SUBSCRIPTION, true),

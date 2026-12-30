@@ -15,12 +15,16 @@ package com.anyilanxin.orcheng.sink.rdbms.mapper;
 import com.anyilanxin.orcheng.sink.rdbms.model.JobDbModel;
 import org.apache.ibatis.annotations.Param;
 
-/** 任务表语句（XML：mapper/JobMapper.xml）。任务不参与实例历史清理。 */
+/** 任务表语句（XML：mapper/JobMapper.xml）。 */
 public interface JobMapper {
 
   int insert(JobDbModel model);
 
   int update(JobDbModel model);
+
+  int updateActivation(JobDbModel model);
+
+  int cleanupHistory(@Param("processInstanceId") long processInstanceId);
 
   int removePartition(@Param("shardId") int shardId);
 

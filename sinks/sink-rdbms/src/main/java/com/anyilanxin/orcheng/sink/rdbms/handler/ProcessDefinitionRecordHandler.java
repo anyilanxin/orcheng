@@ -28,7 +28,8 @@ import java.util.HexFormat;
 import java.util.List;
 
 /**
- * 流程定义：只在 {@code CREATED} 时保存一行（含资源内容与启动事件），删除事件被忽略以保留历史。
+ * 流程定义：CREATED 保存全量行（含资源内容、启动事件与初始状态），ACTIVATED / SUSPENDED / DELETED 投影状态与启动事件变更
+ * （保留历史定义行以供运行/历史实例关联查询，R2-P1-60）。
  *
  * @author zxuanhong
  * @since 2026.9.0
@@ -42,34 +43,55 @@ public final class ProcessDefinitionRecordHandler implements RecordModelHandler 
 
   @Override
   public boolean accepts(final ValueLifeCycle lifecycle) {
-    return lifecycle == ProcessDefinitionLifeCycle.CREATED;
+    return lifecycle == ProcessDefinitionLifeCycle.CREATED
+        || lifecycle == ProcessDefinitionLifeCycle.ACTIVATED
+        || lifecycle == ProcessDefinitionLifeCycle.SUSPENDED
+        || lifecycle == ProcessDefinitionLifeCycle.DELETED;
   }
 
   @Override
   public void transition(final BusinessEventRecord<?> record, final ChangeBuffer buffer) {
     final ProcessDefinitionRecordValue value = (ProcessDefinitionRecordValue) record.getValue();
+    final ValueLifeCycle state = record.getValueState();
+    if (state == ProcessDefinitionLifeCycle.CREATED) {
+      final var model = new ProcessDefinitionDbModel();
+      model.setProcessDefinitionId(value.getProcessDefinitionId());
+      model.setDefinitionKey(value.getProcessDefinitionKey());
+      model.setDefinitionName(value.getProcessDefinitionName());
+      model.setVersion(value.getProcessDefinitionVersion());
+      model.setVersionTag(value.getVersionTag());
+      model.setHistoryTimeToLive(value.getHistoryTimeToLive());
+      model.setDeploymentId(value.getDeploymentId());
+      model.setResourceDefinitionId(value.getResourceDefinitionId());
+      model.setResourceName(value.getResourceDefinitionName());
+      model.setChecksum(
+          value.getChecksum() == null ? null : HexFormat.of().formatHex(value.getChecksum()));
+      model.setStarterEvents(JsonValues.toJson(value.getStarterEvents()));
+      model.setCandidateStarterGroups(JsonValues.toJson(value.getCandidateStarterGroups()));
+      model.setCandidateStarterUsers(JsonValues.toJson(value.getCandidateStarterUsers()));
+      model.setResourceContent(
+          value.getResource() == null
+              ? null
+              : new String(value.getResource(), StandardCharsets.UTF_8));
+      model.setState(value.isSuspension() ? "SUSPENDED" : "ACTIVE");
+      model.setExtendedData(JsonValues.toJson(value.getExtendedData()));
+      model.setShardId(record.getShardId());
+      buffer.offer(
+          RowChange.insert(PROCESS_DEFINITION, List.of(value.getProcessDefinitionId()), model));
+      return;
+    }
     final var model = new ProcessDefinitionDbModel();
     model.setProcessDefinitionId(value.getProcessDefinitionId());
-    model.setDefinitionKey(value.getProcessDefinitionKey());
-    model.setDefinitionName(value.getProcessDefinitionName());
-    model.setVersion(value.getProcessDefinitionVersion());
-    model.setVersionTag(value.getVersionTag());
-    model.setHistoryTimeToLive(value.getHistoryTimeToLive());
-    model.setDeploymentId(value.getDeploymentId());
-    model.setResourceDefinitionId(value.getResourceDefinitionId());
-    model.setResourceName(value.getResourceDefinitionName());
-    model.setChecksum(
-        value.getChecksum() == null ? null : HexFormat.of().formatHex(value.getChecksum()));
-    model.setStarterEvents(JsonValues.toJson(value.getStarterEvents()));
-    model.setCandidateStarterGroups(JsonValues.toJson(value.getCandidateStarterGroups()));
-    model.setCandidateStarterUsers(JsonValues.toJson(value.getCandidateStarterUsers()));
-    model.setResourceContent(
-        value.getResource() == null
-            ? null
-            : new String(value.getResource(), StandardCharsets.UTF_8));
-    model.setExtendedData(JsonValues.toJson(value.getExtendedData()));
-    model.setShardId(record.getShardId());
+    if (state == ProcessDefinitionLifeCycle.ACTIVATED) {
+      model.setState("ACTIVE");
+      model.setStarterEvents(JsonValues.toJson(value.getStarterEvents()));
+    } else if (state == ProcessDefinitionLifeCycle.SUSPENDED) {
+      model.setState("SUSPENDED");
+      model.setStarterEvents(JsonValues.toJson(value.getStarterEvents()));
+    } else if (state == ProcessDefinitionLifeCycle.DELETED) {
+      model.setState("DELETED");
+    }
     buffer.offer(
-        RowChange.insert(PROCESS_DEFINITION, List.of(value.getProcessDefinitionId()), model));
+        RowChange.update(PROCESS_DEFINITION, List.of(value.getProcessDefinitionId()), model));
   }
 }
