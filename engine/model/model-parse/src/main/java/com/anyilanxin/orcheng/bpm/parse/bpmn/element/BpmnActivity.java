@@ -124,13 +124,33 @@ public class BpmnActivity extends BpmnFlowNode {
   }
 
   /**
-   * 清空挂载的事件索引（触发源、边界事件、中断 id 列表）；事件子流程列表保留原引用。
+   * 仅清空挂载的边界事件索引（保留属于事件子流程的开始事件与中断 id，ENG-P2-39）。
    *
-   * <p>多实例重组时使用：边界事件改挂到多实例活动体上，内部活动的事件索引随之清空。
+   * <p>多实例重组时使用：边界事件改挂到多实例活动体上，而事件子流程仍归属内部子流程。
    */
-  public void clearAttachedEvents() {
-    catchEvents = null;
+  public void clearBoundaryEvents() {
+    if (boundaryEvents == null || boundaryEvents.isEmpty()) {
+      return;
+    }
+    final java.util.Set<BpmnCatchEventElement> removed =
+        java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    final java.util.Set<String> removedIds = new java.util.HashSet<>();
+    for (final BpmnBoundaryEvent be : boundaryEvents) {
+      removed.add(be);
+      removedIds.add(be.getId());
+    }
+    if (catchEvents != null) {
+      catchEvents.removeIf(removed::contains);
+      if (catchEvents.isEmpty()) {
+        catchEvents = null;
+      }
+    }
+    if (interruptingIds != null) {
+      interruptingIds.removeIf(removedIds::contains);
+      if (interruptingIds.isEmpty()) {
+        interruptingIds = null;
+      }
+    }
     boundaryEvents = null;
-    interruptingIds = null;
   }
 }
