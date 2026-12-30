@@ -65,6 +65,12 @@ class VariableReservedPrefixConsistencyTest {
     writer = mock(LogEventWriter.class);
     repository = mock(ImmutableBusinessRepository.class, RETURNS_DEEP_STUBS);
     when(writer.getRepository()).thenReturn(repository);
+    when(repository.instanceRepository().getRecord(INSTANCE_ID))
+        .thenReturn(
+            activityInstance()
+                .setState(
+                    com.anyilanxin.orcheng.protocol.business.record.command.activityinstance
+                        .ActivityInstanceState.ACTIVE));
   }
 
   private ActivityInstanceRecord activityInstance() {
