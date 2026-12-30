@@ -103,9 +103,12 @@ public final class DocumentUtil {
   }
 
   public static String convertJsonSerializableObjectToJson(final JsonSerializable serializable) {
-    final StringBuilder sb = new StringBuilder();
-    serializable.writeJSON(sb);
-    return sb.toString();
+    if (serializable instanceof final com.anyilanxin.orcheng.structpack.UnpackedObject unpacked) {
+      final StringBuilder sb = new StringBuilder();
+      unpacked.writeJSON(sb);
+      return sb.toString();
+    }
+    return serializable.toJson();
   }
 
   public static <T> T convertToObject(final DirectBuffer buffer, final Class<T> clazz) {
