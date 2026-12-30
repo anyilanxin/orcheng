@@ -59,7 +59,8 @@ public final class PartitionShardStore {
       "INSERT INTO partition_shard("
           + SHARD_COLUMNS
           + ") VALUES(?, ?, ?, ?, ?, ?) "
-          + "ON CONFLICT(partition_group, partition_id, shard_id) DO UPDATE SET "
+          + "ON CONFLICT(partition_group, partition_id) DO UPDATE SET "
+          + "shard_id = excluded.shard_id, "
           + "source_partition_group = excluded.source_partition_group, "
           + "source_partition_id = excluded.source_partition_id, position = excluded.position";
   private static final String INSERT_PROXIED =

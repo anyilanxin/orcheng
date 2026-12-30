@@ -20,8 +20,14 @@ import static com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.E
 import static com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.ExecutionRecordSerialize.encode;
 import static com.anyilanxin.orcheng.protocol.common.ClusterCommonConstant.BUSINESS_RAFT_GROUP;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.anyilanxin.orcheng.cluster.cluster.MemberId;
@@ -36,8 +42,11 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.Partitio
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionRegisterRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionScaleUpRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionShardMetaRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionShardRecord;
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionExecutionType;
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionType;
+import com.anyilanxin.orcheng.protocol.admin.record.command.partition.PartitionShardLifeCycle;
+import com.anyilanxin.orcheng.protocol.admin.record.command.partition.PartitionShardMetaLifeCycle;
 import com.anyilanxin.orcheng.store.admin.SqliteAdminStore;
 import com.anyilanxin.orcheng.store.admin.modules.business.BusinessStore;
 import com.anyilanxin.orcheng.store.admin.modules.partition.PartitionShardStore;
@@ -160,7 +169,34 @@ class BusinessDispatchClusterExecutingInitRegisterTest {
     assertThat(orders).containsExactly(0, 1, 2, 3, 4, 5, 6, 7, 8);
   }
 
+  @Test
+  void shouldDeferPartitionShardAppliedForScaleUpNewShardsUntilBootstrapAck() {
+    final BusinessDispatchPlanRecord scaleUpPlan = buildScaleUpPlan(104L, List.of(2, 3), 1);
+    final LogEventWriter scaleUpWriter = runExecutingAndReturnWriter(scaleUpPlan);
+
+    // 扩容新分配分片仅更新全局 shard 元数据序号，绝不在启动期提前落库 APPLIED（防取消后残留孤儿行）
+    verify(scaleUpWriter, times(2))
+        .addEvent(
+            eq(PartitionShardMetaLifeCycle.UPDATED),
+            anyLong(),
+            any(PartitionShardMetaRecord.class));
+    verify(scaleUpWriter, never())
+        .addEvent(
+            eq(PartitionShardLifeCycle.APPLIED), anyLong(), any(PartitionShardRecord.class));
+
+    // 全新初始化集群（bootstrapSnapshot=false）仍按原语义立即发射 APPLIED
+    final BusinessDispatchPlanRecord initPlan = buildInitPlan(105L, 2);
+    final LogEventWriter initWriter = runExecutingAndReturnWriter(initPlan);
+    verify(initWriter, times(2))
+        .addEvent(
+            eq(PartitionShardLifeCycle.APPLIED), anyLong(), any(PartitionShardRecord.class));
+  }
+
   private void runExecuting(final BusinessDispatchPlanRecord plan) {
+    runExecutingAndReturnWriter(plan);
+  }
+
+  private LogEventWriter runExecutingAndReturnWriter(final BusinessDispatchPlanRecord plan) {
     final LogEventWriter writer = mock(LogEventWriter.class, RETURNS_DEEP_STUBS);
     final SqliteAdminStore store = mock(SqliteAdminStore.class);
     final BusinessStore businessStore = mock(BusinessStore.class);
@@ -188,6 +224,7 @@ class BusinessDispatchClusterExecutingInitRegisterTest {
     when(logRecord.getRequestId()).thenReturn(1L);
 
     new BusinessDispatchClusterExecutingProcessor(writer).processRecord(logRecord);
+    return writer;
   }
 
   private BusinessDispatchPlanRecord buildInitPlan(final long planId, final int partitionCount) {
