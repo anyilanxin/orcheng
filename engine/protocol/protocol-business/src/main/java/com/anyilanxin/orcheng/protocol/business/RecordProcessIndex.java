@@ -312,8 +312,14 @@ public interface RecordProcessIndex {
   short PROCESS_INDEX_282 = 282;
   short PROCESS_INDEX_283 = 283;
   short PROCESS_INDEX_284 = 284;
+  // P2 审计申号：拆分 JOB_BATCH_API.ACTIVATE_REQUEST 与 JobLifeCycle 对 151 的撞号（ENG-P2-22）
+  short PROCESS_INDEX_285 = 285;
+  // P2 审计申号：模板定义删除 286/287 与 DISTRIBUTE_LOG 确定性 GC 288（ENG-P2-33）
+  short PROCESS_INDEX_286 = 286;
+  short PROCESS_INDEX_287 = 287;
+  short PROCESS_INDEX_288 = 288;
 
   static short size() {
-    return PROCESS_INDEX_284 + 1;
+    return PROCESS_INDEX_288 + 1;
   }
 }
