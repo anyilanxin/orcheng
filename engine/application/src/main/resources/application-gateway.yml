@@ -12,10 +12,14 @@ springdoc:
     enabled: true
   swagger-ui:
     enabled: true
-# Web 控制台（默认开启；未配置用户时不可登录，必须通过外部配置注入）
+# Web 控制台（默认开启；控制台登录用户支持 {bcrypt}/{noop} 前缀，生产环境请通过外部配置覆盖）
 orcheng:
   gateway:
     webapp:
       enabled: true
       filing-info: ""
-      users: []
+      users:
+        - username: admin
+          password: "{noop}admin123"
+          roles:
+            - ADMIN
