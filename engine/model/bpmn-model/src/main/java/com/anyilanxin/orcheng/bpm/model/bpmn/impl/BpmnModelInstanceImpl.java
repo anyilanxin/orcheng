@@ -41,10 +41,12 @@ public class BpmnModelInstanceImpl extends ModelInstanceImpl implements BpmnMode
   @Override
   public Definitions getDefinitions() {
     final var root = getDocumentElement();
+    if (root == null) {
+      return null;
+    }
     if (!(root instanceof DefinitionsImpl definitions)) {
       throw new ModelValidationException(
-          "Expected BPMN <definitions> root element, found "
-              + (root == null ? "null" : root.getElementType().getTypeName()));
+          "Expected BPMN <definitions> root element, found " + root.getElementType().getTypeName());
     }
     return definitions;
   }

@@ -34,10 +34,12 @@ public class DmnModelInstanceImpl extends ModelInstanceImpl implements DmnModelI
   @Override
   public Definitions getDefinitions() {
     final var root = getDocumentElement();
+    if (root == null) {
+      return null;
+    }
     if (!(root instanceof Definitions definitions)) {
       throw new ModelValidationException(
-          "Expected DMN <definitions> root element, found "
-              + (root == null ? "null" : root.getElementType().getTypeName()));
+          "Expected DMN <definitions> root element, found " + root.getElementType().getTypeName());
     }
     return definitions;
   }
