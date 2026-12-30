@@ -369,17 +369,15 @@ public class CompletableActorFuture<V> implements ActorFuture<V> {
     return thenApply(next, Runnable::run);
   }
 
-  /** 复用关闭：回调清空、状态复位 */
+  /** 复用关闭：未完成时异常完成以唤醒阻塞等待者，回调清空、状态复位 */
   public void close() {
-    if (isDone()) {
-      // 完成时的排空在 completionSync 内进行，这里同锁丢弃残留（登记后未及消费的回调不执行）
-      synchronized (completionSync) {
-        blockedCallbacks = null;
-      }
-      setAwaitingResult();
-    } else {
-      STATE.setRelease(this, CLOSED);
+    if (!isDone()) {
+      completeExceptionally(new java.util.concurrent.CancellationException("ActorFuture 已关闭"));
     }
+    synchronized (completionSync) {
+      blockedCallbacks = null;
+    }
+    STATE.setRelease(this, CLOSED);
   }
 
   // ===== 内部 =====

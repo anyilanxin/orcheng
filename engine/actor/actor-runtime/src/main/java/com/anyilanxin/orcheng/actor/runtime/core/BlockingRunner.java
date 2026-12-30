@@ -56,7 +56,6 @@ public final class BlockingRunner {
   }
 
   public void submit(final Runnable task) {
-    metrics.incBlockingSubmitted();
     executor.execute(
         () -> {
           try {
@@ -65,17 +64,25 @@ public final class BlockingRunner {
             metrics.incBlockingCompleted();
           }
         });
+    metrics.incBlockingSubmitted();
   }
 
   public void shutdown(final Duration timeout) {
     executor.shutdown();
     try {
-      executor.awaitTermination(
-          timeout == null
-              ? TimeUnit.SECONDS.toMillis(DEFAULT_SHUTDOWN_SECONDS)
-              : timeout.toMillis(),
-          TimeUnit.MILLISECONDS);
+      final boolean terminated =
+          executor.awaitTermination(
+              timeout == null
+                  ? TimeUnit.SECONDS.toMillis(DEFAULT_SHUTDOWN_SECONDS)
+                  : timeout.toMillis(),
+              TimeUnit.MILLISECONDS);
+      if (!terminated) {
+        org.slf4j.LoggerFactory.getLogger(BlockingRunner.class)
+            .warn("BlockingRunner 未在超时内结束，执行 shutdownNow");
+        executor.shutdownNow();
+      }
     } catch (final InterruptedException e) {
+      executor.shutdownNow();
       Thread.currentThread().interrupt();
     }
   }

@@ -156,14 +156,29 @@ public final class SchedulerMetrics {
             .register(registry);
   }
 
+  private final java.util.List<Gauge> registeredGauges =
+      new java.util.concurrent.CopyOnWriteArrayList<>();
+
   /** 注册池深度仪表（待执行 cell 数） */
   public void registerQueueDepthGauge(final String pool, final Supplier<Number> depth) {
     if (registry != null) {
-      Gauge.builder(SchedulerMetricsDoc.QUEUE_DEPTH.getName(), depth)
-          .tags("scheduler", schedulerTag, "pool", pool)
-          .description(SchedulerMetricsDoc.QUEUE_DEPTH.getDescription())
-          .register(registry);
+      final Gauge gauge =
+          Gauge.builder(SchedulerMetricsDoc.QUEUE_DEPTH.getName(), depth)
+              .tags("scheduler", schedulerTag, "pool", pool)
+              .description(SchedulerMetricsDoc.QUEUE_DEPTH.getDescription())
+              .register(registry);
+      registeredGauges.add(gauge);
     }
+  }
+
+  /** 注销本调度器注册的全部 Gauge，避免停机后 MeterRegistry 泄漏已停止池引用。 */
+  public void close() {
+    if (registry != null) {
+      for (final Gauge gauge : registeredGauges) {
+        registry.remove(gauge);
+      }
+    }
+    registeredGauges.clear();
   }
 
   public void incActorSubmitted() {
