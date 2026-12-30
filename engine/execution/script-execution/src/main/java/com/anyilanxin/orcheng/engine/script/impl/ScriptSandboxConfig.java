@@ -34,19 +34,19 @@ public final class ScriptSandboxConfig {
   public static final int DEFAULT_MAX_ARRAY_LENGTH = 10_000;
   public static final int DEFAULT_MAX_PYTHON_WORKERS =
       Math.max(4, Runtime.getRuntime().availableProcessors() * 2);
+  public static final String PYTHON_ENABLED_PROP = "orcheng.script.python.enabled";
+  public static final String PYTHON_ENABLED_ENV = "ORCHENG_SCRIPT_PYTHON_ENABLED";
 
   private static final String TIMEOUT_PROP = "orcheng.script.timeout-ms";
   private static final AtomicInteger WATCHDOG_SEQ = new AtomicInteger();
   private static final AtomicInteger PYTHON_SEQ = new AtomicInteger();
 
   public static final ScheduledExecutorService TIMEOUT_WATCHDOG =
-      Executors.newSingleThreadScheduledExecutor(
-          r -> {
-            final Thread t =
-                new Thread(r, "orcheng-script-watchdog-" + WATCHDOG_SEQ.incrementAndGet());
-            t.setDaemon(true);
-            return t;
-          });
+      Executors.newSingleThreadScheduledExecutor(r -> {
+        final Thread t = new Thread(r, "orcheng-script-watchdog-" + WATCHDOG_SEQ.incrementAndGet());
+        t.setDaemon(true);
+        return t;
+      });
 
   public static final ExecutorService PYTHON_EXECUTOR =
       new ThreadPoolExecutor(
@@ -74,5 +74,21 @@ public final class ScriptSandboxConfig {
       throw new IllegalArgumentException(TIMEOUT_PROP + " must be positive: " + parsed);
     }
     return parsed;
+  }
+
+  /**
+   * Jython（Python）脚本语言默认禁用（R2-P0-08）：仅在通过系统属性 {@value #PYTHON_ENABLED_PROP} 或环境变量 {@value
+   * #PYTHON_ENABLED_ENV} 显式设为 {@code true} 时放行。
+   */
+  public static boolean isPythonEnabled() {
+    final String prop = System.getProperty(PYTHON_ENABLED_PROP);
+    if (prop != null && !prop.isBlank()) {
+      return Boolean.parseBoolean(prop.trim());
+    }
+    final String env = System.getenv(PYTHON_ENABLED_ENV);
+    if (env != null && !env.isBlank()) {
+      return Boolean.parseBoolean(env.trim());
+    }
+    return false;
   }
 }

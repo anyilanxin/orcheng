@@ -20,12 +20,11 @@ import com.anyilanxin.orcheng.engine.script.ScriptExpression;
 import com.anyilanxin.orcheng.engine.script.ScriptLanguage;
 
 /**
- * Python 脚本语言支持（按 A2 决策保留启用，移除共享单例 {@code PyScriptEngine} 并由 {@link PythonExpression}
- * 实施每次求值独立隔离、受限内建、白名单导入与超时保护）。
+ * Python（Jython）脚本语言支持：默认关闭（需通过 {@code -Dorcheng.script.python.enabled=true} 或环境变量 {@code
+ * ORCHENG_SCRIPT_PYTHON_ENABLED=true} 显式启用，R2-P0-08）。
  *
- * <p><b>安全边界说明（残余风险）</b>：Jython 与引擎运行在同一 JVM 进程内，尽管已执行静态语法校验、隔离局部作用域与受限 {@code __builtins__}/白名单
- * {@code __import__}，仍无法在极端恶意字节码或不可中断的纯计算死循环下提供操作系统级硬隔离。 对于完全不可信的多租户用户脚本，建议优先使用 GraalJS 或
- * QLExpress。
+ * <p>显式启用后由 {@link PythonExpression} 实施单遍词法安全扫描、纯 JSON 原始值变量注入、受限 {@code
+ * PySystemState.builtins}、白名单 {@code __import__} 与守护线程池超时保护。
  *
  * @author zxuanhong
  * @since 2026.9.0
