@@ -274,11 +274,12 @@ public class OpenApiGenerationSourceTest {
   }
 
   /**
-   * Verifies that the default {@link OpenApiOutboundTemplateGenerator} (no-arg constructor) still
-   * resolves external refs, preserving backward compatibility for existing callers.
+   * Verifies that the default {@link OpenApiOutboundTemplateGenerator} (no-arg constructor) disables
+   * external ref resolution (SSRF/LFI protection), while explicit {@code resolveExternalRefs=true}
+   * still resolves external refs.
    */
   @Test
-  void generatorDefault_shouldFollowExternalFileRef(@TempDir Path tempDir) throws IOException {
+  void generatorDefault_shouldNotFollowExternalFileRef(@TempDir Path tempDir) throws IOException {
     Files.writeString(
         tempDir.resolve("user-schema.json"),
         """
@@ -310,11 +311,12 @@ public class OpenApiGenerationSourceTest {
                   description: Created
         """);
 
-    var generator = new OpenApiOutboundTemplateGenerator(); // default: resolve=true
-    var source = generator.prepareInput(List.of(tempDir.resolve("openapi.yaml").toString()));
+    final var specArg = List.of(tempDir.resolve("openapi.yaml").toString());
 
-    var schema =
-        source
+    var defaultGenerator = new OpenApiOutboundTemplateGenerator(); // default: resolve=false
+    var defaultSource = defaultGenerator.prepareInput(specArg);
+    var defaultSchema =
+        defaultSource
             .openAPI()
             .getPaths()
             .get("/users")
@@ -323,9 +325,24 @@ public class OpenApiGenerationSourceTest {
             .getContent()
             .get("application/json")
             .getSchema();
+    assertThat(defaultSchema.get$ref())
+        .as("External $ref must not be rewritten by default (resolveExternalRefs=false)")
+        .isEqualTo("./user-schema.json");
 
-    assertThat(schema.get$ref())
-        .as("External $ref must be rewritten by default (backward-compatible behaviour)")
+    var resolvingGenerator = new OpenApiOutboundTemplateGenerator(true);
+    var resolvingSource = resolvingGenerator.prepareInput(specArg);
+    var resolvingSchema =
+        resolvingSource
+            .openAPI()
+            .getPaths()
+            .get("/users")
+            .getPost()
+            .getRequestBody()
+            .getContent()
+            .get("application/json")
+            .getSchema();
+    assertThat(resolvingSchema.get$ref())
+        .as("External $ref must be rewritten when generator is configured with resolve=true")
         .startsWith("#/components/schemas/");
   }
 
