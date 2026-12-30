@@ -17,6 +17,7 @@
 package com.anyilanxin.orcheng.cluster.raft.journal.file;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import com.anyilanxin.orcheng.cluster.raft.journal.JournalMetaStore;
@@ -25,13 +26,19 @@ import com.anyilanxin.orcheng.structpack.buffer.DirectBufferWriter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.File;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import org.agrona.concurrent.UnsafeBuffer;
+import org.jspecify.annotations.Nullable;
 import org.junit.After;
 import org.junit.Rule;
 import org.junit.Test;
@@ -136,5 +143,134 @@ public class SegmentWriterVisibilityTest {
     final var payload = new byte[RECORD_PAYLOAD_SIZE];
     Arrays.fill(payload, (byte) 7);
     journal.append(DirectBufferWriter.writerFor(new UnsafeBuffer(payload)));
+  }
+
+  @Test
+  public void versionByteWrittenBeforeAppendedBytesAdvancesAndRollbackRewindsFlushPosition()
+      throws Exception {
+    final Path segmentFile = temporaryFolder.newFolder("seg-commit").toPath().resolve("seg-1.log");
+    final var descriptor =
+        SegmentDescriptor.builder()
+            .withId(1)
+            .withIndex(1)
+            .withMaxSegmentSize(MAX_SEGMENT_SIZE)
+            .build();
+    final var delegate = new SparseJournalIndex(1);
+    final var failNextIndex = new AtomicBoolean(false);
+    final var observedValidVersionWhenIndexed = new AtomicBoolean(false);
+    final Segment[] segmentRef = new Segment[1];
+
+    final JournalIndex observingIndex =
+        new JournalIndex() {
+          @Override
+          public void index(final JournalRecord record, final int position) {
+            // 此时 appendedBytes 已推进，验证磁盘映射中该位置的提交版本字节已为有效值（非 0）
+            final Segment seg = segmentRef[0];
+            assertThat(seg.appendedBytes()).isGreaterThan(0);
+            try {
+              // 模拟并发 DelayedFlusher 在 publishLastWrittenEntry 期间刷盘并推进 lastFlushedPosition
+              seg.flush();
+              try (FileChannel ch = FileChannel.open(segmentFile, StandardOpenOption.READ)) {
+                final ByteBuffer oneByte = ByteBuffer.allocate(1);
+                ch.read(oneByte, position);
+                observedValidVersionWhenIndexed.set(oneByte.get(0) != 0);
+              }
+            } catch (final Exception e) {
+              throw new RuntimeException(e);
+            }
+            if (failNextIndex.get()) {
+              throw new IllegalStateException("simulated index failure");
+            }
+            delegate.index(record, position);
+          }
+
+          @Override
+          public @Nullable IndexInfo lookup(final long index) {
+            return delegate.lookup(index);
+          }
+
+          @Override
+          public @Nullable Long lookupAsqn(final long asqn) {
+            return delegate.lookupAsqn(asqn);
+          }
+
+          @Override
+          public @Nullable Long lookupAsqn(final long asqn, final long indexUpperBound) {
+            return delegate.lookupAsqn(asqn, indexUpperBound);
+          }
+
+          @Override
+          public void deleteAfter(final long indexExclusive) {
+            delegate.deleteAfter(indexExclusive);
+          }
+
+          @Override
+          public void deleteUntil(final long indexExclusive) {
+            delegate.deleteUntil(indexExclusive);
+          }
+
+          @Override
+          public void clear() {
+            delegate.clear();
+          }
+
+          @Override
+          public boolean hasIndexed(final long index) {
+            return delegate.hasIndexed(index);
+          }
+
+          @Override
+          public List<IndexInfo> entriesInRange(final long firstIndex, final long lastIndex) {
+            return delegate.entriesInRange(firstIndex, lastIndex);
+          }
+
+          @Override
+          public void indexAll(final List<IndexInfo> entries) {
+            delegate.indexAll(entries);
+          }
+        };
+
+    final SegmentLoader loader = new SegmentLoader(0, new JournalMetrics("test", meterRegistry));
+    try (Segment segment = loader.createSegment(segmentFile, descriptor, 0, observingIndex)) {
+      segmentRef[0] = segment;
+      final byte[] payload = new byte[64];
+      Arrays.fill(payload, (byte) 5);
+
+      // 1. 正常追加：index 回调（位于 syncAppendedBytes 之后）必须已观察到非零提交版本字节
+      final var first =
+          segment.writer().append(1L, DirectBufferWriter.writerFor(new UnsafeBuffer(payload)));
+      assertThat(first.isRight()).isTrue();
+      assertThat(observedValidVersionWhenIndexed.get()).isTrue();
+      final int afterFirstAppended = segment.appendedBytes();
+      final int startPositionOfSecond = segment.descriptor().encodingLength() + afterFirstAppended;
+
+      // 2. 索引阶段抛异常回滚：即使期间 flush 已把 lastFlushedPosition 推过第二条，回滚必须将
+      //    appendedBytes 与 lastFlushedPosition 一起回退至 startPositionOfSecond，且版本字节归零
+      failNextIndex.set(true);
+      assertThatThrownBy(
+              () ->
+                  segment
+                      .writer()
+                      .append(2L, DirectBufferWriter.writerFor(new UnsafeBuffer(payload))))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessage("simulated index failure");
+
+      assertThat(segment.appendedBytes()).isEqualTo(afterFirstAppended);
+      assertThat(segment.lastFlushedPosition()).isLessThanOrEqualTo(startPositionOfSecond);
+      assertThat(segment.lastIndex()).isEqualTo(1L);
+
+      // 3. 回滚后后续正常追加仍可无损写入并回读
+      failNextIndex.set(false);
+      final var second =
+          segment.writer().append(2L, DirectBufferWriter.writerFor(new UnsafeBuffer(payload)));
+      assertThat(second.isRight()).isTrue();
+      assertThat(second.get().index()).isEqualTo(2L);
+      final SegmentReader reader = segment.createReader(true);
+      assertThat(reader.hasNext()).isTrue();
+      assertThat(reader.next().index()).isEqualTo(1L);
+      assertThat(reader.hasNext()).isTrue();
+      assertThat(reader.next().index()).isEqualTo(2L);
+      assertThat(reader.hasNext()).isFalse();
+    }
   }
 }

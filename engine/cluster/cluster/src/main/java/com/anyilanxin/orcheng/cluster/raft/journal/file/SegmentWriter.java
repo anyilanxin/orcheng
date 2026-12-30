@@ -168,6 +168,7 @@ final class SegmentWriter {
     final var expectedChecksum = record.checksum();
 
     verifyAsqnIsIncreasing(asqn);
+    verifyNoIndexGap(entryIndex, getNextIndex());
 
     final int startPosition = buffer.position();
     final int frameLength = FrameUtil.getLength();
@@ -192,6 +193,7 @@ final class SegmentWriter {
       final @Nullable Long expectedChecksum) {
 
     verifyAsqnIsIncreasing(asqn);
+    verifyNoIndexGap(entryIndex, getNextIndex());
 
     final int startPosition = buffer.position();
     final int frameLength = FrameUtil.getLength();
@@ -216,6 +218,19 @@ final class SegmentWriter {
     if (startPosition + frameLength + metadataLength + recordLength > buffer.capacity()) {
       return Either.left(new SegmentFull("Not enough space to write record"));
     }
+
+    // 写入映射缓冲前先校验校验和、asqn 与索引连续性，避免非法记录污染已映射页
+    final UnsafeBuffer incomingBuffer = new UnsafeBuffer(serializedRecord);
+    final long checksum = checksumGenerator.compute(incomingBuffer, 0, recordLength);
+    if (expectedChecksum != checksum) {
+      throw new InvalidChecksum(
+          String.format(
+              "Failed to append record. Checksum %d does not match the expected %d.",
+              checksum, expectedChecksum));
+    }
+    final var incomingData = serializer.readData(incomingBuffer, 0);
+    verifyAsqnIsIncreasing(incomingData.asqn());
+    verifyNoIndexGap(incomingData.index(), getNextIndex());
 
     // write serialized JournalRecordData
     writeBuffer.putBytes(startPosition + frameLength + metadataLength, serializedRecord);
@@ -251,16 +266,14 @@ final class SegmentWriter {
       final int metadataLength,
       final Either<SegmentFull, Integer> writeResult) {
     return writeResult
-        .map(
-            recordLength ->
-                finalizeAppend(
-                    expectedChecksum, startPosition, frameLength, metadataLength, recordLength))
-        .mapLeft(
-            segmentFull -> {
-              buffer.position(startPosition);
-              syncAppendedBytes();
-              return segmentFull;
-            });
+        .map(recordLength ->
+            finalizeAppend(
+                expectedChecksum, startPosition, frameLength, metadataLength, recordLength))
+        .mapLeft(segmentFull -> {
+          buffer.position(startPosition);
+          syncAppendedBytes();
+          return segmentFull;
+        });
   }
 
   /**
@@ -293,17 +306,30 @@ final class SegmentWriter {
     invalidateNextEntry(nextEntryOffset);
 
     final int entryLength = frameLength + metadataLength + recordLength;
-    // 先发布 appendedBytes（volatile 写），再在 updateLastWrittenEntry 发布 lastEntry（volatile 写），
-    // 确保并发 DelayedFlusher 读到 lastIndex == N 时 writeEnd 已涵盖第 N 条记录（防 CorruptedJournalException）
-    buffer.position(startPosition + entryLength);
-    syncAppendedBytes();
 
     final JournalRecord record;
     try {
-      record = updateLastWrittenEntry(startPosition, frameLength, metadataLength, recordLength);
+      final var metadata = serializer.readMetadata(writeBuffer, startPosition + frameLength);
+      final var data =
+          serializer.readData(writeBuffer, startPosition + frameLength + metadataLength);
+      verifyAsqnIsIncreasing(data.asqn());
+      verifyNoIndexGap(data.index(), getNextIndex());
+
+      // 先写提交版本字节，再发布 appendedBytes（volatile）与 lastEntry（volatile）：
+      // 1. 防止并发 DelayedFlusher 在版本字节仍为 0 时推进 lastFlushedPosition，导致后续刷盘跳过 msync；
+      // 2. 确保读到新 lastIndex 时 writeEnd 与版本字节均已就绪。
+      FrameUtil.writeVersion(buffer, startPosition);
+      buffer.position(startPosition + entryLength);
+      syncAppendedBytes();
+
+      record =
+          publishLastWrittenEntry(
+              startPosition, frameLength, metadataLength, recordLength, metadata, data);
     } catch (final Throwable t) {
+      FrameUtil.markAsIgnored(buffer, startPosition);
       buffer.position(startPosition);
       syncAppendedBytes();
+      segment.markTruncated(startPosition);
       throw t;
     }
 
@@ -311,29 +337,25 @@ final class SegmentWriter {
     return record;
   }
 
-  private JournalRecord updateLastWrittenEntry(
+  private JournalRecord publishLastWrittenEntry(
       final int startPosition,
       final int frameLength,
       final int metadataLength,
-      final int recordLength) {
-    final var metadata = serializer.readMetadata(writeBuffer, startPosition + frameLength);
-    final var data = serializer.readData(writeBuffer, startPosition + frameLength + metadataLength);
-    verifyAsqnIsIncreasing(data.asqn());
-    verifyNoIndexGap(data.index(), getNextIndex());
-
-    // 先写帧版本字节，再发布 volatile lastEntry，确保观察到新 lastIndex 的读线程必能看到有效帧版本
-    FrameUtil.writeVersion(buffer, startPosition);
-    lastEntry =
+      final int recordLength,
+      final JournalRecordMetadata metadata,
+      final JournalRecordData data) {
+    final JournalRecord persisted =
         new PersistedJournalRecord(
             metadata,
             data,
             new UnsafeBuffer(
                 writeBuffer, startPosition + frameLength + metadataLength, recordLength),
             frameLength + metadataLength + recordLength);
-    updateLastAsqn(lastEntry.asqn());
-    index.index(lastEntry, startPosition);
+    index.index(persisted, startPosition);
     lastEntryPosition = startPosition;
-    return lastEntry;
+    updateLastAsqn(persisted.asqn());
+    lastEntry = persisted;
+    return persisted;
   }
 
   private void updateLastAsqn(final long asqn) {
