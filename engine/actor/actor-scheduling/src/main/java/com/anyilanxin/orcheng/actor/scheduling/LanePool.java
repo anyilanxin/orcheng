@@ -123,30 +123,31 @@ public final class LanePool<L> {
     shuttingDown = true;
     return actors.values().stream()
         .map(AtomicReference::get)
-        .map(
-            laneActor -> {
-              final ActorFuture<Void> wrapped = cc.createFuture();
-              laneActor
-                  .closeAsync()
-                  .onComplete(
-                      (ignored, error) -> {
-                        if (error != null) {
-                          if (laneActor.isActorClosed()) {
-                            LOG.warn(
-                                "Lane actor already failed during shutdown; continuing. [lane: {}]",
-                                laneActor.getName(),
-                                error);
-                            wrapped.complete(null);
-                          } else {
-                            wrapped.completeExceptionally(error);
-                          }
-                        } else {
-                          wrapped.complete(null);
-                        }
-                      },
-                      cc);
-              return wrapped;
-            })
+        .map(laneActor -> {
+          final ActorFuture<Void> wrapped = cc.createFuture();
+          laneActor
+              .closeAsync()
+              .onComplete(
+                  (ignored, error) -> {
+                    if (error != null) {
+                      if (laneActor.isActorClosed()) {
+                        LOG.warn(
+                            "Lane actor already failed during shutdown; continuing. [lane: {}]",
+                            laneActor.getName(),
+                            error);
+                        wrapped.complete(null);
+                      } else {
+                        wrapped.completeExceptionally(error);
+                      }
+                    } else {
+                      wrapped.complete(null);
+                    }
+                  },
+                  // cc 此时可能已进入 CLOSE_REQUESTED/CLOSING 并丢弃外部任务；wrapped 完成线程安全，
+                  // 直接内联完成并交由 ActorFutureCollector 经 FutureSlot 唤醒 cc
+                  Runnable::run);
+          return wrapped;
+        })
         .collect(new ActorFutureCollector<>(cc))
         .thenApply(ignored -> null);
   }
