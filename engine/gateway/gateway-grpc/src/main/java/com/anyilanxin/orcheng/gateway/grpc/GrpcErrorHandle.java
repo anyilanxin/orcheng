@@ -57,7 +57,8 @@ public class GrpcErrorHandle {
             && broker.getCode() == BrokerException.LEADER_UNRESOLVABLE)) {
       return new StatusRuntimeException(Status.UNAVAILABLE.withDescription(error.getMessage()));
     }
-    if (error instanceof IllegalArgumentException || error instanceof NullPointerException) {
+    if (error instanceof IllegalArgumentException
+        || error instanceof tools.jackson.core.JacksonException) {
       return new StatusRuntimeException(
           Status.INVALID_ARGUMENT.withDescription(error.getMessage()));
     }

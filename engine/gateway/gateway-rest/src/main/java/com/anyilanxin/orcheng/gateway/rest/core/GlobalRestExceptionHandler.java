@@ -27,6 +27,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.bind.support.WebExchangeBindException;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.server.ServerWebInputException;
 import reactor.core.publisher.Mono;
 
 /**
@@ -104,8 +106,29 @@ public class GlobalRestExceptionHandler {
         ResponseEntity.ok(Result.fail(500, "服务内部错误：" + cause.getClass().getSimpleName())));
   }
 
-  /** 客户端入参错误：消息面向调用方可读，归 400 */
-  @ExceptionHandler({IllegalArgumentException.class, NullPointerException.class})
+  /** WebFlux 请求体反序列化/参数绑定异常归 400，其余 ResponseStatusException 保留原始 HTTP 状态码 */
+  @ExceptionHandler(ServerWebInputException.class)
+  public Mono<ResponseEntity<Result<Void>>> handleWebInput(
+      final ServerWebInputException exception) {
+    return Mono.just(
+        ResponseEntity.ok(
+            Result.fail(
+                400,
+                exception.getReason() != null ? exception.getReason() : exception.getMessage())));
+  }
+
+  @ExceptionHandler(ResponseStatusException.class)
+  public Mono<ResponseEntity<Result<Void>>> handleResponseStatus(
+      final ResponseStatusException exception) {
+    return Mono.just(
+        ResponseEntity.ok(
+            Result.fail(
+                exception.getStatusCode().value(),
+                exception.getReason() != null ? exception.getReason() : exception.getMessage())));
+  }
+
+  /** 客户端入参错误：消息面向调用方可读，归 400（服务端 NPE 交由兜底 500 并记录堆栈） */
+  @ExceptionHandler(IllegalArgumentException.class)
   public Mono<ResponseEntity<Result<Void>>> handleClientError(final RuntimeException exception) {
     return Mono.just(
         ResponseEntity.ok(
