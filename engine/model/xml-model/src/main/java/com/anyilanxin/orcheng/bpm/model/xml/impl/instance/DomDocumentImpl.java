@@ -108,20 +108,25 @@ public class DomDocumentImpl implements DomDocument {
     return found == null ? null : new DomElementImpl(found);
   }
 
-  /** 递归收集元素的 id 属性（同名 id 保留先出现者）。 */
-  private void collectIds(final Element element, final Map<String, Element> index) {
-    if (element == null) {
+  /** 迭代收集元素的 id 属性（使用 ArrayDeque 消除深树栈溢出；同名 id 保留先出现者）。 */
+  private void collectIds(final Element root, final Map<String, Element> index) {
+    if (root == null) {
       return;
     }
-    final String id = element.getAttribute("id");
-    if (id != null && !id.isEmpty()) {
-      index.putIfAbsent(id, element);
-    }
-    final NodeList children = element.getChildNodes();
-    for (int i = 0; i < children.getLength(); i++) {
-      final Node child = children.item(i);
-      if (child instanceof Element) {
-        collectIds((Element) child, index);
+    final java.util.ArrayDeque<Element> stack = new java.util.ArrayDeque<>();
+    stack.push(root);
+    while (!stack.isEmpty()) {
+      final Element element = stack.pop();
+      final String id = element.getAttribute("id");
+      if (id != null && !id.isEmpty()) {
+        index.putIfAbsent(id, element);
+      }
+      final NodeList children = element.getChildNodes();
+      for (int i = children.getLength() - 1; i >= 0; i--) {
+        final Node child = children.item(i);
+        if (child instanceof final Element childElement) {
+          stack.push(childElement);
+        }
       }
     }
   }

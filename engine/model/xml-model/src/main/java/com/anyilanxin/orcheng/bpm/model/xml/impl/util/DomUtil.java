@@ -225,21 +225,32 @@ public final class DomUtil {
    * @return the new DOM document
    * @throws ModelParseException if a parsing or IO error is triggered
    */
-  public static DomDocument parseInputStream(
-      final DocumentBuilderFactory documentBuilderFactory, final InputStream inputStream) {
-
+  /** 在持有 factory 锁期间构造 DocumentBuilder，避免并发解析互相阻塞。 */
+  public static DocumentBuilder newDocumentBuilder(
+      final DocumentBuilderFactory documentBuilderFactory) {
     try {
       final DocumentBuilder documentBuilder = documentBuilderFactory.newDocumentBuilder();
       documentBuilder.setErrorHandler(new DomErrorHandler());
-      return new DomDocumentImpl(documentBuilder.parse(inputStream));
+      return documentBuilder;
     } catch (final ParserConfigurationException e) {
-      throw new ModelParseException("ParserConfigurationException while parsing input stream", e);
+      throw new ModelParseException("ParserConfigurationException while creating DocumentBuilder", e);
+    }
+  }
 
+  /** 使用已构造的 DocumentBuilder 在锁外解析输入流。 */
+  public static DomDocument parseInputStream(
+      final DocumentBuilder documentBuilder, final InputStream inputStream) {
+    try {
+      return new DomDocumentImpl(documentBuilder.parse(inputStream));
     } catch (final SAXException e) {
       throw new ModelParseException("SAXException while parsing input stream", e);
-
     } catch (final IOException e) {
       throw new ModelParseException("IOException while parsing input stream", e);
     }
+  }
+
+  public static DomDocument parseInputStream(
+      final DocumentBuilderFactory documentBuilderFactory, final InputStream inputStream) {
+    return parseInputStream(newDocumentBuilder(documentBuilderFactory), inputStream);
   }
 }
