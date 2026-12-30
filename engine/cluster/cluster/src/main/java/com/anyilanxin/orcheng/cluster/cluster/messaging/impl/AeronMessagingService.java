@@ -117,7 +117,7 @@ public final class AeronMessagingService implements ManagedMessagingService {
     final byte[] frame =
         AeronFrameCodec.encodeRequest(correlationId, advertisedAddress, type, payload);
     final CompletableFuture<Void> completion = new CompletableFuture<>();
-    submitFrame(address, frame, completion);
+    submitFrame(address, frame, completion, aeronConfig.getConnectTimeout());
     return completion;
   }
 
