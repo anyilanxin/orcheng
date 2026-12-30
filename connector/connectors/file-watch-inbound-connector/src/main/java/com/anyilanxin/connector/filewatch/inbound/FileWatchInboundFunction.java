@@ -71,23 +71,21 @@ public class FileWatchInboundFunction implements InboundConnectorExecutable {
             .bindProperties(FileWatchProperties.FileWatchPropertiesWrapper.class)
             .inbound();
     this.connectorContext = connectorContext;
+    this.subscription =
+        new WatchServiceSubscription(
+            props.eventToMonitor(), props.directory(), props.pollingInterval(), this::onEvent);
     this.executorService = Executors.newSingleThreadExecutor();
-
-    this.future =
-        CompletableFuture.runAsync(
-            () -> {
-              new WatchServiceSubscription(
-                  props.eventToMonitor(),
-                  props.directory(),
-                  props.pollingInterval(),
-                  this::onEvent);
-            },
-            this.executorService);
+    this.future = CompletableFuture.runAsync(this.subscription::start, this.executorService);
   }
 
   @Override
   public void deactivate() {
-    subscription.stop();
+    if (subscription != null) {
+      subscription.stop();
+    }
+    if (executorService != null) {
+      executorService.shutdownNow();
+    }
   }
 
   private void onEvent(WatchServiceSubscriptionEvent rawEvent) {

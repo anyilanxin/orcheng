@@ -38,7 +38,6 @@ public class EmailMessageHandler {
 
       Object content = message.getContent();
       if (content instanceof String) {
-        LOG.info("Body " + content);
         emailBody = new Object[] {content};
       } else if (content instanceof Multipart multiPart) {
         ArrayList parts = new ArrayList<Object>();
@@ -47,7 +46,6 @@ public class EmailMessageHandler {
           BodyPart bodyPart = multiPart.getBodyPart(i);
           if (bodyPart.isMimeType("text/plain")) {
             parts.add(bodyPart.getContent());
-            LOG.info("Body  - ", bodyPart.getContent());
           }
 
           if (bodyPart.isMimeType("multipart/alternative")) {
@@ -56,7 +54,6 @@ public class EmailMessageHandler {
               BodyPart subMultiBodyPart = subMulti.getBodyPart(z);
               if (subMultiBodyPart.isMimeType("text/plain")) {
                 parts.add(subMultiBodyPart.getContent());
-                LOG.info("Sub Body - ", subMultiBodyPart.getContent());
               }
             }
           }
