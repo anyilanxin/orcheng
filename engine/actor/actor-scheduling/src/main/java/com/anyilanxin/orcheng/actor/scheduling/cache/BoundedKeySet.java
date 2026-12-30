@@ -84,8 +84,20 @@ public final class BoundedKeySet {
 
   /** 存储 {@code incoming} 中的所有 key，必要时先淘汰任意牺牲者；总数严格不超过 {@code capacity}，避免触发扩容。 */
   public void addAll(final LongHashSet incoming) {
+    if (incoming.isEmpty()) {
+      return;
+    }
     final long stamp = lock.writeLock();
     try {
+      // 快路径：当前集合 + 本批全部元素仍未达容量上限时，直接合并，免去一次全量预计数遍历
+      if (keys.size() + incoming.size() <= capacity) {
+        final int before = keys.size();
+        keys.addAll(incoming);
+        if (keys.size() != before) {
+          reportSize();
+        }
+        return;
+      }
       int newCount = 0;
       final var countIt = incoming.iterator();
       while (countIt.hasNext()) {

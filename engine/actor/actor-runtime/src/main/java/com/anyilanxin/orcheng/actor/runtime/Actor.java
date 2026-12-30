@@ -110,7 +110,11 @@ public abstract class Actor implements ConcurrencyControl, AsyncClosable, AutoCl
       synchronized (this) {
         result = context;
         if (result == null) {
-          result = java.util.Collections.unmodifiableMap(createContext());
+          final Map<String, String> created = createContext();
+          result =
+              (created == null || created.isEmpty())
+                  ? Map.of()
+                  : java.util.Collections.unmodifiableMap(created);
           context = result;
         }
       }

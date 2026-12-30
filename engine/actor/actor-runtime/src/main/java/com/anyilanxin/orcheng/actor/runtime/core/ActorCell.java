@@ -32,6 +32,32 @@ import java.util.function.Consumer;
 import org.agrona.concurrent.ManyToOneConcurrentLinkedQueue;
 import org.slf4j.Logger;
 
+/** 继承链 64B 缓存行隔离：把生产者高频只读字段（pool/phase/gate/submitted/homeRunner）与 owner 高频写字段彻底分离。 */
+abstract class ActorCellReadMostly {
+  final Actor actor;
+  final SchedulingGate gate = new SchedulingGate();
+  final IntrusiveEnvelopeQueue submitted = new IntrusiveEnvelopeQueue();
+  volatile Phases phase = Phases.CREATED;
+  volatile CellRunner homeRunner;
+  volatile CellPool pool;
+  ActorControl control;
+  SchedulerMetrics metrics;
+  SchedulerMetrics.JobCounters jobCounters;
+
+  ActorCellReadMostly(final Actor actor) {
+    this.actor = actor;
+  }
+}
+
+abstract class ActorCellPad extends ActorCellReadMostly {
+  @SuppressWarnings("unused")
+  long p00, p01, p02, p03, p04, p05, p06, p07;
+
+  ActorCellPad(final Actor actor) {
+    super(actor);
+  }
+}
+
 /**
  * 单 actor 执行单元（owner 线程独占执行）。
  *
@@ -43,16 +69,12 @@ import org.slf4j.Logger;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public final class ActorCell {
+public final class ActorCell extends ActorCellPad {
 
   private static final Logger LOG = SchedulerLoggers.ACTOR_LOGGER;
   private static final int SELF_POOL_CAP = 256;
 
-  private final Actor actor;
-  private final SchedulingGate gate = new SchedulingGate();
   private final ArrayDeque<ActorEnvelope> fastLane = new ArrayDeque<>();
-  private final ManyToOneConcurrentLinkedQueue<ActorEnvelope> submitted =
-      new ManyToOneConcurrentLinkedQueue<>();
   // 全量订阅表（侵入式双链表，owner 线程独占，仅用于终态清理与 O(1) 摘除）
   private SubscriptionSlot subHead;
   private SubscriptionSlot subTail;
@@ -62,23 +84,20 @@ public final class ActorCell {
       new ManyToOneConcurrentLinkedQueue<>();
   private final ArrayDeque<ActorEnvelope> selfPool = new ArrayDeque<>();
 
-  private volatile Phases phase = Phases.CREATED;
-  private volatile CellRunner homeRunner;
-  private volatile CellPool pool;
-  private SchedulerMetrics metrics;
-  private SchedulerMetrics.JobCounters jobCounters;
-
-  private ActorControl control;
   private volatile CompletableActorFuture<Void> startingFuture;
   private volatile CompletableActorFuture<Void> closeFuture;
   private boolean cleanupFinished;
   private boolean closeRequestedBeforeStarted;
   private boolean yieldRequested;
   private boolean inDrainLoop;
+  private boolean mdcResolved;
+  private Map<String, String> cachedMdc;
   private int pendingExecutedJobs;
+  // owner 线程维护 fastLane 计数，外部负载 fastLane 为空时免去每条消息的 ArrayDeque 指针跳转与判空
+  private int fastLaneSize;
 
   public ActorCell(final Actor actor) {
-    this.actor = actor;
+    super(actor);
   }
 
   // ===== 调度器侧 =====
@@ -152,7 +171,10 @@ public final class ActorCell {
    */
   public boolean claimedBy(final CellRunner runner) {
     if (gate.markRunning()) {
-      homeRunner = runner;
+      // 仅在真正跨 runner 迁移时才 volatile 写 homeRunner，消除 99.9% 同 runner 续跑对读多写少缓存行的击穿
+      if (homeRunner != runner) {
+        homeRunner = runner;
+      }
       return true;
     }
     return false;
@@ -174,6 +196,16 @@ public final class ActorCell {
     return actor.getContext();
   }
 
+  /** owner 线程快路径：首次解析后缓存非空 MDC 上下文，空上下文返回 null 避免每次 drain 重复判空。 */
+  Map<String, String> getMdcContext() {
+    if (!mdcResolved) {
+      final Map<String, String> ctx = actor.getContext();
+      cachedMdc = (ctx == null || ctx.isEmpty()) ? null : ctx;
+      mdcResolved = true;
+    }
+    return cachedMdc;
+  }
+
   public CellRunner getHomeRunner() {
     return homeRunner;
   }
@@ -183,7 +215,6 @@ public final class ActorCell {
   /** 外部提交（任意线程; submitActor 之前的早期提交合法——入队等待首次调度一并执行） */
   public <T> ActorFuture<T> submitExternal(
       final ActorEnvelope.Kind kind, final Runnable action, final Callable<T> callable) {
-    final CompletableActorFuture<T> future = new CompletableActorFuture<>();
     if (pool == null) {
       LOG.warn("Actor '{}' 在提交调度器前收到了任务；任务已入队，待 submitActor() 调度后执行。", getName());
     }
@@ -191,19 +222,14 @@ public final class ActorCell {
     if (current.isTerminal() || current == Phases.CLOSING || current == Phases.CLOSE_REQUESTED) {
       LOG.warn("向 actor '{}' 提交的任务在相位 {} 被拒绝；任务已丢弃。", getName(), current);
       rejectJob(current == Phases.FAILED ? "ACTOR_FAILED" : "ACTOR_CLOSED");
-      future.completeExceptionally(new IllegalStateException("Actor 已关闭"));
-      return future;
+      return CompletableActorFuture.completedExceptionally(new IllegalStateException("Actor 已关闭"));
     }
-    final ActorEnvelope envelope = new ActorEnvelope();
-    if (callable != null) {
-      envelope.wrapCall(callable, future);
-    } else {
-      envelope.wrap(kind, action, future);
-    }
+    // 单对象融合 future 与侵入式信封（借鉴 Netty PromiseTask）：外部提交从 2 次堆分配减为 1 次
+    final FutureEnvelope<T> envelope = new FutureEnvelope<>(kind, action, callable);
     jobSubmitted();
     submitted.offer(envelope);
     wakeSignal();
-    return future;
+    return envelope;
   }
 
   /** actor 内自提交（owner 线程; fast-lane 立即可见） */
@@ -223,7 +249,7 @@ public final class ActorCell {
       envelope.wrap(kind, action, future);
     }
     jobSubmitted();
-    fastLane.addLast(envelope);
+    enqueueFastLane(envelope);
     return future;
   }
 
@@ -237,10 +263,10 @@ public final class ActorCell {
     final ActorEnvelope envelope = takeSelf();
     envelope.wrap(kind, action, null);
     jobSubmitted();
-    fastLane.addLast(envelope);
+    enqueueFastLane(envelope);
   }
 
-  /** 无返回值提交（fire-and-forget） */
+  /** 无返回值外部提交（fire-and-forget；调用方已确保非 owner 线程路径，直接走 tryWakeup 免重复线程上下文检查） */
   public void submitVoid(final Runnable action) {
     if (pool == null) {
       LOG.warn("Actor '{}' 在提交调度器前收到了任务；任务已入队，待 submitActor() 调度后执行。", getName());
@@ -254,12 +280,12 @@ public final class ActorCell {
     envelope.wrap(ActorEnvelope.Kind.RUN, action, null);
     jobSubmitted();
     submitted.offer(envelope);
-    wakeSignal();
+    tryWakeup();
   }
 
   /** runUntilDone 的重复提交（owner） */
   public void repeatInternal(final ActorEnvelope envelope) {
-    fastLane.addLast(envelope);
+    enqueueFastLane(envelope);
   }
 
   /** runBlocking 完成（任意线程 → 外部路径） */
@@ -291,9 +317,9 @@ public final class ActorCell {
   @SuppressWarnings("unchecked")
   public <T> void onFutureCompletion(
       final ActorFuture<T> future, final BiConsumer<T, Throwable> consumer) {
-    final FutureSlot slot = new FutureSlot(future, (BiConsumer<Object, Throwable>) consumer);
+    final FutureSlot slot = new FutureSlot(this, future, (BiConsumer<Object, Throwable>) consumer);
     addSubscription(slot);
-    future.onComplete((ignoredV, ignoredE) -> enqueueReady(slot), Runnable::run);
+    ((ActorFuture<Object>) future).onComplete(slot, CompletableActorFuture.INLINE_EXECUTOR);
   }
 
   public void onAllFuturesCompletion(
@@ -390,7 +416,7 @@ public final class ActorCell {
     return false;
   }
 
-  private void enqueueReady(final SubscriptionSlot slot) {
+  void enqueueReady(final SubscriptionSlot slot) {
     if (offerReady(slot)) {
       wakeSignal();
     }
@@ -483,9 +509,10 @@ public final class ActorCell {
       }
       if (completeImmediately) {
         // 未调度或终态清理已完成: 排空遗留外部任务并立即完成 closeFuture（锁外执行, 完成回调不进临界区）
-        ActorEnvelope queued;
+        MailboxNode queued;
         while ((queued = submitted.poll()) != null) {
           failEnvelope(queued, new IllegalStateException("Actor 已关闭"));
+          queued.clearPayload();
         }
         closeFuture.complete(null);
       } else {
@@ -500,7 +527,7 @@ public final class ActorCell {
       phase = Phases.CLOSE_REQUESTED;
       // fastLane 丢弃并 fail
       ActorEnvelope envelope;
-      while ((envelope = fastLane.poll()) != null) {
+      while ((envelope = pollFastLane()) != null) {
         failEnvelope(envelope, new IllegalStateException("Actor 已关闭"));
       }
       actor.internalOnActorCloseRequested();
@@ -574,146 +601,38 @@ public final class ActorCell {
     DEADLINE
   }
 
-  /** 排空执行循环：fastLane 优先 → submitted FIFO → 订阅轮询（带双向公平闸门与时间片上限）；全空后推进相位并收尾，让位时不推进相位。 */
+  /**
+   * 排空执行入口：STARTED 稳态走紧凑热路径 {@link #drainStarted(long)}（免冷分支干扰 C2 内联与反优化），其余生命周期相位走 {@link
+   * #drainLifecycle}。
+   */
   public void drain() {
-    final long drainStartNanos = System.nanoTime();
+    // 无指标时延迟到第 2 条任务前才采样 nanoTime，单条短排空（PingPong / SyncRTT）零时钟系统调用
+    final long drainStartNanos = jobCounters != null ? System.nanoTime() : 0L;
     YieldReason yieldReason = null;
     inDrainLoop = true;
     try {
-      int executed = 0;
-      int fastStreak = 0;
-      int envelopeStreak = 0;
-      boolean preferOther = false;
-      while (true) {
-        if (phase == Phases.STARTING && fastLane.isEmpty() && readySubscriptions.isEmpty()) {
-          // 启动期 fastLane 与订阅均已排空即先行推进至 STARTED，防止外部任务抢跑在 onActorStarted 之前
-          inDrainLoop = false;
-          advancePhase();
-          inDrainLoop = true;
-          // 复位 STARTING 期间累积的连续消费计数，避免下一轮循环优先切 submitted 抢跑在 onActorStarted 之前
-          fastStreak = 0;
-          envelopeStreak = 0;
-          preferOther = false;
-          continue;
-        }
-        // 1. 订阅防饿死闸门：无论 fastLane 还是 submitted 连续消费达到上限，强制轮询一次就绪订阅
-        //    （不复位 fastStreak，防止 fastLane 与 readySubscriptions 同时洪泛时饿死 submitted）
-        if (envelopeStreak >= ENVELOPE_FAIR_STREAK) {
-          envelopeStreak = 0;
-          final int fairSubResult = pollOneReadySubscription();
-          if (fairSubResult < 0) {
-            return;
-          }
-          if (fairSubResult > 0) {
-            preferOther = false;
-            yieldReason = checkYield(++executed, drainStartNanos);
-            if (yieldReason != null) {
-              break;
-            }
-            continue;
-          }
-        }
-        // 2. fastLane 防饿死外部队列：连续消费达上限或 REPEAT 主动让步时，非 STARTING 期优先切 submitted
-        ActorEnvelope envelope = null;
-        if (phase != Phases.STARTING && (preferOther || fastStreak >= ENVELOPE_FAIR_STREAK)) {
-          preferOther = false;
-          envelope = submitted.poll();
-          if (envelope != null) {
-            fastStreak = 0;
-          } else {
-            final int fairSubResult = pollOneReadySubscription();
-            if (fairSubResult < 0) {
-              return;
-            }
-            if (fairSubResult > 0) {
-              fastStreak = 0;
-              envelopeStreak = 0;
-              yieldReason = checkYield(++executed, drainStartNanos);
-              if (yieldReason != null) {
-                break;
-              }
-              continue;
-            }
-          }
-        }
-        // 3. 常规优先级：fastLane → submitted（仅非 STARTING 期）→ readySubscriptions
-        if (envelope == null) {
-          envelope = fastLane.poll();
-          if (envelope != null) {
-            fastStreak++;
-          } else if (phase != Phases.STARTING) {
-            envelope = submitted.poll();
-            fastStreak = 0;
-          }
-        }
-        if (envelope != null) {
-          if (phase.isTerminal() && envelope.getKind() != ActorEnvelope.Kind.LIFECYCLE) {
-            // 关闭/失败窗口内漏过相位检查的提交（submitExternal 的相位检查与入队不原子，清理阶段的排空也可能先于入队）：
-            // 终态后除收尾钩子（LIFECYCLE）外不再执行任何任务——否则动作会晚于 onActorClosed 执行，
-            // 抛异常时还会把已 CLOSED 的 actor 翻成 FAILED。统一异常完成
-            failEnvelope(envelope, new IllegalStateException("Actor 已关闭"));
-            releaseIfDisposable(envelope);
-            continue;
-          }
-          final ExecuteOutcome outcome = execute(envelope);
-          if (outcome == ExecuteOutcome.FATAL) {
-            return;
-          }
-          if (outcome == ExecuteOutcome.RETAINED) {
-            preferOther = true;
-          }
-          if (outcome == ExecuteOutcome.EXECUTED) {
-            countExecuted(envelope);
-            // 主路径回池：信封仅在此处归还一次（REPEAT yield / CLOSE_REQUEST 由 ExecuteOutcome.RETAINED 排除）
-            releaseSelf(envelope);
-          }
-          envelopeStreak++;
-          yieldReason = checkYield(++executed, drainStartNanos);
-          if (yieldReason != null) {
-            // 预算或时间片让位：仍有工作时不推进相位，四态门直接重排并退出到 StealingRunner.runBody()
-            break;
-          }
-          continue;
-        }
-        final int subResult = pollOneReadySubscription();
-        if (subResult < 0) {
-          return;
-        }
-        if (subResult > 0) {
-          fastStreak = 0;
-          envelopeStreak = 0;
-          yieldReason = checkYield(++executed, drainStartNanos);
-          if (yieldReason != null) {
-            break;
-          }
-          continue;
-        }
-        break;
+      if (phase == Phases.STARTED) {
+        yieldReason = drainStarted(drainStartNanos);
+      } else {
+        yieldReason = drainLifecycle(drainStartNanos, 0, 0, 0, false);
       }
       if (yieldReason != null && jobCounters != null) {
-        if (yieldReason == YieldReason.BUDGET) {
-          jobCounters.incDrainYieldedBudget();
-        } else {
-          jobCounters.incDrainYieldedDeadline();
-        }
+        recordYieldMetric(yieldReason);
       }
       // 推进相位前复位：advancePhase 可能同步触发回调（如 startingFuture 完成）调 wakeSignal，
       // 此时须正常走门状态转换（RUNNING→RUNNING_NOTIFIED）以免 finishDrain 漏掉新唤醒
       inDrainLoop = false;
-      if (yieldReason == null) {
-        advancePhase();
-      } else if (phase == Phases.STARTING && fastLane.isEmpty() && readySubscriptions.isEmpty()) {
-        // STARTING 期间外部 submitted 持续涌入导致预算让位时，若 onActorStarting 及全部 fastLane 自提交任务
-        // 与就绪订阅已排空，仍推进至 STARTED，避免 startingFuture 永不完成且启动期外部任务失败误杀 actor
-        advancePhase();
+      if (phase != Phases.STARTED) {
+        advancePhaseAfterDrain(yieldReason);
       }
     } catch (final Throwable t) {
       // 在放开调度门之前处理逃逸异常（如 future 回调抛 Error），避免载体在无门状态下并发修改 cell 或误改他人门状态
-      LOG.error("Actor '{}' 排空执行发生未捕获异常；将在释放调度门前转入 FAILED。", getName(), t);
-      transitionFailed(t, null);
+      handleUncaughtDrainError(t);
     } finally {
       inDrainLoop = false;
-      flushExecutedJobs();
+      if (pendingExecutedJobs > 0) {
+        flushExecutedJobs();
+      }
       if (jobCounters != null) {
         jobCounters.recordDrainDuration(System.nanoTime() - drainStartNanos);
       }
@@ -723,11 +642,267 @@ public final class ActorCell {
     }
   }
 
+  /**
+   * STARTED 稳态紧凑热路径（字节码控制在 C2 {@code FreqInlineSize} 以内）：与启停/关闭/异常冷路径彻底隔离，避免 {@code close()} 等冷分支触发
+   * uncommon trap 反优化；{@code fastLaneSize == 0} 时跳过 {@code ArrayDeque} 直接消费外部 MPSC 队列。
+   */
+  private YieldReason drainStarted(long drainStartNanos) {
+    int executed = 0;
+    int fastStreak = 0;
+    int envelopeStreak = 0;
+    boolean preferOther = false;
+    while (true) {
+      if (envelopeStreak >= ENVELOPE_FAIR_STREAK) {
+        envelopeStreak = 0;
+        if (subscriptionCount > 0 && !readySubscriptions.isEmpty()) {
+          final int fairSubResult = pollOneReadySubscription();
+          if (fairSubResult < 0) {
+            return null;
+          }
+          if (fairSubResult > 0) {
+            preferOther = false;
+            final YieldReason yr = checkYield(++executed, drainStartNanos);
+            if (yr != null) {
+              return yr;
+            }
+            if (phase != Phases.STARTED) {
+              return drainLifecycle(drainStartNanos, executed, fastStreak, envelopeStreak, false);
+            }
+            continue;
+          }
+        }
+      }
+      MailboxNode envelope;
+      if (fastLaneSize == 0) {
+        preferOther = false;
+        fastStreak = 0;
+        envelope = submitted.poll();
+      } else {
+        envelope = pollWithFastLaneFairness(preferOther, fastStreak);
+        if (envelope == null && !readySubscriptions.isEmpty()) {
+          final int fairSubResult = pollOneReadySubscription();
+          if (fairSubResult < 0) {
+            return null;
+          }
+          if (fairSubResult > 0) {
+            preferOther = false;
+            fastStreak = 0;
+            envelopeStreak = 0;
+            final YieldReason yr = checkYield(++executed, drainStartNanos);
+            if (yr != null) {
+              return yr;
+            }
+            if (phase != Phases.STARTED) {
+              return drainLifecycle(drainStartNanos, executed, fastStreak, envelopeStreak, false);
+            }
+            continue;
+          }
+        }
+        if (envelope == null) {
+          envelope = pollFastLane();
+          if (envelope != null) {
+            fastStreak++;
+          } else {
+            envelope = submitted.poll();
+            fastStreak = 0;
+          }
+        } else {
+          preferOther = false;
+          fastStreak = 0;
+        }
+      }
+      if (envelope != null) {
+        if (executed == 1 && drainStartNanos == 0L) {
+          drainStartNanos = System.nanoTime();
+        }
+        final ExecuteOutcome outcome = executeStarted(envelope);
+        if (outcome == ExecuteOutcome.EXECUTED) {
+          if (jobCounters != null) {
+            countExecuted(envelope);
+          }
+          releaseSelf(envelope);
+        } else if (outcome == ExecuteOutcome.FATAL) {
+          return null;
+        } else {
+          preferOther = true;
+        }
+        envelopeStreak++;
+        final YieldReason yr = checkYield(++executed, drainStartNanos);
+        if (yr != null) {
+          return yr;
+        }
+        if (phase != Phases.STARTED) {
+          return drainLifecycle(drainStartNanos, executed, fastStreak, envelopeStreak, preferOther);
+        }
+        continue;
+      }
+      if (subscriptionCount > 0 && !readySubscriptions.isEmpty()) {
+        final int subResult = pollOneReadySubscription();
+        if (subResult < 0) {
+          return null;
+        }
+        if (subResult > 0) {
+          if (executed == 1 && drainStartNanos == 0L) {
+            drainStartNanos = System.nanoTime();
+          }
+          fastStreak = 0;
+          envelopeStreak = 0;
+          final YieldReason yr = checkYield(++executed, drainStartNanos);
+          if (yr != null) {
+            return yr;
+          }
+          if (phase != Phases.STARTED) {
+            return drainLifecycle(
+                drainStartNanos, executed, fastStreak, envelopeStreak, preferOther);
+          }
+          continue;
+        }
+      }
+      return null;
+    }
+  }
+
+  private MailboxNode pollWithFastLaneFairness(final boolean preferOther, final int fastStreak) {
+    if (preferOther || fastStreak >= ENVELOPE_FAIR_STREAK) {
+      return submitted.poll();
+    }
+    return null;
+  }
+
+  /** 非 STARTED 生命周期相位（STARTING / CLOSE_REQUESTED / CLOSING / CLOSED / FAILED）排空冷路径。 */
+  private YieldReason drainLifecycle(
+      long drainStartNanos, int executed, int fastStreak, int envelopeStreak, boolean preferOther) {
+    while (true) {
+      if (phase == Phases.STARTING && fastLaneSize == 0 && readySubscriptions.isEmpty()) {
+        // 启动期 fastLane 与订阅均已排空即先行推进至 STARTED，防止外部任务抢跑在 onActorStarted 之前
+        inDrainLoop = false;
+        advancePhase();
+        inDrainLoop = true;
+        fastStreak = 0;
+        envelopeStreak = 0;
+        preferOther = false;
+        continue;
+      }
+      if (envelopeStreak >= ENVELOPE_FAIR_STREAK) {
+        envelopeStreak = 0;
+        final int fairSubResult = pollOneReadySubscription();
+        if (fairSubResult < 0) {
+          return null;
+        }
+        if (fairSubResult > 0) {
+          preferOther = false;
+          final YieldReason yr = checkYield(++executed, drainStartNanos);
+          if (yr != null) {
+            return yr;
+          }
+          continue;
+        }
+      }
+      MailboxNode envelope = null;
+      if (phase != Phases.STARTING && (preferOther || fastStreak >= ENVELOPE_FAIR_STREAK)) {
+        preferOther = false;
+        envelope = submitted.poll();
+        if (envelope != null) {
+          fastStreak = 0;
+        } else {
+          final int fairSubResult = pollOneReadySubscription();
+          if (fairSubResult < 0) {
+            return null;
+          }
+          if (fairSubResult > 0) {
+            fastStreak = 0;
+            envelopeStreak = 0;
+            final YieldReason yr = checkYield(++executed, drainStartNanos);
+            if (yr != null) {
+              return yr;
+            }
+            continue;
+          }
+        }
+      }
+      if (envelope == null) {
+        envelope = pollFastLane();
+        if (envelope != null) {
+          fastStreak++;
+        } else if (phase != Phases.STARTING) {
+          envelope = submitted.poll();
+          fastStreak = 0;
+        }
+      }
+      if (envelope != null) {
+        if (phase.isTerminal() && envelope.getKind() != ActorEnvelope.Kind.LIFECYCLE) {
+          failEnvelope(envelope, new IllegalStateException("Actor 已关闭"));
+          releaseIfDisposable(envelope);
+          continue;
+        }
+        if (executed == 1 && drainStartNanos == 0L) {
+          drainStartNanos = System.nanoTime();
+        }
+        final ExecuteOutcome outcome = execute(envelope);
+        if (outcome == ExecuteOutcome.FATAL) {
+          return null;
+        }
+        if (outcome == ExecuteOutcome.RETAINED) {
+          preferOther = true;
+        }
+        if (outcome == ExecuteOutcome.EXECUTED) {
+          countExecuted(envelope);
+          releaseSelf(envelope);
+        }
+        envelopeStreak++;
+        final YieldReason yr = checkYield(++executed, drainStartNanos);
+        if (yr != null) {
+          return yr;
+        }
+        continue;
+      }
+      final int subResult = pollOneReadySubscription();
+      if (subResult < 0) {
+        return null;
+      }
+      if (subResult > 0) {
+        if (executed == 1 && drainStartNanos == 0L) {
+          drainStartNanos = System.nanoTime();
+        }
+        fastStreak = 0;
+        envelopeStreak = 0;
+        final YieldReason yr = checkYield(++executed, drainStartNanos);
+        if (yr != null) {
+          return yr;
+        }
+        continue;
+      }
+      return null;
+    }
+  }
+
+  private void recordYieldMetric(final YieldReason yieldReason) {
+    if (yieldReason == YieldReason.BUDGET) {
+      jobCounters.incDrainYieldedBudget();
+    } else {
+      jobCounters.incDrainYieldedDeadline();
+    }
+  }
+
+  private void advancePhaseAfterDrain(final YieldReason yieldReason) {
+    if (yieldReason == null) {
+      advancePhase();
+    } else if (phase == Phases.STARTING && fastLaneSize == 0 && readySubscriptions.isEmpty()) {
+      advancePhase();
+    }
+  }
+
+  private void handleUncaughtDrainError(final Throwable t) {
+    LOG.error("Actor '{}' 排空执行发生未捕获异常；将在释放调度门前转入 FAILED。", getName(), t);
+    transitionFailed(t, null);
+  }
+
   private YieldReason checkYield(final int executed, final long drainStartNanos) {
     if (executed >= DRAIN_BUDGET) {
       return hasPendingWork() ? YieldReason.BUDGET : null;
     }
     if ((executed & DRAIN_DEADLINE_CHECK_MASK) == 0
+        && drainStartNanos != 0L
         && System.nanoTime() - drainStartNanos >= DRAIN_DEADLINE_NANOS
         && hasPendingWork()) {
       return YieldReason.DEADLINE;
@@ -736,18 +911,21 @@ public final class ActorCell {
   }
 
   /**
-   * 四态门收尾协议：有让位/队列非空/并发 {@code RUNNING_NOTIFIED} 时由门直接转 {@code WAKING_UP} 并路由入队； 否则原子 {@code
-   * CAS(RUNNING→WAITING)} 安全休眠。
+   * 四态门收尾协议：有让位、owner {@code fastLane} 非空或并发 {@code RUNNING_NOTIFIED} 时由门直接转 {@code WAKING_UP}
+   * 并路由入队；否则原子 {@code CAS(RUNNING→WAITING)} 安全休眠。
+   *
+   * <p>不再在收尾处额外读 {@code submitted.isEmpty()}（避免与多生产者高频 {@code TAIL XCHG} 争用同一缓存行）：任何外部投递都在入队后调用
+   * {@code signalWakeup()}，与本处的 {@code CAS(RUNNING→WAITING)} 构成完整 Dekker 护栏，零丢唤醒。
    */
   void finishDrain(final boolean yielded) {
-    if (gate.trySleepOrRequeue(yielded || hasQueuedEnvelopes())) {
+    if (gate.trySleepOrRequeue(yielded || fastLaneSize > 0)) {
       routeSelf();
     }
   }
 
-  /** 复查专用队列非空判断: fastLane/submitted/readySubscriptions 并发读不抛异常, 漏读路径必然伴随唤醒票。 */
+  /** 复查专用队列非空判断: fastLaneSize/submitted/readySubscriptions 并发读不抛异常, 漏读路径必然伴随唤醒票。 */
   private boolean hasQueuedEnvelopes() {
-    return !fastLane.isEmpty() || !submitted.isEmpty() || !readySubscriptions.isEmpty();
+    return fastLaneSize > 0 || !submitted.isEmpty() || !readySubscriptions.isEmpty();
   }
 
   boolean hasPendingSubmitted() {
@@ -765,7 +943,47 @@ public final class ActorCell {
     FATAL
   }
 
-  private ExecuteOutcome execute(final ActorEnvelope envelope) {
+  /** STARTED 稳态精简执行热路径：仅内联 RUN/CALL，其余冷类型委托 {@link #execute(MailboxNode)}，防止关闭/生命周期触发 C2 反优化。 */
+  private ExecuteOutcome executeStarted(final MailboxNode envelope) {
+    final ActorEnvelope.Kind kind = envelope.getKind();
+    if (kind == ActorEnvelope.Kind.RUN) {
+      try {
+        envelope.getAction().run();
+        final ActorFuture<Object> future = envelope.getFuture();
+        if (future != null) {
+          completeAfterAction(future, null);
+        }
+        return ExecuteOutcome.EXECUTED;
+      } catch (final Throwable t) {
+        return handleFailure(envelope, t) ? ExecuteOutcome.EXECUTED : ExecuteOutcome.FATAL;
+      }
+    }
+    if (kind == ActorEnvelope.Kind.CALL) {
+      try {
+        final Object result = envelope.getCallable().call();
+        final ActorFuture<Object> future = envelope.getFuture();
+        if (future != null) {
+          completeAfterAction(future, result);
+        }
+        return ExecuteOutcome.EXECUTED;
+      } catch (final Throwable t) {
+        return handleFailure(envelope, t) ? ExecuteOutcome.EXECUTED : ExecuteOutcome.FATAL;
+      }
+    }
+    return execute(envelope);
+  }
+
+  private void completeAfterAction(final ActorFuture<Object> future, final Object result) {
+    if (phase.isTerminal()) {
+      if (!future.isDone()) {
+        future.completeExceptionally(new IllegalStateException("Actor 已失败"));
+      }
+    } else {
+      future.complete(result);
+    }
+  }
+
+  private ExecuteOutcome execute(final MailboxNode envelope) {
     try {
       switch (envelope.getKind()) {
         case RUN, LIFECYCLE -> {
@@ -805,7 +1023,7 @@ public final class ActorCell {
           }
           if (yieldRequested) {
             yieldRequested = false;
-            repeatInternal(envelope);
+            repeatInternal((ActorEnvelope) envelope);
             return ExecuteOutcome.RETAINED;
           }
           if (phase.isTerminal()) {
@@ -821,7 +1039,7 @@ public final class ActorCell {
     }
   }
 
-  private boolean handleFailure(final ActorEnvelope envelope, final Throwable t) {
+  private boolean handleFailure(final MailboxNode envelope, final Throwable t) {
     if (phase == Phases.STARTED && envelope.getKind() != ActorEnvelope.Kind.LIFECYCLE) {
       // 存活: 记日志 + fail 该 job future
       LOG.error(
@@ -842,7 +1060,7 @@ public final class ActorCell {
     return false;
   }
 
-  private void transitionFailed(final Throwable error, final ActorEnvelope current) {
+  private void transitionFailed(final Throwable error, final MailboxNode current) {
     if (phase.isTerminal()) {
       // 终态不可逆（幂等）：避免订阅/动作内已调用 fail() 后再抛异常触发二次 onActorFailed 与指标双计
       if (current != null) {
@@ -860,12 +1078,13 @@ public final class ActorCell {
     if (current != null) {
       failEnvelopeIfPending(current, error);
     }
-    ActorEnvelope envelope;
-    while ((envelope = fastLane.poll()) != null) {
+    MailboxNode envelope;
+    while ((envelope = pollFastLane()) != null) {
       failEnvelope(envelope, error);
     }
     while ((envelope = submitted.poll()) != null) {
       failEnvelope(envelope, error);
+      envelope.clearPayload();
     }
     if (startingFuture != null && !startingFuture.isDone()) {
       startingFuture.completeExceptionally(error);
@@ -922,7 +1141,7 @@ public final class ActorCell {
   }
 
   @SuppressWarnings("unchecked")
-  private void failEnvelopeIfPending(final ActorEnvelope envelope, final Throwable error) {
+  private void failEnvelopeIfPending(final MailboxNode envelope, final Throwable error) {
     final ActorFuture<Object> future = envelope.getFuture();
     if (future != null && !future.isDone()) {
       future.completeExceptionally(error);
@@ -930,7 +1149,7 @@ public final class ActorCell {
   }
 
   @SuppressWarnings("unchecked")
-  private void completeEnvelope(final ActorEnvelope envelope, final Object result) {
+  private void completeEnvelope(final MailboxNode envelope, final Object result) {
     final ActorFuture<Object> future = envelope.getFuture();
     if (future != null) {
       future.complete(result);
@@ -938,7 +1157,7 @@ public final class ActorCell {
   }
 
   @SuppressWarnings("unchecked")
-  private void failEnvelope(final ActorEnvelope envelope, final Throwable error) {
+  private void failEnvelope(final MailboxNode envelope, final Throwable error) {
     final ActorFuture<Object> future = envelope.getFuture();
     if (future != null) {
       future.completeExceptionally(error);
@@ -984,9 +1203,10 @@ public final class ActorCell {
       LOG.error("Actor '{}' 的 onActorClosed 钩子执行失败", getName(), t);
     } finally {
       failAndClearSubscriptions("Actor '" + getName() + "' 已关闭");
-      ActorEnvelope envelope;
+      MailboxNode envelope;
       while ((envelope = submitted.poll()) != null) {
         failEnvelope(envelope, new IllegalStateException("Actor 已关闭"));
+        envelope.clearPayload();
       }
       final CompletableActorFuture<Void> closeToComplete;
       synchronized (this) {
@@ -1000,7 +1220,7 @@ public final class ActorCell {
   }
 
   /**
-   * 消费一条就绪订阅（O(1) 弹出 + O(1) 侵入式摘除，每条计 1 点 drain 预算）。
+   * 消费一条就绪订阅（O(1) 弹出 + 直接执行槽位免 {@code ActorEnvelope} 借还 + O(1) 侵入式摘除，每条计 1 点 drain 预算）。
    *
    * @return 0=无就绪订阅；1=已处理一条；-1=致命失败（相位已转 FAILED）
    */
@@ -1018,15 +1238,19 @@ public final class ActorCell {
     if (!slot.pollDue()) {
       return 1;
     }
-    final ActorEnvelope envelope = takeSelf();
-    envelope.wrapSubscription(slot);
-    final ExecuteOutcome outcome = execute(envelope);
-    if (outcome == ExecuteOutcome.FATAL) {
-      return -1;
+    try {
+      if (slot instanceof final FutureSlot futureSlot) {
+        futureSlot.runConsumer();
+      } else if (slot.getAction() != null) {
+        slot.getAction().run();
+      }
+    } catch (final Throwable t) {
+      if (!handleSubscriptionFailure(t)) {
+        return -1;
+      }
     }
-    if (outcome == ExecuteOutcome.EXECUTED) {
-      countExecuted(envelope);
-      releaseSelf(envelope);
+    if (jobCounters != null) {
+      pendingExecutedJobs++;
     }
     if (phase.isTerminal()) {
       return 1;
@@ -1039,6 +1263,25 @@ public final class ActorCell {
     return 1;
   }
 
+  private boolean handleSubscriptionFailure(final Throwable t) {
+    if (phase == Phases.STARTED) {
+      LOG.error(
+          "Actor '{}' 任务执行失败（kind={}，phase={}）；actor 保持存活。",
+          getName(),
+          ActorEnvelope.Kind.SUBSCRIPTION,
+          phase,
+          t);
+      try {
+        actor.internalHandleFailure(t);
+      } catch (final Throwable hookError) {
+        LOG.error("Actor '{}' 的 handleFailure 钩子执行失败", getName(), hookError);
+      }
+      return true;
+    }
+    transitionFailed(t, null);
+    return false;
+  }
+
   // ===== 指标 =====
 
   private void jobSubmitted() {
@@ -1048,7 +1291,7 @@ public final class ActorCell {
   }
 
   /** 生命周期/关闭信封不计入 job 执行指标；drain 内累计，退出前批量上报 */
-  private void countExecuted(final ActorEnvelope envelope) {
+  private void countExecuted(final MailboxNode envelope) {
     if (jobCounters != null
         && envelope.getKind() != ActorEnvelope.Kind.LIFECYCLE
         && envelope.getKind() != ActorEnvelope.Kind.CLOSE_REQUEST) {
@@ -1080,25 +1323,47 @@ public final class ActorCell {
   }
 
   /** RUN/LIFECYCLE/SUBSCRIPTION 一次性信封执行后回 owner 池 */
-  private void releaseIfDisposable(final ActorEnvelope envelope) {
+  private void releaseIfDisposable(final MailboxNode envelope) {
     if (envelope.getKind() != ActorEnvelope.Kind.REPEAT
         && envelope.getKind() != ActorEnvelope.Kind.CLOSE_REQUEST) {
       releaseSelf(envelope);
     }
   }
 
-  private void releaseSelf(final ActorEnvelope envelope) {
-    envelope.reset();
-    if (selfPool.size() < SELF_POOL_CAP) {
-      selfPool.push(envelope);
+  private void releaseSelf(final MailboxNode envelope) {
+    if (envelope.isExternal()) {
+      // 侵入式 Vyukov MPSC 出队的最新信封暂充当新哨兵 head：仅清任务载荷防 GC 滞留，不放回 selfPool
+      envelope.clearPayload();
+      return;
     }
+    final ActorEnvelope pooled = (ActorEnvelope) envelope;
+    pooled.reset();
+    if (selfPool.size() < SELF_POOL_CAP) {
+      selfPool.push(pooled);
+    }
+  }
+
+  private void enqueueFastLane(final ActorEnvelope envelope) {
+    fastLane.addLast(envelope);
+    fastLaneSize++;
+  }
+
+  private ActorEnvelope pollFastLane() {
+    if (fastLaneSize == 0) {
+      return null;
+    }
+    final ActorEnvelope envelope = fastLane.poll();
+    if (envelope != null) {
+      fastLaneSize--;
+    }
+    return envelope;
   }
 
   private void offerInternal(
       final ActorEnvelope.Kind kind, final Runnable action, final ActorFuture<?> future) {
     final ActorEnvelope envelope = takeSelf();
     envelope.wrap(kind, action, future);
-    fastLane.addLast(envelope);
+    enqueueFastLane(envelope);
   }
 
   private CellRunner currentRunner() {

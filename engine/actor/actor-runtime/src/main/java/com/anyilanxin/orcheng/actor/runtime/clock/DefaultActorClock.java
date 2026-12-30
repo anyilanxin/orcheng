@@ -55,6 +55,16 @@ public class DefaultActorClock implements ActorClock {
   }
 
   @Override
+  public long updateAndGetTimeMillis() {
+    final long nowNano = System.nanoTime();
+    if (nowNano - currentNanoTime >= 1_000_000L) {
+      currentNanoTime = nowNano;
+      wallMinusNanoMillis = System.currentTimeMillis() - nowNano / 1_000_000L;
+    }
+    return wallMinusNanoMillis + nowNano / 1_000_000L;
+  }
+
+  @Override
   public long getNanosSinceLastMillisecond() {
     return System.nanoTime() - currentNanoTime;
   }

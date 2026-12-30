@@ -20,6 +20,7 @@ import com.anyilanxin.orcheng.actor.runtime.ActorSchedulingService;
 import com.anyilanxin.orcheng.actor.runtime.ConcurrencyControl;
 import com.anyilanxin.orcheng.actor.runtime.future.ActorFuture;
 import com.anyilanxin.orcheng.actor.runtime.future.ActorFutureCollector;
+import com.anyilanxin.orcheng.actor.runtime.future.CompletableActorFuture;
 import java.time.Duration;
 import java.util.EnumMap;
 import java.util.concurrent.CompletableFuture;
@@ -145,7 +146,7 @@ public final class LanePool<L> {
                   },
                   // cc 此时可能已进入 CLOSE_REQUESTED/CLOSING 并丢弃外部任务；wrapped 完成线程安全，
                   // 直接内联完成并交由 ActorFutureCollector 经 FutureSlot 唤醒 cc
-                  Runnable::run);
+                  CompletableActorFuture.INLINE_EXECUTOR);
           return wrapped;
         })
         .collect(new ActorFutureCollector<>(cc))
@@ -230,7 +231,7 @@ public final class LanePool<L> {
                   currentListener.onLaneRecovered(lane);
                 }
               },
-              Runnable::run);
+              CompletableActorFuture.INLINE_EXECUTOR);
     } catch (final RuntimeException e) {
       LOG.error("Synchronous failure submitting rebuilt lane actor. [lane: {}]", lane, e);
       return;

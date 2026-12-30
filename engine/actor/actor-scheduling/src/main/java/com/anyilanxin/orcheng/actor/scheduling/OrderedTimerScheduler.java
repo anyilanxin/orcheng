@@ -18,11 +18,15 @@ package com.anyilanxin.orcheng.actor.scheduling;
 
 import com.anyilanxin.orcheng.actor.runtime.ActorControl;
 import com.anyilanxin.orcheng.actor.runtime.ScheduledTimer;
+import com.anyilanxin.orcheng.actor.runtime.clock.ActorClock;
+import com.anyilanxin.orcheng.actor.runtime.future.CompletableActorFuture;
 import com.anyilanxin.orcheng.actor.runtime.retry.AbortableRetryStrategy;
 import com.anyilanxin.orcheng.eventlog.AppendResult;
 import com.anyilanxin.orcheng.eventlog.EventLogWriter;
 import com.anyilanxin.orcheng.eventlog.WriteContext;
 import com.anyilanxin.orcheng.eventlog.serialize.BatchFrame;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.time.Duration;
 import java.time.InstantSource;
 import java.util.PriorityQueue;
@@ -48,6 +52,22 @@ import org.slf4j.Logger;
  * @since 2026.9.0
  */
 public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCloseable {
+
+  private static final int PENDING_ADMIT = 0;
+  private static final int ENQUEUED = 1;
+  private static final int CANCELLED_BEFORE_ADMIT = 2;
+  private static final int DONE_OR_CANCELLED = 3;
+  private static final VarHandle ENTRY_ADMIT_STATE;
+
+  static {
+    try {
+      ENTRY_ADMIT_STATE =
+          MethodHandles.lookup()
+              .findVarHandle(OrderedTimerScheduler.Entry.class, "admitState", int.class);
+    } catch (final ReflectiveOperationException e) {
+      throw new ExceptionInInitializerError(e);
+    }
+  }
 
   private final Logger log;
 
@@ -79,6 +99,8 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
   private ScheduledTimer headWake;
 
   private Entry wakeArmedFor;
+  // 缓存方法引用，避免每次 ensureHeadWake 重设队首唤醒时重复分配
+  private final Runnable headWakeAction = this::headWake;
 
   private final CommandBatch.CapacityProbe capacityProbe =
       (count, bytes) -> canAppendScheduledBatch(writer, count, bytes);
@@ -221,7 +243,11 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
       return () -> {};
     }
     final Entry entry = new Entry(epochMilli, nextSequence.getAndIncrement(), action, null, null);
-    current.runVoid(entry::admit);
+    if (current.isCalledFromWithinActor()) {
+      entry.admit();
+    } else {
+      current.runVoid(entry::admit);
+    }
     return entry;
   }
 
@@ -234,7 +260,11 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
       return () -> {};
     }
     final Entry entry = new Entry(epochMilli, nextSequence.getAndIncrement(), null, job, null);
-    current.runVoid(entry::admit);
+    if (current.isCalledFromWithinActor()) {
+      entry.admit();
+    } else {
+      current.runVoid(entry::admit);
+    }
     return entry;
   }
 
@@ -249,7 +279,11 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
     final Entry entry =
         new Entry(
             clock.millis() + delay.toMillis(), nextSequence.getAndIncrement(), null, job, onAbort);
-    current.runVoid(entry::admit);
+    if (current.isCalledFromWithinActor()) {
+      entry.admit();
+    } else {
+      current.runVoid(entry::admit);
+    }
     return entry;
   }
 
@@ -300,6 +334,37 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
       return;
     }
 
+    // 首拍同步直写快路径：常态无背压直接完成，免去 AbortableRetryStrategy 的两次 Future、多层 lambda 与一次 fastLane 跳步
+    final boolean firstAttemptOk;
+    try {
+      firstAttemptOk =
+          isAppendSuccessful(currentWriter.tryAppend(WriteContext.SCHEDULED, batch.entries()));
+    } catch (final RuntimeException error) {
+      staged.rollback();
+      if (rollbackCallback != null) {
+        rollbackCallback.run();
+      }
+      logAppendFailure(batch.entries().size(), error);
+      return;
+    } catch (final Error error) {
+      staged.rollback();
+      if (rollbackCallback != null) {
+        rollbackCallback.run();
+      }
+      throw error;
+    }
+    if (firstAttemptOk) {
+      return;
+    }
+    if (abortCondition.getAsBoolean()) {
+      staged.rollback();
+      if (rollbackCallback != null) {
+        rollbackCallback.run();
+      }
+      logAppendFailure(batch.entries().size(), null);
+      return;
+    }
+
     currentRetry
         .runWithRetry(
             () ->
@@ -316,7 +381,7 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
                 logAppendFailure(batch.entries().size(), error);
               }
             },
-            Runnable::run);
+            CompletableActorFuture.INLINE_EXECUTOR);
   }
 
   private void logAppendFailure(final int entryCount, final Throwable error) {
@@ -421,7 +486,7 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
         head.deadline <= now
             ? 0L
             : (diff < 0L ? MAX_HEAD_WAKE_DELAY_MILLIS : Math.min(diff, MAX_HEAD_WAKE_DELAY_MILLIS));
-    headWake = current.schedule(Duration.ofMillis(delayMillis), this::headWake);
+    headWake = current.runAt(ActorClock.currentTimeMillis() + delayMillis, headWakeAction);
   }
 
   private void compactIfNeeded() {
@@ -503,6 +568,7 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
 
     private SingleSlotEntry(final TimerJob<L> job, final long minGranularityMillis) {
       super(Long.MAX_VALUE, nextSequence.getAndIncrement(), null, job, null);
+      markAlreadyAdmitted();
       this.minGranularityMillis = minGranularityMillis;
     }
 
@@ -690,9 +756,17 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
     boolean live = true;
     boolean enqueued;
 
+    @SuppressWarnings("unused")
+    private volatile int admitState = PENDING_ADMIT;
+
+    void markAlreadyAdmitted() {
+      ENTRY_ADMIT_STATE.setOpaque(this, ENQUEUED);
+    }
+
     void requeueDeferred(final long nextDeadline) {
       deadline = nextDeadline;
       live = true;
+      ENTRY_ADMIT_STATE.setRelease(this, PENDING_ADMIT);
       admit();
     }
 
@@ -712,7 +786,11 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
     }
 
     private void admit() {
+      if (!ENTRY_ADMIT_STATE.compareAndSet(this, PENDING_ADMIT, ENQUEUED)) {
+        return;
+      }
       if (!live || cancelled || carrier == null) {
+        ENTRY_ADMIT_STATE.setRelease(this, DONE_OR_CANCELLED);
         return; // 排程请求入队前已被取消，或调度器已解绑/关闭，不再入队也不计入队列指标
       }
       enqueued = true;
@@ -724,26 +802,38 @@ public final class OrderedTimerScheduler<L> implements TimerScheduler<L>, AutoCl
     @Override
     public void cancel() {
       cancelled = true;
+      if (ENTRY_ADMIT_STATE.compareAndSet(this, PENDING_ADMIT, CANCELLED_BEFORE_ADMIT)) {
+        // 跨线程在 admit() 执行前即取消：admit() 将直接短路，免去一次取消邮箱消息与 lambda 分配
+        return;
+      }
       final ActorControl current = carrier;
       if (current != null) {
-        current.runVoid(() -> {
-          if (!live) {
-            return;
-          }
-          live = false;
-          if (!enqueued) {
-            return;
-          }
-          metrics.onDequeue();
-          if (queue.peek() == this) {
-            // 被取消的是队首：立刻摘掉并连带清理后续死队首，否则排在它后面的条目只能等周期扫描
-            queue.poll();
-            ensureHeadWake();
-          } else {
-            cancelledCount++;
-            compactIfNeeded();
-          }
-        });
+        if (current.isCalledFromWithinActor()) {
+          cancelOnOwner();
+        } else {
+          current.runVoid(this::cancelOnOwner);
+        }
+      }
+    }
+
+    private void cancelOnOwner() {
+      ENTRY_ADMIT_STATE.setRelease(this, DONE_OR_CANCELLED);
+      if (!live) {
+        return;
+      }
+      live = false;
+      if (!enqueued) {
+        return;
+      }
+      enqueued = false;
+      metrics.onDequeue();
+      if (queue.peek() == this) {
+        // 被取消的是队首：立刻摘掉并连带清理后续死队首，否则排在它后面的条目只能等周期扫描
+        queue.poll();
+        ensureHeadWake();
+      } else {
+        cancelledCount++;
+        compactIfNeeded();
       }
     }
 

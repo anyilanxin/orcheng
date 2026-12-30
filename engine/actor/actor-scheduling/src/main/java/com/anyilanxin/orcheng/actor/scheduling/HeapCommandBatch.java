@@ -21,21 +21,29 @@ import com.anyilanxin.orcheng.structpack.buffer.BufferWriter;
 import com.anyilanxin.orcheng.utils.Either;
 import java.util.*;
 import java.util.function.Consumer;
+import org.agrona.concurrent.UnsafeBuffer;
 
 /**
  * 基于堆内列表的 {@link CommandBatch} 可变实现。
  *
  * <p>每次 {@link #append} 都先征询 {@link CommandBatch.CapacityProbe}：探针拒绝时返回 {@link
- * BatchCapacityExceededException}、批次保持原样；接受时条目入列并累加字节数。 非线程安全，限单个收集者使用。
+ * BatchCapacityExceededException}、批次保持原样；接受时条目入列并累加字节数。小记录共享批内只增不改的连续字节 slab 与复用 {@link
+ * UnsafeBuffer} 包装器，大幅降低每条命令的对象分配开销。非线程安全，限单个收集者使用。
  *
  * @author zxuanhong
  * @since 2026.9.0
  */
 public final class HeapCommandBatch implements CommandBatch {
 
+  private static final int SLAB_CAPACITY = 512;
+  private static final int MAX_SLAB_RECORD_BYTES = 256;
+
   private final List<CommandRecord> records = new ArrayList<>();
-  private final List<AppendEntry> unmodifiableEntries = Collections.unmodifiableList(records);
+  private List<AppendEntry> unmodifiableEntries;
   private final CapacityProbe capacityProbe;
+  private UnsafeBuffer scratchBuffer;
+  private byte[] slab;
+  private int slabPos;
   private int byteSize;
 
   /** 创建由 {@code capacityProbe} 把关容量的空批次。 */
@@ -71,7 +79,7 @@ public final class HeapCommandBatch implements CommandBatch {
           new BatchCapacityExceededException(recordLength, records.size(), byteSize));
     }
 
-    records.add(CommandRecord.materialize(key, sourceIndex, metadata, valueWriter, valueLength));
+    records.add(materializeRecord(key, sourceIndex, metadata, valueWriter, valueLength));
     byteSize += recordLength;
     return Either.right(null);
   }
@@ -87,9 +95,39 @@ public final class HeapCommandBatch implements CommandBatch {
     if (!capacityProbe.test(records.size() + 1, byteSize + recordLength)) {
       return false;
     }
-    records.add(CommandRecord.materialize(key, sourceIndex, metadata, valueWriter, valueLength));
+    records.add(materializeRecord(key, sourceIndex, metadata, valueWriter, valueLength));
     byteSize += recordLength;
     return true;
+  }
+
+  private CommandRecord materializeRecord(
+      final long key,
+      final int sourceIndex,
+      final BufferWriter metadata,
+      final BufferWriter valueWriter,
+      final int valueLength) {
+    if (scratchBuffer == null) {
+      scratchBuffer = new UnsafeBuffer();
+    }
+    if (valueLength <= MAX_SLAB_RECORD_BYTES) {
+      if (slab == null || slab.length - slabPos < valueLength) {
+        slab = new byte[SLAB_CAPACITY];
+        slabPos = 0;
+      }
+      final int offset = slabPos;
+      slabPos = offset + valueLength;
+      return CommandRecord.materializeInto(
+          key, sourceIndex, metadata, valueWriter, valueLength, scratchBuffer, slab, offset);
+    }
+    return CommandRecord.materializeInto(
+        key,
+        sourceIndex,
+        metadata,
+        valueWriter,
+        valueLength,
+        scratchBuffer,
+        new byte[valueLength],
+        0);
   }
 
   /** 返回批内记录的累计字节数。 */
@@ -119,6 +157,9 @@ public final class HeapCommandBatch implements CommandBatch {
 
   @Override
   public List<AppendEntry> entries() {
+    if (unmodifiableEntries == null) {
+      unmodifiableEntries = Collections.unmodifiableList(records);
+    }
     return unmodifiableEntries;
   }
 }

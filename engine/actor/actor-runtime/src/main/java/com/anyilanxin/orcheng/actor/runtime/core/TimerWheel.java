@@ -23,7 +23,8 @@ import java.util.function.Consumer;
  * TimerQueue}，全局精确序）。drain 时堆顶进入近窗的槽位逐个降到轮（demote）， 轮按游标跨桶推进——跨过的桶整桶触发（桶内全部 deadline &lt; 桶终点 ≤
  * now），当前桶逐检挑出已到期者。
  *
- * <p><b>到期语义与纯最小堆严格一致</b>：deadline ≤ now 的槽位全部触发、不提前、不遗漏；时钟一次前进多毫秒时空桶 由位图跳过，大跨度推进不逐 tick 空转。
+ * <p><b>到期语义与纯最小堆严格一致</b>：deadline ≤ now 的槽位全部触发、不提前、不遗漏；时钟一次前进多毫秒时空桶 由位图跳过，大跨度推进不逐 tick
+ * 空转；缓存最近截止时间 {@code cachedNextDeadline} 使主循环常规轮询退化为单次字段读。
  *
  * <p><b>触发顺序</b>：桶间按时间序、桶内按入桶序（同桶尾插 FIFO）；不同 deadline 混装（远期刚降下的同桶）时非严格 deadline 序——消费侧（置 pending +
  * 唤醒 cell）对触发顺序无语义依赖。
@@ -35,12 +36,14 @@ import java.util.function.Consumer;
  */
 final class TimerWheel {
 
-  /** 轮的 tick（ms）与桶数：近窗 = 512ms */
-  private static final long TICK_MILLIS = 1L;
-
+  /** 轮的 tick（1ms）与桶数（512，2 的幂便于位掩码定位）：近窗 = 512ms */
   private static final int BUCKETS = 512;
-  private static final long NEAR_SPAN = TICK_MILLIS * BUCKETS;
-  private static final int BITMAP_WORDS = BUCKETS / Long.SIZE;
+
+  private static final int BUCKET_MASK = BUCKETS - 1;
+  private static final long NEAR_SPAN = BUCKETS;
+  private static final int WORD_SHIFT = 6;
+  private static final int WORD_MASK = Long.SIZE - 1;
+  private static final int BITMAP_WORDS = BUCKETS >>> WORD_SHIFT;
 
   private final TimerSlot[] heads = new TimerSlot[BUCKETS];
   private final TimerSlot[] tails = new TimerSlot[BUCKETS];
@@ -59,6 +62,11 @@ final class TimerWheel {
 
   private int size;
 
+  /** 缓存的最近截止时间：仅在摘除最早桶或 drainExpired 后置脏，常规主循环 nextDeadline() O(1) 单字段读 */
+  private long cachedNextDeadline = Long.MAX_VALUE;
+
+  private boolean nextDeadlineDirty;
+
   boolean isEmpty() {
     return size == 0;
   }
@@ -74,8 +82,7 @@ final class TimerWheel {
 
   /**
    * 入容器：近窗落轮桶（O(1)），远期落远期堆（O(log n)）。近窗以<b>游标</b>为参照（桶号模 512 复用，只有相对游标前方 &lt; 512 tick
-   * 的桶无圈数歧义）；已过期（≤ currentTime）的挂当前桶，由部分触发逐检放行、不落游标身后的死桶。 游标落后 currentTime 期间部分实际临近的槽位会先进远期堆，下次
-   * drain 追平后降回轮——只影响分布不影响正确性。
+   * 的桶无圈数歧义）；已过期（≤ currentTime）的挂当前桶，由部分触发逐检放行、不落游标身后的死桶。
    */
   void offer(final TimerSlot slot) {
     final long deadline = slot.getDeadlineMillis();
@@ -86,6 +93,9 @@ final class TimerWheel {
       deferred.offer(slot);
     }
     size++;
+    if (!nextDeadlineDirty && deadline < cachedNextDeadline) {
+      cachedNextDeadline = deadline;
+    }
   }
 
   /** 摘除（取消路径）；未挂则什么都不做（幂等） */
@@ -97,6 +107,14 @@ final class TimerWheel {
       slot.wheelLevel = -1;
       deferred.remove(slot);
       size--;
+    } else {
+      return;
+    }
+    if (size == 0) {
+      cachedNextDeadline = Long.MAX_VALUE;
+      nextDeadlineDirty = false;
+    } else if (!nextDeadlineDirty && slot.getDeadlineMillis() <= cachedNextDeadline) {
+      nextDeadlineDirty = true;
     }
   }
 
@@ -111,15 +129,15 @@ final class TimerWheel {
 
     // 1) 轮推进：游标到当前 tick 之间的桶全部跨过（桶内 deadline < 桶终点 ≤ currentTime，整桶触发）；
     //    必须先于降轮执行——之后的挂桶以追平的游标为参照，桶圈数无歧义
-    final long nowTick = currentTime / TICK_MILLIS;
+    final long nowTick = currentTime;
     while (cursorTick <= nowTick) {
-      final int cursorBucket = Math.floorMod(cursorTick, BUCKETS);
+      final int cursorBucket = (int) (cursorTick & BUCKET_MASK);
       final int bucket = nextNonEmptyBucket(cursorBucket);
       if (bucket < 0) {
         cursorTick = nowTick;
         break;
       }
-      final long bucketTick = cursorTick + Math.floorMod(bucket - cursorBucket, BUCKETS);
+      final long bucketTick = cursorTick + ((bucket - cursorBucket) & BUCKET_MASK);
       if (bucketTick >= nowTick) {
         break;
       }
@@ -156,16 +174,32 @@ final class TimerWheel {
     }
 
     // 3) 当前 tick 桶：桶内 deadline ∈ [t, t+1)，只挑 ≤ currentTime 的（精确到期，不提前）
-    expirePartialBucket(Math.floorMod(nowTick, BUCKETS), visitor);
+    expirePartialBucket((int) (nowTick & BUCKET_MASK), visitor);
+
+    if (size == 0) {
+      cachedNextDeadline = Long.MAX_VALUE;
+      nextDeadlineDirty = false;
+    } else {
+      nextDeadlineDirty = true;
+    }
   }
 
-  /** 最近的 deadline（精确值；空容器 Long.MAX_VALUE）。供载体计算 park 时长——必须精确否则丢唤醒。 */
+  /** 最近的 deadline（精确值；空容器 Long.MAX_VALUE）。供载体计算 park 时长与主循环快检。 */
   long nextDeadline() {
+    if (size == 0) {
+      return Long.MAX_VALUE;
+    }
+    if (!nextDeadlineDirty) {
+      return cachedNextDeadline;
+    }
+    cachedNextDeadline = computeNextDeadline();
+    nextDeadlineDirty = false;
+    return cachedNextDeadline;
+  }
+
+  private long computeNextDeadline() {
     long min = deferred.isEmpty() ? Long.MAX_VALUE : deferred.peek().getDeadlineMillis();
-    // 从当前 tick 桶起顺时针找最近非空桶（含当前桶残留）：
-    // TICK_MILLIS=1 且游标与 currentTime 对齐，非当前桶内所有槽位 deadline 相同，取桶头即可 O(1)；
-    // 仅当前桶可能混装已过期残留，逐槽检并提前终止
-    final int from = Math.floorMod(currentTime / TICK_MILLIS, BUCKETS);
+    final int from = (int) (currentTime & BUCKET_MASK);
     final int bucket = nextNonEmptyBucket(from);
     if (bucket >= 0) {
       if (bucket != from) {
@@ -199,7 +233,7 @@ final class TimerWheel {
       tails[bucket].next = slot;
     } else {
       heads[bucket] = slot;
-      nonEmpty[bucket / Long.SIZE] |= 1L << (bucket % Long.SIZE);
+      nonEmpty[bucket >>> WORD_SHIFT] |= 1L << (bucket & WORD_MASK);
     }
     tails[bucket] = slot;
   }
@@ -216,7 +250,7 @@ final class TimerWheel {
     } else if (tails[bucket] == slot) {
       tails[bucket] = slot.prev;
       if (tails[bucket] == null) {
-        nonEmpty[bucket / Long.SIZE] &= ~(1L << (bucket % Long.SIZE));
+        nonEmpty[bucket >>> WORD_SHIFT] &= ~(1L << (bucket & WORD_MASK));
       }
     }
     slot.wheelLevel = -1;
@@ -230,7 +264,7 @@ final class TimerWheel {
     TimerSlot slot = heads[bucket];
     heads[bucket] = null;
     tails[bucket] = null;
-    nonEmpty[bucket / Long.SIZE] &= ~(1L << (bucket % Long.SIZE));
+    nonEmpty[bucket >>> WORD_SHIFT] &= ~(1L << (bucket & WORD_MASK));
     while (slot != null) {
       final TimerSlot next = slot.next;
       slot.wheelLevel = -1;
@@ -253,7 +287,7 @@ final class TimerWheel {
     final TimerSlot head = heads[bucket];
     heads[bucket] = null;
     tails[bucket] = null;
-    nonEmpty[bucket / Long.SIZE] &= ~(1L << (bucket % Long.SIZE));
+    nonEmpty[bucket >>> WORD_SHIFT] &= ~(1L << (bucket & WORD_MASK));
     TimerSlot slot = head;
     while (slot != null) {
       final TimerSlot next = slot.next;
@@ -277,24 +311,20 @@ final class TimerWheel {
   /* ---------- 内部：定位 ---------- */
 
   private static int bucketOf(final long millis) {
-    return Math.floorMod(millis / TICK_MILLIS, BUCKETS);
+    return (int) (millis & BUCKET_MASK);
   }
 
   private int currentBucket() {
-    return Math.floorMod(currentTime / TICK_MILLIS, BUCKETS);
+    return (int) (currentTime & BUCKET_MASK);
   }
 
   /** 自 from（含）起顺时针找最近非空桶（位图 trailingZeros 单指令跳过空位）；无返回 -1 */
-  private int nextNonEmptyBucket(int from) {
-    if (from < 0) {
-      from = 0;
-    }
-    final int start = from % BUCKETS;
+  private int nextNonEmptyBucket(final int from) {
+    int bucket = from & BUCKET_MASK;
     int scanned = 0;
-    int bucket = start;
     while (scanned < BUCKETS) {
-      final int wordIndex = bucket / Long.SIZE;
-      final int bit = bucket % Long.SIZE;
+      final int wordIndex = bucket >>> WORD_SHIFT;
+      final int bit = bucket & WORD_MASK;
       final long masked = nonEmpty[wordIndex] >>> bit;
       if (masked != 0L) {
         final int offset = Long.numberOfTrailingZeros(masked);
@@ -305,7 +335,7 @@ final class TimerWheel {
       }
       final int step = Long.SIZE - bit;
       scanned += step;
-      bucket = (bucket + step) % BUCKETS;
+      bucket = (bucket + step) & BUCKET_MASK;
     }
     return -1;
   }

@@ -118,18 +118,26 @@ public final class RunnerPool implements CellPool {
     final CellRunner home = cell.getHomeRunner();
     final StealingRunner target =
         home instanceof final StealingRunner homeRunner ? homeRunner : selectRunnerInitial();
-    final boolean hadQueued = !target.getQueue().isEmpty();
-    target.getQueue().offer(cell);
     if (target.isOnOwnerThread()) {
+      // 同线程自重排快路径：本队为空时直存 owner 独占 localNext，省去 ConcurrentLinkedQueue 节点与 LongAdder
+      if (target.tryOfferLocal(cell)) {
+        return;
+      }
+      final boolean hadQueued = !target.getQueue().isEmpty();
+      target.getQueue().offer(cell);
       if (hadQueued && runners.length > 1 && parkedCount.get() > 0) {
         wakeOneParked(target);
       }
       return;
     }
+    final boolean hadQueued = !target.getQueue().isEmpty();
+    target.getQueue().offer(cell);
+    // Dekker 协议保证：ring.offer() 内的 CAS(tail) 与 parkUntilNextEvent() 内的
+    // PARKED.setVolatile(true)+fullFence
+    // 全序配对；目标活跃/自旋时 parked=false，跳过冗余 LockSupport.unpark（免 C++ Parker 锁风暴）
     if (target.unparkIfParked()) {
       return;
     }
-    target.hint();
     if (runners.length > 1 && (hadQueued || target.isExecuting()) && parkedCount.get() > 0) {
       wakeOneParked(target);
     }
