@@ -61,7 +61,6 @@ public class CompletableActorFuture<V> implements ActorFuture<V> {
   private static final int COMPLETING = 2;
   private static final int COMPLETED = 3;
   private static final int COMPLETED_EXCEPTIONALLY = 4;
-  private static final int CLOSED = 5;
 
   @SuppressWarnings("unused")
   private volatile int state = AWAITING_RESULT;
@@ -369,7 +368,7 @@ public class CompletableActorFuture<V> implements ActorFuture<V> {
     return thenApply(next, Runnable::run);
   }
 
-  /** 复用关闭：已完成时清空回调并复位待复用；未完成时异常完成以唤醒阻塞等待者、清空回调并置 CLOSED */
+  /** 复用关闭：已完成时清空回调并复位待复用；未完成时异常完成以唤醒阻塞等待者并清空回调 */
   public void close() {
     if (isDone()) {
       // 完成时的排空在 completionSync 内进行，这里同锁丢弃残留（登记后未及消费的回调不执行）
@@ -386,10 +385,6 @@ public class CompletableActorFuture<V> implements ActorFuture<V> {
       STATE.setVolatile(this, COMPLETED_EXCEPTIONALLY);
       onCompleted();
     }
-    synchronized (completionSync) {
-      blockedCallbacks = null;
-    }
-    STATE.setRelease(this, CLOSED);
   }
 
   // ===== 内部 =====

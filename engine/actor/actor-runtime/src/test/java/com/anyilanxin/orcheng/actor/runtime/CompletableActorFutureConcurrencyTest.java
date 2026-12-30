@@ -24,8 +24,10 @@ import com.anyilanxin.orcheng.actor.runtime.core.SchedulingGate;
 import com.anyilanxin.orcheng.actor.runtime.future.CompletableActorFuture;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -270,5 +272,68 @@ class CompletableActorFutureConcurrencyTest {
     final Throwable thrown = outcome.get(5, TimeUnit.SECONDS);
     assertThat(thrown).isNotNull();
     waiter.join(5000);
+  }
+
+  @Test
+  @Timeout(15)
+  @DisplayName("R2-P1-01: 未完成 future 调用 close() 后保持异常完成态，并发 get/join 均抛异常且不返回 null 或挂死")
+  void closeUncompletedFutureWakesGetAndJoinWaitersWithExceptionAndStaysDone() throws Exception {
+    final ExecutorService pool = Executors.newFixedThreadPool(4);
+    try {
+      for (int iter = 0; iter < 30; iter++) {
+        final CompletableActorFuture<String> future = new CompletableActorFuture<>();
+        final CountDownLatch entered = new CountDownLatch(2);
+        final Future<Throwable> getWaiter =
+            pool.submit(
+                () -> {
+                  entered.countDown();
+                  try {
+                    final String val = future.get(10, TimeUnit.SECONDS);
+                    return new AssertionError("get() unexpectedly returned " + val);
+                  } catch (final Throwable t) {
+                    return t;
+                  }
+                });
+        final Future<Throwable> joinWaiter =
+            pool.submit(
+                () -> {
+                  entered.countDown();
+                  try {
+                    final String val = future.join();
+                    return new AssertionError("join() unexpectedly returned " + val);
+                  } catch (final Throwable t) {
+                    return t;
+                  }
+                });
+
+        assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+        Thread.sleep(5);
+        future.close();
+
+        assertThat(future.isDone()).isTrue();
+        assertThat(future.isCompletedExceptionally()).isTrue();
+        assertThat(future.getException()).isInstanceOf(CancellationException.class);
+
+        final Throwable getOutcome = getWaiter.get(5, TimeUnit.SECONDS);
+        assertThat(getOutcome)
+            .isInstanceOf(ExecutionException.class)
+            .hasCauseInstanceOf(CancellationException.class);
+
+        final Throwable joinOutcome = joinWaiter.get(5, TimeUnit.SECONDS);
+        assertThat(joinOutcome)
+            .isInstanceOf(ExecutionException.class)
+            .hasCauseInstanceOf(CancellationException.class);
+
+        // close() 后再次调用 get/join 立即抛异常，不挂起也不静默返回 null
+        assertThatThrownBy(() -> future.get(1, TimeUnit.SECONDS))
+            .isInstanceOf(ExecutionException.class)
+            .hasCauseInstanceOf(CancellationException.class);
+        assertThatThrownBy(future::join)
+            .isInstanceOf(ExecutionException.class)
+            .hasCauseInstanceOf(CancellationException.class);
+      }
+    } finally {
+      pool.shutdownNow();
+    }
   }
 }
