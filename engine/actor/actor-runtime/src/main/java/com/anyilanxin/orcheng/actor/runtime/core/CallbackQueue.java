@@ -47,6 +47,10 @@ public final class CallbackQueue {
     wakeHint.run();
   }
 
+  public boolean isEmpty() {
+    return queue.isEmpty();
+  }
+
   public void drain() {
     Runnable callback;
     while ((callback = queue.poll()) != null) {

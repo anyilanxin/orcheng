@@ -27,7 +27,6 @@ import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import org.agrona.concurrent.ManyToOneConcurrentLinkedQueue;
@@ -54,9 +53,6 @@ public final class ActorCell {
   private final ArrayDeque<ActorEnvelope> fastLane = new ArrayDeque<>();
   private final ManyToOneConcurrentLinkedQueue<ActorEnvelope> submitted =
       new ManyToOneConcurrentLinkedQueue<>();
-  // 唤醒票: 每个唤醒源在 tryWakeup 前自增; owner 以 drain 起点快照对比检测
-  // "offer 对休眠中 owner 不可见" 的 JMM 竞态（volatile 全序封死）；独立对象加 64B 填充避免伪共享
-  private final PaddedWakeTickets wakeTickets = new PaddedWakeTickets();
   // 全量订阅表（侵入式双链表，owner 线程独占，仅用于终态清理与 O(1) 摘除）
   private SubscriptionSlot subHead;
   private SubscriptionSlot subTail;
@@ -119,25 +115,24 @@ public final class ActorCell {
     return closeFuture;
   }
 
-  /** 唤醒信号入口（任意线程）: 先记票再过门 */
+  /** 唤醒信号入口（任意线程）：未调度（pool == null）或 owner 在 drain 主循环内自唤醒时跳过门操作 */
   public void wakeSignal() {
     if (isOnOwnerThread() && inDrainLoop) {
       // owner 线程在 drain 主循环内自唤醒（已完成 future 的 runOnCompletion、条件自 signal、runBehind）：
-      // 写入对自己立即可见，本轮后续轮询与预算让位检查都会接住，跳过记票与 CAS 避免多余重排
+      // 写入对自己立即可见，本轮后续轮询与预算让位检查都会接住，跳过门操作避免多余重排
       return;
     }
-    wakeTickets.incrementAndGet();
     tryWakeup();
   }
 
   /**
    * 提交者侧唤醒入口（任意线程）。
    *
-   * <p>未调度（pool 未注入）时不得消耗 gate 的 CAS: 早期提交只累积唤醒票, gate 留在 WAITING, 由 submitActor 注入 pool 后统一
-   * CAS+入队。
+   * <p>未调度（pool 未注入）时不得消耗 gate 的状态转换：早期提交留在队列中，gate 保持 WAITING，由 submitActor 注入 pool 后统一
+   * signalWakeup+入队。
    */
   public void tryWakeup() {
-    if (pool != null && gate.tryWakeup()) {
+    if (pool != null && gate.signalWakeup()) {
       pool.route(this);
     }
   }
@@ -442,22 +437,20 @@ public final class ActorCell {
     final CellRunner runner = currentRunner();
     runner
         .getBlocking()
-        .submit(
-            () -> {
-              Throwable error = null;
-              try {
-                runnable.run();
-              } catch (final Throwable t) {
-                error = t;
-              }
-              final Throwable captured = error;
-              submitBlockedDone(
-                  () -> {
-                    if (completion != null) {
-                      completion.accept(captured);
-                    }
-                  });
-            });
+        .submit(() -> {
+          Throwable error = null;
+          try {
+            runnable.run();
+          } catch (final Throwable t) {
+            error = t;
+          }
+          final Throwable captured = error;
+          submitBlockedDone(() -> {
+            if (completion != null) {
+              completion.accept(captured);
+            }
+          });
+        });
   }
 
   // ===== 关闭 / 失败 =====
@@ -560,21 +553,37 @@ public final class ActorCell {
   // ===== 执行（owner 线程） =====
 
   /**
-   * 单次排空的工作预算（信封数 + 订阅轮询次数）：到量即让位——经休眠复查协议重新排队， 排到同池其他 cell 之后，避免热点 actor 长期独占载体线程饿死同池其他 actor
+   * 单次排空的工作预算（信封数 + 订阅轮询次数）：到量即让位——经四态门直接重排，排到同池其他 cell 之后，避免热点 actor 长期独占载体线程饿死同池其他 actor
    * 与外部提交的控制指令。
    */
   private static final int DRAIN_BUDGET = 256;
 
-  /** 排空执行循环：fastLane 优先 → submitted FIFO → 订阅轮询；全空后推进相位并收尾，预算耗尽让位时不推进相位。 */
+  /**
+   * 公平性连续消费上限：fastLane 连续消费到此上限优先切 submitted；fastLane + submitted 连续消费到此上限强制轮询一次
+   * readySubscriptions，防止外部洪泛或自提交洪泛永久饿死定时器/Condition/Future 回调与跨线程取消清理。
+   */
+  private static final int ENVELOPE_FAIR_STREAK = 16;
+
+  /** 单次排空时间片上限（4ms）：每 4 条检查一次时钟，防止重任务跑满 256 条拉高同池心跳与定时器的尾延迟。 */
+  private static final long DRAIN_DEADLINE_NANOS = 4_000_000L;
+
+  private static final int DRAIN_DEADLINE_CHECK_MASK = 3;
+
+  private enum YieldReason {
+    BUDGET,
+    DEADLINE
+  }
+
+  /** 排空执行循环：fastLane 优先 → submitted FIFO → 订阅轮询（带双向公平闸门与时间片上限）；全空后推进相位并收尾，让位时不推进相位。 */
   public void drain() {
-    final int ticketsAtStart = wakeTickets.get();
-    boolean yielded = false;
+    final long drainStartNanos = System.nanoTime();
+    YieldReason yieldReason = null;
     inDrainLoop = true;
     try {
       int executed = 0;
       int fastStreak = 0;
+      int envelopeStreak = 0;
       boolean preferOther = false;
-      final int fastLaneLimit = 16;
       while (true) {
         if (phase == Phases.STARTING && fastLane.isEmpty() && readySubscriptions.isEmpty()) {
           // 启动期 fastLane 与订阅均已排空即先行推进至 STARTED，防止外部任务抢跑在 onActorStarted 之前
@@ -583,8 +592,26 @@ public final class ActorCell {
           inDrainLoop = true;
           continue;
         }
+        // 1. 订阅防饿死闸门：无论 fastLane 还是 submitted 连续消费达到上限，强制轮询一次就绪订阅
+        //    （不复位 fastStreak，防止 fastLane 与 readySubscriptions 同时洪泛时饿死 submitted）
+        if (envelopeStreak >= ENVELOPE_FAIR_STREAK) {
+          envelopeStreak = 0;
+          final int fairSubResult = pollOneReadySubscription();
+          if (fairSubResult < 0) {
+            return;
+          }
+          if (fairSubResult > 0) {
+            preferOther = false;
+            yieldReason = checkYield(++executed, drainStartNanos);
+            if (yieldReason != null) {
+              break;
+            }
+            continue;
+          }
+        }
+        // 2. fastLane 防饿死外部队列：连续消费达上限或 REPEAT 主动让步时，非 STARTING 期优先切 submitted
         ActorEnvelope envelope = null;
-        if (phase != Phases.STARTING && (preferOther || fastStreak >= fastLaneLimit)) {
+        if (phase != Phases.STARTING && (preferOther || fastStreak >= ENVELOPE_FAIR_STREAK)) {
           preferOther = false;
           envelope = submitted.poll();
           if (envelope != null) {
@@ -596,19 +623,21 @@ public final class ActorCell {
             }
             if (fairSubResult > 0) {
               fastStreak = 0;
-              if (++executed >= DRAIN_BUDGET && hasPendingWork()) {
-                yielded = true;
+              envelopeStreak = 0;
+              yieldReason = checkYield(++executed, drainStartNanos);
+              if (yieldReason != null) {
                 break;
               }
               continue;
             }
           }
         }
+        // 3. 常规优先级：fastLane → submitted（仅非 STARTING 期）→ readySubscriptions
         if (envelope == null) {
           envelope = fastLane.poll();
           if (envelope != null) {
             fastStreak++;
-          } else {
+          } else if (phase != Phases.STARTING) {
             envelope = submitted.poll();
             fastStreak = 0;
           }
@@ -634,9 +663,10 @@ public final class ActorCell {
             // 主路径回池：信封仅在此处归还一次（REPEAT yield / CLOSE_REQUEST 由 ExecuteOutcome.RETAINED 排除）
             releaseSelf(envelope);
           }
-          if (++executed >= DRAIN_BUDGET && hasPendingWork()) {
-            // 预算让位：仍有工作时不推进相位，休眠复查会自行重排，让出载体线程一轮
-            yielded = true;
+          envelopeStreak++;
+          yieldReason = checkYield(++executed, drainStartNanos);
+          if (yieldReason != null) {
+            // 预算或时间片让位：仍有工作时不推进相位，四态门直接重排并退出到 StealingRunner.runBody()
             break;
           }
           continue;
@@ -647,18 +677,26 @@ public final class ActorCell {
         }
         if (subResult > 0) {
           fastStreak = 0;
-          if (++executed >= DRAIN_BUDGET && hasPendingWork()) {
-            yielded = true;
+          envelopeStreak = 0;
+          yieldReason = checkYield(++executed, drainStartNanos);
+          if (yieldReason != null) {
             break;
           }
           continue;
         }
         break;
       }
+      if (yieldReason != null && jobCounters != null) {
+        if (yieldReason == YieldReason.BUDGET) {
+          jobCounters.incDrainYieldedBudget();
+        } else {
+          jobCounters.incDrainYieldedDeadline();
+        }
+      }
       // 推进相位前复位：advancePhase 可能同步触发回调（如 startingFuture 完成）调 wakeSignal，
-      // 此时须正常记票以免 finishDrain 漏掉新唤醒
+      // 此时须正常走门状态转换（RUNNING→RUNNING_NOTIFIED）以免 finishDrain 漏掉新唤醒
       inDrainLoop = false;
-      if (!yielded) {
+      if (yieldReason == null) {
         advancePhase();
       } else if (phase == Phases.STARTING && fastLane.isEmpty() && readySubscriptions.isEmpty()) {
         // STARTING 期间外部 submitted 持续涌入导致预算让位时，若 onActorStarting 及全部 fastLane 自提交任务
@@ -672,25 +710,33 @@ public final class ActorCell {
     } finally {
       inDrainLoop = false;
       flushExecutedJobs();
+      if (jobCounters != null) {
+        jobCounters.recordDrainDuration(System.nanoTime() - drainStartNanos);
+      }
       // 任何退出路径（含死亡与未捕获 Error）都必须走休眠收尾：VirtualCarrier 以 终态+WAITING 判定退线程，
       // 跳过会令门停在 RUNNING、载体永久驻留
-      finishDrain(ticketsAtStart, yielded);
+      finishDrain(yieldReason != null);
     }
   }
 
+  private YieldReason checkYield(final int executed, final long drainStartNanos) {
+    if (executed >= DRAIN_BUDGET) {
+      return hasPendingWork() ? YieldReason.BUDGET : null;
+    }
+    if ((executed & DRAIN_DEADLINE_CHECK_MASK) == 0
+        && System.nanoTime() - drainStartNanos >= DRAIN_DEADLINE_NANOS
+        && hasPendingWork()) {
+      return YieldReason.DEADLINE;
+    }
+    return null;
+  }
+
   /**
-   * 收尾协议: 先休眠后复查——复查见新工作则自行重新入队（提交者与 owner 只有一个能 CAS 成功, 不会双入队; 提交者在 RUNNING 期间 CAS 失败依赖本复查不丢唤醒）。
-   *
-   * <p>复查的正确性依赖 {@link SchedulingGate#trySleep()} 的 StoreLoad 屏障：WAITING
-   * 必须先于复查对其他线程可见，否则本方的复查与并发提交者的 CAS 会双向读到旧值而都不入队。
-   *
-   * <p>复查只能依赖票差、持门期间算出的 yielded 标志与队列非空: trySleep 之后门已放开, 并发唤醒可让其他 runner 接管并排空本 cell（增删订阅槽）,
-   * 无门扫描订阅列表会以 CME 杀死 actor。
+   * 四态门收尾协议：有让位/队列非空/并发 {@code RUNNING_NOTIFIED} 时由门直接转 {@code WAKING_UP} 并路由入队； 否则原子 {@code
+   * CAS(RUNNING→WAITING)} 安全休眠。
    */
-  void finishDrain(final int ticketsAtStart, final boolean yielded) {
-    gate.trySleep();
-    if ((yielded || wakeTickets.get() != ticketsAtStart || hasQueuedEnvelopes())
-        && gate.tryWakeup()) {
+  void finishDrain(final boolean yielded) {
+    if (gate.trySleepOrRequeue(yielded || hasQueuedEnvelopes())) {
       routeSelf();
     }
   }
@@ -1057,12 +1103,6 @@ public final class ActorCell {
 
   private boolean isOnOwnerThread() {
     return control != null && control.isCalledFromWithinActor();
-  }
-
-  /** 缓存行填充计数器：隔离外部 MPSC 写 wakeTickets 与 owner 独占字段（fastLane/subscriptions/selfPool） */
-  private static final class PaddedWakeTickets extends AtomicInteger {
-    @SuppressWarnings("unused")
-    private long p0, p1, p2, p3, p4, p5, p6, p7;
   }
 
   /** runUntilDone 的让步标记 */

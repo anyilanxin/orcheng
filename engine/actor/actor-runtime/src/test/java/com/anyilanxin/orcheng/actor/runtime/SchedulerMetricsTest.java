@@ -164,5 +164,112 @@ class SchedulerMetricsTest {
         .isEqualTo(1.0);
     assertThat(registry.find("scheduler.job.executed").tag("pool", "virtual").counter().count())
         .isEqualTo(1.0);
+    assertThat(registry.find("scheduler.drain.duration").tag("pool", "virtual").timer().count())
+        .isGreaterThanOrEqualTo(1L);
+  }
+
+  @Test
+  @Timeout(30)
+  @DisplayName("排空让位（budget/deadline）+ 排空耗时 + 工作窃取计数")
+  void drainYieldDurationAndStealMetrics() throws Exception {
+    scheduler = ActorScheduler.newActorScheduler()
+        .setCpuBoundActorThreadCount(2)
+        .setSchedulerName("drain-metrics")
+        .setMeterRegistry(registry)
+        .build();
+    scheduler.start();
+
+    // 1. 触发 budget 让位（>256 条极快任务）
+    final int fastCount = 600;
+    final var fastDone = new CountDownLatch(fastCount);
+    final Actor budgetActor = new Actor() {
+      @Override
+      protected void onActorStarted() {
+        for (int i = 0; i < fastCount; i++) {
+          actor.run(fastDone::countDown);
+        }
+      }
+    };
+    scheduler.submitActor(budgetActor).get(10, TimeUnit.SECONDS);
+    assertThat(fastDone.await(10, TimeUnit.SECONDS)).isTrue();
+
+    // 2. 触发 deadline 让位（单条 ~2ms × 10 条，超过 4ms 时间片即让位）
+    final int slowCount = 10;
+    final var slowDone = new CountDownLatch(slowCount);
+    final Actor deadlineActor = new Actor() {
+      @Override
+      protected void onActorStarted() {
+        for (int i = 0; i < slowCount; i++) {
+          actor.run(() -> {
+            final long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(2);
+            while (System.nanoTime() < end) {
+              Thread.onSpinWait();
+            }
+            slowDone.countDown();
+          });
+        }
+      }
+    };
+    scheduler.submitActor(deadlineActor).get(10, TimeUnit.SECONDS);
+    assertThat(slowDone.await(10, TimeUnit.SECONDS)).isTrue();
+
+    // 3. 触发工作窃取：阻塞一条 runner，确保另一条 runner 窃取同归属的其他 actor
+    final var holderEntered = new CountDownLatch(1);
+    final var releaseHolder = new CountDownLatch(1);
+    final var stolenDone = new CountDownLatch(1);
+    final Actor holder = new Actor() {
+      @Override
+      public String getName() {
+        return "holder";
+      }
+    };
+    final Actor peer = new Actor() {
+      @Override
+      public String getName() {
+        return "peer";
+      }
+    };
+    scheduler.submitActor(holder).get(10, TimeUnit.SECONDS);
+    scheduler.submitActor(peer).get(10, TimeUnit.SECONDS);
+
+    // 多次提交小任务使 peer 落到任意 runner；即使两者同 home，holder 占住后另一条 runner 必窃取
+    holder.getControl().run(() -> {
+      holderEntered.countDown();
+      try {
+        releaseHolder.await(5, TimeUnit.SECONDS);
+      } catch (final InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
+    });
+    assertThat(holderEntered.await(5, TimeUnit.SECONDS)).isTrue();
+    for (int i = 0; i < 8; i++) {
+      final var batch = new CountDownLatch(1);
+      final Actor extra = new Actor() {};
+      scheduler.submitActor(extra).get(5, TimeUnit.SECONDS);
+      extra.getControl().run(batch::countDown);
+      assertThat(batch.await(5, TimeUnit.SECONDS)).isTrue();
+      extra.close();
+    }
+    peer.getControl().run(stolenDone::countDown);
+    assertThat(stolenDone.await(5, TimeUnit.SECONDS)).isTrue();
+    releaseHolder.countDown();
+
+    budgetActor.close();
+    deadlineActor.close();
+    holder.close();
+    peer.close();
+
+    assertThat(registry.find("scheduler.drain.yielded")
+        .tag("pool", "cpu").tag("reason", "budget").counter().count())
+        .isGreaterThanOrEqualTo(1.0);
+    assertThat(registry.find("scheduler.drain.yielded")
+        .tag("pool", "cpu").tag("reason", "deadline").counter().count())
+        .isGreaterThanOrEqualTo(1.0);
+    assertThat(registry.find("scheduler.drain.duration")
+        .tag("pool", "cpu").timer().count())
+        .isGreaterThan(0L);
+    assertThat(registry.find("scheduler.steal.count")
+        .tag("pool", "cpu").counter())
+        .isNotNull();
   }
 }

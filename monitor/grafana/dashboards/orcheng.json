@@ -3418,6 +3418,108 @@
             }
         },
         {
+            "datasource": {
+                "uid": "${DS_PROMETHEUS}",
+                "type": "prometheus"
+            },
+            "options": {
+                "legend": {
+                    "showLegend": true,
+                    "placement": "bottom",
+                    "displayMode": "list"
+                },
+                "tooltip": {
+                    "mode": "multi",
+                    "sort": "desc"
+                }
+            },
+            "description": "单次排空因条数预算（budget）或时间片（deadline）让位速率，以及跨线程工作窃取速率",
+            "id": 115,
+            "fieldConfig": {
+                "defaults": {"unit": "ops"},
+                "overrides": []
+            },
+            "title": "排空让位与工作窃取速率",
+            "type": "timeseries",
+            "targets": [
+                {
+                    "datasource": {
+                        "uid": "${DS_PROMETHEUS}",
+                        "type": "prometheus"
+                    },
+                    "legendFormat": "yielded {{pool}}/{{reason}} {{job}}",
+                    "expr": "sum by (job, pool, reason) (rate(scheduler_drain_yielded_total{job=~\"$job\"}[5m]))",
+                    "refId": "A"
+                },
+                {
+                    "datasource": {
+                        "uid": "${DS_PROMETHEUS}",
+                        "type": "prometheus"
+                    },
+                    "legendFormat": "steal {{pool}} {{job}}",
+                    "expr": "sum by (job, pool) (rate(scheduler_steal_count_total{job=~\"$job\"}[5m]))",
+                    "refId": "B"
+                }
+            ],
+            "gridPos": {
+                "w": 12,
+                "h": 8,
+                "x": 0,
+                "y": 64
+            }
+        },
+        {
+            "datasource": {
+                "uid": "${DS_PROMETHEUS}",
+                "type": "prometheus"
+            },
+            "options": {
+                "legend": {
+                    "showLegend": true,
+                    "placement": "bottom",
+                    "displayMode": "list"
+                },
+                "tooltip": {
+                    "mode": "multi",
+                    "sort": "desc"
+                }
+            },
+            "description": "单次 ActorCell.drain() 排空耗时均值与峰值",
+            "id": 116,
+            "fieldConfig": {
+                "defaults": {"unit": "s"},
+                "overrides": []
+            },
+            "title": "排空耗时（均值 / 峰值）",
+            "type": "timeseries",
+            "targets": [
+                {
+                    "datasource": {
+                        "uid": "${DS_PROMETHEUS}",
+                        "type": "prometheus"
+                    },
+                    "legendFormat": "avg {{pool}} {{job}}",
+                    "expr": "sum by (job, pool) (rate(scheduler_drain_duration_seconds_sum{job=~\"$job\"}[5m])) / sum by (job, pool) (rate(scheduler_drain_duration_seconds_count{job=~\"$job\"}[5m]))",
+                    "refId": "A"
+                },
+                {
+                    "datasource": {
+                        "uid": "${DS_PROMETHEUS}",
+                        "type": "prometheus"
+                    },
+                    "legendFormat": "max {{pool}} {{job}}",
+                    "expr": "max by (job, pool) (scheduler_drain_duration_seconds_max{job=~\"$job\"})",
+                    "refId": "B"
+                }
+            ],
+            "gridPos": {
+                "w": 12,
+                "h": 8,
+                "x": 12,
+                "y": 64
+            }
+        },
+        {
             "collapsed": false,
             "panels": [],
             "datasource": {
