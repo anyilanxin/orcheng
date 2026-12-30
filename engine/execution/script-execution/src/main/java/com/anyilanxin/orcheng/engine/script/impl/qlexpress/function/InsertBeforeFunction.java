@@ -33,15 +33,16 @@ public class InsertBeforeFunction implements QLFunction {
           : ListHelper.toObjectList(parameters.getValue(0));
     }
     final List<Object> list = new ArrayList<>(ListHelper.toObjectList(parameters.getValue(0)));
-    //    final Number pos = AbsFunction.toNumber(parameters.getValue(1));
-    //    final Object newItem = parameters.getValue(2);
-    //    if (pos == null) {
-    //      return list;
-    //    }
-    //    final int p = Math.max(0, Math.min(pos.intValue(), list.size()));
-    //    list.add(p, newItem);
-    //    return list;
-    return null;
+    final Number pos = NumberConversionHelper.toNumber(parameters.getValue(1));
+    final Object newItem = parameters.getValue(2);
+    if (pos == null) {
+      return list;
+    }
+    final int raw = pos.intValue();
+    final int idx = raw >= 1 ? raw - 1 : (raw < 0 ? list.size() + raw : 0);
+    final int p = Math.max(0, Math.min(idx, list.size()));
+    list.add(p, newItem);
+    return list;
   }
 
   @Override

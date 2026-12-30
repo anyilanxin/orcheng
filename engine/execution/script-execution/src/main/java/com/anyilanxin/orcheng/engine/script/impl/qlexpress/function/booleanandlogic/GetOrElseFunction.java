@@ -20,9 +20,10 @@ import com.alibaba.qlexpress4.runtime.Parameters;
 import com.alibaba.qlexpress4.runtime.QContext;
 import com.anyilanxin.orcheng.engine.script.exception.CustomBusinessException;
 import com.anyilanxin.orcheng.engine.script.impl.qlexpress.QLFunction;
+import java.util.Map;
 
 /**
- * getOrElse(value, default).
+ * getOrElse(value, default) or getOrElse(context, key, default).
  *
  * @author zxuanhong
  * @since 2026.9.0
@@ -30,15 +31,22 @@ import com.anyilanxin.orcheng.engine.script.impl.qlexpress.QLFunction;
 public class GetOrElseFunction implements QLFunction {
   @Override
   public Object call(final QContext qContext, final Parameters parameters) throws Throwable {
-    if (parameters.size() != 2) {
-      throw new CustomBusinessException("参数异常，需要两个参数:value, default");
+    if (parameters.size() == 2) {
+      final Object value = parameters.getValue(0);
+      final Object defaultValue = parameters.getValue(1);
+      return value == null ? defaultValue : value;
     }
-    final Object value = parameters.getValue(0);
-    final Object defaultValue = parameters.getValue(1);
-    if (value == null) {
+    if (parameters.size() == 3) {
+      final Object context = parameters.getValue(0);
+      final Object key = parameters.getValue(1);
+      final Object defaultValue = parameters.getValue(2);
+      if (context instanceof final Map<?, ?> map) {
+        final Object value = map.get(key);
+        return value == null ? defaultValue : value;
+      }
       return defaultValue;
     }
-    return value;
+    throw new CustomBusinessException("参数异常，需要两个参数(value, default)或三个参数(context, key, default)");
   }
 
   @Override

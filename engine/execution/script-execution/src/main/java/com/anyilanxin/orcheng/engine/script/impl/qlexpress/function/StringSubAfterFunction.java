@@ -45,9 +45,13 @@ public class StringSubAfterFunction implements QLFunction {
     if (match == null) {
       return parameters.getValue(0);
     }
-    return value
-        .toString()
-        .substring(value.toString().indexOf(match.toString()) + match.toString().length());
+    final String source = value.toString();
+    final String token = match.toString();
+    final int idx = source.indexOf(token);
+    if (idx < 0) {
+      return source;
+    }
+    return source.substring(idx + token.length());
   }
 
   @Override

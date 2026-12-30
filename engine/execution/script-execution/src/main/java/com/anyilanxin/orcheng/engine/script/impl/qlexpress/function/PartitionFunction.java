@@ -31,17 +31,16 @@ public class PartitionFunction implements QLFunction {
       return new ArrayList<>();
     }
     final List<Object> list = ListHelper.toObjectList(parameters.getValue(0));
-    //    final Number size = AbsFunction.toNumber(parameters.getValue(1));
-    //    if (size == null || size.intValue() <= 0) {
-    //      return new ArrayList<>();
-    //    }
-    //    final int s = size.intValue();
-    //    final List<List<Object>> result = new ArrayList<>();
-    //    for (int i = 0; i < list.size(); i += s) {
-    //      result.add(new ArrayList<>(list.subList(i, Math.min(i + s, list.size()))));
-    //    }
-    //    return result;
-    return null;
+    final Number size = NumberConversionHelper.toNumber(parameters.getValue(1));
+    if (size == null || size.intValue() <= 0) {
+      return new ArrayList<>();
+    }
+    final int s = size.intValue();
+    final List<List<Object>> result = new ArrayList<>();
+    for (int i = 0; i < list.size(); i += s) {
+      result.add(new ArrayList<>(list.subList(i, Math.min(i + s, list.size()))));
+    }
+    return result;
   }
 
   @Override

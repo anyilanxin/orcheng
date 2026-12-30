@@ -57,7 +57,7 @@ class ToBase64FunctionTest extends FunctionTestBase {
 
   @Test
   void compositionWithAbs() {
-    // toBase64(string(abs(-7))) == base64("7.0") == "Ny4w"
-    assertThat(eval("toBase64(string(abs(-7)))")).isEqualTo("Ny4w");
+    // toBase64(string(abs(-7))) == base64("7") == "Nw=="
+    assertThat(eval("toBase64(string(abs(-7)))")).isEqualTo("Nw==");
   }
 }

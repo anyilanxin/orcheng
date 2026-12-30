@@ -25,9 +25,8 @@ import com.anyilanxin.orcheng.engine.script.impl.qlexpress.QLFunction;
 public class SqrtFunction implements QLFunction {
   @Override
   public Object call(final QContext qContext, final Parameters parameters) throws Throwable {
-    //    final Number n = AbsFunction.toNumber(parameters.getValue(0));
-    //    return n == null ? null : Math.sqrt(n.doubleValue());
-    return null;
+    final Number n = NumberConversionHelper.toNumber(parameters.getValue(0));
+    return n == null ? null : Math.sqrt(n.doubleValue());
   }
 
   @Override

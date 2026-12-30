@@ -19,10 +19,9 @@ package com.anyilanxin.orcheng.engine.script.impl.qlexpress.function;
 import com.alibaba.qlexpress4.runtime.Parameters;
 import com.alibaba.qlexpress4.runtime.QContext;
 import com.anyilanxin.orcheng.engine.script.impl.qlexpress.QLFunction;
-import org.apache.commons.lang3.StringUtils;
 
 /**
- * substring(string, position) substring(string, position, length)
+ * substring(string, position) substring(string, position, length) — FEEL 1-based indexing
  *
  * @author zxuanhong
  * @since 2026.9.0
@@ -51,12 +50,18 @@ public class StringSubFunction implements QLFunction {
       return string;
     }
     final int posi = Integer.parseInt(position.toString());
-    if (length == null) {
-      return StringUtils.substring(string, posi);
-    } else {
-      final int len = Integer.parseInt(length.toString());
-      return StringUtils.substring(string, posi, posi + len);
+    final int start = posi > 0 ? posi - 1 : (posi < 0 ? Math.max(0, string.length() + posi) : 0);
+    if (start >= string.length()) {
+      return "";
     }
+    if (length == null) {
+      return string.substring(start);
+    }
+    final int len = Integer.parseInt(length.toString());
+    if (len <= 0) {
+      return "";
+    }
+    return string.substring(start, Math.min(string.length(), start + len));
   }
 
   @Override

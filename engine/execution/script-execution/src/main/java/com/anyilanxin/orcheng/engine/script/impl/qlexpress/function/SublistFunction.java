@@ -31,24 +31,27 @@ public class SublistFunction implements QLFunction {
       return new ArrayList<>();
     }
     final List<Object> list = ListHelper.toObjectList(parameters.getValue(0));
-    //    final Number start = AbsFunction.toNumber(parameters.getValue(1));
-    //    if (start == null) {
-    //      return new ArrayList<>();
-    //    }
-    //    final int s = start.intValue();
-    //    final int len;
-    //    if (parameters.size() >= 3) {
-    //      final Number length = AbsFunction.toNumber(parameters.getValue(2));
-    //      len = length == null ? 0 : length.intValue();
-    //    } else {
-    //      len = list.size() - s;
-    //    }
-    //    if (s < 0 || s >= list.size() || len < 0) {
-    //      return new ArrayList<>();
-    //    }
-    //    final int end = Math.min(s + len, list.size());
-    //    return new ArrayList<>(list.subList(s, end));
-    return null;
+    final Number start = NumberConversionHelper.toNumber(parameters.getValue(1));
+    if (start == null) {
+      return new ArrayList<>();
+    }
+    final int rawStart = start.intValue();
+    if (rawStart == 0) {
+      return new ArrayList<>();
+    }
+    final int s = rawStart > 0 ? rawStart - 1 : list.size() + rawStart;
+    final int len;
+    if (parameters.size() >= 3) {
+      final Number length = NumberConversionHelper.toNumber(parameters.getValue(2));
+      len = length == null ? 0 : length.intValue();
+    } else {
+      len = list.size() - s;
+    }
+    if (s < 0 || s >= list.size() || len < 0) {
+      return new ArrayList<>();
+    }
+    final int end = Math.min(s + len, list.size());
+    return new ArrayList<>(list.subList(s, end));
   }
 
   @Override

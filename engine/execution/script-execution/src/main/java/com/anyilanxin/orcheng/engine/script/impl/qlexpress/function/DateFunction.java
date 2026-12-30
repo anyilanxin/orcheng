@@ -33,10 +33,22 @@ public class DateFunction implements QLFunction {
   public Object call(final QContext qContext, final Parameters parameters) throws Throwable {
     return switch (parameters.size()) {
       case 0 -> LocalDate.now();
-      case 1 -> format(parameters.getValue(0), null);
+      case 1 -> format(parameters.getValue(0), (DateTimeFormatter) null);
       case 2 -> format(parameters.getValue(0), parameters.getValue(1));
+      case 3 ->
+          fromComponents(parameters.getValue(0), parameters.getValue(1), parameters.getValue(2));
       default -> null;
     };
+  }
+
+  private LocalDate fromComponents(final Object year, final Object month, final Object day) {
+    final Number y = NumberConversionHelper.toNumber(year);
+    final Number m = NumberConversionHelper.toNumber(month);
+    final Number d = NumberConversionHelper.toNumber(day);
+    if (y == null || m == null || d == null) {
+      return null;
+    }
+    return LocalDate.of(y.intValue(), m.intValue(), d.intValue());
   }
 
   private LocalDate format(final Object value, final Object format) {

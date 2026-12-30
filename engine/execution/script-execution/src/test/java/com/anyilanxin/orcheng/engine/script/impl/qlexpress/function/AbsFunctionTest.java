@@ -30,12 +30,12 @@ class AbsFunctionTest extends FunctionTestBase {
 
   @Test
   void positiveValueIsUnchanged() {
-    assertThat(eval("abs(10)")).isEqualTo(10.0);
+    assertThat(eval("abs(10)")).isEqualTo(10);
   }
 
   @Test
   void negativeValueIsNegated() {
-    assertThat(eval("abs(-10)")).isEqualTo(10.0);
+    assertThat(eval("abs(-10)")).isEqualTo(10);
   }
 
   @Test
@@ -45,12 +45,12 @@ class AbsFunctionTest extends FunctionTestBase {
 
   @Test
   void zeroIsZero() {
-    assertThat(eval("abs(0)")).isEqualTo(0.0);
+    assertThat(eval("abs(0)")).isEqualTo(0);
   }
 
   @Test
   void canComposeWithOtherExpressions() {
-    // abs(-5) + abs(-2) == 7.0
-    assertThat(eval("abs(-5) + abs(-2)")).isEqualTo(7.0);
+    // abs(-5) + abs(-2) == 7
+    assertThat(eval("abs(-5) + abs(-2)")).isEqualTo(7);
   }
 }

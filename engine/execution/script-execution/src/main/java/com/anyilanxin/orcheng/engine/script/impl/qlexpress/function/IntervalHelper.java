@@ -72,18 +72,17 @@ final class IntervalHelper {
     if (b == null) {
       return 1;
     }
-    //    final Number na = AbsFunction.toNumber(a);
-    //    final Number nb = AbsFunction.toNumber(b);
-    //    if (na != null && nb != null) {
-    //      return Double.compare(na.doubleValue(), nb.doubleValue());
-    //    }
-    //    if (a instanceof Comparable && a.getClass().isInstance(b)) {
-    //      return ((Comparable) a).compareTo(b);
-    //    }
-    //    if (b instanceof Comparable && b.getClass().isInstance(a)) {
-    //      return -((Comparable) b).compareTo(a);
-    //    }
-    //    return String.valueOf(a).compareTo(String.valueOf(b));
-    return 0;
+    final Number na = NumberConversionHelper.toNumber(a);
+    final Number nb = NumberConversionHelper.toNumber(b);
+    if (na != null && nb != null) {
+      return Double.compare(na.doubleValue(), nb.doubleValue());
+    }
+    if (a instanceof Comparable && a.getClass().isInstance(b)) {
+      return ((Comparable) a).compareTo(b);
+    }
+    if (b instanceof Comparable && b.getClass().isInstance(a)) {
+      return -((Comparable) b).compareTo(a);
+    }
+    return String.valueOf(a).compareTo(String.valueOf(b));
   }
 }

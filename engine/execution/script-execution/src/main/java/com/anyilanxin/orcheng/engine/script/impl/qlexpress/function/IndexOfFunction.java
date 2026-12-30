@@ -20,24 +20,26 @@ package com.anyilanxin.orcheng.engine.script.impl.qlexpress.function;
 import com.alibaba.qlexpress4.runtime.Parameters;
 import com.alibaba.qlexpress4.runtime.QContext;
 import com.anyilanxin.orcheng.engine.script.impl.qlexpress.QLFunction;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
-/** indexOf(list, element) — 0-based, -1 if not found */
+/** indexOf(list, element) — FEEL 1-based positions list */
 public class IndexOfFunction implements QLFunction {
   @Override
   public Object call(final QContext qContext, final Parameters parameters) throws Throwable {
+    final List<Long> indices = new ArrayList<>();
     if (parameters.size() < 2) {
-      return -1L;
+      return indices;
     }
     final List<Object> list = ListHelper.toObjectList(parameters.getValue(0));
     final Object target = parameters.getValue(1);
     for (int i = 0; i < list.size(); i++) {
       if (Objects.equals(list.get(i), target)) {
-        return (long) i;
+        indices.add((long) (i + 1));
       }
     }
-    return -1L;
+    return indices;
   }
 
   @Override
