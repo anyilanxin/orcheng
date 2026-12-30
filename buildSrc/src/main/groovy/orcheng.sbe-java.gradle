@@ -25,15 +25,16 @@ plugins {
 
 // sbe生成配置---start
 def javaCode = "build/generated/sources/sbe/main/java"
+def sbeSchemasDir = layout.buildDirectory.dir("sbe-schemas")
 def commonTypePath = rootDir.path + "/engine/protocol/protocol-common/src/main/resources/sbe/common-types.xml"
 tasks.register('copySbeFiles', Copy) {
     from file("src/main/resources/sbe/schemas")
     filter(ReplaceTokens, tokens: ['project.version': version, 'protocol.version': "8", 'common.types.path': commonTypePath])
-    into file("build")
+    into sbeSchemasDir
 }
 sbeGenerator {
     src {
-        dir = 'build'
+        dir = sbeSchemasDir.get().asFile.path
     }
     javaCodecsDir = javaCode
     javaOptions = ['sbe.java.generate.interfaces'  : 'true',
