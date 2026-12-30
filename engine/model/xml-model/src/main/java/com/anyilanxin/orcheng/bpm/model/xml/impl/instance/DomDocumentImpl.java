@@ -39,13 +39,18 @@ public class DomDocumentImpl implements DomDocument {
 
   public static final String GENERIC_NS_PREFIX = "ns";
 
-  private final Document document;
+  private static final String ID_INDEX_KEY =
+      DomDocumentImpl.class.getName() + ".ELEMENT_ID_INDEX";
 
-  /** 元素 id 索引兜底（id -> DOM 元素），非校验解析时 w3c DOM 不标记 ID 类型，按需自建 */
-  private Map<String, Element> elementIdIndex;
+  private final Document document;
 
   public DomDocumentImpl(final Document document) {
     this.document = document;
+  }
+
+  /** 将挂载在底层 DOM Document 上的 id 索引置空，使下次 lookup 按需重建（调用方须已持有 document 锁）。 */
+  static void invalidateIdIndex(final Document document) {
+    document.setUserData(ID_INDEX_KEY, null, null);
   }
 
   @Override
@@ -70,6 +75,7 @@ public class DomDocumentImpl implements DomDocument {
       } else {
         document.appendChild(newDocumentElement);
       }
+      invalidateIdIndex(document);
     }
   }
 
@@ -96,15 +102,18 @@ public class DomDocumentImpl implements DomDocument {
   }
 
   /**
-   * 自建 id 索引查找：首次访问（或索引未命中时）全量重建一次，以覆盖解析后新增/改 id 的元素； 命中直接返回。模型元素实例缓存在 DOM UserData 上，重建 wrapper
-   * 不影响元素身份。
+   * 自建 id 索引查找：仅在索引尚未构建或被变更操作失效（置 null）时以 {@code ArrayDeque} 全树重建一次，
+   * 命中与未命中均为 O(1)。索引挂载在 DOM Document UserData 上，跨 wrapper 共享。
    */
+  @SuppressWarnings("unchecked")
   private DomElement findByIdIndex(final String id) {
-    if (elementIdIndex == null || !elementIdIndex.containsKey(id)) {
-      elementIdIndex = new HashMap<>();
-      collectIds(document.getDocumentElement(), elementIdIndex);
+    Map<String, Element> index = (Map<String, Element>) document.getUserData(ID_INDEX_KEY);
+    if (index == null) {
+      index = new HashMap<>();
+      collectIds(document.getDocumentElement(), index);
+      document.setUserData(ID_INDEX_KEY, index, null);
     }
-    final Element found = elementIdIndex.get(id);
+    final Element found = index.get(id);
     return found == null ? null : new DomElementImpl(found);
   }
 
@@ -189,7 +198,9 @@ public class DomDocumentImpl implements DomDocument {
   @Override
   public DomDocument clone() {
     synchronized (document) {
-      return new DomDocumentImpl((Document) document.cloneNode(true));
+      final Document cloned = (Document) document.cloneNode(true);
+      invalidateIdIndex(cloned);
+      return new DomDocumentImpl(cloned);
     }
   }
 

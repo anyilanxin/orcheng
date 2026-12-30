@@ -154,6 +154,7 @@ public class DomElementImpl implements DomElement {
       final Element existingElement = ((DomElementImpl) existingChildDomElement).getElement();
       try {
         element.replaceChild(newElement, existingElement);
+        DomDocumentImpl.invalidateIdIndex(document);
       } catch (final DOMException e) {
         throw new ModelException(
             "Unable to replace child <"
@@ -174,6 +175,7 @@ public class DomElementImpl implements DomElement {
       final Element childElement = ((DomElementImpl) childDomElement).getElement();
       try {
         element.removeChild(childElement);
+        DomDocumentImpl.invalidateIdIndex(document);
         return true;
       } catch (final DOMException e) {
         return false;
@@ -186,6 +188,7 @@ public class DomElementImpl implements DomElement {
     synchronized (document) {
       final Element childElement = ((DomElementImpl) childDomElement).getElement();
       element.appendChild(childElement);
+      DomDocumentImpl.invalidateIdIndex(document);
     }
   }
 
@@ -208,6 +211,7 @@ public class DomElementImpl implements DomElement {
       } else {
         element.appendChild(newElement);
       }
+      DomDocumentImpl.invalidateIdIndex(document);
     }
   }
 
@@ -274,6 +278,9 @@ public class DomElementImpl implements DomElement {
           element.setIdAttributeNS(xmlQName.getNamespaceUri(), xmlQName.getLocalName(), true);
         }
       }
+      if (isIdAttribute || "id".equals(xmlQName.getLocalName())) {
+        DomDocumentImpl.invalidateIdIndex(document);
+      }
     }
   }
 
@@ -301,6 +308,9 @@ public class DomElementImpl implements DomElement {
         element.removeAttributeNS(null, xmlQName.getLocalName());
       } else {
         element.removeAttributeNS(xmlQName.getNamespaceUri(), xmlQName.getLocalName());
+      }
+      if ("id".equals(xmlQName.getLocalName())) {
+        DomDocumentImpl.invalidateIdIndex(document);
       }
     }
   }
