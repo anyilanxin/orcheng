@@ -4,14 +4,6 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-patchedDependencies:
-  '@orcheng/bpmn-js-element-templates@2026.12.3':
-    hash: c63f52bb4fbbacf8ce5e8851b20758b03a7d3340efebf0ece5313837fdc24a73
-    path: patches/@orcheng__bpmn-js-element-templates@2026.12.3.patch
-  '@orcheng/element-templates-validator@2026.12.3':
-    hash: f2694675bcc24af7515536e795df67c171667b4f9af2b054ea7eaa6c2f32b83f
-    path: patches/@orcheng__element-templates-validator@2026.12.3.patch
-
 importers:
 
   .:
@@ -20,26 +12,26 @@ importers:
         specifier: 6.3.4
         version: 6.3.4(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@orcheng/bpm-i18n':
-        specifier: 2026.12.3
-        version: 2026.12.3
+        specifier: 2026.12.4
+        version: 2026.12.4
       '@orcheng/bpmn-js':
-        specifier: 2026.12.11
-        version: 2026.12.11
+        specifier: 2026.12.12
+        version: 2026.12.12
       '@orcheng/bpmn-js-element-templates':
-        specifier: 2026.12.3
-        version: 2026.12.3(patch_hash=c63f52bb4fbbacf8ce5e8851b20758b03a7d3340efebf0ece5313837fdc24a73)(@orcheng/bpmn-js@2026.12.11)(diagram-js@15.30.1)(preact@11.0.1)
+        specifier: 2026.12.4
+        version: 2026.12.4(@orcheng/bpmn-js@2026.12.12)(diagram-js@15.30.1)(preact@11.3.0)
       '@orcheng/bpmn-js-properties-panel':
-        specifier: 2026.12.3
-        version: 2026.12.3(@orcheng/bpmn-js@2026.12.11)(@orcheng/properties-panel@2026.12.3)(diagram-js@15.30.1)
+        specifier: 2026.12.4
+        version: 2026.12.4(@orcheng/bpmn-js@2026.12.12)(@orcheng/properties-panel@2026.12.4)(diagram-js@15.30.1)
       '@orcheng/element-template-icon-renderer':
         specifier: 2026.12.3
-        version: 2026.12.3(@orcheng/bpmn-js@2026.12.11)(diagram-js@15.30.1)
+        version: 2026.12.3(@orcheng/bpmn-js@2026.12.12)(diagram-js@15.30.1)
       '@orcheng/element-template-preview':
         specifier: 2026.12.8
-        version: 2026.12.8(@orcheng/bpm-i18n@2026.12.3)(@orcheng/bpmn-js-element-templates@2026.12.3(patch_hash=c63f52bb4fbbacf8ce5e8851b20758b03a7d3340efebf0ece5313837fdc24a73)(@orcheng/bpmn-js@2026.12.11)(diagram-js@15.30.1)(preact@11.0.1))(@orcheng/bpmn-js-properties-panel@2026.12.3(@orcheng/bpmn-js@2026.12.11)(@orcheng/properties-panel@2026.12.3)(diagram-js@15.30.1))(@orcheng/bpmn-js@2026.12.11)(@orcheng/element-template-icon-renderer@2026.12.3(@orcheng/bpmn-js@2026.12.11)(diagram-js@15.30.1))(@orcheng/properties-panel@2026.12.3)
+        version: 2026.12.8(@orcheng/bpm-i18n@2026.12.4)(@orcheng/bpmn-js-element-templates@2026.12.4(@orcheng/bpmn-js@2026.12.12)(diagram-js@15.30.1)(preact@11.3.0))(@orcheng/bpmn-js-properties-panel@2026.12.4(@orcheng/bpmn-js@2026.12.12)(@orcheng/properties-panel@2026.12.4)(diagram-js@15.30.1))(@orcheng/bpmn-js@2026.12.12)(@orcheng/element-template-icon-renderer@2026.12.3(@orcheng/bpmn-js@2026.12.12)(diagram-js@15.30.1))(@orcheng/properties-panel@2026.12.4)
       '@orcheng/properties-panel':
-        specifier: 2026.12.3
-        version: 2026.12.3
+        specifier: 2026.12.4
+        version: 2026.12.4
       antd:
         specifier: 6.7.2
         version: 6.7.2(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -245,6 +237,9 @@ packages:
   '@codemirror/view@6.43.15':
     resolution: {integrity: sha512-HHsfpqFeHyXLs983pSRe38Xajs0vFWZQ2BuX0m7Ki8w3jZ5iD8cuR3lBz2/5/X53Dhf32SBHKh6rtSTB6tKeGw==}
 
+  '@codemirror/view@6.44.5':
+    resolution: {integrity: sha512-mFVeR1A4126S6l/N6kaCLENrbXu3JhLRC1ClR62l1vG8YtS8ACL5YM3WGvIM7SBezmFcrNvBVB+rnThHNM5iJQ==}
+
   '@emotion/hash@0.8.0':
     resolution: {integrity: sha512-kBJtf7PH6aWwZ6fka3zQ0p6SBYzx4fl1LoZXE2RrnYST9Xljm7WfKJrU4g/Xr3Beg72MLrp1AWNUmuYJTL7Cow==}
 
@@ -442,24 +437,24 @@ packages:
   '@marijn/find-cluster-break@1.0.4':
     resolution: {integrity: sha512-Wy0V7+SGUjnF9/TkiM1hKVDPj7jKXduPNboMVtHTA8dySMURWqfg/JZ9E2Sq8JgSJmkl7k7Qe9FLeMSrSraWmQ==}
 
-  '@orcheng/bpm-i18n@2026.12.3':
-    resolution: {integrity: sha512-oS7V8Mv4ukO657+x9lf4eIN6oAIL4iKAddq8ia0JUnuO1sgOou43DeZlYvsCIVijHsciESiqcqxFVWaOYHN/yg==}
+  '@orcheng/bpm-i18n@2026.12.4':
+    resolution: {integrity: sha512-F+ncEldcuFodOnizcw5+4Pol7sj9cJjh/zdTijDZ961rGZVaJW7G7An7Hw4Ut9PCgZFAuxcngalS+C6tqq7zDg==}
 
-  '@orcheng/bpmn-js-element-templates@2026.12.3':
-    resolution: {integrity: sha512-G9gxRnbQ5DJ8gv1uRlv/K4ASyMuwN85t7Cl7xMv6gfrsQPo2lWKjA9KywNOW5nCFSyJDx63MIcJZ0gcEWmetmw==}
+  '@orcheng/bpmn-js-element-templates@2026.12.4':
+    resolution: {integrity: sha512-lfrHEogBjV8aeKQWfl6P4dL8nCzrUYYBbx4pTch/Me+bE/7Xu42CE5qTwHnlMGE2HmvTjTmabSUsG5WaUtTfKA==}
     peerDependencies:
       '@orcheng/bpmn-js': '*'
       diagram-js: '>= 11.9'
 
-  '@orcheng/bpmn-js-properties-panel@2026.12.3':
-    resolution: {integrity: sha512-XnWCKG9HXXJ1NRpZVMU0r5Hrbynj1OA3kG+Pz8U3yEAY4GdJEEoevjqOE1jb3vceklc+qIyD2cO1pVkWnevgmQ==}
+  '@orcheng/bpmn-js-properties-panel@2026.12.4':
+    resolution: {integrity: sha512-JxDmhqv/m0io4+1eU627Oeivue4w8glBOLd7DyKKRCN7jnVOIqPgPXUYShqhcUWjwjAyL81dV7/yVYsmPTGQEw==}
     peerDependencies:
       '@orcheng/bpmn-js': '*'
       '@orcheng/properties-panel': '*'
       diagram-js: '*'
 
-  '@orcheng/bpmn-js@2026.12.11':
-    resolution: {integrity: sha512-E5CoQLCvMLLSmgBLFu/gAiFHMen6c7eCmjKHtU8ia8aLKfQCsDGTWCp+FTs+EHuWI6RI8+0Ak4bDVsVYChJgNQ==}
+  '@orcheng/bpmn-js@2026.12.12':
+    resolution: {integrity: sha512-sJ6bsWVSfIgaeWi/8Ma9eX6fPNO8udkI0dVC+z5OctU2bX/jifoUqhhEUNIlx5pbwsVH6l/6wuBUnWlWx+Eg9g==}
 
   '@orcheng/element-template-icon-renderer@2026.12.3':
     resolution: {integrity: sha512-3X+EPZaWt1K3WhUq88k0Xw2pmr2mcEC9Jfv/OwE9sM/8b9eJ2AFM8VEpks0+5ui+m2cude9hrtBSKWXW0nxDNA==}
@@ -480,8 +475,8 @@ packages:
   '@orcheng/element-templates-json-schema@2026.12.3':
     resolution: {integrity: sha512-JZRzwHcOTgVLQtXVyl0xe6pI253SLn9RtSdct4wiJdBNTyfby0YEFdq5vEYG/0mrCMNYSp61EeUT7r2nYyEOjw==}
 
-  '@orcheng/element-templates-validator@2026.12.3':
-    resolution: {integrity: sha512-Mi+3cl/tQeETRkbvabylP1mFCOEsK8XtYTMwcpVTTXrpu7Tgt+fjpf9Po+Js8dP1daNbxpaPsfVMek0+GMS3zw==}
+  '@orcheng/element-templates-validator@2026.12.4':
+    resolution: {integrity: sha512-4S+xdI7vk2jlISZMURTXWJYfpmSSyKWcGA8mY+prtmBDHMK/GV6Gnc7em1tB1lC+5lwE4aOHqYjeYFfVt+5zjA==}
 
   '@orcheng/expression-builtins@2026.12.3':
     resolution: {integrity: sha512-K065DX3/hiquD7FQXHKl8Jn5E59AycBLeq0a6TiF/t449wmlkBbqAH4hTuxuo1/UO8KzR8i/u5NFjCJhUMHkWQ==}
@@ -510,8 +505,8 @@ packages:
   '@orcheng/orcheng-bpmn-moddle@2026.12.3':
     resolution: {integrity: sha512-MNtnpVFic4IdvDWPIlaR6y5s5IPNZa04zwehAoPKvEakRDdYSzNk6NzQNWsSP62F6ThBK4kh85xm5KLshQrAgA==}
 
-  '@orcheng/properties-panel@2026.12.3':
-    resolution: {integrity: sha512-T+ssS/XnWyYfqqjRrwa/vGs8N98qnGs+Ki+tFHAvOzfNoQLkyWkuD4dkFLNwDgAylYAYqiR5mZfBUoMBr+BPQQ==}
+  '@orcheng/properties-panel@2026.12.4':
+    resolution: {integrity: sha512-O4nRUzgYBCotq0uJH36ab/9H+fDWx8cwnqP4F88dNz2FEenOLCyTGvKHwGugjeZ6wfu9W/eAjtEzqo3hAow1ew==}
 
   '@rc-component/async-validator@6.0.0':
     resolution: {integrity: sha512-D3AGQwdyE58gmvx6waVSXJ80JGO+IY5L2O8HDnSOex7JNlzB3GuN/4hyHNTdhy2qtOhkpbIjmeAN3tL993wKbA==}
@@ -984,8 +979,8 @@ packages:
     engines: {node: '>=6.0.0'}
     hasBin: true
 
-  bpmn-moddle@10.3.1:
-    resolution: {integrity: sha512-xjJ8GzseRkjjM0MX/rODVB6iv+rhGLt8FCHJIovLAjJsDEAUjITfyiJZYczJ4pp3wmesbY3sQR7eRT+q5uroVA==}
+  bpmn-moddle@10.4.0:
+    resolution: {integrity: sha512-tzNDPw+jYhu2MzE0/vjgYim2OhXiA8S9Mg5zLnaxhphqFFefygwzpftPk8QQ5DgXz1uAIGepDrKb/EB9lAM0gg==}
 
   bpmnlint-utils@1.1.1:
     resolution: {integrity: sha512-Afdb77FmwNB3INyUfbzXW40yY+mc0qYU3SgDFeI4zTtduiVomOlfqoXiEaUIGI8Hyh7aVYpmf3O97P2w7x0DYQ==}
@@ -1167,8 +1162,8 @@ packages:
   mitt@3.0.1:
     resolution: {integrity: sha512-vKivATfr97l2/QBCYAkXYDbrIWPM2IIKEl7YPhjCvKlG3kE2gm+uBo6nEXK3M5/Ffh/FLpKExzOQ3JJoJGFKBw==}
 
-  moddle-xml@12.3.2:
-    resolution: {integrity: sha512-fo6DSZdLr7Lr4ydgpHbEQEXu63QxxRPNmu5k2n3B/+oRTT9ybBLrcxo/hIK6Bo16ORVtw8FoZbwRCwZRr5l19g==}
+  moddle-xml@13.0.0:
+    resolution: {integrity: sha512-gUXOyPiPYvq1XdYzuA/CgHVQDYHTCMjJvfmTBBRN36tEd0yp2GMVMDn1KxyqHGqYmB4EQeHZoSG6r+Pe6gOcvw==}
     engines: {node: '>= 18'}
     peerDependencies:
       moddle: '>= 6.2.0'
@@ -1227,8 +1222,8 @@ packages:
       preact-render-to-string:
         optional: true
 
-  preact@11.0.1:
-    resolution: {integrity: sha512-TNNwEq++jYNHy747LziCjPRVgEwnLSOIOAw/oYcjI3Tdnubx2EXtt76I0an8PATvUWtx/DX1kFIg1eFN+O/fkw==}
+  preact@11.3.0:
+    resolution: {integrity: sha512-wVrk8JgYg6prRFvdGssPI+ZDFNKc5sAlihtovQ/9ZiLYgqctQMGCzlXuPUeYuAO7WwjTPLhvsrD+xMrHZqdKfg==}
     peerDependencies:
       preact-render-to-string: '>=6.7.0'
     peerDependenciesMeta:
@@ -1352,8 +1347,8 @@ packages:
     peerDependencies:
       browserslist: '>= 4.21.0'
 
-  uuid@13.0.0:
-    resolution: {integrity: sha512-XQegIaBTVUjSHliKqcnFqYypAd4S+WCYt5NIeRs6w/UAry7z8Y9j5ZwRRL4kzq9U3sD6v+85er9FvkEaBpji2w==}
+  uuid@13.0.2:
+    resolution: {integrity: sha512-vzi9uRZ926x4XV73S/4qQaTwPXM2JBj6/6lI/byHH1jOpCzb0zDbfytgA9LcN/hzb2l7WQSQnxITOVx5un/wGw==}
     hasBin: true
 
   vite@6.4.6:
@@ -1599,14 +1594,14 @@ snapshots:
     dependencies:
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.43.15
+      '@codemirror/view': 6.44.5
       '@lezer/common': 1.5.7
 
   '@codemirror/commands@6.11.2':
     dependencies:
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.43.15
+      '@codemirror/view': 6.44.5
       '@lezer/common': 1.5.7
 
   '@codemirror/lang-json@6.0.2':
@@ -1618,7 +1613,7 @@ snapshots:
     dependencies:
       '@codemirror/state': 6.7.6
       '@codemirror/streamparser': 6.0.0
-      '@codemirror/view': 6.43.15
+      '@codemirror/view': 6.44.5
       '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.14
@@ -1627,7 +1622,7 @@ snapshots:
   '@codemirror/lint@6.9.8':
     dependencies:
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.43.15
+      '@codemirror/view': 6.44.5
       crelt: 1.0.7
 
   '@codemirror/state@6.7.6':
@@ -1637,6 +1632,13 @@ snapshots:
   '@codemirror/streamparser@6.0.0': {}
 
   '@codemirror/view@6.43.15':
+    dependencies:
+      '@codemirror/state': 6.7.6
+      crelt: 1.0.7
+      style-mod: 4.1.5
+      w3c-keyname: 2.2.8
+
+  '@codemirror/view@6.44.5':
     dependencies:
       '@codemirror/state': 6.7.6
       crelt: 1.0.7
@@ -1764,43 +1766,43 @@ snapshots:
 
   '@marijn/find-cluster-break@1.0.4': {}
 
-  '@orcheng/bpm-i18n@2026.12.3': {}
+  '@orcheng/bpm-i18n@2026.12.4': {}
 
-  '@orcheng/bpmn-js-element-templates@2026.12.3(patch_hash=c63f52bb4fbbacf8ce5e8851b20758b03a7d3340efebf0ece5313837fdc24a73)(@orcheng/bpmn-js@2026.12.11)(diagram-js@15.30.1)(preact@11.0.1)':
+  '@orcheng/bpmn-js-element-templates@2026.12.4(@orcheng/bpmn-js@2026.12.12)(diagram-js@15.30.1)(preact@11.3.0)':
     dependencies:
-      '@orcheng/bpmn-js': 2026.12.11
-      '@orcheng/element-templates-validator': 2026.12.3(patch_hash=f2694675bcc24af7515536e795df67c171667b4f9af2b054ea7eaa6c2f32b83f)
+      '@orcheng/bpmn-js': 2026.12.12
+      '@orcheng/element-templates-validator': 2026.12.4
       '@orcheng/extract-process-variables': 2026.12.3
-      bpmn-moddle: 10.3.1
+      bpmn-moddle: 10.4.0
       bpmnlint: 11.15.0
       classnames: 2.5.1
       diagram-js: 15.30.1
       ids: 3.0.2
       min-dash: 5.1.0
       min-dom: 5.3.0
-      preact-markup: 2.1.1(preact@11.0.1)
+      preact-markup: 2.1.1(preact@11.3.0)
       semver: 7.8.6
       semver-compare: 1.0.0
-      uuid: 13.0.0
+      uuid: 13.0.2
     transitivePeerDependencies:
       - preact
 
-  '@orcheng/bpmn-js-properties-panel@2026.12.3(@orcheng/bpmn-js@2026.12.11)(@orcheng/properties-panel@2026.12.3)(diagram-js@15.30.1)':
+  '@orcheng/bpmn-js-properties-panel@2026.12.4(@orcheng/bpmn-js@2026.12.12)(@orcheng/properties-panel@2026.12.4)(diagram-js@15.30.1)':
     dependencies:
-      '@orcheng/bpmn-js': 2026.12.11
+      '@orcheng/bpmn-js': 2026.12.12
       '@orcheng/extract-process-variables': 2026.12.3
-      '@orcheng/properties-panel': 2026.12.3
+      '@orcheng/properties-panel': 2026.12.4
       array-move: 4.0.0
       diagram-js: 15.30.1
       ids: 3.0.2
       min-dash: 5.1.0
       min-dom: 5.3.0
 
-  '@orcheng/bpmn-js@2026.12.11':
+  '@orcheng/bpmn-js@2026.12.12':
     dependencies:
       '@orcheng/kernel-shared': 2026.12.3
       '@orcheng/orcheng-bpmn-moddle': 2026.12.3
-      bpmn-moddle: 10.3.1
+      bpmn-moddle: 10.4.0
       diagram-js: 15.30.1
       diagram-js-direct-editing: 3.6.0(diagram-js@15.30.1)
       didi: 11.0.1
@@ -1810,30 +1812,30 @@ snapshots:
       min-dash: 5.1.0
       min-dom: 5.3.0
       moddle: 8.2.1
-      moddle-xml: 12.3.2(moddle@8.2.1)
+      moddle-xml: 13.0.0(moddle@8.2.1)
       tiny-svg: 4.1.4
     transitivePeerDependencies:
       - preact-render-to-string
 
-  '@orcheng/element-template-icon-renderer@2026.12.3(@orcheng/bpmn-js@2026.12.11)(diagram-js@15.30.1)':
+  '@orcheng/element-template-icon-renderer@2026.12.3(@orcheng/bpmn-js@2026.12.12)(diagram-js@15.30.1)':
     dependencies:
-      '@orcheng/bpmn-js': 2026.12.11
+      '@orcheng/bpmn-js': 2026.12.12
       diagram-js: 15.30.1
       inherits-browser: 0.1.0
       tiny-svg: 4.1.4
 
-  '@orcheng/element-template-preview@2026.12.8(@orcheng/bpm-i18n@2026.12.3)(@orcheng/bpmn-js-element-templates@2026.12.3(patch_hash=c63f52bb4fbbacf8ce5e8851b20758b03a7d3340efebf0ece5313837fdc24a73)(@orcheng/bpmn-js@2026.12.11)(diagram-js@15.30.1)(preact@11.0.1))(@orcheng/bpmn-js-properties-panel@2026.12.3(@orcheng/bpmn-js@2026.12.11)(@orcheng/properties-panel@2026.12.3)(diagram-js@15.30.1))(@orcheng/bpmn-js@2026.12.11)(@orcheng/element-template-icon-renderer@2026.12.3(@orcheng/bpmn-js@2026.12.11)(diagram-js@15.30.1))(@orcheng/properties-panel@2026.12.3)':
+  '@orcheng/element-template-preview@2026.12.8(@orcheng/bpm-i18n@2026.12.4)(@orcheng/bpmn-js-element-templates@2026.12.4(@orcheng/bpmn-js@2026.12.12)(diagram-js@15.30.1)(preact@11.3.0))(@orcheng/bpmn-js-properties-panel@2026.12.4(@orcheng/bpmn-js@2026.12.12)(@orcheng/properties-panel@2026.12.4)(diagram-js@15.30.1))(@orcheng/bpmn-js@2026.12.12)(@orcheng/element-template-icon-renderer@2026.12.3(@orcheng/bpmn-js@2026.12.12)(diagram-js@15.30.1))(@orcheng/properties-panel@2026.12.4)':
     dependencies:
-      '@orcheng/bpm-i18n': 2026.12.3
-      '@orcheng/bpmn-js': 2026.12.11
-      '@orcheng/bpmn-js-element-templates': 2026.12.3(patch_hash=c63f52bb4fbbacf8ce5e8851b20758b03a7d3340efebf0ece5313837fdc24a73)(@orcheng/bpmn-js@2026.12.11)(diagram-js@15.30.1)(preact@11.0.1)
-      '@orcheng/bpmn-js-properties-panel': 2026.12.3(@orcheng/bpmn-js@2026.12.11)(@orcheng/properties-panel@2026.12.3)(diagram-js@15.30.1)
-      '@orcheng/element-template-icon-renderer': 2026.12.3(@orcheng/bpmn-js@2026.12.11)(diagram-js@15.30.1)
-      '@orcheng/properties-panel': 2026.12.3
+      '@orcheng/bpm-i18n': 2026.12.4
+      '@orcheng/bpmn-js': 2026.12.12
+      '@orcheng/bpmn-js-element-templates': 2026.12.4(@orcheng/bpmn-js@2026.12.12)(diagram-js@15.30.1)(preact@11.3.0)
+      '@orcheng/bpmn-js-properties-panel': 2026.12.4(@orcheng/bpmn-js@2026.12.12)(@orcheng/properties-panel@2026.12.4)(diagram-js@15.30.1)
+      '@orcheng/element-template-icon-renderer': 2026.12.3(@orcheng/bpmn-js@2026.12.12)(diagram-js@15.30.1)
+      '@orcheng/properties-panel': 2026.12.4
 
   '@orcheng/element-templates-json-schema@2026.12.3': {}
 
-  '@orcheng/element-templates-validator@2026.12.3(patch_hash=f2694675bcc24af7515536e795df67c171667b4f9af2b054ea7eaa6c2f32b83f)':
+  '@orcheng/element-templates-validator@2026.12.4':
     dependencies:
       '@orcheng/element-templates-json-schema': 2026.12.3
       json-source-map: 0.6.1
@@ -1884,7 +1886,7 @@ snapshots:
 
   '@orcheng/orcheng-bpmn-moddle@2026.12.3': {}
 
-  '@orcheng/properties-panel@2026.12.3':
+  '@orcheng/properties-panel@2026.12.4':
     dependencies:
       '@carbon/icons': 11.94.0
       '@codemirror/autocomplete': 6.20.4
@@ -1893,13 +1895,13 @@ snapshots:
       '@codemirror/language': 6.13.1
       '@codemirror/lint': 6.9.8
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.43.15
+      '@codemirror/view': 6.44.5
       '@orcheng/expression-editor': 2026.12.3
       classnames: 2.5.1
       focus-trap: 8.2.6
       min-dash: 5.1.0
       min-dom: 5.3.0
-      preact: 11.0.1
+      preact: 11.3.0
     transitivePeerDependencies:
       - preact-render-to-string
 
@@ -2442,11 +2444,11 @@ snapshots:
 
   baseline-browser-mapping@2.11.39: {}
 
-  bpmn-moddle@10.3.1:
+  bpmn-moddle@10.4.0:
     dependencies:
       min-dash: 5.1.0
       moddle: 8.2.1
-      moddle-xml: 12.3.2(moddle@8.2.1)
+      moddle-xml: 13.0.0(moddle@8.2.1)
 
   bpmnlint-utils@1.1.1: {}
 
@@ -2454,7 +2456,7 @@ snapshots:
     dependencies:
       '@bpmn-io/moddle-utils': 0.3.0
       ansi-colors: 4.1.3
-      bpmn-moddle: 10.3.1
+      bpmn-moddle: 10.4.0
       bpmnlint-utils: 1.1.1
       cli-table: 0.3.11
       color-support: 1.1.3
@@ -2627,7 +2629,7 @@ snapshots:
 
   mitt@3.0.1: {}
 
-  moddle-xml@12.3.2(moddle@8.2.1):
+  moddle-xml@13.0.0(moddle@8.2.1):
     dependencies:
       min-dash: 5.1.0
       moddle: 8.2.1
@@ -2661,13 +2663,13 @@ snapshots:
       picocolors: 1.1.1
       source-map-js: 1.2.4
 
-  preact-markup@2.1.1(preact@11.0.1):
+  preact-markup@2.1.1(preact@11.3.0):
     dependencies:
-      preact: 11.0.1
+      preact: 11.3.0
 
   preact@10.29.8: {}
 
-  preact@11.0.1: {}
+  preact@11.3.0: {}
 
   react-dom@18.3.1(react@18.3.1):
     dependencies:
@@ -2787,7 +2789,7 @@ snapshots:
       escalade: 3.2.0
       picocolors: 1.1.1
 
-  uuid@13.0.0: {}
+  uuid@13.0.2: {}
 
   vite@6.4.6:
     dependencies:
