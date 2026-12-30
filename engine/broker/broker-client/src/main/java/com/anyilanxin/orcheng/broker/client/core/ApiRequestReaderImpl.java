@@ -122,13 +122,15 @@ public class ApiRequestReaderImpl implements ApiRequestReader {
       decoder.skipData();
       data = null;
     } else {
-      data = new UnsafeBuffer(new byte[decoder.dataLength()]);
-      decoder.wrapData(data);
+      final UnsafeBuffer dataView = new UnsafeBuffer();
+      decoder.wrapData(dataView);
+      data = dataView;
     }
     final int authorizationMetadataLength = decoder.authorizationMetadataLength();
     if (authorizationMetadataLength > 0) {
-      authorizationMetadata = new UnsafeBuffer(new byte[authorizationMetadataLength]);
-      decoder.wrapAuthorizationMetadata(authorizationMetadata);
+      final UnsafeBuffer authView = new UnsafeBuffer();
+      decoder.wrapAuthorizationMetadata(authView);
+      authorizationMetadata = authView;
     } else {
       decoder.skipAuthorizationMetadata();
       authorizationMetadata = null;
