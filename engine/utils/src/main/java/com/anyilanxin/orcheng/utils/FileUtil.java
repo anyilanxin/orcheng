@@ -220,7 +220,13 @@ public final class FileUtil {
       long transferred = 0;
       final long size = in.size();
       while (transferred < size) {
-        transferred += in.transferTo(transferred, size - transferred, out);
+        final long n = in.transferTo(transferred, size - transferred, out);
+        if (n <= 0) {
+          throw new IOException(
+              "Zero-copy transfer made no progress for %s at offset %d of %d"
+                  .formatted(source, transferred, size));
+        }
+        transferred += n;
       }
     }
     final BasicFileAttributes attributes = Files.readAttributes(source, BasicFileAttributes.class);

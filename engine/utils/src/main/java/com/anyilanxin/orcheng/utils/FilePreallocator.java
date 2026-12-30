@@ -82,7 +82,7 @@ public final class FilePreallocator {
         }
         return;
       }
-      if (!UNSUPPORTED_ERRNOS.contains(errno)) {
+      if (errno != Native.FALLBACK && !UNSUPPORTED_ERRNOS.contains(errno)) {
         throw new IOException(
             "posix_fallocate failed with errno %d on file %s".formatted(errno, file));
       }
@@ -161,7 +161,8 @@ public final class FilePreallocator {
                     ValueLayout.JAVA_INT,
                     ValueLayout.ADDRESS,
                     ValueLayout.JAVA_INT,
-                    ValueLayout.JAVA_INT));
+                    ValueLayout.JAVA_INT),
+                Linker.Option.firstVariadicArg(3));
         fallocate =
             linker.downcallHandle(
                 lookup.find("posix_fallocate").orElseThrow(),
