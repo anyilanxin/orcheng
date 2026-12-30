@@ -380,18 +380,27 @@ class ActorReviewFixesRegressionTest {
     for (final ScheduledTimer t : externalTimers) {
       t.cancel();
     }
-    // 触发一轮排空，让外部线程投递的取消通知完成 O(1) 摘除
-    final int remaining =
-        actor
-            .call(
-                () -> {
-                  final var field =
-                      com.anyilanxin.orcheng.actor.runtime.core.ActorCell.class.getDeclaredField(
-                          "subscriptionCount");
-                  field.setAccessible(true);
-                  return field.getInt(actor.getControl().getCell());
-                })
-            .get(5, TimeUnit.SECONDS);
+    // 等待外部线程投递到 readySubscriptions 的取消通知排空完成 O(1) 摘除
+    // （drain 常规优先级 submitted 先于 readySubscriptions，高负载抢占下单次 call 可能先于 readySubscriptions 执行）
+    final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    int remaining = -1;
+    while (System.nanoTime() < deadline) {
+      remaining =
+          actor
+              .call(
+                  () -> {
+                    final var field =
+                        com.anyilanxin.orcheng.actor.runtime.core.ActorCell.class.getDeclaredField(
+                            "subscriptionCount");
+                    field.setAccessible(true);
+                    return field.getInt(actor.getControl().getCell());
+                  })
+              .get(5, TimeUnit.SECONDS);
+      if (remaining == 0) {
+        break;
+      }
+      Thread.sleep(5);
+    }
     assertThat(remaining).isZero();
     actor.close();
   }
