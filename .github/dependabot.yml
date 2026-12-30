@@ -3,12 +3,14 @@ updates:
   - package-ecosystem: "gradle"
     directory: "/"
     schedule:
-      interval: "weekly"
-      day: "monday"
-    open-pull-requests-limit: 10
+      interval: "monthly"
+    open-pull-requests-limit: 5
     ignore:
       # 保持 mybatis 3.5.19 与 mybatis-plus 生态兼容
       - dependency-name: "org.mybatis:mybatis"
+      # 仅自动接收补丁/小版本与安全更新，跨主版本由人工评估升级
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     labels:
       - "dependencies"
       - "java"
@@ -16,8 +18,7 @@ updates:
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "weekly"
-      day: "monday"
+      interval: "monthly"
     open-pull-requests-limit: 5
     labels:
       - "dependencies"
