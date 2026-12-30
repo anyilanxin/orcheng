@@ -69,9 +69,35 @@ public final class PackerReader {
     return buffer.getByte(offset++) & 0xFF;
   }
 
+  /** 比对从当前游标起与 expected 完全一致的字节序列；匹配时一步推进游标，不匹配时游标不动。 */
+  public boolean matchesAndAdvance(final byte[] expected) {
+    final int len = expected.length;
+    if (limit - offset < len) {
+      return false;
+    }
+    final DirectBuffer buf = buffer;
+    final int base = offset;
+    for (int i = 0; i < len; i++) {
+      if (buf.getByte(base + i) != expected[i]) {
+        return false;
+      }
+    }
+    offset = base + len;
+    return true;
+  }
+
   public long readVarInt() {
-    long result = 0;
-    int shift = 0;
+    ensureRemaining(1);
+    final byte b0 = buffer.getByte(offset++);
+    if (b0 >= 0) {
+      return b0;
+    }
+    return readVarIntSlow(b0);
+  }
+
+  private long readVarIntSlow(final byte firstByte) {
+    long result = firstByte & 0x7FL;
+    int shift = 7;
     while (true) {
       ensureRemaining(1);
       final byte b = buffer.getByte(offset++);
@@ -120,6 +146,17 @@ public final class PackerReader {
 
   /** 读一个长度/计数值并约束在 [0, 剩余字节] 内——每个 wire 元素至少占 1 字节, 超界即数据损坏 （负数来自 varint 到 int 的截断, 同样拒绝）。 */
   public int readBoundedVarInt(final String what) {
+    if (offset < limit) {
+      final byte b0 = buffer.getByte(offset);
+      if (b0 >= 0) {
+        offset++;
+        if (b0 <= limit - offset) {
+          return b0;
+        }
+        throw new StructPackException(
+            what + " 非法: " + b0 + "（剩余 " + (limit - offset) + " 字节）, offset=" + offset);
+      }
+    }
     final long value = readVarInt();
     if (value < 0 || value > remaining()) {
       throw new StructPackException(

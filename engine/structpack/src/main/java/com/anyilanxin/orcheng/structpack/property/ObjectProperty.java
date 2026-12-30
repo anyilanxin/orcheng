@@ -39,6 +39,11 @@ public class ObjectProperty<T extends ObjectValue> extends BaseProperty<T> {
     return true;
   }
 
+  @Override
+  public boolean isOptional() {
+    return true;
+  }
+
   /** 嵌套对象始终有效，不触发 resolveValue 的必填校验 */
   @Override
   protected T resolveValue() {

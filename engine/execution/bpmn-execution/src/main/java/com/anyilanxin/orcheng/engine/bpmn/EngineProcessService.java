@@ -81,6 +81,23 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
    */
   private static final int MAX_ENTRIES_PER_JOB = 1000;
 
+  /** 连续定时触发命令合批上限：仅合批 TIMER.TRIGGER（小批 6 条兼顾 Raft flush 降幅与 RocksDB 事务索引轻量，不拉大 CREATE 突发）。 */
+  private static final int MAX_GROUP_COMMANDS = 6;
+
+  private static final int MAX_GROUP_WRITE_ENTRIES = 260;
+  private static final int MAX_GROUP_ARENA_BYTES = 256 * 1024;
+
+  private static final class GroupItem {
+    ValueLifeCycle lifeCycle;
+    long key;
+    long triggerDueDate;
+  }
+
+  private record GroupResult(int entriesConsumed, boolean rolledBackToSingleStep) {}
+
+  private final GroupItem[] groupItems = new GroupItem[MAX_GROUP_COMMANDS];
+  private int singleStepRemaining;
+
   private final EventLog logStream;
   private EventLogReader logStreamReader;
   private BatchEntryReader logStreamBatchReader;
@@ -249,6 +266,9 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
     logEventProcessors = new LogEventProcessors();
     maxBatch = DEFAULT_MAX_BATCH;
     this.timerCoalesceWindowMs = timerCoalesceWindowMs;
+    for (int i = 0; i < MAX_GROUP_COMMANDS; i++) {
+      groupItems[i] = new GroupItem();
+    }
   }
 
   @Override
@@ -1130,11 +1150,16 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
     return repository.sinkRepository().getLowestPosition();
   }
 
+  private static boolean isGroupableCommand(final ValueLifeCycle lifeCycle) {
+    return lifeCycle == TimerLifeCycle.TRIGGER;
+  }
+
   void processNextEvent() {
     if (processing || processingFailed || !logStreamReader.hasNext()) {
       return;
     }
     boolean yielded = false;
+    long lastFlowReportedPosition = processPosition;
     try {
       processing = true;
       int processedInJob = 0;
@@ -1142,45 +1167,77 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
         final LoggedEntry loggedEvent = logStreamReader.next();
         final long position = loggedEvent.getPosition();
         if (position > processPosition) {
-          metadata.reset();
-          loggedEvent.readMetadata(metadata);
-          final RecordType recordType = metadata.getRecordType();
-          final long previousPosition = processPosition;
-          processPosition = position;
-          if ((recordType == RecordType.COMMAND || recordType == RecordType.COMMAND_API)
-              && !loggedEvent.isSkipProcessing()) {
-            boolean committed = false;
-            final ValueLifeCycle lifeCycle = metadata.getLifeCycle();
-            final long key = loggedEvent.getKey();
-            lastTriggerDueDate = -1L;
-            try {
-              committed = processEvent(loggedEvent);
-            } finally {
-              // processEvent 返回时批次已提交或回滚；此刻才允许后续扫描重新触发同一 key。
-              // append 成功只代表定序，不能提前释放，否则下一轮会重复灌入相同调度命令。
-              pendingCommandRegistry.remove(lifeCycle, key);
-              if (lifeCycle == TimerLifeCycle.TRIGGER) {
-                logEventWriter
-                    .timerChecker()
-                    .onTimerProcessed(
-                        key,
-                        lastTriggerDueDate,
-                        committed,
-                        pendingCommandRegistry.size(TimerLifeCycle.TRIGGER));
+          if (loggedEvent.isSkipProcessing()) {
+            // 事件与已处理内部命令按 1 字节标志直接跳过，省去全量 RecordMetadata 反序列化
+            processPosition = position;
+          } else {
+            metadata.reset();
+            loggedEvent.readMetadata(metadata);
+            final RecordType recordType = metadata.getRecordType();
+            final long previousPosition = processPosition;
+            if (recordType == RecordType.COMMAND || recordType == RecordType.COMMAND_API) {
+              if (singleStepRemaining == 0 && isGroupableCommand(metadata.getLifeCycle())) {
+                // 注意：EventLogReaderImpl.hasNext()/peekNext() 会复用并覆写唯一 LoggedEntry 视图，
+                // 必须在 processEventGroup 内完整消费完当前条目后再调用 peekNext() 预读下一条！
+                final GroupResult groupResult =
+                    processEventGroup(
+                        loggedEvent,
+                        previousPosition,
+                        Math.max(1, MAX_ENTRIES_PER_JOB - processedInJob));
+                processedInJob += groupResult.entriesConsumed();
+                if (processingFailed) {
+                  processPosition = previousPosition;
+                  break;
+                }
+                if (groupResult.rolledBackToSingleStep()) {
+                  continue;
+                }
+              } else {
+                if (singleStepRemaining > 0) {
+                  singleStepRemaining--;
+                }
+                processPosition = position;
+                boolean committed = false;
+                final ValueLifeCycle lifeCycle = metadata.getLifeCycle();
+                final long key = loggedEvent.getKey();
+                lastTriggerDueDate = -1L;
+                try {
+                  committed = processEvent(loggedEvent);
+                } finally {
+                  // processEvent 返回时批次已提交或回滚；此刻才允许后续扫描重新触发同一 key。
+                  // append 成功只代表定序，不能提前释放，否则下一轮会重复灌入相同调度命令。
+                  pendingCommandRegistry.remove(lifeCycle, key);
+                  if (lifeCycle == TimerLifeCycle.TRIGGER) {
+                    logEventWriter
+                        .timerChecker()
+                        .onTimerProcessed(
+                            key,
+                            lastTriggerDueDate,
+                            committed,
+                            pendingCommandRegistry.size(TimerLifeCycle.TRIGGER));
+                  }
+                }
+                if (processingFailed) {
+                  processPosition = previousPosition;
+                  break;
+                }
               }
-            }
-            if (processingFailed) {
-              processPosition = previousPosition;
-              break;
+              if (processPosition > lastFlowReportedPosition) {
+                logStream.getFlowControl().onProcessed(processPosition);
+                lastFlowReportedPosition = processPosition;
+              }
+            } else {
+              processPosition = position;
             }
           }
-          // 处理/跳过即释放: 推进流控在途水位（释放窗口占位与在途环槽位）
-          logStream.getFlowControl().onProcessed(processPosition);
         }
         if (++processedInJob >= MAX_ENTRIES_PER_JOB && logStreamReader.hasNext()) {
           yielded = true;
           break;
         }
+      }
+      if (!processingFailed && processPosition > lastFlowReportedPosition) {
+        logStream.getFlowControl().onProcessed(processPosition);
       }
     } finally {
       processing = false;
@@ -1192,6 +1249,221 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
         } else {
           actor.submit(this::processNextEvent);
         }
+      }
+    }
+  }
+
+  /**
+   * 连续可合批业务命令组提交：把日志中已就绪的多条连续命令合并进单次 RocksDB 事务与单次 Raft {@code tryAppend/fsync}； 每条命令在调用 {@code
+   * peekNext()} 前完整消费完当前 {@code LoggedEntry} 视图，杜绝 flyweight 覆写； 若在 {@code tryAppend}
+   * 前任一条命令抛出回滚/异常，整组回滚并 seek 回起点交由主循环逐条安全重放。
+   */
+  private GroupResult processEventGroup(
+      final LoggedEntry firstEntry, final long groupStartPrevPosition, final int entryBudget) {
+    final long firstRequestId = metadata.getRequestId();
+    final int[] groupCount = {0};
+    final int[] extraEntries = {0};
+    final long[] groupLastPos = {firstEntry.getPosition()};
+    final boolean[] appended = {false};
+
+    try (final var ignore = processingCollect) {
+      currentTransaction = context.getCurrentTransaction();
+      processingCollect.reset();
+      try {
+        currentTransaction.run(() -> {
+          LoggedEntry current = firstEntry;
+          while (true) {
+            logEventWriter.behavior().variableBehavior().resetBatchCache();
+            final ValueLifeCycle lifeCycle = metadata.getLifeCycle();
+            final UnifiedRecordValue recordValue =
+                recordValueMapper.getCacheValueForRead(lifeCycle);
+            current.readValue(recordValue);
+            final long triggerDueDate =
+                (lifeCycle == TimerLifeCycle.TRIGGER
+                        && recordValue
+                            instanceof
+                            final com.anyilanxin.orcheng.protocol.business.impl.record.command.timer
+                                    .TimerEventRecord
+                                timerRecord)
+                    ? timerRecord.getDueDate()
+                    : -1L;
+            final GroupItem item = groupItems[groupCount[0]++];
+            item.lifeCycle = lifeCycle;
+            item.key = current.getKey();
+            item.triggerDueDate = triggerDueDate;
+
+            initialCommand.wrap(current, metadata, recordValue);
+            processingCollect.startNextCommand(initialCommand);
+            while (processingCollect.hasNext()) {
+              final int processSize = processingCollect.processSize();
+              final int stateSize = processingCollect.stateSize();
+              if (processSize >= maxBatch || stateSize >= maxBatch) {
+                break;
+              }
+              bpmnEngine.processEvent(processingCollect.next(), processingCollect);
+            }
+            final boolean commandOverflowed = processingCollect.finishCommand();
+            groupLastPos[0] = current.getPosition();
+
+            if (commandOverflowed
+                || groupCount[0] >= MAX_GROUP_COMMANDS
+                || processingCollect.writeSize() >= MAX_GROUP_WRITE_ENTRIES
+                || processingCollect.arenaBytesUsed() >= MAX_GROUP_ARENA_BYTES
+                || extraEntries[0] + 1 >= entryBudget) {
+              break;
+            }
+
+            // 当前条目已完全消费，可安全调用 peekNext() 预览后续条目；遇非合批命令不调用 next()，原样留在游标中
+            LoggedEntry nextCommand = null;
+            while (true) {
+              final LoggedEntry peeked = logStreamReader.peekNext();
+              if (peeked == null) {
+                break;
+              }
+              final long candPos = peeked.getPosition();
+              if (candPos <= groupLastPos[0]) {
+                logStreamReader.next();
+                continue;
+              }
+              if (peeked.isSkipProcessing()) {
+                logStreamReader.next();
+                groupLastPos[0] = candPos;
+                extraEntries[0]++;
+                if (extraEntries[0] + 1 >= entryBudget) {
+                  break;
+                }
+                continue;
+              }
+              metadata.reset();
+              peeked.readMetadata(metadata);
+              final RecordType candType = metadata.getRecordType();
+              if (candType != RecordType.COMMAND && candType != RecordType.COMMAND_API) {
+                logStreamReader.next();
+                groupLastPos[0] = candPos;
+                extraEntries[0]++;
+                if (extraEntries[0] + 1 >= entryBudget) {
+                  break;
+                }
+                continue;
+              }
+              if (isGroupableCommand(metadata.getLifeCycle())) {
+                nextCommand = logStreamReader.next();
+                extraEntries[0]++;
+              }
+              break;
+            }
+            if (nextCommand == null) {
+              break;
+            }
+            current = nextCommand;
+          }
+
+          final List<AppendEntry> logAppendEntries = processingCollect.waitWrite();
+          if (!logAppendEntries.isEmpty()) {
+            final AppendResult result =
+                logStreamWriter.tryAppend(
+                    WriteContext.PROCESSING_RESULT, logAppendEntries, groupLastPos[0]);
+            if (!(result instanceof AppendResult.Appended)) {
+              throw new EngineErrorHandleException(
+                  "Failed to append grouped processing batch at position "
+                      + groupLastPos[0]
+                      + ": "
+                      + result);
+            }
+            appended[0] = true;
+          }
+          mutableProcessedPosition.markAsProcessed(groupLastPos[0]);
+        });
+
+        currentTransaction.commit();
+        currentTransaction = null;
+        processPosition = groupLastPos[0];
+        processingCollect.sendResponse();
+        final List<SideEffectProducer> sideEffectProducers = processingCollect.sideEffect();
+        if (!sideEffectProducers.isEmpty()) {
+          sideEffectProducers.forEach(SideEffectProducer::flush);
+        }
+        releaseGroupPending(groupCount[0], true);
+        return new GroupResult(extraEntries[0], false);
+      } catch (final EngineRollbackException rollbackException) {
+        if (groupCount[0] == 1 && extraEntries[0] == 0) {
+          if (currentTransaction != null) {
+            try {
+              processingCollect.sendResponse();
+              currentTransaction.rollback();
+            } catch (final Exception e) {
+              throw new RuntimeException(e);
+            }
+            currentTransaction = null;
+          }
+          processPosition = groupLastPos[0];
+          releaseGroupPending(1, false);
+          return new GroupResult(0, false);
+        }
+        return rollbackGroupToSingleStep(rollbackException, groupStartPrevPosition, groupCount[0]);
+      } catch (final EngineErrorHandleException errorHandleException) {
+        if (appended[0]) {
+          failPartitionAfterAppend(errorHandleException);
+          releaseGroupPending(groupCount[0], false);
+          return new GroupResult(extraEntries[0], false);
+        }
+        if (groupCount[0] == 1 && extraEntries[0] == 0) {
+          LOGGER.error("引擎处理内部异常，回滚当前批次并回失败应答", errorHandleException);
+          rollbackFailedBatch(firstRequestId, errorHandleException);
+          processPosition = groupLastPos[0];
+          releaseGroupPending(1, false);
+          return new GroupResult(0, false);
+        }
+        return rollbackGroupToSingleStep(
+            errorHandleException, groupStartPrevPosition, groupCount[0]);
+      } catch (final Exception e) {
+        if (appended[0]) {
+          failPartitionAfterAppend(e);
+          releaseGroupPending(groupCount[0], false);
+          return new GroupResult(extraEntries[0], false);
+        }
+        if (groupCount[0] == 1 && extraEntries[0] == 0) {
+          LOGGER.error("引擎处理未知异常，回滚当前批次并回失败应答", e);
+          rollbackFailedBatch(firstRequestId, e);
+          processPosition = groupLastPos[0];
+          releaseGroupPending(1, false);
+          return new GroupResult(0, false);
+        }
+        return rollbackGroupToSingleStep(e, groupStartPrevPosition, groupCount[0]);
+      }
+    }
+  }
+
+  private GroupResult rollbackGroupToSingleStep(
+      final Exception cause, final long groupStartPrevPosition, final int count) {
+    if (currentTransaction != null) {
+      try {
+        currentTransaction.rollback();
+      } catch (final Exception rollbackErr) {
+        cause.addSuppressed(rollbackErr);
+        throw new RuntimeException(cause);
+      } finally {
+        currentTransaction = null;
+      }
+    }
+    logStreamReader.seekToNextEntry(groupStartPrevPosition);
+    processPosition = groupStartPrevPosition;
+    singleStepRemaining = Math.max(1, count);
+    return new GroupResult(0, true);
+  }
+
+  private void releaseGroupPending(final int count, final boolean committed) {
+    for (int i = 0; i < count; i++) {
+      final GroupItem item = groupItems[i];
+      pendingCommandRegistry.remove(item.lifeCycle, item.key);
+      if (item.lifeCycle == TimerLifeCycle.TRIGGER) {
+        logEventWriter
+            .timerChecker()
+            .onTimerProcessed(
+                item.key,
+                item.triggerDueDate,
+                committed,
+                pendingCommandRegistry.size(TimerLifeCycle.TRIGGER));
       }
     }
   }

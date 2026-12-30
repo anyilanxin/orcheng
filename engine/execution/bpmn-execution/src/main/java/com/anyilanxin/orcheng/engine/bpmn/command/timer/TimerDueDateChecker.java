@@ -69,6 +69,11 @@ public class TimerDueDateChecker implements SchedulerCheckerAware<ValueLifeCycle
 
   static final int DEFAULT_RESUME_IN_FLIGHT_THRESHOLD = 512;
 
+  /** 在途积压自适应攒批阈值：主引擎队列已有 >= 16 条定时器待处理时，将 1ms 细碎触发合并为 8ms 批写，空闲态仍为 0ms。 */
+  private static final int BURST_COALESCE_IN_FLIGHT_THRESHOLD = 16;
+
+  private static final long BURST_COALESCE_WINDOW_MS = 8L;
+
   private final ImmutableTimerEventRepository repositoryTimer;
   private final InstantSource clock;
   private final int refillHighWater;
@@ -532,8 +537,9 @@ public class TimerDueDateChecker implements SchedulerCheckerAware<ValueLifeCycle
       } else if (yielded) {
         nextWake = now + MIN_RESCHEDULE_INTERVAL;
       } else {
+        final int currentInFlight = output.pendingCount(TimerLifeCycle.TRIGGER);
         if (!hotIndex.isEmpty()) {
-          final long hotWake = coalescedWake(hotIndex.peekDueDate(), now);
+          final long hotWake = coalescedWake(hotIndex.peekDueDate(), now, currentInFlight);
           nextWake = Math.min(nextWake, hotWake);
         }
         if (coldFloorDueDate != Long.MAX_VALUE) {
@@ -541,7 +547,7 @@ public class TimerDueDateChecker implements SchedulerCheckerAware<ValueLifeCycle
               coldFloorDueDate <= now
                   ? now + MIN_RESCHEDULE_INTERVAL
                   : (coldFloorDueDate - now <= refillLookaheadMs
-                      ? coalescedWake(coldFloorDueDate, now)
+                      ? coalescedWake(coldFloorDueDate, now, currentInFlight)
                       : coldFloorDueDate - refillLookaheadMs);
           nextWake = Math.min(nextWake, coldWake);
         }
@@ -650,9 +656,19 @@ public class TimerDueDateChecker implements SchedulerCheckerAware<ValueLifeCycle
   }
 
   private long coalescedWake(final long dueDate, final long now) {
+    return coalescedWake(dueDate, now, 0);
+  }
+
+  private long coalescedWake(final long dueDate, final long now, final int currentInFlight) {
+    final long effectiveWindow =
+        coalesceWindowMs > 0L
+            ? coalesceWindowMs
+            : (currentInFlight >= BURST_COALESCE_IN_FLIGHT_THRESHOLD
+                ? BURST_COALESCE_WINDOW_MS
+                : 0L);
     final long target =
-        dueDate > Long.MAX_VALUE - coalesceWindowMs ? Long.MAX_VALUE : dueDate + coalesceWindowMs;
-    return Math.max(target, now + MIN_RESCHEDULE_INTERVAL);
+        dueDate > Long.MAX_VALUE - effectiveWindow ? Long.MAX_VALUE : dueDate + effectiveWindow;
+    return Math.max(target, now + Math.max(MIN_RESCHEDULE_INTERVAL, effectiveWindow));
   }
 
   /**

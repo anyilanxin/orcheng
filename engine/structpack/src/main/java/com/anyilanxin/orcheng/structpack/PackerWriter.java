@@ -51,6 +51,10 @@ public final class PackerWriter {
 
   /** 无符号 LEB128 varint（v 必须非负） */
   public PackerWriter writeVarInt(long v) {
+    if ((v & ~0x7FL) == 0) {
+      buffer.putByte(offset++, (byte) v);
+      return this;
+    }
     while ((v & ~0x7FL) != 0) {
       buffer.putByte(offset++, (byte) ((v & 0x7F) | 0x80));
       v >>>= 7;
@@ -119,13 +123,11 @@ public final class PackerWriter {
 
   // ===== 静态长度计算（两遍式写出的第一遍） =====
 
-  public static int varIntLength(long v) {
-    int n = 1;
-    while ((v & ~0x7FL) != 0) {
-      v >>>= 7;
-      n++;
+  public static int varIntLength(final long v) {
+    if ((v & ~0x7FL) == 0) {
+      return 1;
     }
-    return n;
+    return 1 + ((63 - Long.numberOfLeadingZeros(v)) / 7);
   }
 
   public static int zigLength(final long v) {

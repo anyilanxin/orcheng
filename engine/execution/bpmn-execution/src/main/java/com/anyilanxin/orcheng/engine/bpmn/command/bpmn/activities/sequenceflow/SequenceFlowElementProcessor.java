@@ -107,18 +107,21 @@ public class SequenceFlowElementProcessor
     }
   }
 
+  private final ActivityInstanceRecord nextInstanceScratch = new ActivityInstanceRecord();
+
   @Override
   public void onTaken(final BpmnSequenceFlow element, final ActivityContent activityContext) {
     // 激活下一个元素
     final BpmnFlowNode target = element.getTarget();
 
-    final ActivityInstanceRecord nextInstanceRecord = activityContext.copyBase();
+    final ActivityInstanceRecord nextInstanceRecord =
+        activityContext.copyBaseInto(nextInstanceScratch);
     nextInstanceRecord.setParentActivityInstanceId(activityContext.getParentActivityInstanceId());
     nextInstanceRecord.setActivityInstanceId(
         writer.nextShardKey(activityContext.getProcessInstanceId()));
     // 添加TAKEN事件（带 take 监听器时标记 TAKE 供 TakenApplier 对称删除活跃行，无监听器时跳过空删墓碑）
     final var takeListeners = element.getExecutionListeners(OrchengExecutionListenerEventType.take);
-    final ActivityInstanceRecord newInstanceRecord = activityContext.copy();
+    final ActivityInstanceRecord newInstanceRecord = activityContext.getValue();
     newInstanceRecord.setState(ActivityInstanceState.TAKEN);
     newInstanceRecord.setEndTime(writer.millis());
     if (takeListeners != null && !takeListeners.isEmpty()) {

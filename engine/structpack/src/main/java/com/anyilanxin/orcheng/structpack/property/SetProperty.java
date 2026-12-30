@@ -60,6 +60,11 @@ public class SetProperty<T extends BaseValue> extends BaseProperty<SetValue<T>> 
     return true;
   }
 
+  @Override
+  public boolean isOptional() {
+    return true;
+  }
+
   /** 容器始终有效（未 set 视为空容器），不触发 resolveValue 的必填校验 */
   @Override
   protected SetValue<T> resolveValue() {

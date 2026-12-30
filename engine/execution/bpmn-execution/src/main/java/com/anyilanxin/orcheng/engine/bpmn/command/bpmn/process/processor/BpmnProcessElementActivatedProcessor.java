@@ -100,7 +100,30 @@ public class BpmnProcessElementActivatedProcessor extends BpmnProcessElementAbst
       }
     }
     final Set<String> targetElementIds = record.getStartActivityDefinitionKeys();
-    final List<ActivityInstanceRecord> records = new ArrayList<>();
+    if (targetElementIds.size() == 1) {
+      final String targetElementId = targetElementIds.iterator().next();
+      final BpmnFlowNode flowNode = element.getElementById(targetElementId, BpmnFlowNode.class);
+      final ActivityInstanceRecord currentRecord =
+          onActivating(
+              flowNode,
+              record,
+              flowNode.getElementType() == BpmnElementType.SEQUENCE_FLOW
+                  ? ActivityInstanceState.TAKING
+                  : ActivityInstanceState.ACTIVE,
+              requestId,
+              singleStartScratch);
+      record.setStartActivityDefinitionKey(currentRecord.getActivityDefinitionKeyBuffer());
+      record.setStartActivityInstanceId(currentRecord.getActivityInstanceId());
+      writer.addEvent(
+          record.getProcessInstanceId(), ProcessInstanceLifeCycle.ACTIVATED, requestId, record);
+      writer.addCommand(
+          currentRecord.getActivityInstanceId(),
+          ActivityInstanceLifeCycle.ACTIVATING,
+          requestId,
+          currentRecord);
+      return;
+    }
+    final List<ActivityInstanceRecord> records = new ArrayList<>(targetElementIds.size());
     for (final String targetElementId : targetElementIds) {
       final BpmnFlowNode flowNode = element.getElementById(targetElementId, BpmnFlowNode.class);
       final ActivityInstanceRecord currentRecord =
@@ -110,9 +133,10 @@ public class BpmnProcessElementActivatedProcessor extends BpmnProcessElementAbst
               flowNode.getElementType() == BpmnElementType.SEQUENCE_FLOW
                   ? ActivityInstanceState.TAKING
                   : ActivityInstanceState.ACTIVE,
-              requestId);
+              requestId,
+              new ActivityInstanceRecord());
       records.add(currentRecord);
-      record.setStartActivityDefinitionKey(currentRecord.getActivityDefinitionKey());
+      record.setStartActivityDefinitionKey(currentRecord.getActivityDefinitionKeyBuffer());
       record.setStartActivityInstanceId(currentRecord.getActivityInstanceId());
     }
     writer.addEvent(
@@ -126,13 +150,16 @@ public class BpmnProcessElementActivatedProcessor extends BpmnProcessElementAbst
     }
   }
 
+  private final ActivityInstanceRecord singleStartScratch = new ActivityInstanceRecord();
+
   /** 激活某个节点 */
   private ActivityInstanceRecord onActivating(
       final BpmnFlowNode flowNode,
       final ProcessInstanceRecord record,
       final ActivityInstanceState state,
-      final long requestId) {
-    final ActivityInstanceRecord newInstanceRecord = new ActivityInstanceRecord();
+      final long requestId,
+      final ActivityInstanceRecord newInstanceRecord) {
+    newInstanceRecord.reset();
     newInstanceRecord.setActivityInstanceId(writer.nextShardKey(record.getProcessInstanceId()));
     newInstanceRecord.setSequenceCounter(
         processInstance.getSequenceCounter(record.getProcessInstanceId()));
@@ -144,13 +171,13 @@ public class BpmnProcessElementActivatedProcessor extends BpmnProcessElementAbst
     } else {
       newInstanceRecord.setLifeCycle(ActivityInstanceLifeCycle.TAKING);
     }
-    newInstanceRecord.setStartActivityDefinitionKey(record.getProcessDefinitionKey());
+    newInstanceRecord.setStartActivityDefinitionKey(record.getProcessDefinitionKeyBuffer());
     newInstanceRecord.setStartActivityInstanceId(record.getProcessInstanceId());
     newInstanceRecord.setParentActivityInstanceId(record.getProcessInstanceId());
     newInstanceRecord.setState(state);
     newInstanceRecord.setProcessInstanceId(record.getProcessInstanceId());
     newInstanceRecord.setRootProcessInstanceId(record.getRootProcessInstanceId());
-    newInstanceRecord.setProcessDefinitionKey(record.getProcessDefinitionKey());
+    newInstanceRecord.setProcessDefinitionKey(record.getProcessDefinitionKeyBuffer());
     newInstanceRecord.setProcessDefinitionId(record.getProcessDefinitionId());
     newInstanceRecord.setTenantId(record.getTenantIdBuffer());
     return newInstanceRecord;
