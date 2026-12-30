@@ -50,7 +50,7 @@ sourceSets {
         }
     }
 }
-tasks.named("sbeGenerateJavaCodecs").configure {
+tasks.matching { it.name == "sbeGenerateJavaCodecs" }.configureEach {
     dependsOn(tasks.named("copySbeFiles"))
 }
 compileJava.dependsOn("sbeGenerateJavaCodecs")
