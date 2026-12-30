@@ -241,8 +241,11 @@ public class Dmn {
     InformationRequirementImpl.registerType(modelBuilder);
     InputImpl.registerType(modelBuilder);
     InputClauseImpl.registerType(modelBuilder);
-    InputDataImpl.registerType(modelBuilder);
+    // InputDataReferenceImpl 与 InputDataImpl 同名 QName("inputData")，先注册引用类型再注册顶层元素类型，
+    // 确保按 QName 解析 <inputData id="..."/> 时得到 InputDataImpl（避免 getRequiredInput ClassCastException）；
+    // DecisionService 子元素集合按 InputDataReference.class 读取不受影响。
     InputDataReferenceImpl.registerType(modelBuilder);
+    InputDataImpl.registerType(modelBuilder);
     InputDecisionReferenceImpl.registerType(modelBuilder);
     InputEntryImpl.registerType(modelBuilder);
     InputExpressionImpl.registerType(modelBuilder);
