@@ -103,7 +103,9 @@ public final class DocumentUtil {
   }
 
   public static String convertJsonSerializableObjectToJson(final JsonSerializable serializable) {
-    return serializable.toJson();
+    final StringBuilder sb = new StringBuilder();
+    serializable.writeJSON(sb);
+    return sb.toString();
   }
 
   public static <T> T convertToObject(final DirectBuffer buffer, final Class<T> clazz) {

@@ -12,8 +12,6 @@
  */
 package com.anyilanxin.orcheng.protocol.common;
 
-import static com.anyilanxin.orcheng.structpack.util.DocumentUtil.convertJsonSerializableObjectToJson;
-
 import com.anyilanxin.orcheng.structpack.UnpackedObject;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import org.agrona.concurrent.UnsafeBuffer;
@@ -54,7 +52,9 @@ public class UnifiedRecordValue<T extends UnifiedRecordValue> extends UnpackedOb
 
   @Override
   public String toJson() {
-    return convertJsonSerializableObjectToJson(this);
+    final StringBuilder sb = new StringBuilder();
+    writeJSON(sb);
+    return sb.toString();
   }
 
   public T copy() {
