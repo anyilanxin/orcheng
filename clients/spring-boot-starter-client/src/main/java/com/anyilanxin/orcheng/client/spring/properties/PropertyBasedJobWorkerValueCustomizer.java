@@ -152,12 +152,22 @@ public class PropertyBasedJobWorkerValueCustomizer implements JobWorkerValueCust
       copyProperty("name", overrideSource, source::getName, target::setName);
       copyProperty("tenantIds", overrideSource, source::getTenantIds, target::setTenantIds);
     }
-    copyProperty("timeout", overrideSource, source::getTimeout, target::setTimeout);
-    copyProperty(
-        "maxJobsActive", overrideSource, source::getMaxJobsActive, target::setMaxJobsActive);
+    // defaults 仅在注解未显式声明（null 或哨兵值 <= 0）时填充 timeout/maxJobsActive/pollInterval，
+    // 防止默认预填值覆盖 @JobWorker(...) 上的显式配置；worker 级 override 始终覆盖。
+    final boolean isDefaults = overrideSource == OverrideSource.defaults;
+    if (!isDefaults || isUnsetOrNonPositive(target.getTimeout())) {
+      copyProperty("timeout", overrideSource, source::getTimeout, target::setTimeout);
+    }
+    if (!isDefaults || isUnsetOrNonPositive(target.getMaxJobsActive())) {
+      copyProperty(
+          "maxJobsActive", overrideSource, source::getMaxJobsActive, target::setMaxJobsActive);
+    }
     copyProperty(
         "requestTimeout", overrideSource, source::getRequestTimeout, target::setRequestTimeout);
-    copyProperty("pollInterval", overrideSource, source::getPollInterval, target::setPollInterval);
+    if (!isDefaults || isUnsetOrNonPositive(target.getPollInterval())) {
+      copyProperty(
+          "pollInterval", overrideSource, source::getPollInterval, target::setPollInterval);
+    }
     copyProperty("autoComplete", overrideSource, source::getAutoComplete, target::setAutoComplete);
     copyProperty("enabled", overrideSource, source::getEnabled, target::setEnabled);
     copyProperty(
@@ -170,6 +180,14 @@ public class PropertyBasedJobWorkerValueCustomizer implements JobWorkerValueCust
         source::getForceFetchAllVariables,
         target::setForceFetchAllVariables);
     copyProperty("maxRetries", overrideSource, source::getMaxRetries, target::setMaxRetries);
+  }
+
+  private static boolean isUnsetOrNonPositive(final java.time.Duration value) {
+    return value == null || value.isZero() || value.isNegative();
+  }
+
+  private static boolean isUnsetOrNonPositive(final Integer value) {
+    return value == null || value <= 0;
   }
 
   private <T> void copyProperty(

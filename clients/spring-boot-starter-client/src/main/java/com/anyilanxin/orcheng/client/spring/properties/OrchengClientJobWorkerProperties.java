@@ -106,10 +106,13 @@ public class OrchengClientJobWorkerProperties {
   public OrchengClientJobWorkerProperties(final boolean initWithDefaults) {
     if (initWithDefaults) {
       tenantIds = DEFAULT_JOB_WORKER_TENANT_IDS;
+      timeout = DEFAULT_JOB_TIMEOUT;
+      maxJobsActive = DEFAULT_MAX_JOBS_ACTIVE;
+      pollInterval = DEFAULT_JOB_POLL_INTERVAL;
       name = DEFAULT_JOB_WORKER_NAME_VAR;
-      // timeout/maxJobsActive/pollInterval/streamEnabled 刻意不预填:
-      // 保持 null = 未配置，防止覆盖 @JobWorker(...) 上的显式声明；
-      // 显式配置 orcheng.client.worker.defaults.* 仍正常覆盖。
+      // streamEnabled 刻意不预填: 预填成非空默认值会被定制器无条件覆盖注解上的显式声明
+      // （@JobWorker(streamEnabled=true) 被静默打回 false）。保持 null = 未配置, 注解值放行;
+      // 显式配置 orcheng.client.worker.defaults.stream-enabled 仍正常覆盖（全局开流）。
     }
   }
 
