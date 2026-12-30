@@ -19,45 +19,33 @@ package com.anyilanxin.orcheng.bpm.parse.bpmn.transformation;
 import com.anyilanxin.orcheng.bpm.model.bpmn.instance.BpmnModelElementInstance;
 import com.anyilanxin.orcheng.bpm.model.bpmn.traversal.TypeHierarchyVisitor;
 import com.anyilanxin.orcheng.bpm.model.xml.type.ModelElementType;
-import java.util.HashMap;
 import java.util.Map;
 
 /**
  * 转换遍历访问者：对模型做深度优先遍历，元素类型已注册转换器时触发转换。
  *
- * <p>与 DMN 模块的同名访问者同构：每个转换阶段持有一个访问者实例，按需注册该阶段的元素转换器。
+ * <p>每次遍历持有不可变处理器映射与独立上下文，线程安全且无滞留引用（ENG-P2-37）。
  *
  * @author zxuanhong
  * @since 2026.9.0
  */
 public final class ElementTransformVisitor extends TypeHierarchyVisitor {
-  /** 已注册的元素转换器（以其处理的元素类型为键） */
-  private final Map<Class<?>, ElementTransformer<?>> transformHandlers = new HashMap<>();
+  /** 已注册的元素转换器（以其处理的元素类型为键，不可变） */
+  private final Map<Class<?>, ElementTransformer<?>> transformHandlers;
 
   /** 当前转换上下文 */
-  private BpmnTransformContext context;
+  private final BpmnTransformContext context;
+
+  public ElementTransformVisitor(
+      final Map<Class<?>, ElementTransformer<?>> transformHandlers,
+      final BpmnTransformContext context) {
+    this.transformHandlers = transformHandlers;
+    this.context = context;
+  }
 
   /** 获取当前转换上下文。 */
   public BpmnTransformContext getContext() {
     return context;
-  }
-
-  /**
-   * 设置当前转换上下文。
-   *
-   * @param context 转换上下文
-   */
-  public void setContext(final BpmnTransformContext context) {
-    this.context = context;
-  }
-
-  /**
-   * 注册模型元素转换器（以其处理的元素类型为键）。
-   *
-   * @param transformHandler 待注册的转换器
-   */
-  public void registerHandler(final ElementTransformer<?> transformHandler) {
-    transformHandlers.put(transformHandler.getType(), transformHandler);
   }
 
   /**

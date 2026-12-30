@@ -44,9 +44,6 @@ import java.util.List;
  * @since 2026.9.0
  */
 public final class BpmnValidator {
-  /** 设计期校验访问器（规则集合静态共享，访问器本身带重置能力可重复使用） */
-  private final ValidationVisitor designTimeValidator;
-
   /** 校验结果格式化器 */
   private final BpmnValidationErrorFormatter formatter = new BpmnValidationErrorFormatter();
 
@@ -72,7 +69,6 @@ public final class BpmnValidator {
    * @param scriptEngine 可选表达式引擎
    */
   public BpmnValidator(final int maxCollectedResults, final ScriptEngine scriptEngine) {
-    this.designTimeValidator = new ValidationVisitor(OrchengDesignTimeValidators.VALIDATORS);
     this.maxCollectedResults = maxCollectedResults;
     this.scriptEngine = scriptEngine;
   }
@@ -84,7 +80,9 @@ public final class BpmnValidator {
    * @return 存在校验错误时返回格式化的结果文本，否则返回 null
    */
   public String validate(final BpmnModelInstance modelInstance) {
-    designTimeValidator.reset();
+    // 每次校验构造独立 ValidationVisitor（规则集合静态共享），避免并发校验互相覆盖与滞留引用（ENG-P2-37）
+    final ValidationVisitor designTimeValidator =
+        new ValidationVisitor(OrchengDesignTimeValidators.VALIDATORS);
     new ModelWalker(modelInstance).walk(designTimeValidator);
 
     final ValidationResults results = designTimeValidator.getValidationResult();
