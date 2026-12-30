@@ -139,21 +139,23 @@ public class ElementTemplateGeneratorMojo extends AbstractMojo {
         classpathUrls.add(testResourcesDirectory);
       }
 
-      for (String dependency : includeDependencies) {
-        Artifact dependencyArtifact = (Artifact) project.getArtifactMap().get(dependency);
-        if (dependencyArtifact == null) {
-          throw new IllegalArgumentException(
-              "Failed to find dependency " + dependency + " in project " + project.getName());
+      if (includeDependencies != null) {
+        for (String dependency : includeDependencies) {
+          Artifact dependencyArtifact = (Artifact) project.getArtifactMap().get(dependency);
+          if (dependencyArtifact == null) {
+            throw new IllegalArgumentException(
+                "Failed to find dependency " + dependency + " in project " + project.getName());
+          }
+          classpathUrls.add(dependencyArtifact.getFile().toURI().toURL());
         }
-        classpathUrls.add(dependencyArtifact.getFile().toURI().toURL());
       }
     } catch (Exception e) {
       throw new MojoFailureException("Failed to load classpath: " + e.getMessage(), e);
     }
 
+    final ClassLoader previousTccl = Thread.currentThread().getContextClassLoader();
     try (URLClassLoader classLoader =
-        new URLClassLoader(
-            classpathUrls.toArray(new URL[0]), Thread.currentThread().getContextClassLoader())) {
+        new URLClassLoader(classpathUrls.toArray(new URL[0]), previousTccl)) {
 
       // ensures that resources and classes from the project are loaded by the classloader
       Thread.currentThread().setContextClassLoader(classLoader);
@@ -185,6 +187,8 @@ public class ElementTemplateGeneratorMojo extends AbstractMojo {
           e);
     } catch (Exception e) {
       throw new MojoFailureException("Failed to generate element templates: " + e.getMessage(), e);
+    } finally {
+      Thread.currentThread().setContextClassLoader(previousTccl);
     }
   }
 

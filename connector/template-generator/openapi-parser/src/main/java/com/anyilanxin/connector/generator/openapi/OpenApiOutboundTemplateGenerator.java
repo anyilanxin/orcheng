@@ -54,14 +54,15 @@ public class OpenApiOutboundTemplateGenerator
   private static final ConnectorElementType DEFAULT_ELEMENT_TYPE =
       new ConnectorElementType(Set.of(BpmnType.TASK), BpmnType.SERVICE_TASK, null, null);
 
+  private static final int DEFAULT_MAX_YAML_CODE_POINTS = 50 * 1024 * 1024;
   private final boolean resolveExternalRefs;
 
   /**
-   * Default constructor. External {@code $ref} resolution is <strong>enabled</strong> to preserve
-   * backward compatibility.
+   * Default constructor. External {@code $ref} resolution is <strong>disabled</strong> by default
+   * to prevent unintended network or filesystem access when processing untrusted specs.
    */
   public OpenApiOutboundTemplateGenerator() {
-    this(true);
+    this(false);
   }
 
   /**
@@ -72,8 +73,10 @@ public class OpenApiOutboundTemplateGenerator
   public OpenApiOutboundTemplateGenerator(final boolean resolveExternalRefs) {
     super();
     this.resolveExternalRefs = resolveExternalRefs;
-    // workaround for https://github.com/swagger-api/swagger-parser/issues/1857 (large yaml files)
-    System.setProperty("maxYamlCodePoints", String.valueOf(Integer.MAX_VALUE));
+    // Only set bounded YAML limit if caller has not configured one explicitly
+    if (System.getProperty("maxYamlCodePoints") == null) {
+      System.setProperty("maxYamlCodePoints", String.valueOf(DEFAULT_MAX_YAML_CODE_POINTS));
+    }
   }
 
   private static final Logger LOG = LoggerFactory.getLogger(OpenApiOutboundTemplateGenerator.class);
