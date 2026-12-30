@@ -137,6 +137,7 @@ public class ObjectValue extends BaseValue {
     return grown;
   }
 
+  /** 仅反映结构容器是否无任何声明/未声明属性及透传帧，不可用于判断业务子 Record 是否未赋值。 */
   public boolean isEmpty() {
     return declaredProperties.isEmpty()
         && undeclaredProperties.isEmpty()
@@ -250,16 +251,17 @@ public class ObjectValue extends BaseValue {
     // id 块（严格升序 = 规范写出序, 违例视为损坏）
     int previousId = 0;
     for (int i = 0; i < fieldCount; i++) {
-      final int id = (int) reader.readVarInt();
-      if (id <= previousId) {
+      final long rawId = reader.readVarInt();
+      if (rawId <= previousId || rawId > Integer.MAX_VALUE) {
         throw new StructPackException(
             getClass().getSimpleName()
-                + ": 字段 id 必须严格升序, 实际 "
+                + ": 字段 id 必须严格升序且为有效正整数, 实际 "
                 + previousId
                 + " 后出现 "
-                + id
+                + rawId
                 + " —— 数据损坏或非规范写出");
       }
+      final int id = (int) rawId;
       readIds[i] = id;
       previousId = id;
     }
@@ -325,17 +327,17 @@ public class ObjectValue extends BaseValue {
     final int fieldCount = reader.readBoundedVarInt("字段数");
     int previousId = 0;
     for (int i = 0; i < fieldCount; i++) {
-      final int id = (int) reader.readVarInt();
-      if (id <= previousId) {
+      final long rawId = reader.readVarInt();
+      if (rawId <= previousId || rawId > Integer.MAX_VALUE) {
         throw new StructPackException(
             getClass().getSimpleName()
-                + ": 字段 id 必须严格升序, 实际 "
+                + ": 字段 id 必须严格升序且为有效正整数, 实际 "
                 + previousId
                 + " 后出现 "
-                + id
+                + rawId
                 + " —— 数据损坏或非规范写出");
       }
-      previousId = id;
+      previousId = (int) rawId;
     }
     for (int i = 0; i < fieldCount; i++) {
       reader.skipBytes(reader.readBoundedVarInt("字段值长度"));
@@ -466,5 +468,47 @@ public class ObjectValue extends BaseValue {
       prop.writeJSON(builder);
     }
     builder.append('}');
+  }
+
+  /** 语义等值：按规范 id 排序比较已声明属性、未声明属性与透传帧字节。 */
+  @Override
+  public boolean equals(final Object o) {
+    if (this == o) {
+      return true;
+    }
+    if (!(o instanceof final ObjectValue that)) {
+      return false;
+    }
+    if (declaredProperties.size() != that.declaredProperties.size()
+        || undeclaredProperties.size() != that.undeclaredProperties.size()) {
+      return false;
+    }
+    if (!java.util.Arrays.equals(passthroughFrame, that.passthroughFrame)) {
+      return false;
+    }
+    ensureLayout();
+    that.ensureLayout();
+    for (int i = 0; i < sortedById.length; i++) {
+      final int selfSlot = sortedById[i];
+      final int thatSlot = that.sortedById[i];
+      if (ids[selfSlot] != that.ids[thatSlot]
+          || !java.util.Objects.equals(
+              declaredProperties.get(selfSlot), that.declaredProperties.get(thatSlot))) {
+        return false;
+      }
+    }
+    return undeclaredProperties.equals(that.undeclaredProperties);
+  }
+
+  @Override
+  public int hashCode() {
+    ensureLayout();
+    int h = java.util.Arrays.hashCode(passthroughFrame);
+    for (int i = 0; i < sortedById.length; i++) {
+      final int slot = sortedById[i];
+      h = 31 * h + ids[slot];
+      h = 31 * h + java.util.Objects.hashCode(declaredProperties.get(slot));
+    }
+    return 31 * h + undeclaredProperties.hashCode();
   }
 }

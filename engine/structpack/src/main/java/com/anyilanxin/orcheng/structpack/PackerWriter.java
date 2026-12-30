@@ -101,10 +101,10 @@ public final class PackerWriter {
     buffer.putByte(index, (byte) value);
   }
 
-  /** 区间右移（重叠安全：自尾向头逐字节）。 将 [index, index+length) 移动到 [index+shift, index+shift+length)。 */
+  /** 区间右移（重叠安全：委托 Agrona 块拷贝）。 将 [index, index+length) 移动到 [index+shift, index+shift+length)。 */
   public void shiftRight(final int index, final int length, final int shift) {
-    for (int i = length - 1; i >= 0; i--) {
-      buffer.putByte(index + shift + i, buffer.getByte(index + i));
+    if (length > 0 && shift > 0) {
+      buffer.putBytes(index + shift, buffer, index, length);
     }
   }
 
