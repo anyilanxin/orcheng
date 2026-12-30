@@ -34,6 +34,7 @@ class RdbmsRecordMatcherTest {
   void shouldAcceptOnlyHandledValueTypes() {
     assertThat(matcher.acceptsValueType(ValueType.PROCESS_INSTANCE)).isTrue();
     assertThat(matcher.acceptsValueType(ValueType.VARIABLE)).isTrue();
+    assertThat(matcher.acceptsValueType(ValueType.JOB_BATCH)).isTrue();
     assertThat(matcher.acceptsValueType(ValueType.DEPLOYMENT)).isFalse();
   }
 

@@ -506,14 +506,13 @@ public class TimerDueDateChecker implements SchedulerCheckerAware<ValueLifeCycle
     final CommandBatch batch = output.build();
     if (!batch.isEmpty() && minBatchDueDate != Long.MAX_VALUE) {
       final long rollbackFloor = minBatchDueDate;
-      output.onRollback(
-          () -> {
-            inbox.recordColdFloor(rollbackFloor);
-            final RetargetableTimerHandle handle = slotHandle;
-            if (shouldRescheduleChecker && handle != null) {
-              handle.retargetEarlier(clock.millis() + CONFIRMATION_INTERVAL);
-            }
-          });
+      output.onRollback(() -> {
+        inbox.recordColdFloor(rollbackFloor);
+        final RetargetableTimerHandle handle = slotHandle;
+        if (shouldRescheduleChecker && handle != null) {
+          handle.retargetEarlier(clock.millis() + CONFIRMATION_INTERVAL);
+        }
+      });
     }
 
     // 5. Dekker 双向复检：设置限流标志后再查一次在途水位，消除与主引擎释放通知之间的丢失唤醒窗口

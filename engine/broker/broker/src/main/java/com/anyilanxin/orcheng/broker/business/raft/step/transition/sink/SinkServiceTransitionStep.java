@@ -79,14 +79,13 @@ public final class SinkServiceTransitionStep implements TransitionStep<BusinessT
     context.setSinkService(null);
     existing
         .closeAsync()
-        .onComplete(
-            (unused, throwable) -> {
-              if (throwable != null) {
-                future.completeExceptionally(throwable);
-              } else {
-                openSink(context, future, isLeader);
-              }
-            });
+        .onComplete((unused, throwable) -> {
+          if (throwable != null) {
+            future.completeExceptionally(throwable);
+          } else {
+            openSink(context, future, isLeader);
+          }
+        });
   }
 
   @Override
@@ -95,26 +94,24 @@ public final class SinkServiceTransitionStep implements TransitionStep<BusinessT
     final ActorFuture<Void> future = context.getConcurrencyControl().createFuture();
     context
         .getConcurrencyControl()
-        .run(
-            () -> {
-              final SinkService sinkService = context.getSinkService();
-              if (sinkService != null) {
-                context.setSinkService(null);
-                // 本步骤运行在 transition actor 线程上，同步 close 会 join 未完成 future、违反 actor 非阻塞约束
-                sinkService
-                    .closeAsync()
-                    .onComplete(
-                        (unused, throwable) -> {
-                          if (throwable != null) {
-                            future.completeExceptionally(throwable);
-                          } else {
-                            future.complete(null);
-                          }
-                        });
-              } else {
-                future.complete(null);
-              }
-            });
+        .run(() -> {
+          final SinkService sinkService = context.getSinkService();
+          if (sinkService != null) {
+            context.setSinkService(null);
+            // 本步骤运行在 transition actor 线程上，同步 close 会 join 未完成 future、违反 actor 非阻塞约束
+            sinkService
+                .closeAsync()
+                .onComplete((unused, throwable) -> {
+                  if (throwable != null) {
+                    future.completeExceptionally(throwable);
+                  } else {
+                    future.complete(null);
+                  }
+                });
+          } else {
+            future.complete(null);
+          }
+        });
     return future;
   }
 
@@ -145,21 +142,20 @@ public final class SinkServiceTransitionStep implements TransitionStep<BusinessT
               .meterRegistry(context.getMeterRegistry());
       final SinkService sinkService = sinkServiceBuilder.apply(sinkCtx, SinkPhase.RUNNING);
       final var startFuture = sinkService.startAsync(context.getSchedulingService());
-      startFuture.onComplete(
-          (nothing, error) -> {
-            if (error == null) {
-              context.setSinkService(sinkService);
-              // 服务创建后配置可能已变化
-              try {
-                disableOrEnableSinksIfConfigChanged(sinkDescriptors, context);
-                result.complete(null);
-              } catch (final Exception e) {
-                result.completeExceptionally(e);
-              }
-            } else {
-              result.completeExceptionally(error);
-            }
-          });
+      startFuture.onComplete((nothing, error) -> {
+        if (error == null) {
+          context.setSinkService(sinkService);
+          // 服务创建后配置可能已变化
+          try {
+            disableOrEnableSinksIfConfigChanged(sinkDescriptors, context);
+            result.complete(null);
+          } catch (final Exception e) {
+            result.completeExceptionally(e);
+          }
+        } else {
+          result.completeExceptionally(error);
+        }
+      });
     } catch (final Exception e) {
       result.completeExceptionally(e);
     }

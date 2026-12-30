@@ -105,11 +105,10 @@ public class PartitionRegisterProcessor extends AbstractPartitionLifecycleProces
         }
       }
     }
-    writer.addSideEffect(
-        () -> {
-          writer.notifyPartitionsRegistered(requestKey);
-          return true;
-        });
+    writer.addSideEffect(() -> {
+      writer.notifyPartitionsRegistered(requestKey);
+      return true;
+    });
   }
 
   @Override

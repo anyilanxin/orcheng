@@ -12,6 +12,7 @@
  */
 package com.anyilanxin.orcheng.client.command.secret;
 
+import com.anyilanxin.orcheng.client.AuthorizationHeaders;
 import com.anyilanxin.orcheng.client.OrchengClientConfiguration;
 import com.anyilanxin.orcheng.client.command.CommandWithTenantStep;
 import com.anyilanxin.orcheng.client.command.CredentialsProvider;
@@ -31,6 +32,7 @@ public class DeploySecretCommandImpl implements DeploySecretCommand {
   private final SecretServiceOuterClass.DeploySecretRequest.Builder requestBuilder =
       SecretServiceOuterClass.DeploySecretRequest.newBuilder();
   private final SecretServiceGrpc.SecretServiceStub asyncStub;
+  private final OrchengClientConfiguration config;
   private final Predicate<CredentialsProvider.StatusCode> retryPredicate;
   private Duration requestTimeout;
 
@@ -41,6 +43,7 @@ public class DeploySecretCommandImpl implements DeploySecretCommand {
       final Predicate<CredentialsProvider.StatusCode> retryPredicate,
       final OrchengClientConfiguration config) {
     this.asyncStub = asyncStub;
+    this.config = config;
     this.retryPredicate = retryPredicate;
     requestBuilder.setSecretName(secretName).setSecretValue(secretValue);
     tenantId(CommandWithTenantStep.normalizeTenantId(config.getDefaultTenantId()));
@@ -69,6 +72,8 @@ public class DeploySecretCommandImpl implements DeploySecretCommand {
           DeploySecretResponse, SecretServiceOuterClass.DeploySecretResponse>
       sendGrpcRequest() {
     final SecretServiceOuterClass.DeploySecretRequest request = requestBuilder.build();
+    final SecretServiceGrpc.SecretServiceStub attached =
+        AuthorizationHeaders.attach(asyncStub, null, null, config);
 
     final RetriableClientFutureImpl<
             DeploySecretResponse, SecretServiceOuterClass.DeploySecretResponse>
@@ -76,17 +81,18 @@ public class DeploySecretCommandImpl implements DeploySecretCommand {
             new RetriableClientFutureImpl<>(
                 DeploySecretResponse::new,
                 retryPredicate,
-                streamObserver -> sendGrpcRequest(request, streamObserver));
+                streamObserver -> sendGrpcRequest(attached, request, streamObserver));
 
-    sendGrpcRequest(request, future);
+    sendGrpcRequest(attached, request, future);
 
     return future;
   }
 
   private void sendGrpcRequest(
+      final SecretServiceGrpc.SecretServiceStub attached,
       final SecretServiceOuterClass.DeploySecretRequest request,
       final StreamObserver<SecretServiceOuterClass.DeploySecretResponse> streamObserver) {
-    asyncStub
+    attached
         .withDeadlineAfter(requestTimeout.toMillis(), TimeUnit.MILLISECONDS)
         .deploySecret(request, streamObserver);
   }

@@ -24,7 +24,9 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.anyilanxin.orcheng.cluster.cluster.MemberId;
 import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
+import com.anyilanxin.orcheng.cluster.config.topology.cluster.ClusterTopologyService;
 import com.anyilanxin.orcheng.cluster.dispatch.LogEventWriter;
 import com.anyilanxin.orcheng.cluster.dispatch.SideEffectProducer;
 import com.anyilanxin.orcheng.cluster.dispatch.api.ClusterDispatchClient;
@@ -37,6 +39,7 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.Partitio
 import com.anyilanxin.orcheng.protocol.admin.record.command.DispatchExecutionState;
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionExecutionRecordValue;
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionExecutionType;
+import com.anyilanxin.orcheng.protocol.admin.record.command.business.BusinessDispatchType;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
 import java.util.ArrayList;
 import java.util.List;
@@ -57,15 +60,18 @@ class SurgeryCompensatorTest {
 
   private LogEventWriter writer;
   private ClusterDispatchClient dispatchClient;
+  private ClusterTopologyService topologyService;
   private List<SideEffectProducer> sideEffects;
 
   @BeforeEach
   void setUp() {
     writer = mock(LogEventWriter.class);
     dispatchClient = mock(ClusterDispatchClient.class);
+    topologyService = mock(ClusterTopologyService.class);
     sideEffects = new ArrayList<>();
     when(writer.getDispatchClient()).thenReturn(dispatchClient);
-    when(writer.nextKey()).thenReturn(9001L, 9002L, 9003L, 9004L);
+    when(writer.getClusterTopologyService()).thenReturn(topologyService);
+    when(writer.nextKey()).thenReturn(9001L, 9002L, 9003L, 9004L, 9005L, 9006L);
     org.mockito.Mockito.doAnswer(
             inv -> {
               sideEffects.add(inv.getArgument(0));
@@ -145,8 +151,74 @@ class SurgeryCompensatorTest {
     final ArgumentCaptor<PartitionExecutionRecordValue> records =
         ArgumentCaptor.forClass(PartitionExecutionRecordValue.class);
     verify(dispatchClient, times(2)).send(records.capture(), any());
-    assertEquals(PartitionExecutionType.JOIN, records.getAllValues().get(0).getExecutionType());
-    assertEquals(PartitionExecutionType.RESUME, records.getAllValues().get(1).getExecutionType());
+    // RESUME 先于 re-JOIN 发出
+    assertEquals(PartitionExecutionType.RESUME, records.getAllValues().get(0).getExecutionType());
+    assertEquals(PartitionExecutionType.JOIN, records.getAllValues().get(1).getExecutionType());
+  }
+
+  @Test
+  void shouldCompensateSecondDonationFailureOnSameDonorInExecutionOrder() {
+    // R2-P0-04(1)：同一捐赠分区 P1 完成首轮捐赠后，在第二轮捐赠失败——必须按 execution_order 重放并同时补发 RESUME 与 re-JOIN
+    final List<BusinessDispatchPlanExecutionRecord> executions = new ArrayList<>();
+    // 故意打乱列表顺序以验证按 execution_order 排序重放
+    executions.add(execution(join(1, "follower-2"), DispatchExecutionState.WAIT, 7));
+    executions.add(execution(resume(1, "leader-1"), DispatchExecutionState.WAIT, 6));
+    executions.add(execution(freeze(1, "leader-1"), DispatchExecutionState.EXECUTED, 5));
+    executions.add(execution(leave(1, "follower-2"), DispatchExecutionState.SUCCEED, 4));
+    executions.add(execution(join(1, "follower-2"), DispatchExecutionState.SUCCEED, 3));
+    executions.add(execution(resume(1, "leader-1"), DispatchExecutionState.SUCCEED, 2));
+    executions.add(execution(freeze(1, "leader-1"), DispatchExecutionState.SUCCEED, 1));
+    executions.add(execution(leave(1, "follower-2"), DispatchExecutionState.SUCCEED, 0));
+
+    final BusinessDispatchPlanRecord plan = plan(executions, metaOf(1));
+    SurgeryCompensator.compensate(writer, plan);
+    flushSideEffects();
+
+    final ArgumentCaptor<PartitionExecutionRecordValue> records =
+        ArgumentCaptor.forClass(PartitionExecutionRecordValue.class);
+    verify(dispatchClient, times(2)).send(records.capture(), any());
+    final PartitionResumeRecord resumeSent = (PartitionResumeRecord) records.getAllValues().get(0);
+    assertEquals(PartitionExecutionType.RESUME, resumeSent.getExecutionType());
+    assertEquals(1, resumeSent.getPartitionId());
+    final PartitionJoinRecord joinSent = (PartitionJoinRecord) records.getAllValues().get(1);
+    assertEquals(PartitionExecutionType.JOIN, joinSent.getExecutionType());
+    assertEquals(1, joinSent.getPartitionMeta().getPartitionId());
+    assertEquals("follower-2", joinSent.executionMemberId());
+  }
+
+  @Test
+  void shouldNotEmitReJoinOnClusterBalancePlanCancel() {
+    // R2-P0-04(2)：CLUSTER_BALANCE 计划的 LEAVE 属于副本迁移而非数据手术，取消时绝不得补发 re-JOIN 导致 RF+1 膨胀
+    final List<BusinessDispatchPlanExecutionRecord> executions = new ArrayList<>();
+    executions.add(execution(leave(3, "member-3"), DispatchExecutionState.SUCCEED, 0));
+
+    final BusinessDispatchPlanRecord plan = plan(executions, metaOf(3));
+    plan.setDispatchPlanType(BusinessDispatchType.CLUSTER_BALANCE);
+    SurgeryCompensator.compensate(writer, plan);
+    flushSideEffects();
+
+    verify(dispatchClient, times(0)).send(any(), any());
+  }
+
+  @Test
+  void shouldResolveLiveLeaderForResumeAndFallbackOnlyWhenNull() {
+    // R2-P0-04(3)：补发 RESUME 优先路由到实时 Leader；仅当实时 Leader 为 null 时回落历史 executionMemberId
+    when(topologyService.getPartitionLeader(PartitionId.from(GROUP, 1)))
+        .thenReturn(MemberId.from("live-leader-9"));
+    when(topologyService.getPartitionLeader(PartitionId.from(GROUP, 2))).thenReturn(null);
+
+    final List<BusinessDispatchPlanExecutionRecord> executions = new ArrayList<>();
+    executions.add(execution(freeze(1, "stale-leader-1"), DispatchExecutionState.EXECUTED, 0));
+    executions.add(execution(freeze(2, "fallback-leader-2"), DispatchExecutionState.EXECUTED, 1));
+
+    SurgeryCompensator.compensate(writer, plan(executions, metaOf(1, 2)));
+    flushSideEffects();
+
+    final ArgumentCaptor<PartitionExecutionRecordValue> records =
+        ArgumentCaptor.forClass(PartitionExecutionRecordValue.class);
+    verify(dispatchClient, times(2)).send(records.capture(), any());
+    assertEquals("live-leader-9", records.getAllValues().get(0).executionMemberId());
+    assertEquals("fallback-leader-2", records.getAllValues().get(1).executionMemberId());
   }
 
   private BusinessDispatchPlanRecord plan(
@@ -154,6 +226,7 @@ class SurgeryCompensatorTest {
       final List<PartitionInfoMetaRecord> meta) {
     final BusinessDispatchPlanRecord plan = new BusinessDispatchPlanRecord();
     plan.setDispatchPlanId(PLAN_ID);
+    plan.setDispatchPlanType(BusinessDispatchType.CHANGE_PARTITION);
     plan.setMeta(meta);
     plan.setExecutionPlan(executions);
     return plan;
@@ -169,16 +242,30 @@ class SurgeryCompensatorTest {
 
   private BusinessDispatchPlanExecutionRecord execution(
       final UnifiedRecordValue payload, final DispatchExecutionState state) {
+    return execution(payload, state, 0);
+  }
+
+  private BusinessDispatchPlanExecutionRecord execution(
+      final UnifiedRecordValue payload, final DispatchExecutionState state, final int order) {
     final PartitionExecutionRecordValue executionPayload = (PartitionExecutionRecordValue) payload;
     final BusinessDispatchPlanExecutionRecord execution = new BusinessDispatchPlanExecutionRecord();
     execution
         .setDispatchPlanId(PLAN_ID)
         .setDispatchPlanExecutionId(executionPayload.getDispatchPlanExecutionId())
+        .setExecutionOrder(order)
         .setExecutionType(executionPayload.getExecutionType())
         .setExecutionMemberId(executionPayload.executionMemberId())
         .setDispatchExecutionState(state)
         .setPlanData(encode(payload));
     return execution;
+  }
+
+  private UnifiedRecordValue join(final int partitionId, final String memberId) {
+    return ExecutionRecordFactory.join(
+        PLAN_ID,
+        partitionId * 10L + 4,
+        memberId,
+        new PartitionInfoMetaRecord().setPartitionGroup(GROUP).setPartitionId(partitionId));
   }
 
   private UnifiedRecordValue freeze(final int partitionId, final String memberId) {

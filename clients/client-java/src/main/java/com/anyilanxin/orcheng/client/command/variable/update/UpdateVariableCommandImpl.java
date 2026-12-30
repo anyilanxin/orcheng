@@ -12,6 +12,7 @@
  */
 package com.anyilanxin.orcheng.client.command.variable.update;
 
+import com.anyilanxin.orcheng.client.AuthorizationHeaders;
 import com.anyilanxin.orcheng.client.OrchengClientConfiguration;
 import com.anyilanxin.orcheng.client.command.*;
 import com.anyilanxin.orcheng.gateway.grpc.service.VariableServiceGrpc;
@@ -27,6 +28,7 @@ public final class UpdateVariableCommandImpl
 
   private static final Duration DEADLINE_OFFSET = Duration.ofSeconds(10);
   private final VariableServiceGrpc.VariableServiceStub asyncStub;
+  private final OrchengClientConfiguration config;
   private final Predicate<CredentialsProvider.StatusCode> retryPredicate;
   private final VariableServiceOuterClass.VariableUpdateRequest.Builder requestBuilder;
   private Duration requestTimeout;
@@ -38,6 +40,7 @@ public final class UpdateVariableCommandImpl
       final Predicate<CredentialsProvider.StatusCode> retryPredicate) {
     super(jsonMapper);
     this.asyncStub = asyncStub;
+    this.config = config;
     this.retryPredicate = retryPredicate;
 
     requestBuilder = VariableServiceOuterClass.VariableUpdateRequest.newBuilder();
@@ -64,6 +67,8 @@ public final class UpdateVariableCommandImpl
 
   private OrchengFuture<UpdateVariableCommandResponse> sendGrpcRequest() {
     final VariableServiceOuterClass.VariableUpdateRequest request = requestBuilder.build();
+    final VariableServiceGrpc.VariableServiceStub attached =
+        AuthorizationHeaders.attach(asyncStub, null, null, config);
 
     final RetriableClientFutureImpl<
             UpdateVariableCommandResponse, VariableServiceOuterClass.VariableUpdateResponse>
@@ -71,15 +76,16 @@ public final class UpdateVariableCommandImpl
             new RetriableClientFutureImpl<>(
                 UpdateVariableCommandResponseImpl::new,
                 retryPredicate,
-                streamObserver -> sendGrpcRequest(request, streamObserver));
-    sendGrpcRequest(request, future);
+                streamObserver -> sendGrpcRequest(attached, request, streamObserver));
+    sendGrpcRequest(attached, request, future);
     return future;
   }
 
   private void sendGrpcRequest(
+      final VariableServiceGrpc.VariableServiceStub attached,
       final VariableServiceOuterClass.VariableUpdateRequest request,
       final StreamObserver<VariableServiceOuterClass.VariableUpdateResponse> streamObserver) {
-    asyncStub
+    attached
         .withDeadlineAfter(requestTimeout.toMillis(), TimeUnit.MILLISECONDS)
         .variableUpdate(request, streamObserver);
   }

@@ -28,13 +28,12 @@ public class ModuloFunction implements QLFunction {
     if (parameters.size() < 2) {
       return null;
     }
-    //    final Number a = AbsFunction.toNumber(parameters.getValue(0));
-    //    final Number b = AbsFunction.toNumber(parameters.getValue(1));
-    //    if (a == null || b == null || b.doubleValue() == 0) {
-    //      return null;
-    //    }
-    //    return a.doubleValue() % b.doubleValue();
-    return null;
+    final Number a = NumberConversionHelper.toNumber(parameters.getValue(0));
+    final Number b = NumberConversionHelper.toNumber(parameters.getValue(1));
+    if (a == null || b == null || b.doubleValue() == 0) {
+      return null;
+    }
+    return a.doubleValue() % b.doubleValue();
   }
 
   @Override

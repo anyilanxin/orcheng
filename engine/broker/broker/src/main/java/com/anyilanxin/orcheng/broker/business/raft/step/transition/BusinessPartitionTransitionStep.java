@@ -92,6 +92,7 @@ public final class BusinessPartitionTransitionStep
             context.getCommandApiService(),
             context.getPartitionManagementService().getCommunicationService(),
             context.getTopologyService());
+    transitionContent.setPartitionQueryDrainer(context.getPartitionQueryDrainer());
     final PartitionTransition<BusinessTransitionContent> transition =
         new PartitionTransition<>(transitionService, context.getRaftPartition(), transitionContent);
     context.getActorSchedulingService().submitActor(transition);

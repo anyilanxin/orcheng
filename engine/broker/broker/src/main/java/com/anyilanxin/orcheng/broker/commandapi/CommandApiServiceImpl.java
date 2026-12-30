@@ -97,13 +97,12 @@ public class CommandApiServiceImpl extends Actor
   public ActorFuture<Void> registerHandlers(
       final RaftPartitionShards partitionShards, final EventLog logStream) {
     final var future = actor.<Void>createFuture();
-    actor.run(
-        () -> {
-          final var logStreamWriter = logStream.newWriter();
-          handle.registerHandlers(
-              partitionShards, logStreamWriter, buildBackpressureGate(partitionShards, logStream));
-          future.complete(null);
-        });
+    actor.run(() -> {
+      final var logStreamWriter = logStream.newWriter();
+      handle.registerHandlers(
+          partitionShards, logStreamWriter, buildBackpressureGate(partitionShards, logStream));
+      future.complete(null);
+    });
     return future;
   }
 
@@ -117,11 +116,10 @@ public class CommandApiServiceImpl extends Actor
   public ActorFuture<Void> markLeadershipTransferring(
       final int partitionId, final boolean transferring) {
     final var future = actor.<Void>createFuture();
-    actor.run(
-        () -> {
-          handle.setLeadershipTransferring(partitionId, transferring);
-          future.complete(null);
-        });
+    actor.run(() -> {
+      handle.setLeadershipTransferring(partitionId, transferring);
+      future.complete(null);
+    });
     return future;
   }
 
@@ -147,11 +145,10 @@ public class CommandApiServiceImpl extends Actor
   @Override
   public ActorFuture<Void> unregisterHandlers(final RaftPartitionShards partitionShards) {
     final var future = actor.<Void>createFuture();
-    actor.run(
-        () -> {
-          handle.unregisterHandlers(partitionShards);
-          future.complete(null);
-        });
+    actor.run(() -> {
+      handle.unregisterHandlers(partitionShards);
+      future.complete(null);
+    });
     return future;
   }
 

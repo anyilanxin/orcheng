@@ -565,18 +565,17 @@ public class SpringConnectorJobHandler implements JobHandler {
 
     prepareCompleteJobCommand(client, job, result)
         .send()
-        .whenComplete(
-            (response, throwable) -> {
-              if (throwable == null) {
-                connectorsOutboundMetrics.increaseInvocations(
-                    ctx, ConnectorMetrics.Outbound.ACTION_COMPLETED);
-                connectorsOutboundMetrics.recordCompleted(job.getType());
-                notifyJobCompleted(context, connectorResponse);
-              } else {
-                notifyJobCompletionFailed(
-                    context, connectorResponse, new CommandFailure.CommandFailed(throwable));
-              }
-            });
+        .whenComplete((response, throwable) -> {
+          if (throwable == null) {
+            connectorsOutboundMetrics.increaseInvocations(
+                ctx, ConnectorMetrics.Outbound.ACTION_COMPLETED);
+            connectorsOutboundMetrics.recordCompleted(job.getType());
+            notifyJobCompleted(context, connectorResponse);
+          } else {
+            notifyJobCompletionFailed(
+                context, connectorResponse, new CommandFailure.CommandFailed(throwable));
+          }
+        });
   }
 
   private static CompleteJobCommandStep1 prepareCompleteJobCommand(
@@ -613,13 +612,12 @@ public class SpringConnectorJobHandler implements JobHandler {
       OutboundConnectorContext context,
       ConnectorResponse response,
       Function<CommandFailure, JobCompletionFailure> failureBuilder) {
-    request.whenComplete(
-        (ignored, throwable) ->
-            notifyJobCompletionFailed(
-                context,
-                response,
-                failureBuilder.apply(
-                    throwable == null ? null : new CommandFailure.CommandFailed(throwable))));
+    request.whenComplete((ignored, throwable) ->
+        notifyJobCompletionFailed(
+            context,
+            response,
+            failureBuilder.apply(
+                throwable == null ? null : new CommandFailure.CommandFailed(throwable))));
   }
 
   private void notifyJobCompleted(OutboundConnectorContext context, ConnectorResponse response) {

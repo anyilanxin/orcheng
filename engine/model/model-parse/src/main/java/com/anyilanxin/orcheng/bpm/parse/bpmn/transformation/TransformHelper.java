@@ -50,27 +50,25 @@ public final class TransformHelper {
     return new BpmnCatchEventElement.TimerProperties()
         .setTimerType(BpmnCatchEventElement.TimerProperties.TimerType.DURATION)
         .setTimerContent(content)
-        .setTimerFactory(
-            scriptContext -> {
-              final Either<String, Object> result = expression.evaluateObject(scriptContext);
-              if (result.isLeft()) {
-                return Either.left(result.getLeft());
-              }
-              final Object value = result.get();
-              if (value == null || (value instanceof final String s && s.isBlank())) {
-                return Either.left(
-                    "Timer duration expression evaluated to null or blank: " + content);
-              }
-              try {
-                final Interval interval = toInterval(value);
-                if (interval == null) {
-                  return Either.left("Unsupported timer type: " + content);
-                }
-                return Either.right(new RepeatingInterval(content, 1, interval));
-              } catch (final DateTimeParseException | IllegalArgumentException e) {
-                return Either.left("Invalid timer duration '" + value + "': " + e.getMessage());
-              }
-            });
+        .setTimerFactory(scriptContext -> {
+          final Either<String, Object> result = expression.evaluateObject(scriptContext);
+          if (result.isLeft()) {
+            return Either.left(result.getLeft());
+          }
+          final Object value = result.get();
+          if (value == null || (value instanceof final String s && s.isBlank())) {
+            return Either.left("Timer duration expression evaluated to null or blank: " + content);
+          }
+          try {
+            final Interval interval = toInterval(value);
+            if (interval == null) {
+              return Either.left("Unsupported timer type: " + content);
+            }
+            return Either.right(new RepeatingInterval(content, 1, interval));
+          } catch (final DateTimeParseException | IllegalArgumentException e) {
+            return Either.left("Invalid timer duration '" + value + "': " + e.getMessage());
+          }
+        });
   }
 
   /**
@@ -85,25 +83,24 @@ public final class TransformHelper {
     return new BpmnCatchEventElement.TimerProperties()
         .setTimerType(BpmnCatchEventElement.TimerProperties.TimerType.CYCLE)
         .setTimerContent(content)
-        .setTimerFactory(
-            scriptContext -> {
-              final Either<String, String> result = expression.evaluateString(scriptContext);
-              if (result.isLeft()) {
-                return Either.left(result.getLeft());
-              }
-              final String text = result.get();
-              if (text == null || text.isBlank()) {
-                return Either.left("Timer cycle expression evaluated to null or blank: " + content);
-              }
-              try {
-                if (text.startsWith("R")) {
-                  return Either.right(RepeatingInterval.parse(text));
-                }
-                return Either.right(CronTimer.parse(text));
-              } catch (final DateTimeParseException | IllegalArgumentException e) {
-                return Either.left("Invalid timer cycle '" + text + "': " + e.getMessage());
-              }
-            });
+        .setTimerFactory(scriptContext -> {
+          final Either<String, String> result = expression.evaluateString(scriptContext);
+          if (result.isLeft()) {
+            return Either.left(result.getLeft());
+          }
+          final String text = result.get();
+          if (text == null || text.isBlank()) {
+            return Either.left("Timer cycle expression evaluated to null or blank: " + content);
+          }
+          try {
+            if (text.startsWith("R")) {
+              return Either.right(RepeatingInterval.parse(text));
+            }
+            return Either.right(CronTimer.parse(text));
+          } catch (final DateTimeParseException | IllegalArgumentException e) {
+            return Either.left("Invalid timer cycle '" + text + "': " + e.getMessage());
+          }
+        });
   }
 
   /**
@@ -118,19 +115,17 @@ public final class TransformHelper {
     return new BpmnCatchEventElement.TimerProperties()
         .setTimerType(BpmnCatchEventElement.TimerProperties.TimerType.DATE)
         .setTimerContent(content)
-        .setTimerFactory(
-            scriptContext -> {
-              final Either<String, ZonedDateTime> result =
-                  expression.evaluateDateTime(scriptContext);
-              if (result.isLeft()) {
-                return Either.left(result.getLeft());
-              }
-              final ZonedDateTime dateTime = result.get();
-              if (dateTime == null) {
-                return Either.left("Timer date expression evaluated to null: " + content);
-              }
-              return Either.right(new TimeDateTimer(dateTime));
-            });
+        .setTimerFactory(scriptContext -> {
+          final Either<String, ZonedDateTime> result = expression.evaluateDateTime(scriptContext);
+          if (result.isLeft()) {
+            return Either.left(result.getLeft());
+          }
+          final ZonedDateTime dateTime = result.get();
+          if (dateTime == null) {
+            return Either.left("Timer date expression evaluated to null: " + content);
+          }
+          return Either.right(new TimeDateTimer(dateTime));
+        });
   }
 
   /** 把求值结果归一为间隔，无法识别时返回 null。 */

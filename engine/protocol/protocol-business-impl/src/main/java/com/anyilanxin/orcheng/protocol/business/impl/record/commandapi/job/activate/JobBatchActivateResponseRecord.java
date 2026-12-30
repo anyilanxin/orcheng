@@ -65,16 +65,15 @@ public class JobBatchActivateResponseRecord
   @Override
   public List<JobInfoRecordValue> getJobs() {
     return StreamSupport.stream(jobsProp.spliterator(), false)
-        .map(
-            jobRecord -> {
-              final byte[] bytes = new byte[jobRecord.getLength()];
-              final UnsafeBuffer copyRecord = new UnsafeBuffer(bytes);
-              final JobInfoRecord copiedRecord = new JobInfoRecord();
+        .map(jobRecord -> {
+          final byte[] bytes = new byte[jobRecord.getLength()];
+          final UnsafeBuffer copyRecord = new UnsafeBuffer(bytes);
+          final JobInfoRecord copiedRecord = new JobInfoRecord();
 
-              jobRecord.write(copyRecord, 0);
-              copiedRecord.wrap(copyRecord);
-              return copiedRecord;
-            })
+          jobRecord.write(copyRecord, 0);
+          copiedRecord.wrap(copyRecord);
+          return copiedRecord;
+        })
         .collect(Collectors.toList());
   }
 

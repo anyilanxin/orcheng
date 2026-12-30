@@ -40,12 +40,14 @@ final class SqliteSchema {
     CREATE TABLE IF NOT EXISTS process_position (
         id            INTEGER PRIMARY KEY CHECK (id = 1),
         last_position INTEGER NOT NULL
-    )""",
+    )\
+    """,
     """
     CREATE TABLE IF NOT EXISTS next_id (
         entity_type TEXT PRIMARY KEY,
         next_id     INTEGER NOT NULL
-    )""",
+    )\
+    """,
     // ---- 共享值对象子表：分区信息（挂各 owner 名下） ----
     """
     CREATE TABLE IF NOT EXISTS partition_info_meta (
@@ -58,7 +60,8 @@ final class SqliteSchema {
         target_priority   INTEGER NOT NULL,
         primary_member_id TEXT NOT NULL,
         PRIMARY KEY (owner_kind, owner_id, scope, partition_group, partition_id)
-    )""",
+    )\
+    """,
     """
     CREATE TABLE IF NOT EXISTS partition_member_meta (
         owner_kind      TEXT NOT NULL,
@@ -70,7 +73,8 @@ final class SqliteSchema {
         member_id       TEXT NOT NULL,
         priority        INTEGER NOT NULL,
         PRIMARY KEY (owner_kind, owner_id, scope, partition_group, partition_id, position)
-    )""",
+    )\
+    """,
     // ---- admin 域 ----
     """
     CREATE TABLE IF NOT EXISTS admin_cluster_meta (
@@ -80,7 +84,8 @@ final class SqliteSchema {
         current_replication_factor INTEGER NOT NULL,
         create_time                INTEGER NOT NULL,
         update_time                INTEGER NOT NULL
-    )""",
+    )\
+    """,
     """
     CREATE TABLE IF NOT EXISTS admin_dispatch_plan (
         id                         INTEGER PRIMARY KEY CHECK (id = 1),
@@ -91,7 +96,8 @@ final class SqliteSchema {
         expect_replication_factor  INTEGER NOT NULL,
         initialize              INTEGER NOT NULL,
         old_replication_factor     INTEGER NOT NULL
-    )""",
+    )\
+    """,
     """
     CREATE TABLE IF NOT EXISTS admin_dispatch_plan_execution (
         dispatch_plan_execution_id  INTEGER PRIMARY KEY,
@@ -107,7 +113,8 @@ final class SqliteSchema {
         partition_type              TEXT NOT NULL,
         execution_type              TEXT NOT NULL,
         execution_member_id         TEXT NOT NULL
-    )""",
+    )\
+    """,
     // admin 计划内嵌执行数组快照（计划写入时的数组原样，独立于执行数据行的时间线——getNext 按此序扫 WAIT）
     """
     CREATE TABLE IF NOT EXISTS admin_plan_execution_snapshot (
@@ -126,7 +133,8 @@ final class SqliteSchema {
         execution_type              TEXT NOT NULL,
         execution_member_id         TEXT NOT NULL,
         PRIMARY KEY (dispatch_plan_id, plan_position)
-    )""",
+    )\
+    """,
     // ---- business 域 ----
     """
     CREATE TABLE IF NOT EXISTS business_cluster_meta (
@@ -137,7 +145,8 @@ final class SqliteSchema {
         create_time                INTEGER NOT NULL,
         update_time                INTEGER NOT NULL,
         current_partition_count    INTEGER NOT NULL
-    )""",
+    )\
+    """,
     """
     CREATE TABLE IF NOT EXISTS business_dispatch_plan (
         dispatch_plan_id          INTEGER PRIMARY KEY,
@@ -149,7 +158,8 @@ final class SqliteSchema {
         expect_replication_factor INTEGER NOT NULL,
         old_partitions_count      INTEGER NOT NULL,
         old_replication_factor    INTEGER NOT NULL
-    )""",
+    )\
+    """,
     """
     CREATE TABLE IF NOT EXISTS business_dispatch_plan_execution (
         dispatch_plan_id            INTEGER NOT NULL,
@@ -169,12 +179,14 @@ final class SqliteSchema {
         dispatch_plan_type          TEXT NOT NULL,
         dispatch_remaining          INTEGER NOT NULL,
         PRIMARY KEY (dispatch_plan_id, dispatch_plan_execution_id)
-    )""",
+    )\
+    """,
     """
     CREATE TABLE IF NOT EXISTS business_dispatch_plan_last (
         id               INTEGER PRIMARY KEY CHECK (id = 1),
         dispatch_plan_id INTEGER NOT NULL
-    )""",
+    )\
+    """,
     // ---- 延迟调度 ----
     """
     CREATE TABLE IF NOT EXISTS delayed_record (
@@ -184,7 +196,8 @@ final class SqliteSchema {
         delayed_type                TEXT NOT NULL,
         dispatch_plan_id            INTEGER NOT NULL,
         dispatch_plan_execution_id  INTEGER NOT NULL
-    )""",
+    )\
+    """,
     // ---- 节点序号 / 分区 shard 治理 ----
     """
     CREATE TABLE IF NOT EXISTS node_ordinal_meta (
@@ -193,13 +206,15 @@ final class SqliteSchema {
         create_time        INTEGER NOT NULL,
         update_time        INTEGER NOT NULL,
         max_node_ordinal INTEGER NOT NULL
-    )""",
+    )\
+    """,
     """
     CREATE TABLE IF NOT EXISTS node_ordinal (
         member_id    TEXT PRIMARY KEY,
         node_ordinal INTEGER NOT NULL,
         position     INTEGER NOT NULL
-    )""",
+    )\
+    """,
     """
     CREATE TABLE IF NOT EXISTS partition_shard_meta (
         id                       INTEGER PRIMARY KEY CHECK (id = 1),
@@ -207,7 +222,8 @@ final class SqliteSchema {
         create_time              INTEGER NOT NULL,
         update_time              INTEGER NOT NULL,
         max_partition_shard_id  INTEGER NOT NULL
-    )""",
+    )\
+    """,
     """
     CREATE TABLE IF NOT EXISTS partition_shard (
         partition_group        TEXT NOT NULL,
@@ -216,8 +232,9 @@ final class SqliteSchema {
         source_partition_group TEXT NOT NULL,
         source_partition_id    INTEGER NOT NULL,
         position               INTEGER NOT NULL,
-        PRIMARY KEY (partition_group, partition_id, shard_id)
-    )""",
+        PRIMARY KEY (partition_group, partition_id)
+    )\
+    """,
     """
     CREATE TABLE IF NOT EXISTS partition_shard_proxied (
         partition_group   TEXT NOT NULL,
@@ -226,7 +243,8 @@ final class SqliteSchema {
         position          INTEGER NOT NULL,
         proxied_shard_id  INTEGER NOT NULL,
         PRIMARY KEY (partition_group, partition_id, shard_id, position)
-    )""",
+    )\
+    """,
   };
 
   /** 索引语句（按真实查询路径建：执行顺序、到期扫描、状态过滤、shard 反查）。 */

@@ -214,49 +214,42 @@ public class WebappBusinessQueryService {
     }
     return ReactiveSecurityContextHolder.getContext()
         .map(SecurityContext::getAuthentication)
-        .map(
-            auth -> {
-              final List<String> groups =
-                  auth.getAuthorities().stream()
-                      .map(GrantedAuthority::getAuthority)
-                      .map(
-                          role ->
-                              role.startsWith("ROLE_")
-                                  ? role.substring("ROLE_".length()).toLowerCase(Locale.ROOT)
-                                  : role.toLowerCase(Locale.ROOT))
-                      .toList();
-              final Map<String, Object> metadata = new LinkedHashMap<>();
-              metadata.put(UserMetadataConstant.USER_ID, auth.getName());
-              metadata.put(UserMetadataConstant.GROUPS, groups);
-              return metadata;
-            })
+        .map(auth -> {
+          final List<String> groups =
+              auth.getAuthorities().stream()
+                  .map(GrantedAuthority::getAuthority)
+                  .map(role ->
+                      role.startsWith("ROLE_")
+                          ? role.substring("ROLE_".length()).toLowerCase(Locale.ROOT)
+                          : role.toLowerCase(Locale.ROOT))
+                  .toList();
+          final Map<String, Object> metadata = new LinkedHashMap<>();
+          metadata.put(UserMetadataConstant.USER_ID, auth.getName());
+          metadata.put(UserMetadataConstant.GROUPS, groups);
+          return metadata;
+        })
         .defaultIfEmpty(Map.of())
-        .flatMap(
-            metadata -> {
-              final ProcessInstanceDeleteHistoryRequest request =
-                  new ProcessInstanceDeleteHistoryRequest(processInstanceId);
-              if (language != null && language != LanguageType.UNSET) {
-                request.setLanguage(language);
-              }
-              AuthorizationMetadataContext.attachMetadata(request, metadata);
-              return Mono.fromFuture(
-                      () ->
-                          businessCommandClient
-                              .processInstance()
-                              .deleteProcessInstanceHistory(request))
-                  .flatMap(
-                      (final BrokerResponse<?> response) -> {
-                        if (!response.isSuccess()) {
-                          final String msg = response.message();
-                          return Mono.error(
-                              new IllegalStateException(
-                                  msg != null && !msg.isBlank()
-                                      ? msg
-                                      : "清空历史流程实例失败(" + response.code() + ")"));
-                        }
-                        return Mono.empty();
-                      });
-            });
+        .flatMap(metadata -> {
+          final ProcessInstanceDeleteHistoryRequest request =
+              new ProcessInstanceDeleteHistoryRequest(processInstanceId);
+          if (language != null && language != LanguageType.UNSET) {
+            request.setLanguage(language);
+          }
+          AuthorizationMetadataContext.attachMetadata(request, metadata);
+          return Mono.fromFuture(() ->
+                  businessCommandClient.processInstance().deleteProcessInstanceHistory(request))
+              .flatMap((final BrokerResponse<?> response) -> {
+                if (!response.isSuccess()) {
+                  final String msg = response.message();
+                  return Mono.error(
+                      new IllegalStateException(
+                          msg != null && !msg.isBlank()
+                              ? msg
+                              : "清空历史流程实例失败(" + response.code() + ")"));
+                }
+                return Mono.empty();
+              });
+        });
   }
 
   /**
@@ -366,36 +359,33 @@ public class WebappBusinessQueryService {
       final Object payload,
       final Class<R> dataType,
       final LanguageType language) {
-    return Mono.defer(
-        () -> {
-          final Member leader = leaderMemberOf(partitionId);
-          return Mono.fromFuture(
-                  () ->
-                      atomixCluster
-                          .getCommunicationService()
-                          .send(
-                              EngineQueryService.SUBJECT,
-                              new EngineQueryRequest(
-                                  type,
-                                  partitionId,
-                                  language == null || language == LanguageType.UNSET
-                                      ? null
-                                      : language.tag(),
-                                  payload),
-                              WebappBusinessQueryService::encode,
-                              WebappBusinessQueryService::decodeEnvelope,
-                              leader.id(),
-                              QUERY_TIMEOUT))
-              .flatMap(
-                  response -> {
-                    if (!response.success()) {
-                      return Mono.error(
-                          new IllegalStateException(
-                              "引擎查询失败(" + response.code() + "): " + response.message()));
-                    }
-                    return Mono.just(JSON.convertValue(response.data(), dataType));
-                  });
-        });
+    return Mono.defer(() -> {
+      final Member leader = leaderMemberOf(partitionId);
+      return Mono.fromFuture(() ->
+              atomixCluster
+                  .getCommunicationService()
+                  .send(
+                      EngineQueryService.SUBJECT,
+                      new EngineQueryRequest(
+                          type,
+                          partitionId,
+                          language == null || language == LanguageType.UNSET
+                              ? null
+                              : language.tag(),
+                          payload),
+                      WebappBusinessQueryService::encode,
+                      WebappBusinessQueryService::decodeEnvelope,
+                      leader.id(),
+                      QUERY_TIMEOUT))
+          .flatMap(response -> {
+            if (!response.success()) {
+              return Mono.error(
+                  new IllegalStateException(
+                      "引擎查询失败(" + response.code() + "): " + response.message()));
+            }
+            return Mono.just(JSON.convertValue(response.data(), dataType));
+          });
+    });
   }
 
   /** 解析目标分区 leader 所在 broker 成员（无 leader / 成员不可达直接抛） */

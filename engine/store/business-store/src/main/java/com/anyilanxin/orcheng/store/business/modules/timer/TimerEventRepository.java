@@ -190,58 +190,54 @@ public class TimerEventRepository implements MutableTimerEventRepository, RockSh
 
   @Override
   public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
-    timerColumnFamily.forEach(
-        (_, _) -> {
-          if (check(timerIdDbKey.getValue(), shardId)) {
-            visitor.visit(
-                writeKey(timerIdDbKey, BusinessRepositoryColumnFamilies.TIMER),
-                writeValue(entityDbValue));
+    timerColumnFamily.forEach((_, _) -> {
+      if (check(timerIdDbKey.getValue(), shardId)) {
+        visitor.visit(
+            writeKey(timerIdDbKey, BusinessRepositoryColumnFamilies.TIMER),
+            writeValue(entityDbValue));
 
-            // save() 写入的到期时间索引
-            dueDateDbKey.wrapLong(entityDbValue.getDueDate());
-            visitor.visit(
-                writeKey(
-                    dueDateTimerIdDbCompositeKey, BusinessRepositoryColumnFamilies.TIMER_DUE_DATE),
-                writeValue(NilType.INSTANCE));
+        // save() 写入的到期时间索引
+        dueDateDbKey.wrapLong(entityDbValue.getDueDate());
+        visitor.visit(
+            writeKey(dueDateTimerIdDbCompositeKey, BusinessRepositoryColumnFamilies.TIMER_DUE_DATE),
+            writeValue(NilType.INSTANCE));
 
-            // save() 按定时器类型写入的二级索引
-            final TimerElementType timerElementType = entityDbValue.getTimerElementType();
-            if (timerElementType == TimerElementType.ACTIVITY
-                || timerElementType == TimerElementType.BOUNDARY_EVENT
-                || timerElementType == TimerElementType.EVENT_SUB_PROCESS) {
-              activityInstanceDbKey.wrapLong(entityDbValue.getActivityInstanceId());
-              visitor.visit(
-                  writeKey(
-                      activityInstanceTimerIdDbCompositeKey,
-                      BusinessRepositoryColumnFamilies.TIMER_ACTIVITY),
-                  writeValue(NilType.INSTANCE));
-            }
-          }
-        });
+        // save() 按定时器类型写入的二级索引
+        final TimerElementType timerElementType = entityDbValue.getTimerElementType();
+        if (timerElementType == TimerElementType.ACTIVITY
+            || timerElementType == TimerElementType.BOUNDARY_EVENT
+            || timerElementType == TimerElementType.EVENT_SUB_PROCESS) {
+          activityInstanceDbKey.wrapLong(entityDbValue.getActivityInstanceId());
+          visitor.visit(
+              writeKey(
+                  activityInstanceTimerIdDbCompositeKey,
+                  BusinessRepositoryColumnFamilies.TIMER_ACTIVITY),
+              writeValue(NilType.INSTANCE));
+        }
+      }
+    });
 
-    startTimerColumnFamily.forEach(
-        (_, _) -> {
-          if (check(timerIdDbKey.getValue(), shardId)) {
-            visitor.visit(
-                writeKey(timerIdDbKey, BusinessRepositoryColumnFamilies.START_EVENT_TIMER),
-                writeValue(entityDbValue));
+    startTimerColumnFamily.forEach((_, _) -> {
+      if (check(timerIdDbKey.getValue(), shardId)) {
+        visitor.visit(
+            writeKey(timerIdDbKey, BusinessRepositoryColumnFamilies.START_EVENT_TIMER),
+            writeValue(entityDbValue));
 
-            // save() 写入的到期时间索引
-            dueDateDbKey.wrapLong(entityDbValue.getDueDate());
-            visitor.visit(
-                writeKey(
-                    dueDateTimerIdDbCompositeKey, BusinessRepositoryColumnFamilies.TIMER_DUE_DATE),
-                writeValue(NilType.INSTANCE));
+        // save() 写入的到期时间索引
+        dueDateDbKey.wrapLong(entityDbValue.getDueDate());
+        visitor.visit(
+            writeKey(dueDateTimerIdDbCompositeKey, BusinessRepositoryColumnFamilies.TIMER_DUE_DATE),
+            writeValue(NilType.INSTANCE));
 
-            tenantIdDbKey.wrapString(entityDbValue.getTenantId());
-            processDefinitionKeyDbKey.wrapString(entityDbValue.getProcessDefinitionKey());
-            visitor.visit(
-                writeKey(
-                    processDefinitionKeyTimerIdDbTenantAwareKey,
-                    BusinessRepositoryColumnFamilies.TIMER_START_EVENT),
-                writeValue(NilType.INSTANCE));
-          }
-        });
+        tenantIdDbKey.wrapString(entityDbValue.getTenantId());
+        processDefinitionKeyDbKey.wrapString(entityDbValue.getProcessDefinitionKey());
+        visitor.visit(
+            writeKey(
+                processDefinitionKeyTimerIdDbTenantAwareKey,
+                BusinessRepositoryColumnFamilies.TIMER_START_EVENT),
+            writeValue(NilType.INSTANCE));
+      }
+    });
   }
 
   @Override

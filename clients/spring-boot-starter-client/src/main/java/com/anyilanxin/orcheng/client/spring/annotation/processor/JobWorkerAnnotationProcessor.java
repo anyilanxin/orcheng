@@ -83,15 +83,12 @@ public class JobWorkerAnnotationProcessor extends AbstractOrchengAnnotationProce
   @Override
   public void start(final OrchengClient client) {
     jobWorkerValues.stream()
-        .peek(
-            jobWorkerValue ->
-                jobWorkerValueCustomizers.forEach(
-                    customizer -> customizer.customize(jobWorkerValue)))
+        .peek(jobWorkerValue ->
+            jobWorkerValueCustomizers.forEach(customizer -> customizer.customize(jobWorkerValue)))
         .filter(JobWorkerValue::getEnabled)
-        .forEach(
-            jobWorkerValue -> {
-              jobWorkerManager.openWorker(client, jobWorkerValue);
-            });
+        .forEach(jobWorkerValue -> {
+          jobWorkerManager.openWorker(client, jobWorkerValue);
+        });
   }
 
   @Override

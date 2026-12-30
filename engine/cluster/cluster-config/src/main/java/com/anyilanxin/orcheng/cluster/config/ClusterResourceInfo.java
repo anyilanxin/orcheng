@@ -36,12 +36,11 @@ public record ClusterResourceInfo(Set<MemberInfo> brokers) {
     for (final var entry : members.entrySet()) {
       final var partitions =
           entry.getValue().stream()
-              .map(
-                  info ->
-                      new PartitionInfo(
-                          info.getPartitionId().id(),
-                          Role.of(info.getRole()),
-                          State.of(info.getHealth())))
+              .map(info ->
+                  new PartitionInfo(
+                      info.getPartitionId().id(),
+                      Role.of(info.getRole()),
+                      State.of(info.getHealth())))
               .toList();
       brokerSet.add(new MemberInfo(entry.getKey().id(), partitions));
     }

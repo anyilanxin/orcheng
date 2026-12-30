@@ -208,16 +208,23 @@ public class OrchengClientImpl implements OrchengClient {
     return new ExecutorResource(executor, true);
   }
 
+  private static <S extends io.grpc.stub.AbstractStub<S>> S applyInterceptors(
+      final S stub, final OrchengClientConfiguration config) {
+    final List<ClientInterceptor> configured = config.getInterceptors();
+    final ClientInterceptor[] interceptors = new ClientInterceptor[configured.size() + 1];
+    for (int i = 0; i < configured.size(); i++) {
+      interceptors[i] = configured.get(i);
+    }
+    interceptors[configured.size()] = new AuthorizationHeaderInterceptor(config);
+    return stub.withInterceptors(interceptors);
+  }
+
   public static DeploymentServiceGrpc.DeploymentServiceStub buildDeploymentService(
       final ManagedChannel channel, final OrchengClientConfiguration config) {
     final CallCredentials credentials = buildCallCredentials(config);
     final DeploymentServiceGrpc.DeploymentServiceStub gatewayStub =
         DeploymentServiceGrpc.newStub(channel).withCallCredentials(credentials);
-    if (!config.getInterceptors().isEmpty()) {
-      return gatewayStub.withInterceptors(
-          config.getInterceptors().toArray(new ClientInterceptor[] {}));
-    }
-    return gatewayStub;
+    return applyInterceptors(gatewayStub, config);
   }
 
   public static ProcessInstanceServiceGrpc.ProcessInstanceServiceStub buildProcessInstanceService(
@@ -225,11 +232,7 @@ public class OrchengClientImpl implements OrchengClient {
     final CallCredentials credentials = buildCallCredentials(config);
     final ProcessInstanceServiceGrpc.ProcessInstanceServiceStub gatewayStub =
         ProcessInstanceServiceGrpc.newStub(channel).withCallCredentials(credentials);
-    if (!config.getInterceptors().isEmpty()) {
-      return gatewayStub.withInterceptors(
-          config.getInterceptors().toArray(new ClientInterceptor[] {}));
-    }
-    return gatewayStub;
+    return applyInterceptors(gatewayStub, config);
   }
 
   public static UserTaskServiceGrpc.UserTaskServiceStub buildUserTaskService(
@@ -237,11 +240,7 @@ public class OrchengClientImpl implements OrchengClient {
     final CallCredentials credentials = buildCallCredentials(config);
     final UserTaskServiceGrpc.UserTaskServiceStub gatewayStub =
         UserTaskServiceGrpc.newStub(channel).withCallCredentials(credentials);
-    if (!config.getInterceptors().isEmpty()) {
-      return gatewayStub.withInterceptors(
-          config.getInterceptors().toArray(new ClientInterceptor[] {}));
-    }
-    return gatewayStub;
+    return applyInterceptors(gatewayStub, config);
   }
 
   public static VariableServiceGrpc.VariableServiceStub buildVariableService(
@@ -249,11 +248,7 @@ public class OrchengClientImpl implements OrchengClient {
     final CallCredentials credentials = buildCallCredentials(config);
     final VariableServiceGrpc.VariableServiceStub gatewayStub =
         VariableServiceGrpc.newStub(channel).withCallCredentials(credentials);
-    if (!config.getInterceptors().isEmpty()) {
-      return gatewayStub.withInterceptors(
-          config.getInterceptors().toArray(new ClientInterceptor[] {}));
-    }
-    return gatewayStub;
+    return applyInterceptors(gatewayStub, config);
   }
 
   public static SecretServiceGrpc.SecretServiceStub buildSecretService(
@@ -261,11 +256,7 @@ public class OrchengClientImpl implements OrchengClient {
     final CallCredentials credentials = buildCallCredentials(config);
     final SecretServiceGrpc.SecretServiceStub gatewayStub =
         SecretServiceGrpc.newStub(channel).withCallCredentials(credentials);
-    if (!config.getInterceptors().isEmpty()) {
-      return gatewayStub.withInterceptors(
-          config.getInterceptors().toArray(new ClientInterceptor[] {}));
-    }
-    return gatewayStub;
+    return applyInterceptors(gatewayStub, config);
   }
 
   public static ExpressionServiceGrpc.ExpressionServiceStub buildExpressionService(
@@ -273,11 +264,7 @@ public class OrchengClientImpl implements OrchengClient {
     final CallCredentials credentials = buildCallCredentials(config);
     final ExpressionServiceGrpc.ExpressionServiceStub gatewayStub =
         ExpressionServiceGrpc.newStub(channel).withCallCredentials(credentials);
-    if (!config.getInterceptors().isEmpty()) {
-      return gatewayStub.withInterceptors(
-          config.getInterceptors().toArray(new ClientInterceptor[] {}));
-    }
-    return gatewayStub;
+    return applyInterceptors(gatewayStub, config);
   }
 
   public static DecisionServiceGrpc.DecisionServiceStub buildDecisionService(
@@ -285,11 +272,7 @@ public class OrchengClientImpl implements OrchengClient {
     final CallCredentials credentials = buildCallCredentials(config);
     final DecisionServiceGrpc.DecisionServiceStub gatewayStub =
         DecisionServiceGrpc.newStub(channel).withCallCredentials(credentials);
-    if (!config.getInterceptors().isEmpty()) {
-      return gatewayStub.withInterceptors(
-          config.getInterceptors().toArray(new ClientInterceptor[] {}));
-    }
-    return gatewayStub;
+    return applyInterceptors(gatewayStub, config);
   }
 
   public static JobServiceGrpc.JobServiceStub buildJobServiceStub(
@@ -297,11 +280,7 @@ public class OrchengClientImpl implements OrchengClient {
     final CallCredentials credentials = buildCallCredentials(config);
     final JobServiceGrpc.JobServiceStub gatewayStub =
         JobServiceGrpc.newStub(channel).withCallCredentials(credentials);
-    if (!config.getInterceptors().isEmpty()) {
-      return gatewayStub.withInterceptors(
-          config.getInterceptors().toArray(new ClientInterceptor[] {}));
-    }
-    return gatewayStub;
+    return applyInterceptors(gatewayStub, config);
   }
 
   public static MessageServiceGrpc.MessageServiceStub buildMessageServiceStub(
@@ -309,11 +288,7 @@ public class OrchengClientImpl implements OrchengClient {
     final CallCredentials credentials = buildCallCredentials(config);
     final MessageServiceGrpc.MessageServiceStub gatewayStub =
         MessageServiceGrpc.newStub(channel).withCallCredentials(credentials);
-    if (!config.getInterceptors().isEmpty()) {
-      return gatewayStub.withInterceptors(
-          config.getInterceptors().toArray(new ClientInterceptor[] {}));
-    }
-    return gatewayStub;
+    return applyInterceptors(gatewayStub, config);
   }
 
   public static SignalServiceGrpc.SignalServiceStub buildSignalServiceStub(
@@ -321,11 +296,7 @@ public class OrchengClientImpl implements OrchengClient {
     final CallCredentials credentials = buildCallCredentials(config);
     final SignalServiceGrpc.SignalServiceStub gatewayStub =
         SignalServiceGrpc.newStub(channel).withCallCredentials(credentials);
-    if (!config.getInterceptors().isEmpty()) {
-      return gatewayStub.withInterceptors(
-          config.getInterceptors().toArray(new ClientInterceptor[] {}));
-    }
-    return gatewayStub;
+    return applyInterceptors(gatewayStub, config);
   }
 
   public static ConditionalServiceGrpc.ConditionalServiceStub buildConditionalServiceStub(
@@ -333,11 +304,7 @@ public class OrchengClientImpl implements OrchengClient {
     final CallCredentials credentials = buildCallCredentials(config);
     final ConditionalServiceGrpc.ConditionalServiceStub gatewayStub =
         ConditionalServiceGrpc.newStub(channel).withCallCredentials(credentials);
-    if (!config.getInterceptors().isEmpty()) {
-      return gatewayStub.withInterceptors(
-          config.getInterceptors().toArray(new ClientInterceptor[] {}));
-    }
-    return gatewayStub;
+    return applyInterceptors(gatewayStub, config);
   }
 
   public static IncidentServiceGrpc.IncidentServiceStub buildIncidentServiceStub(
@@ -345,11 +312,7 @@ public class OrchengClientImpl implements OrchengClient {
     final CallCredentials credentials = buildCallCredentials(config);
     final IncidentServiceGrpc.IncidentServiceStub gatewayStub =
         IncidentServiceGrpc.newStub(channel).withCallCredentials(credentials);
-    if (!config.getInterceptors().isEmpty()) {
-      return gatewayStub.withInterceptors(
-          config.getInterceptors().toArray(new ClientInterceptor[] {}));
-    }
-    return gatewayStub;
+    return applyInterceptors(gatewayStub, config);
   }
 
   public static ClusterManageServiceGrpc.ClusterManageServiceStub buildClusterManageServiceStub(
@@ -357,11 +320,7 @@ public class OrchengClientImpl implements OrchengClient {
     final CallCredentials credentials = buildCallCredentials(config);
     final ClusterManageServiceGrpc.ClusterManageServiceStub gatewayStub =
         ClusterManageServiceGrpc.newStub(channel).withCallCredentials(credentials);
-    if (!config.getInterceptors().isEmpty()) {
-      return gatewayStub.withInterceptors(
-          config.getInterceptors().toArray(new ClientInterceptor[] {}));
-    }
-    return gatewayStub;
+    return applyInterceptors(gatewayStub, config);
   }
 
   private static CallCredentials buildCallCredentials(final OrchengClientConfiguration config) {

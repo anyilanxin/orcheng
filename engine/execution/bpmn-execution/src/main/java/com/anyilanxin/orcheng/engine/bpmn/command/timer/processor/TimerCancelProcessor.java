@@ -45,11 +45,10 @@ public final class TimerCancelProcessor extends TimerAbstractProcessor {
     }
     existing.setEndTime(writer.millis());
     existing.setState(TimerState.CANCELED);
-    writer.addSideEffect(
-        () -> {
-          writer.timerChecker().onTimerCanceled(timerId);
-          return true;
-        });
+    writer.addSideEffect(() -> {
+      writer.timerChecker().onTimerCanceled(timerId);
+      return true;
+    });
     writer.addEvent(timerId, TimerLifeCycle.CANCELED, record.getRequestId(), existing);
   }
 

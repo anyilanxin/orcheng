@@ -75,11 +75,19 @@ public final class AuthorizationMetadataContext {
     if (request.authorizationMetadata() != null || metadata == null || metadata.isEmpty()) {
       return;
     }
-    final DirectBuffer encoded =
-        new UnsafeBuffer(
-            DocumentUtil.convertToJsonBytes(
-                new UnsafeBuffer(DocumentUtil.convertToMsgPack(metadata))));
-    request.setAuthorizationMetadata(encoded);
+    final DirectBuffer encoded = encodeMetadata(metadata);
+    if (encoded != null) {
+      request.setAuthorizationMetadata(encoded);
+    }
+  }
+
+  /** 将授权元数据 Map 编码为信封 JSON 字节缓冲；为空时返回 null。 */
+  public static DirectBuffer encodeMetadata(final Map<String, Object> metadata) {
+    if (metadata == null || metadata.isEmpty()) {
+      return null;
+    }
+    return new UnsafeBuffer(
+        DocumentUtil.convertToJsonBytes(new UnsafeBuffer(DocumentUtil.convertToMsgPack(metadata))));
   }
 
   /** JSON 文本 → 授权元数据 map（可变 map，供标准键补齐） */

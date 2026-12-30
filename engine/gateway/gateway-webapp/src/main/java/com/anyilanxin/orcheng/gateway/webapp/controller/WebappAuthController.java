@@ -74,15 +74,14 @@ public class WebappAuthController {
         .authenticate(
             UsernamePasswordAuthenticationToken.unauthenticated(
                 request.username(), request.password()))
-        .flatMap(
-            authentication ->
-                exchange
-                    .getSession()
-                    .flatMap(org.springframework.web.server.WebSession::changeSessionId)
-                    .then(
-                        securityContextRepository.save(
-                            exchange, new SecurityContextImpl(authentication)))
-                    .thenReturn(me(authentication)))
+        .flatMap(authentication ->
+            exchange
+                .getSession()
+                .flatMap(org.springframework.web.server.WebSession::changeSessionId)
+                .then(
+                    securityContextRepository.save(
+                        exchange, new SecurityContextImpl(authentication)))
+                .thenReturn(me(authentication)))
         .map(WebappResult::ok)
         .onErrorResume(
             org.springframework.security.core.AuthenticationException.class,

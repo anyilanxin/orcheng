@@ -55,7 +55,7 @@ public record ForeignKeyType<K extends StoreKey>(
    * @param match 外键匹配类型
    */
   public ForeignKeyType(final K inner, final Enum<?> columnFamily, final MatchType match) {
-    this(inner, columnFamily, match, (k) -> false);
+    this(inner, columnFamily, match, k -> false);
   }
 
   @Override

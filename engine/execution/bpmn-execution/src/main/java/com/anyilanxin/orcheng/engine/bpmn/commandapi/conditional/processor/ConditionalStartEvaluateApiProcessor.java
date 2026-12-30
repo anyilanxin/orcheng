@@ -50,8 +50,10 @@ public class ConditionalStartEvaluateApiProcessor
     final String processDefinitionKey = value.getProcessDefinitionKey();
     try {
       authorization.checkEvaluateConditional(processDefinitionKey);
+      authorization.checkTenantMatch(value.getTenantId(), "评估条件开始事件");
     } catch (final AuthorizationDeniedException e) {
-      writer.adErrorResponse(record.getRequestId(), -1, e.getMessage());
+      writer.adErrorResponse(
+          record.getRequestId(), AuthorizationDeniedException.CODE, e.getMessage());
       return;
     }
     final Optional<String> reserved =

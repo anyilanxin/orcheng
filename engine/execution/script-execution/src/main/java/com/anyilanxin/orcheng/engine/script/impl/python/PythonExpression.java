@@ -50,25 +50,34 @@ import org.python.core.PyString;
 import org.python.core.PyStringMap;
 import org.python.core.PySystemState;
 import org.python.core.PyTuple;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
- * 隔离沙箱化的 Python（Jython）表达式（按 A2 决策保留启用，ENG-P0-29 / ENG-P0-30）：
+ * 隔离沙箱化的 Python（Jython）表达式（默认禁用，需显式开启；启用时实施多层沙箱加固，R2-P0-08）：
  *
  * <ul>
- *   <li>无共享单例 {@code PyScriptEngine}：每次求值创建独立的 {@link PyStringMap} locals/globals 与空 {@code path} 的
- *       {@link PySystemState}；
- *   <li>静态语法校验：拦截危险双下划线属性逃逸、反射/动态执行内建及白名单外模块导入；
- *   <li>受限 {@code __builtins__}：仅暴露纯数据计算函数与白名单校验的 {@code __import__}；
+ *   <li>默认关闭：未设置 {@code orcheng.script.python.enabled=true} / {@code
+ *       ORCHENG_SCRIPT_PYTHON_ENABLED=true} 时编译与求值均直接拒绝；
+ *   <li>单遍词法扫描：按 Python 词法剥离注释与字符串字面量后校验禁止标识符/双下划线/反射调用及白名单外模块导入；
+ *   <li>纯 JSON 原始值注入：变量经 JSON 往返转为纯 Python 基础类型（dict/list/str/number/bool/None），禁止暴露 Java
+ *       宿主对象与反射入口；
+ *   <li>隔离 {@link PySystemState}：清空 {@code path} 并将 {@code isolatedState.builtins} 锁定为受限内建表；
  *   <li>守护线程池超时中断：默认 5000ms（{@code orcheng.script.timeout-ms}）。
  * </ul>
- *
- * <p><b>残余风险声明</b>：Jython 运行于同进程 JVM，线程中断无法强制抢占不含协作检查点的纯计算死循环；对完全不可信的多租户代码仍建议选用 GraalJS 或
- * QLExpress。
  *
  * @author zxuanhong
  * @since 2026.9.0
  */
 public final class PythonExpression extends ScriptAbstractExpression {
+  private static final ObjectMapper JSON = new ObjectMapper();
+  private static final String PYTHON_DISABLED_MESSAGE =
+      "Python (Jython) script execution is disabled by default for security. Enable explicitly via -D"
+          + ScriptSandboxConfig.PYTHON_ENABLED_PROP
+          + "=true or "
+          + ScriptSandboxConfig.PYTHON_ENABLED_ENV
+          + "=true";
+
   private static final Set<String> ALLOWED_MODULES =
       Set.of(
           "math",
@@ -138,16 +147,46 @@ public final class PythonExpression extends ScriptAbstractExpression {
           "getattr",
           "setattr",
           "delattr",
+          "hasattr",
+          "callable",
           "globals",
           "locals",
           "vars",
           "dir",
           "type",
           "object",
+          "super",
+          "memoryview",
+          "bytearray",
           "breakpoint",
           "help",
           "exit",
-          "quit");
+          "quit",
+          "getClass",
+          "forName",
+          "getMethod",
+          "getDeclaredMethod",
+          "getMethods",
+          "getDeclaredMethods",
+          "getField",
+          "getDeclaredField",
+          "getFields",
+          "getDeclaredFields",
+          "getConstructor",
+          "getDeclaredConstructor",
+          "getConstructors",
+          "getDeclaredConstructors",
+          "getClassLoader",
+          "loadClass",
+          "newInstance",
+          "invoke",
+          "setAccessible",
+          "getRuntime",
+          "Class",
+          "Runtime",
+          "ProcessBuilder",
+          "System",
+          "Thread");
 
   private static final Set<String> FORBIDDEN_ROOTS =
       Set.of(
@@ -211,10 +250,6 @@ public final class PythonExpression extends ScriptAbstractExpression {
           "False",
           "None");
 
-  private static final Pattern STRING_LITERAL_PATTERN =
-      Pattern.compile(
-          "(\"\"\"[\\s\\S]*?\"\"\"|'''[\\s\\S]*?'''|\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*')");
-  private static final Pattern COMMENT_PATTERN = Pattern.compile("#[^\\n]*");
   private static final Pattern IMPORT_PATTERN =
       Pattern.compile(
           "\\b(?:import\\s+([A-Za-z0-9_.,\\s]+)|from\\s+([A-Za-z0-9_.]+)\\s+import\\b)");
@@ -232,18 +267,22 @@ public final class PythonExpression extends ScriptAbstractExpression {
     PyCode code = null;
     CompileMode mode = CompileMode.eval;
     String failure = null;
-    try {
-      validateSafety(expression);
+    if (!ScriptSandboxConfig.isPythonEnabled()) {
+      failure = PYTHON_DISABLED_MESSAGE;
+    } else {
       try {
-        code = Py.compile_flags(expression, "<expr>", CompileMode.eval, Py.getCompilerFlags());
-        mode = CompileMode.eval;
-      } catch (final PyException evalError) {
-        code = Py.compile_flags(expression, "<expr>", CompileMode.exec, Py.getCompilerFlags());
-        mode = CompileMode.exec;
+        validateSafety(expression);
+        try {
+          code = Py.compile_flags(expression, "<expr>", CompileMode.eval, Py.getCompilerFlags());
+          mode = CompileMode.eval;
+        } catch (final PyException evalError) {
+          code = Py.compile_flags(expression, "<expr>", CompileMode.exec, Py.getCompilerFlags());
+          mode = CompileMode.exec;
+        }
+      } catch (final Exception e) {
+        failure = e.getMessage();
+        code = null;
       }
-    } catch (final Exception e) {
-      failure = e.getMessage();
-      code = null;
     }
     this.compiled = code;
     this.compileMode = mode;
@@ -255,8 +294,7 @@ public final class PythonExpression extends ScriptAbstractExpression {
     if (source == null || source.isBlank()) {
       throw new IllegalArgumentException("Python expression must not be blank");
     }
-    final String withoutStrings = STRING_LITERAL_PATTERN.matcher(source).replaceAll(" ");
-    final String codeOnly = COMMENT_PATTERN.matcher(withoutStrings).replaceAll(" ");
+    final String codeOnly = stripCommentsAndStringLiterals(source);
 
     final Matcher importMatcher = IMPORT_PATTERN.matcher(codeOnly);
     while (importMatcher.find()) {
@@ -276,14 +314,74 @@ public final class PythonExpression extends ScriptAbstractExpression {
     final Matcher idMatcher = IDENTIFIER_PATTERN.matcher(codeOnly);
     while (idMatcher.find()) {
       final String id = idMatcher.group(1);
-      if ((id.startsWith("__") && id.endsWith("__") && id.length() >= 4)
-          || FORBIDDEN_IDENTIFIERS.contains(id)) {
+      if (id.contains("__") || FORBIDDEN_IDENTIFIERS.contains(id)) {
         throw new SecurityException("Forbidden Python identifier: " + id);
       }
       if (FORBIDDEN_ROOTS.contains(id)) {
         throw new SecurityException("Forbidden Python module/package reference: " + id);
       }
     }
+  }
+
+  /** 单遍词法扫描：按 Python 词法剥离 {@code #} 行注释、单/双引号单行字符串（遇未转义换行终止）及三引号字符串，避免正则顺序缺陷导致跨行注释引号绕过。 */
+  static String stripCommentsAndStringLiterals(final String source) {
+    final int len = source.length();
+    final StringBuilder out = new StringBuilder(len);
+    int i = 0;
+    while (i < len) {
+      final char c = source.charAt(i);
+      if (c == '#') {
+        out.append(' ');
+        i++;
+        while (i < len && source.charAt(i) != '\n') {
+          i++;
+        }
+        continue;
+      }
+      if (c == '\'' || c == '"') {
+        final boolean triple =
+            i + 2 < len && source.charAt(i + 1) == c && source.charAt(i + 2) == c;
+        out.append(' ');
+        if (triple) {
+          i += 3;
+          while (i < len) {
+            final char ch = source.charAt(i);
+            if (ch == '\\' && i + 1 < len) {
+              i += 2;
+              continue;
+            }
+            if (ch == c && i + 2 < len && source.charAt(i + 1) == c && source.charAt(i + 2) == c) {
+              i += 3;
+              break;
+            }
+            i++;
+          }
+        } else {
+          i++;
+          while (i < len) {
+            final char ch = source.charAt(i);
+            if (ch == '\\' && i + 1 < len) {
+              i += 2;
+              continue;
+            }
+            if (ch == c) {
+              i++;
+              break;
+            }
+            if (ch == '\n' || ch == '\r') {
+              out.append(ch);
+              i++;
+              break;
+            }
+            i++;
+          }
+        }
+        continue;
+      }
+      out.append(c);
+      i++;
+    }
+    return out.toString();
   }
 
   private static void validateAllowedModule(final String module) {
@@ -294,7 +392,7 @@ public final class PythonExpression extends ScriptAbstractExpression {
   }
 
   private static PyStringMap createRestrictedBuiltins(final PyObject safeImport) {
-    final PyStringMap sourceBuiltins = (PyStringMap) Py.getSystemState().getBuiltins();
+    final PyStringMap sourceBuiltins = (PyStringMap) PySystemState.getDefaultBuiltins();
     final PyStringMap restricted = new PyStringMap();
     for (final String name : SAFE_BUILTIN_NAMES) {
       final PyObject item = sourceBuiltins.__finditem__(name);
@@ -358,6 +456,11 @@ public final class PythonExpression extends ScriptAbstractExpression {
   @Override
   protected EvaluationResult evaluate(final ScriptContext scriptContext) {
     final EvaluationResultImpl evaluationResult = new EvaluationResultImpl(sourceText);
+    if (!ScriptSandboxConfig.isPythonEnabled()) {
+      evaluationResult.setFailure(true);
+      evaluationResult.setFailureMessage(PYTHON_DISABLED_MESSAGE);
+      return evaluationResult;
+    }
     if (!isValid) {
       evaluationResult.setFailure(true);
       evaluationResult.setFailureMessage(failureMessage);
@@ -397,19 +500,14 @@ public final class PythonExpression extends ScriptAbstractExpression {
     final PySystemState prevState = Py.getSystemState();
     final PySystemState isolatedState = new PySystemState();
     isolatedState.path.clear();
-    final PyObject originalImport = prevState.getBuiltins().__finditem__("__import__");
+    final PyObject originalImport = PySystemState.getDefaultBuiltins().__finditem__("__import__");
     final PyStringMap restrictedBuiltins =
         createRestrictedBuiltins(createSafeImport(originalImport));
+    // 锁定 PySystemState 内建表，防止通过运行态回退到未受限 __builtin__
+    isolatedState.setBuiltins(restrictedBuiltins);
     final PyStringMap locals = new PyStringMap();
     locals.__setitem__("__builtins__", restrictedBuiltins);
-    // 预注入常用白名单模块（如 DMN 中直接写 math.sqrt(x)）
-    for (final Map.Entry<String, Object> entry : variables.entrySet()) {
-      final String key = entry.getKey();
-      if (key == null || FORBIDDEN_IDENTIFIERS.contains(key)) {
-        throw new SecurityException("Disallowed Python variable name: " + key);
-      }
-      locals.__setitem__(key, Py.java2py(entry.getValue()));
-    }
+    bindVariablesAsPurePython(locals, variables);
     Py.setSystemState(isolatedState);
     try {
       final PyObject raw = Py.runCode(compiled, locals, locals);
@@ -421,6 +519,66 @@ public final class PythonExpression extends ScriptAbstractExpression {
     } finally {
       Py.setSystemState(prevState);
     }
+  }
+
+  /**
+   * 经 JSON 往返将变量转换为纯 Python 原始值（dict/list/str/number/bool/None），彻底阻断向沙箱暴露 Java 宿主对象及 {@code
+   * .getClass()} 反射逃逸路径（R2-P0-08）。
+   */
+  private static void bindVariablesAsPurePython(
+      final PyStringMap locals, final Map<String, Object> variables) {
+    if (variables == null || variables.isEmpty()) {
+      return;
+    }
+    for (final String key : variables.keySet()) {
+      if (key == null || key.contains("__") || FORBIDDEN_IDENTIFIERS.contains(key)) {
+        throw new SecurityException("Disallowed Python variable name: " + key);
+      }
+    }
+    final String json = JSON.writeValueAsString(variables);
+    final JsonNode root = JSON.readTree(json);
+    for (final Map.Entry<String, JsonNode> entry : root.properties()) {
+      locals.__setitem__(entry.getKey(), toPurePyObject(entry.getValue()));
+    }
+  }
+
+  private static PyObject toPurePyObject(final JsonNode node) {
+    if (node == null || node.isNull()) {
+      return Py.None;
+    }
+    if (node.isBoolean()) {
+      return Py.newBoolean(node.booleanValue());
+    }
+    if (node.isIntegralNumber()) {
+      if (node.canConvertToInt()) {
+        return Py.newInteger(node.intValue());
+      }
+      if (node.canConvertToLong()) {
+        return Py.newLong(node.longValue());
+      }
+      return Py.newLong(node.bigIntegerValue());
+    }
+    if (node.isFloatingPointNumber()) {
+      return Py.newFloat(node.doubleValue());
+    }
+    if (node.isString()) {
+      return Py.newStringOrUnicode(node.asString());
+    }
+    if (node.isArray()) {
+      final PyList list = new PyList();
+      for (final JsonNode elem : node) {
+        list.append(toPurePyObject(elem));
+      }
+      return list;
+    }
+    if (node.isObject()) {
+      final PyDictionary dict = new PyDictionary();
+      for (final Map.Entry<String, JsonNode> entry : node.properties()) {
+        dict.__setitem__(Py.newStringOrUnicode(entry.getKey()), toPurePyObject(entry.getValue()));
+      }
+      return dict;
+    }
+    return Py.newStringOrUnicode(node.asString());
   }
 
   private static Object toJavaValue(final PyObject obj) {

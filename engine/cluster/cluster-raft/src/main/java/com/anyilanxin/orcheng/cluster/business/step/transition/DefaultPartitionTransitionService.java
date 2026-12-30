@@ -66,23 +66,21 @@ public class DefaultPartitionTransitionService<CONTENT extends TransitionContent
   @Override
   public ActorFuture<Void> awaitTransition() {
     final ActorFuture<Void> result = concurrencyControl.createFuture();
-    concurrencyControl.run(
-        () -> {
-          if (currentTransitionFuture == null) {
-            // 尚无任何切换记录，立即完成
-            result.complete(null);
-            return;
-          }
-          // 等待进行中（或排队中）的切换结束，成功/失败原样透传
-          currentTransitionFuture.onComplete(
-              (nothing, error) -> {
-                if (error != null) {
-                  result.completeExceptionally(error);
-                } else {
-                  result.complete(null);
-                }
-              });
-        });
+    concurrencyControl.run(() -> {
+      if (currentTransitionFuture == null) {
+        // 尚无任何切换记录，立即完成
+        result.complete(null);
+        return;
+      }
+      // 等待进行中（或排队中）的切换结束，成功/失败原样透传
+      currentTransitionFuture.onComplete((nothing, error) -> {
+        if (error != null) {
+          result.completeExceptionally(error);
+        } else {
+          result.complete(null);
+        }
+      });
+    });
     return result;
   }
 
@@ -100,25 +98,23 @@ public class DefaultPartitionTransitionService<CONTENT extends TransitionContent
       final long term, final RaftServer.Role role, final TransitionType transitionType) {
     LOG.info("Transition to {} on term {} requested.", role, term);
     final ActorFuture<Void> nextTransitionFuture = concurrencyControl.createFuture();
-    concurrencyControl.run(
-        () -> {
-          final var nextTransition =
-              new PartitionTransitionProcess<>(
-                  steps, concurrencyControl, context, transitionType, term, role);
-          nextTransitionFuture.onComplete(
-              (v, error) -> {
-                if (!(error instanceof FailedPartitionTransitionPreparation)) {
-                  // 准备阶段已成功，本次切换要么成功完成、要么失败。无论哪种情况，
-                  // 都更新 term 和角色，以确保下一次切换仍会执行必要的准备阶段。
-                  // 若实际抛出的是 `FailedPartitionTransitionPreparation`，则下一次切换必须
-                  // 重新执行相同的准备流程，因此此时还不能更新 term 和角色。
-                  context.setCurrentTerm(term);
-                  context.setCurrentRole(role);
-                }
-              });
+    concurrencyControl.run(() -> {
+      final var nextTransition =
+          new PartitionTransitionProcess<>(
+              steps, concurrencyControl, context, transitionType, term, role);
+      nextTransitionFuture.onComplete((v, error) -> {
+        if (!(error instanceof FailedPartitionTransitionPreparation)) {
+          // 准备阶段已成功，本次切换要么成功完成、要么失败。无论哪种情况，
+          // 都更新 term 和角色，以确保下一次切换仍会执行必要的准备阶段。
+          // 若实际抛出的是 `FailedPartitionTransitionPreparation`，则下一次切换必须
+          // 重新执行相同的准备流程，因此此时还不能更新 term 和角色。
+          context.setCurrentTerm(term);
+          context.setCurrentRole(role);
+        }
+      });
 
-          enqueueNextTransition(nextTransitionFuture, nextTransition);
-        });
+      enqueueNextTransition(nextTransitionFuture, nextTransition);
+    });
 
     return nextTransitionFuture;
   }

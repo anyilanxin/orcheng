@@ -12,6 +12,7 @@
  */
 package com.anyilanxin.orcheng.client.command.deployment;
 
+import com.anyilanxin.orcheng.client.AuthorizationHeaders;
 import com.anyilanxin.orcheng.client.OrchengClientConfiguration;
 import com.anyilanxin.orcheng.client.command.CommandWithTenantStep;
 import com.anyilanxin.orcheng.client.command.CredentialsProvider;
@@ -31,6 +32,7 @@ public class ListTemplatesCommandImpl implements ListTemplatesCommand {
   private final DeploymentServiceOuterClass.ListTemplatesRequest.Builder requestBuilder =
       DeploymentServiceOuterClass.ListTemplatesRequest.newBuilder();
   private final DeploymentServiceGrpc.DeploymentServiceStub asyncStub;
+  private final OrchengClientConfiguration config;
   private final Predicate<CredentialsProvider.StatusCode> retryPredicate;
   private Duration requestTimeout;
 
@@ -39,6 +41,7 @@ public class ListTemplatesCommandImpl implements ListTemplatesCommand {
       final Predicate<CredentialsProvider.StatusCode> retryPredicate,
       final OrchengClientConfiguration config) {
     this.asyncStub = asyncStub;
+    this.config = config;
     this.retryPredicate = retryPredicate;
     tenantId(CommandWithTenantStep.normalizeTenantId(config.getDefaultTenantId()));
     requestTimeout = config.getDefaultRequestTimeout();
@@ -71,21 +74,24 @@ public class ListTemplatesCommandImpl implements ListTemplatesCommand {
   @Override
   public OrchengFuture<ListTemplatesResponse> send() {
     final DeploymentServiceOuterClass.ListTemplatesRequest request = requestBuilder.build();
+    final DeploymentServiceGrpc.DeploymentServiceStub attached =
+        AuthorizationHeaders.attach(asyncStub, null, null, config);
     final RetriableClientFutureImpl<
             ListTemplatesResponse, DeploymentServiceOuterClass.ListTemplatesResponse>
         future =
             new RetriableClientFutureImpl<>(
                 ListTemplatesResponse::new,
                 retryPredicate,
-                streamObserver -> sendGrpcRequest(request, streamObserver));
-    sendGrpcRequest(request, future);
+                streamObserver -> sendGrpcRequest(attached, request, streamObserver));
+    sendGrpcRequest(attached, request, future);
     return future;
   }
 
   private void sendGrpcRequest(
+      final DeploymentServiceGrpc.DeploymentServiceStub attached,
       final DeploymentServiceOuterClass.ListTemplatesRequest request,
       final StreamObserver<DeploymentServiceOuterClass.ListTemplatesResponse> streamObserver) {
-    asyncStub
+    attached
         .withDeadlineAfter(requestTimeout.toMillis(), TimeUnit.MILLISECONDS)
         .listTemplates(request, streamObserver);
   }

@@ -19,17 +19,20 @@
 <mapper namespace="com.anyilanxin.orcheng.sink.rdbms.mapper.ProcessDefinitionMapper">
 
   <insert id="insert" databaseId="mysql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.ProcessDefinitionDbModel">
-    INSERT IGNORE INTO ${table.process_definition} (
+    INSERT INTO ${table.process_definition} (
       process_definition_id, process_definition_key, process_definition_name, version, version_tag,
       history_time_to_live, deployment_id, resource_definition_id, resource_name, checksum,
       starter_events, candidate_starter_groups, candidate_starter_users, resource_content,
-      shard_id, extended_data
+      state, shard_id, extended_data
     ) VALUES (
       #{processDefinitionId}, #{definitionKey}, #{definitionName}, #{version}, #{versionTag},
       #{historyTimeToLive}, #{deploymentId}, #{resourceDefinitionId}, #{resourceName}, #{checksum},
       #{starterEvents}, #{candidateStarterGroups}, #{candidateStarterUsers}, #{resourceContent},
-      #{shardId}, #{extendedData}
+      #{state}, #{shardId}, #{extendedData}
     )
+    ON DUPLICATE KEY UPDATE
+      state = VALUES(state),
+      starter_events = VALUES(starter_events)
   </insert>
 
   <insert id="insert" databaseId="postgresql" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.ProcessDefinitionDbModel">
@@ -37,14 +40,16 @@
       process_definition_id, process_definition_key, process_definition_name, version, version_tag,
       history_time_to_live, deployment_id, resource_definition_id, resource_name, checksum,
       starter_events, candidate_starter_groups, candidate_starter_users, resource_content,
-      shard_id, extended_data
+      state, shard_id, extended_data
     ) VALUES (
       #{processDefinitionId}, #{definitionKey}, #{definitionName}, #{version}, #{versionTag},
       #{historyTimeToLive}, #{deploymentId}, #{resourceDefinitionId}, #{resourceName}, #{checksum},
       #{starterEvents}, #{candidateStarterGroups}, #{candidateStarterUsers}, #{resourceContent},
-      #{shardId}, #{extendedData}
+      #{state}, #{shardId}, #{extendedData}
     )
-    ON CONFLICT (process_definition_id) DO NOTHING
+    ON CONFLICT (process_definition_id) DO UPDATE SET
+      state = EXCLUDED.state,
+      starter_events = EXCLUDED.starter_events
   </insert>
 
   <insert id="insert" databaseId="h2" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.ProcessDefinitionDbModel">
@@ -53,26 +58,36 @@
       #{processDefinitionId}, #{definitionKey}, #{definitionName}, #{version}, #{versionTag},
       #{historyTimeToLive}, #{deploymentId}, #{resourceDefinitionId}, #{resourceName}, #{checksum},
       #{starterEvents}, #{candidateStarterGroups}, #{candidateStarterUsers}, #{resourceContent},
-      #{shardId}, #{extendedData}
+      #{state}, #{shardId}, #{extendedData}
     )) AS s (
       process_definition_id, process_definition_key, process_definition_name, version, version_tag,
       history_time_to_live, deployment_id, resource_definition_id, resource_name, checksum,
       starter_events, candidate_starter_groups, candidate_starter_users, resource_content,
-      shard_id, extended_data
+      state, shard_id, extended_data
     )
     ON t.process_definition_id = s.process_definition_id
+    WHEN MATCHED THEN UPDATE SET
+      t.state = s.state,
+      t.starter_events = s.starter_events
     WHEN NOT MATCHED THEN INSERT (
       process_definition_id, process_definition_key, process_definition_name, version, version_tag,
       history_time_to_live, deployment_id, resource_definition_id, resource_name, checksum,
       starter_events, candidate_starter_groups, candidate_starter_users, resource_content,
-      shard_id, extended_data
+      state, shard_id, extended_data
     ) VALUES (
       s.process_definition_id, s.process_definition_key, s.process_definition_name, s.version, s.version_tag,
       s.history_time_to_live, s.deployment_id, s.resource_definition_id, s.resource_name, s.checksum,
       s.starter_events, s.candidate_starter_groups, s.candidate_starter_users, s.resource_content,
-      s.shard_id, s.extended_data
+      s.state, s.shard_id, s.extended_data
     )
   </insert>
+
+  <update id="update" parameterType="com.anyilanxin.orcheng.sink.rdbms.model.ProcessDefinitionDbModel">
+    UPDATE ${table.process_definition}
+    SET state = #{state}
+        <if test="starterEvents != null">, starter_events = #{starterEvents}</if>
+    WHERE process_definition_id = #{processDefinitionId}
+  </update>
 
   <delete id="removePartition">
     DELETE FROM ${table.process_definition} WHERE shard_id = #{shardId}

@@ -116,18 +116,17 @@ public final class SegmentedJournal implements Journal {
 
   @Override
   public void deleteAfter(final long indexExclusive) {
-    journalMetrics.observeSegmentTruncation(
-        () -> {
-          final var stamp = rwlock.writeLock();
-          try {
-            writer.deleteAfter(indexExclusive);
-            lastIndexPersistNanos = 0L;
-            // Reset segment readers.
-            resetAdvancedReaders(indexExclusive + 1);
-          } finally {
-            rwlock.unlockWrite(stamp);
-          }
-        });
+    journalMetrics.observeSegmentTruncation(() -> {
+      final var stamp = rwlock.writeLock();
+      try {
+        writer.deleteAfter(indexExclusive);
+        lastIndexPersistNanos = 0L;
+        // Reset segment readers.
+        resetAdvancedReaders(indexExclusive + 1);
+      } finally {
+        rwlock.unlockWrite(stamp);
+      }
+    });
   }
 
   @Override

@@ -193,16 +193,15 @@ public final class GatewayJobHub {
   /** 全量流注册明细（观测用） */
   public List<StreamInfo> describe() {
     return streams.values().stream()
-        .map(
-            stream ->
-                new StreamInfo(
-                    stream.jobType(),
-                    stream.streamId(),
-                    stream.worker(),
-                    stream.capacity(),
-                    stream.timeoutMillis(),
-                    stream.tenantIds(),
-                    stream.fetchVariables()))
+        .map(stream ->
+            new StreamInfo(
+                stream.jobType(),
+                stream.streamId(),
+                stream.worker(),
+                stream.capacity(),
+                stream.timeoutMillis(),
+                stream.tenantIds(),
+                stream.fetchVariables()))
         .sorted(Comparator.comparingLong(StreamInfo::streamId))
         .toList();
   }
@@ -267,23 +266,21 @@ public final class GatewayJobHub {
   /** 当前聚合订阅快照：携带网关启动纪元 {@code epoch} 与单调 {@code generation}，以及每会话的租户与变量偏好。 */
   public SubscriptionSnapshot snapshot() {
     final List<SubscriptionSnapshot.Aggregate> aggregates = new ArrayList<>();
-    streamsByType.forEach(
-        (jobType, sessions) -> {
-          if (sessions.isEmpty()) {
-            return;
-          }
-          final List<SubscriptionSnapshot.Session> members = new ArrayList<>(sessions.size());
-          sessions.forEach(
-              (sessionId, handle) ->
-                  members.add(
-                      new SubscriptionSnapshot.Session(
-                          sessionId,
-                          handle.worker(),
-                          handle.timeoutMillis(),
-                          handle.tenantIds(),
-                          handle.fetchVariables())));
-          aggregates.add(new SubscriptionSnapshot.Aggregate(jobType, members));
-        });
+    streamsByType.forEach((jobType, sessions) -> {
+      if (sessions.isEmpty()) {
+        return;
+      }
+      final List<SubscriptionSnapshot.Session> members = new ArrayList<>(sessions.size());
+      sessions.forEach((sessionId, handle) ->
+          members.add(
+              new SubscriptionSnapshot.Session(
+                  sessionId,
+                  handle.worker(),
+                  handle.timeoutMillis(),
+                  handle.tenantIds(),
+                  handle.fetchVariables())));
+      aggregates.add(new SubscriptionSnapshot.Aggregate(jobType, members));
+    });
     return new SubscriptionSnapshot(epoch, generation.get(), aggregates);
   }
 
@@ -325,6 +322,14 @@ public final class GatewayJobHub {
    * 立即轮转顺序单分区探测，全空挂起等待唤醒；挂起超时返回空批。
    */
   public Runnable pullJobs(final PullRequest request, final StreamObserver<PullResponse> observer) {
+    return pullJobs(request, observer, null);
+  }
+
+  /** gRPC / REST PullJobs（携带调用方编码后的授权元数据，用于异步探测分区时透传至 {@link JobBatchActivateRequest}）。 */
+  public Runnable pullJobs(
+      final PullRequest request,
+      final StreamObserver<PullResponse> observer,
+      final DirectBuffer authorizationMetadata) {
     if (closed) {
       observer.onError(
           Status.UNAVAILABLE.withDescription("Gateway is shutting down").asException());
@@ -356,7 +361,7 @@ public final class GatewayJobHub {
             .clearTenantIds()
             .addAllTenantIds(effectiveTenants)
             .build();
-    final PendingPull pending = new PendingPull(effective, observer, null);
+    final PendingPull pending = new PendingPull(effective, observer, null, authorizationMetadata);
     activePulls.add(pending);
     final ScheduledFuture<?> timeoutFuture =
         scheduler.schedule(
@@ -456,36 +461,36 @@ public final class GatewayJobHub {
             .setTimeout(request.getLockTimeoutMs())
             .setTenantIds(request.getTenantIdsList());
     activate.setPartitionId(partitionId.id());
+    if (pending.authorizationMetadata() != null) {
+      activate.setAuthorizationMetadata(pending.authorizationMetadata());
+    }
     if (!request.getFetchVariablesList().isEmpty()) {
       activate.setVariables(request.getFetchVariablesList());
     }
     client
         .<JobBatchActivateRequestRecord, JobBatchActivateResponseRecord>sendRequest(activate)
-        .whenComplete(
-            (response, error) -> {
-              if (error != null || response == null || !response.isSuccess()) {
-                warnProbeFailThrottled(request.getType(), partitionId.id(), error);
-              }
-              final List<JobInfoRecordValue> jobs =
-                  (error == null && response != null && response.isSuccess())
-                      ? response.getValue().getJobs()
-                      : List.of();
-              final List<Long> jobKeys =
-                  (error == null && response != null && response.isSuccess())
-                      ? response.getValue().getJobKeys()
-                      : List.of();
-              if (!jobs.isEmpty()) {
-                deliverProbeResult(request.getType(), pending, jobs, jobKeys);
-                return;
-              }
-              probeNextPartition(
-                  client, pending, partitions, startIndex, stepIndex + 1, observedSeq);
-            })
-        .exceptionally(
-            ex -> {
-              LOG.error("Unexpected error while handling job activate probe response", ex);
-              return null;
-            });
+        .whenComplete((response, error) -> {
+          if (error != null || response == null || !response.isSuccess()) {
+            warnProbeFailThrottled(request.getType(), partitionId.id(), error);
+          }
+          final List<JobInfoRecordValue> jobs =
+              (error == null && response != null && response.isSuccess())
+                  ? response.getValue().getJobs()
+                  : List.of();
+          final List<Long> jobKeys =
+              (error == null && response != null && response.isSuccess())
+                  ? response.getValue().getJobKeys()
+                  : List.of();
+          if (!jobs.isEmpty()) {
+            deliverProbeResult(request.getType(), pending, jobs, jobKeys);
+            return;
+          }
+          probeNextPartition(client, pending, partitions, startIndex, stepIndex + 1, observedSeq);
+        })
+        .exceptionally(ex -> {
+          LOG.error("Unexpected error while handling job activate probe response", ex);
+          return null;
+        });
   }
 
   private long seqOf(final String jobType) {
@@ -699,6 +704,7 @@ public final class GatewayJobHub {
   private static final class PendingPull {
     private final PullRequest request;
     private final StreamObserver<PullResponse> observer;
+    private final DirectBuffer authorizationMetadata;
     private final AtomicReference<PullState> state = new AtomicReference<>(PullState.QUEUED);
     private volatile ConcurrentLinkedQueue<PendingPull> queue;
     private volatile ScheduledFuture<?> timeoutFuture;
@@ -706,10 +712,16 @@ public final class GatewayJobHub {
     private PendingPull(
         final PullRequest request,
         final StreamObserver<PullResponse> observer,
-        final ConcurrentLinkedQueue<PendingPull> queue) {
+        final ConcurrentLinkedQueue<PendingPull> queue,
+        final DirectBuffer authorizationMetadata) {
       this.request = request;
       this.observer = observer;
       this.queue = queue;
+      this.authorizationMetadata = authorizationMetadata;
+    }
+
+    DirectBuffer authorizationMetadata() {
+      return authorizationMetadata;
     }
 
     void bindQueue(final ConcurrentLinkedQueue<PendingPull> queue) {

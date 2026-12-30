@@ -112,13 +112,25 @@ public final class BatchFlusher {
         (m, v) -> m.decisionEvaluation().insert((DecisionEvaluationDbModel) v));
 
     updates.put(
+        Tables.PROCESS_DEFINITION,
+        (m, v) -> m.processDefinition().update((ProcessDefinitionDbModel) v));
+    updates.put(
         Tables.PROCESS_INSTANCE, (m, v) -> m.processInstance().update((ProcessInstanceDbModel) v));
     updates.put(
         Tables.ACTIVITY_INSTANCE,
         (m, v) -> m.activityInstance().update((ActivityInstanceDbModel) v));
     updates.put(Tables.VARIABLE, (m, v) -> m.variable().update((VariableDbModel) v));
     updates.put(Tables.USER_TASK, (m, v) -> m.userTask().update((UserTaskDbModel) v));
-    updates.put(Tables.JOB, (m, v) -> m.job().update((JobDbModel) v));
+    updates.put(
+        Tables.JOB,
+        (m, v) -> {
+          final var model = (JobDbModel) v;
+          if (model.isActivationOnly()) {
+            m.job().updateActivation(model);
+          } else {
+            m.job().update(model);
+          }
+        });
     updates.put(Tables.INCIDENT, (m, v) -> m.incident().update((IncidentDbModel) v));
     updates.put(Tables.TIMER, (m, v) -> m.timer().update((TimerDbModel) v));
     updates.put(
@@ -148,6 +160,7 @@ public final class BatchFlusher {
     historyDeletes.put(Tables.USER_TASK, (m, id) -> m.userTask().cleanupHistory(id));
     historyDeletes.put(
         Tables.USER_TASK_CANDIDATE, (m, id) -> m.userTaskCandidate().cleanupHistory(id));
+    historyDeletes.put(Tables.JOB, (m, id) -> m.job().cleanupHistory(id));
     historyDeletes.put(Tables.INCIDENT, (m, id) -> m.incident().cleanupHistory(id));
     historyDeletes.put(Tables.TIMER, (m, id) -> m.timer().cleanupHistory(id));
     historyDeletes.put(

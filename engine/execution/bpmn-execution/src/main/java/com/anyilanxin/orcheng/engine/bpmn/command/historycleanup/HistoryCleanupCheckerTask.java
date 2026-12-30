@@ -96,7 +96,7 @@ public final class HistoryCleanupCheckerTask implements TimerJob<ValueLifeCycle>
           historyCleanup.processHistoryCleanupWithDueDateBefore(
               currentTimestamp,
               lastIndex,
-              (deadline) -> {
+              deadline -> {
                 final long dueDate = deadline.getDueDate();
                 final long historyCleanupId = deadline.getHistoryCleanupId();
                 final var newIndex =

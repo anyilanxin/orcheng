@@ -26,6 +26,7 @@ import com.anyilanxin.orcheng.sink.rdbms.handler.DecisionEvaluationRecordHandler
 import com.anyilanxin.orcheng.sink.rdbms.handler.DecisionRequirementDefinitionRecordHandler;
 import com.anyilanxin.orcheng.sink.rdbms.handler.HistoryCleanupRecordHandler;
 import com.anyilanxin.orcheng.sink.rdbms.handler.IncidentRecordHandler;
+import com.anyilanxin.orcheng.sink.rdbms.handler.JobBatchRecordHandler;
 import com.anyilanxin.orcheng.sink.rdbms.handler.JobRecordHandler;
 import com.anyilanxin.orcheng.sink.rdbms.handler.MessageSubscriptionRecordHandler;
 import com.anyilanxin.orcheng.sink.rdbms.handler.ProcessDefinitionRecordHandler;
@@ -159,12 +160,11 @@ public final class RdbmsSink implements RecordSink {
     if (settings.isAsyncFlush()) {
       final int pid = partitionId;
       flushExecutor =
-          Executors.newSingleThreadExecutor(
-              runnable -> {
-                final var thread = new Thread(runnable, "orcheng-rdbms-flush-p" + pid);
-                thread.setDaemon(true);
-                return thread;
-              });
+          Executors.newSingleThreadExecutor(runnable -> {
+            final var thread = new Thread(runnable, "orcheng-rdbms-flush-p" + pid);
+            thread.setDaemon(true);
+            return thread;
+          });
     }
     recoverOwnPosition();
     scheduleFlush();
@@ -480,6 +480,7 @@ public final class RdbmsSink implements RecordSink {
     routes.put(ValueType.VARIABLE, new VariableRecordHandler());
     routes.put(ValueType.USER_TASK, new UserTaskRecordHandler());
     routes.put(ValueType.JOB, new JobRecordHandler());
+    routes.put(ValueType.JOB_BATCH, new JobBatchRecordHandler());
     routes.put(ValueType.INCIDENT, new IncidentRecordHandler());
     routes.put(ValueType.TIMER, new TimerRecordHandler());
     routes.put(ValueType.MESSAGE_SUBSCRIPTION, new MessageSubscriptionRecordHandler());

@@ -18,6 +18,7 @@ package com.anyilanxin.orcheng.engine.script;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.anyilanxin.orcheng.engine.script.impl.ScriptSandboxConfig;
 import com.anyilanxin.orcheng.engine.script.impl.javascript.JavaScriptLanguage;
 import com.anyilanxin.orcheng.engine.script.impl.python.PythonLanguage;
 import com.anyilanxin.orcheng.engine.script.impl.qlexpress.QlExpressLanguage;
@@ -102,43 +103,75 @@ class ScriptExecutionSecurityTest {
   }
 
   @Test
-  void pythonStaysEnabledWithSandboxRestrictionsAndWhitelist() {
-    // 合法纯计算 + 白名单模块可用
-    final ScriptExpression calc = python.parse("price * qty");
-    final Either<String, Object> calcRes = calc.evaluateObject(() -> Map.of("price", 15, "qty", 4));
-    assertThat(calcRes.isRight()).isTrue();
-    assertThat(calcRes.get()).isEqualTo(60);
-
-    final ScriptExpression mathExpr = python.parse("import math\nresult = int(math.sqrt(16))");
-    final Either<String, Object> mathRes = mathExpr.evaluateObject(Map::of);
-    assertThat(mathRes.isRight()).isTrue();
-    assertThat(mathRes.get()).isEqualTo(4);
-
-    // 危险语句在编译期即被拦截
-    for (final String malicious :
-        List.of(
-            "import os\nresult = os.popen('id').read()",
-            "import subprocess",
-            "from java.lang import Runtime",
-            "().__class__.__bases__[0].__subclasses__()",
-            "result = list((lambda: 0).func_globals.keys())",
-            "def g(): yield 1\nresult = g().gi_frame",
-            "result = '{0.__class__.__bases__}'.format(())",
-            "open('/etc/passwd').read()",
-            "eval('1+1')")) {
-      final ScriptExpression expr = python.parse(malicious);
-      assertThat(expr.isValid()).as("should reject: %s", malicious).isFalse();
+  void pythonIsDisabledByDefaultForSecurity() {
+    final String prev = System.getProperty(ScriptSandboxConfig.PYTHON_ENABLED_PROP);
+    System.clearProperty(ScriptSandboxConfig.PYTHON_ENABLED_PROP);
+    try {
+      assertThat(ScriptSandboxConfig.isPythonEnabled()).isFalse();
+      final ScriptExpression expr = python.parse("1 + 1");
+      assertThat(expr.isValid()).isFalse();
+      assertThat(expr.getFailureMessage()).contains(ScriptSandboxConfig.PYTHON_ENABLED_PROP);
+      final Either<String, Object> result = expr.evaluateObject(Map::of);
+      assertThat(result.isLeft()).isTrue();
+      assertThat(result.getLeft()).contains("disabled");
+    } finally {
+      restoreProperty(ScriptSandboxConfig.PYTHON_ENABLED_PROP, prev);
     }
+  }
 
-    // 跨调用变量隔离
-    final ScriptExpression readSecret = python.parse("secretToken");
-    assertThat(readSecret.evaluateObject(() -> Map.of("secretToken", "s1")).get()).isEqualTo("s1");
-    assertThat(readSecret.evaluateObject(Map::of).isLeft()).isTrue();
+  @Test
+  void pythonWhenExplicitlyEnabledEnforcesSandboxRestrictionsWhitelistAndLexicalScanner() {
+    final String prev = System.getProperty(ScriptSandboxConfig.PYTHON_ENABLED_PROP);
+    System.setProperty(ScriptSandboxConfig.PYTHON_ENABLED_PROP, "true");
+    try {
+      // 合法纯计算 + 白名单模块 + JSON 原始值（嵌套 dict/list）可用
+      final ScriptExpression calc = python.parse("price * qty + extra['fee'] + items[0]");
+      final Either<String, Object> calcRes =
+          calc.evaluateObject(
+              () -> Map.of("price", 15, "qty", 4, "extra", Map.of("fee", 5), "items", List.of(2)));
+      assertThat(calcRes.isRight()).as(() -> "err: " + calcRes.getLeft()).isTrue();
+      assertThat(calcRes.get()).isEqualTo(67);
+
+      final ScriptExpression mathExpr = python.parse("import math\nresult = int(math.sqrt(16))");
+      final Either<String, Object> mathRes = mathExpr.evaluateObject(Map::of);
+      assertThat(mathRes.isRight()).isTrue();
+      assertThat(mathRes.get()).isEqualTo(4);
+
+      // 危险语句（含注释-引号跨行绕过与 Java .getClass() 反射）在编译期即被拦截
+      for (final String malicious :
+          List.of(
+              "import os\nresult = os.popen('id').read()",
+              "import subprocess",
+              "from java.lang import Runtime",
+              "().__class__.__bases__[0].__subclasses__()",
+              "result = list((lambda: 0).func_globals.keys())",
+              "def g(): yield 1\nresult = g().gi_frame",
+              "result = '{0.__class__.__bases__}'.format(())",
+              "open('/etc/passwd').read()",
+              "eval('1+1')",
+              "# \"\n__import__('os')\n# \"",
+              "# '\nimport os\n# '",
+              "x.getClass()",
+              "x.getClass().forName('java.lang.Runtime')")) {
+        final ScriptExpression expr = python.parse(malicious);
+        assertThat(expr.isValid()).as("should reject: %s", malicious).isFalse();
+      }
+
+      // 跨调用变量隔离
+      final ScriptExpression readSecret = python.parse("secretToken");
+      assertThat(readSecret.evaluateObject(() -> Map.of("secretToken", "s1")).get())
+          .isEqualTo("s1");
+      assertThat(readSecret.evaluateObject(Map::of).isLeft()).isTrue();
+    } finally {
+      restoreProperty(ScriptSandboxConfig.PYTHON_ENABLED_PROP, prev);
+    }
   }
 
   @Test
   void concurrentJsAndPythonEvaluationsHaveZeroCrossTenantLeakageAndZeroContextErrors()
       throws Exception {
+    final String prevPy = System.getProperty(ScriptSandboxConfig.PYTHON_ENABLED_PROP);
+    System.setProperty(ScriptSandboxConfig.PYTHON_ENABLED_PROP, "true");
     final int threads = 8;
     final int iterationsPerThread = 1_250; // 合计 10,000 次 JS parse+evaluate
     try (ExecutorService pool = Executors.newFixedThreadPool(threads)) {
@@ -183,14 +216,20 @@ class ScriptExecutionSecurityTest {
       for (final Future<Void> f : pool.invokeAll(pyTasks)) {
         f.get(60, TimeUnit.SECONDS);
       }
+    } finally {
+      restoreProperty(ScriptSandboxConfig.PYTHON_ENABLED_PROP, prevPy);
     }
   }
 
   private static void restoreTimeout(final String prev) {
+    restoreProperty("orcheng.script.timeout-ms", prev);
+  }
+
+  private static void restoreProperty(final String key, final String prev) {
     if (prev == null) {
-      System.clearProperty("orcheng.script.timeout-ms");
+      System.clearProperty(key);
     } else {
-      System.setProperty("orcheng.script.timeout-ms", prev);
+      System.setProperty(key, prev);
     }
   }
 }

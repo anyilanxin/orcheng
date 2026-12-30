@@ -275,46 +275,43 @@ public class MessageEventRepository implements MutableMessageEventRepository, Ro
   @Override
   public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
     // activity 订阅: 主行 + save() 写入的两个关联索引
-    messageSubscriptionColumnFamily.forEach(
-        (_, _) -> {
-          if (check(messageSubscriptionIdDbKey.getValue(), shardId)) {
-            visitor.visit(
-                writeKey(
-                    messageSubscriptionIdDbKey,
-                    BusinessRepositoryColumnFamilies.MESSAGE_SUBSCRIPTION),
-                writeValue(entityDbValue));
+    messageSubscriptionColumnFamily.forEach((_, _) -> {
+      if (check(messageSubscriptionIdDbKey.getValue(), shardId)) {
+        visitor.visit(
+            writeKey(
+                messageSubscriptionIdDbKey, BusinessRepositoryColumnFamilies.MESSAGE_SUBSCRIPTION),
+            writeValue(entityDbValue));
 
-            tenantIdDbKey.wrapString(entityDbValue.getTenantId());
-            messageNameDbKey.wrapString(entityDbValue.getMessageName());
-            messageCorrelationKeyDbKey.wrapString(entityDbValue.getCorrelationKey());
-            activityInstanceIdDbKey.wrapLong(entityDbValue.getActivityInstanceId());
-            visitor.visit(
-                writeKey(
-                    messageNameMessageCorrelationKeySubscriptionIdDbTenantAwareKey,
-                    BusinessRepositoryColumnFamilies.MESSAGE_SUBSCRIPTION_CORRELATION),
-                writeValue(NilType.INSTANCE));
-            visitor.visit(
-                writeKey(
-                    activityInstanceIdMessageSubscriptionIdDbCompositeKey,
-                    BusinessRepositoryColumnFamilies
-                        .MESSAGE_SUBSCRIPTION_ACTIVITY_INSTANCE_CORRELATION),
-                writeValue(NilType.INSTANCE));
-          }
-        });
+        tenantIdDbKey.wrapString(entityDbValue.getTenantId());
+        messageNameDbKey.wrapString(entityDbValue.getMessageName());
+        messageCorrelationKeyDbKey.wrapString(entityDbValue.getCorrelationKey());
+        activityInstanceIdDbKey.wrapLong(entityDbValue.getActivityInstanceId());
+        visitor.visit(
+            writeKey(
+                messageNameMessageCorrelationKeySubscriptionIdDbTenantAwareKey,
+                BusinessRepositoryColumnFamilies.MESSAGE_SUBSCRIPTION_CORRELATION),
+            writeValue(NilType.INSTANCE));
+        visitor.visit(
+            writeKey(
+                activityInstanceIdMessageSubscriptionIdDbCompositeKey,
+                BusinessRepositoryColumnFamilies
+                    .MESSAGE_SUBSCRIPTION_ACTIVITY_INSTANCE_CORRELATION),
+            writeValue(NilType.INSTANCE));
+      }
+    });
 
     // start 订阅系列为 GLOBAL_COLUMN_FAMILY(全局分区数据), 不参与资源拆分
 
     // 分布式关联(saveCorrelate): 主键即资源可判定 id, 直接迭代
-    messagedistributeCorrelateColumnFamily.forEach(
-        (_, _) -> {
-          if (check(distributeMessageSubscriptionIdDbKey.getValue(), shardId)) {
-            visitor.visit(
-                writeKey(
-                    distributeMessageSubscriptionIdDbKey,
-                    BusinessRepositoryColumnFamilies.MESSAGE_CORRELATION),
-                writeValue(distributeCorrelateDbValue));
-          }
-        });
+    messagedistributeCorrelateColumnFamily.forEach((_, _) -> {
+      if (check(distributeMessageSubscriptionIdDbKey.getValue(), shardId)) {
+        visitor.visit(
+            writeKey(
+                distributeMessageSubscriptionIdDbKey,
+                BusinessRepositoryColumnFamilies.MESSAGE_CORRELATION),
+            writeValue(distributeCorrelateDbValue));
+      }
+    });
   }
 
   @Override

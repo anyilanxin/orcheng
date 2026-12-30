@@ -110,13 +110,11 @@ public class OutboundConnectorRuntimeConfiguration {
       final ConfigurableListableBeanFactory beanFactory) {
     this.beanFactory = beanFactory;
     return Arrays.stream(beanFactory.getBeanNamesForType(OutboundConnectorFunction.class))
-        .map(
-            name -> {
-              final var type =
-                  resolveConcreteType(beanFactory, name, OutboundConnectorFunction.class);
-              return new DefaultOutboundConnectorFactory.FunctionRegistration(
-                  type, () -> resolveFreshInstance(beanFactory, name, type));
-            })
+        .map(name -> {
+          final var type = resolveConcreteType(beanFactory, name, OutboundConnectorFunction.class);
+          return new DefaultOutboundConnectorFactory.FunctionRegistration(
+              type, () -> resolveFreshInstance(beanFactory, name, type));
+        })
         .toList();
   }
 
@@ -125,13 +123,11 @@ public class OutboundConnectorRuntimeConfiguration {
       final ConfigurableListableBeanFactory beanFactory) {
     this.beanFactory = beanFactory;
     return Arrays.stream(beanFactory.getBeanNamesForType(OutboundConnectorProvider.class))
-        .map(
-            name -> {
-              final var type =
-                  resolveConcreteType(beanFactory, name, OutboundConnectorProvider.class);
-              return new DefaultOutboundConnectorFactory.ProviderRegistration(
-                  type, () -> resolveFreshInstance(beanFactory, name, type));
-            })
+        .map(name -> {
+          final var type = resolveConcreteType(beanFactory, name, OutboundConnectorProvider.class);
+          return new DefaultOutboundConnectorFactory.ProviderRegistration(
+              type, () -> resolveFreshInstance(beanFactory, name, type));
+        })
         .toList();
   }
 

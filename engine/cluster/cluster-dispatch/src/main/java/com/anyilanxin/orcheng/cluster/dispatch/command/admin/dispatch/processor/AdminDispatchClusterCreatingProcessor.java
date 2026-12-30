@@ -95,11 +95,10 @@ public class AdminDispatchClusterCreatingProcessor extends AbstractAdminDispatch
           value);
       writer.announceDispatch(DispatchEventBroadcaster.ADMIN, value.getDispatchPlanId());
       final long dueDate = delayedRecord.getDueDate();
-      writer.addSideEffect(
-          () -> {
-            delayChecker.schedule(dueDate);
-            return true;
-          });
+      writer.addSideEffect(() -> {
+        delayChecker.schedule(dueDate);
+        return true;
+      });
       writer.adErrorResponse(record.getRequestId(), -1, "集群成员不足，管理面调度进入延迟等待，成员满足后自动生成计划");
       return;
     }

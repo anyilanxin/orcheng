@@ -72,37 +72,35 @@ public final class ConditionalSubscriptionHandler implements EventSubscriptionHa
     final ConditionalSubscriptionType subscriptionType = mapSubscriptionType(context.target());
     final ActivityContent owner = context.ownerContext();
     return Either.right(
-        PreparedSubscription.deferred(
-            () -> {
-              final ConditionalSubscriptionRecord record =
-                  new ConditionalSubscriptionRecord()
-                      .setConditionalSubscriptionId(
-                          writer.nextShardKey(owner.getProcessInstanceId()))
-                      .setSubscriptionType(subscriptionType)
-                      .setInterrupting(context.interrupting())
-                      .setLastEvaluated(matched)
-                      .setProcessDefinitionId(owner.getProcessDefinitionId())
-                      .setProcessDefinitionKey(owner.getProcessDefinitionKeyBuffer())
-                      .setProcessInstanceId(owner.getProcessInstanceId())
-                      .setActivityInstanceId(owner.getActivityInstanceId())
-                      .setActivityDefinitionKey(context.activityDefinitionKey())
-                      .setConditionExpression(condition.getSourceText())
-                      .setTenantId(owner.getTenantIdBuffer())
-                      .setEventDefinitionIndex(context.eventDefinitionIndex());
-              writer.addEvent(
-                  record.getConditionalSubscriptionId(),
-                  ConditionalSubscriptionLifeCycle.CREATED,
-                  owner.getRequestId(),
-                  record);
-              if (!context.interrupting() && matched) {
-                if (context.target() == SubscriptionTarget.BOUNDARY_EVENT) {
-                  boundaryTrigger.accept(owner, context);
-                } else if (context.target() == SubscriptionTarget.EVENT_SUB_PROCESS
-                    && context.catchEvent() instanceof final BpmnStartEvent startEvent) {
-                  eventSubProcessTrigger.accept(owner, startEvent);
-                }
-              }
-            }));
+        PreparedSubscription.deferred(() -> {
+          final ConditionalSubscriptionRecord record =
+              new ConditionalSubscriptionRecord()
+                  .setConditionalSubscriptionId(writer.nextShardKey(owner.getProcessInstanceId()))
+                  .setSubscriptionType(subscriptionType)
+                  .setInterrupting(context.interrupting())
+                  .setLastEvaluated(matched)
+                  .setProcessDefinitionId(owner.getProcessDefinitionId())
+                  .setProcessDefinitionKey(owner.getProcessDefinitionKeyBuffer())
+                  .setProcessInstanceId(owner.getProcessInstanceId())
+                  .setActivityInstanceId(owner.getActivityInstanceId())
+                  .setActivityDefinitionKey(context.activityDefinitionKey())
+                  .setConditionExpression(condition.getSourceText())
+                  .setTenantId(owner.getTenantIdBuffer())
+                  .setEventDefinitionIndex(context.eventDefinitionIndex());
+          writer.addEvent(
+              record.getConditionalSubscriptionId(),
+              ConditionalSubscriptionLifeCycle.CREATED,
+              owner.getRequestId(),
+              record);
+          if (!context.interrupting() && matched) {
+            if (context.target() == SubscriptionTarget.BOUNDARY_EVENT) {
+              boundaryTrigger.accept(owner, context);
+            } else if (context.target() == SubscriptionTarget.EVENT_SUB_PROCESS
+                && context.catchEvent() instanceof final BpmnStartEvent startEvent) {
+              eventSubProcessTrigger.accept(owner, startEvent);
+            }
+          }
+        }));
   }
 
   private static ConditionalSubscriptionType mapSubscriptionType(final SubscriptionTarget target) {

@@ -57,11 +57,10 @@ public interface PersistedSnapshot {
   default Map<String, Path> files() {
     final var map = new HashMap<String, Path>();
     try (final var stream = Files.list(getPath())) {
-      stream.forEach(
-          file -> {
-            final var fileName = file.getFileName().toString();
-            map.put(fileName, file);
-          });
+      stream.forEach(file -> {
+        final var fileName = file.getFileName().toString();
+        map.put(fileName, file);
+      });
 
     } catch (final Exception e) {
       throw new RuntimeException(e);

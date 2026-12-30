@@ -58,27 +58,26 @@ public class GrpcConditionalServiceImpl extends ConditionalServiceGrpc.Condition
         .setPartitionId(RANDOM_PARTITION);
     commands
         .evaluateConditional(brokerRequest)
-        .whenComplete(
-            (response, throwable) -> {
-              if (throwable != null) {
-                responseObserver.onError(handle.error(responseObserver, throwable));
-                return;
-              }
-              if (!response.isSuccess()) {
-                responseObserver.onError(handle.error(responseObserver, response));
-                return;
-              }
-              final ConditionalServiceOuterClass.ConditionalEvaluateResponse.Builder builder =
-                  ConditionalServiceOuterClass.ConditionalEvaluateResponse.newBuilder();
-              final ConditionalEvaluateResponseRecord resp = response.getValue();
-              if (resp != null) {
-                builder
-                    .setConditionalEvaluationId(resp.getConditionalEvaluationId())
-                    .setTenantId(resp.getTenantId())
-                    .setProcessDefinitionKey(resp.getProcessDefinitionKey());
-              }
-              responseObserver.onNext(builder.build());
-              responseObserver.onCompleted();
-            });
+        .whenComplete((response, throwable) -> {
+          if (throwable != null) {
+            responseObserver.onError(handle.error(responseObserver, throwable));
+            return;
+          }
+          if (!response.isSuccess()) {
+            responseObserver.onError(handle.error(responseObserver, response));
+            return;
+          }
+          final ConditionalServiceOuterClass.ConditionalEvaluateResponse.Builder builder =
+              ConditionalServiceOuterClass.ConditionalEvaluateResponse.newBuilder();
+          final ConditionalEvaluateResponseRecord resp = response.getValue();
+          if (resp != null) {
+            builder
+                .setConditionalEvaluationId(resp.getConditionalEvaluationId())
+                .setTenantId(resp.getTenantId())
+                .setProcessDefinitionKey(resp.getProcessDefinitionKey());
+          }
+          responseObserver.onNext(builder.build());
+          responseObserver.onCompleted();
+        });
   }
 }

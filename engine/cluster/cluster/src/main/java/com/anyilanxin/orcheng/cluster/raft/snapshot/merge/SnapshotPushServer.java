@@ -258,17 +258,16 @@ public final class SnapshotPushServer {
     pendingMerges.put(snapshotId, entry);
     mergeFlowRunner
         .run(persisted, sourcePartition, parameters)
-        .whenComplete(
-            (v, error) -> {
-              if (error != null) {
-                mergeFuture.completeExceptionally(error);
-              } else {
-                mergeFuture.complete(null);
-              }
-              // 保留已完成记录直到 serveAwait 消费或 TTL 过期，避免快合并先完成导致 serveAwait 报错
-              entry.markCompleted();
-              evictExpiredMerges();
-            });
+        .whenComplete((v, error) -> {
+          if (error != null) {
+            mergeFuture.completeExceptionally(error);
+          } else {
+            mergeFuture.complete(null);
+          }
+          // 保留已完成记录直到 serveAwait 消费或 TTL 过期，避免快合并先完成导致 serveAwait 报错
+          entry.markCompleted();
+          evictExpiredMerges();
+        });
   }
 
   /** 完成等待应答：对应镜像的合并流完成（或已无记录时立即失败）后回复，并在消费完成结果后移除条目。 */

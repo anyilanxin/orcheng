@@ -75,10 +75,9 @@ public class DefaultNodeDiscoveryService
     if (started.compareAndSet(true, false)) {
       return provider
           .leave(localNode)
-          .thenRun(
-              () -> {
-                provider.removeListener(discoveryEventListener);
-              });
+          .thenRun(() -> {
+            provider.removeListener(discoveryEventListener);
+          });
     }
     return CompletableFuture.completedFuture(null);
   }

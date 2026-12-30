@@ -18,8 +18,12 @@ package com.anyilanxin.connector.emailwatch.subscription;
 
 import jakarta.mail.BodyPart;
 import jakarta.mail.Message;
+import jakarta.mail.MessagingException;
 import jakarta.mail.Multipart;
+import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,10 +33,11 @@ public class EmailMessageHandler {
 
   public static void parseEmailAndSendtoCamunda(
       Message message, Consumer<EmailWatchServiceSubscriptionEvent> callback) {
+    final EmailWatchServiceSubscriptionEvent ewsse;
     try {
-      LOG.info("From " + message.getFrom());
-      LOG.info("Reply to " + message.getReplyTo());
-      LOG.info("Subject " + message.getSubject());
+      LOG.debug("From {}", Arrays.toString(message.getFrom()));
+      LOG.debug("Reply to {}", Arrays.toString(message.getReplyTo()));
+      LOG.debug("Subject {}", message.getSubject());
 
       Object[] emailBody = null;
 
@@ -40,7 +45,7 @@ public class EmailMessageHandler {
       if (content instanceof String) {
         emailBody = new Object[] {content};
       } else if (content instanceof Multipart multiPart) {
-        ArrayList parts = new ArrayList<Object>();
+        List<Object> parts = new ArrayList<>();
 
         for (int i = 0; i < multiPart.getCount(); i++) {
           BodyPart bodyPart = multiPart.getBodyPart(i);
@@ -61,12 +66,19 @@ public class EmailMessageHandler {
         emailBody = parts.toArray(Object[]::new);
       }
 
-      EmailWatchServiceSubscriptionEvent ewsse =
+      ewsse =
           new EmailWatchServiceSubscriptionEvent(
               message.getFrom(), message.getReplyTo(), message.getSubject(), emailBody);
+    } catch (MessagingException | IOException e) {
+      LOG.error("Failed to parse email message", e);
+      throw new IllegalStateException("Failed to parse email message", e);
+    }
+
+    try {
       callback.accept(ewsse);
-    } catch (Exception e) {
-      e.printStackTrace();
+    } catch (RuntimeException e) {
+      LOG.error("Failed to correlate email event", e);
+      throw e;
     }
   }
 }

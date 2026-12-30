@@ -73,28 +73,27 @@ public class GrpcSignalServiceImpl extends SignalServiceGrpc.SignalServiceImplBa
     }
     commands
         .correlateSignal(requestCorrelation)
-        .whenComplete(
-            (correlationResponse, messageThrowable) -> {
-              if (messageThrowable != null) {
-                responseObserver.onError(handle.error(responseObserver, messageThrowable));
-              } else {
-                if (correlationResponse.isSuccess()) {
-                  final SignalServiceOuterClass.SignalCorrelationResponse.Builder builder =
-                      SignalServiceOuterClass.SignalCorrelationResponse.newBuilder();
-                  final SignalCorrelationResponseRecord resp = correlationResponse.getValue();
-                  if (resp != null) {
-                    builder
-                        .setSignalBroadcastId(resp.getSignalBroadcastId())
-                        .setSignalName(resp.getSignalName())
-                        .setProcessInstanceId(resp.getProcessInstanceId())
-                        .setTenantId(resp.getTenantId());
-                  }
-                  responseObserver.onNext(builder.build());
-                  responseObserver.onCompleted();
-                } else {
-                  responseObserver.onError(handle.error(responseObserver, correlationResponse));
-                }
+        .whenComplete((correlationResponse, messageThrowable) -> {
+          if (messageThrowable != null) {
+            responseObserver.onError(handle.error(responseObserver, messageThrowable));
+          } else {
+            if (correlationResponse.isSuccess()) {
+              final SignalServiceOuterClass.SignalCorrelationResponse.Builder builder =
+                  SignalServiceOuterClass.SignalCorrelationResponse.newBuilder();
+              final SignalCorrelationResponseRecord resp = correlationResponse.getValue();
+              if (resp != null) {
+                builder
+                    .setSignalBroadcastId(resp.getSignalBroadcastId())
+                    .setSignalName(resp.getSignalName())
+                    .setProcessInstanceId(resp.getProcessInstanceId())
+                    .setTenantId(resp.getTenantId());
               }
-            });
+              responseObserver.onNext(builder.build());
+              responseObserver.onCompleted();
+            } else {
+              responseObserver.onError(handle.error(responseObserver, correlationResponse));
+            }
+          }
+        });
   }
 }

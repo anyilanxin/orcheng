@@ -121,24 +121,23 @@ public class UserTaskRepository implements MutableUserTaskRepository, RockShardD
 
   @Override
   public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
-    userTaskColumnFamily.forEach(
-        (_, _) -> {
-          if (check(taskIdDbKey.getValue(), shardId)) {
-            visitor.visit(
-                writeKey(taskIdDbKey, BusinessRepositoryColumnFamilies.USER_TASK),
-                writeValue(entityDbValue));
-            // 加签任务同步发射组员关联条目（与 save/delete 对称）
-            if (entityDbValue.getAddSignRole() == AddSignRole.ADD_SIGN
-                && entityDbValue.getActivityInstanceId() > 0) {
-              groupActivityInstanceIdDbKey.wrapLong(entityDbValue.getActivityInstanceId());
-              visitor.visit(
-                  writeKey(
-                      addSignCorrelationDbCompositeKey,
-                      BusinessRepositoryColumnFamilies.ADD_SIGN_CORRELATION),
-                  writeValue(NilType.INSTANCE));
-            }
-          }
-        });
+    userTaskColumnFamily.forEach((_, _) -> {
+      if (check(taskIdDbKey.getValue(), shardId)) {
+        visitor.visit(
+            writeKey(taskIdDbKey, BusinessRepositoryColumnFamilies.USER_TASK),
+            writeValue(entityDbValue));
+        // 加签任务同步发射组员关联条目（与 save/delete 对称）
+        if (entityDbValue.getAddSignRole() == AddSignRole.ADD_SIGN
+            && entityDbValue.getActivityInstanceId() > 0) {
+          groupActivityInstanceIdDbKey.wrapLong(entityDbValue.getActivityInstanceId());
+          visitor.visit(
+              writeKey(
+                  addSignCorrelationDbCompositeKey,
+                  BusinessRepositoryColumnFamilies.ADD_SIGN_CORRELATION),
+              writeValue(NilType.INSTANCE));
+        }
+      }
+    });
   }
 
   @Override

@@ -202,16 +202,15 @@ public class DefaultClusterCommunicationService implements ManagedClusterCommuni
     if (reliable) {
       messagingService
           .sendAsync(member.address(), subject, payload)
-          .whenComplete(
-              (ignored, error) -> {
-                if (error != null) {
-                  log.warn(
-                      "Failed to send message with subject {} to member {}",
-                      subject,
-                      toMemberId,
-                      error);
-                }
-              });
+          .whenComplete((ignored, error) -> {
+            if (error != null) {
+              log.warn(
+                  "Failed to send message with subject {} to member {}",
+                  subject,
+                  toMemberId,
+                  error);
+            }
+          });
     } else {
       unicastService.unicast(member.address(), subject, payload);
     }
@@ -375,14 +374,13 @@ public class DefaultClusterCommunicationService implements ManagedClusterCommuni
     @Override
     public CompletableFuture<byte[]> apply(final Address address, final byte[] bytes) {
       final var response = new CompletableFuture<byte[]>();
-      executor.execute(
-          () -> {
-            try {
-              handleRequest(address, bytes, response);
-            } catch (final Exception e) {
-              response.completeExceptionally(e);
-            }
-          });
+      executor.execute(() -> {
+        try {
+          handleRequest(address, bytes, response);
+        } catch (final Exception e) {
+          response.completeExceptionally(e);
+        }
+      });
 
       return response;
     }

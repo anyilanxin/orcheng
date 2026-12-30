@@ -111,16 +111,15 @@ public final class LeaderRole extends ActiveRole implements LogAppender {
       // Come out of joint consensus or forced configuration only AFTER InitialEntry commits,
       // guaranteeing C_old,new is committed in both C_old and C_new before appending C_new (Raft
       // §6).
-      commitInitialEntriesFuture.whenComplete(
-          (v, err) -> {
-            if (err != null || !isRunning() || (!jointConsensus() && !forcedConfiguration())) {
-              return;
-            }
-            // commitInitialEntries 已在 Raft 线程同步完成，直接退出联合共识/强制配置消除被抢占窗口
-            final var currentMembers = raft.getCluster().getConfiguration().newMembers();
-            ongoingReconfigurationRequestFuture = new CompletableFuture<>();
-            leaveJointConsensus(currentMembers, raft.getCluster().getConfiguration());
-          });
+      commitInitialEntriesFuture.whenComplete((v, err) -> {
+        if (err != null || !isRunning() || (!jointConsensus() && !forcedConfiguration())) {
+          return;
+        }
+        // commitInitialEntries 已在 Raft 线程同步完成，直接退出联合共识/强制配置消除被抢占窗口
+        final var currentMembers = raft.getCluster().getConfiguration().newMembers();
+        ongoingReconfigurationRequestFuture = new CompletableFuture<>();
+        leaveJointConsensus(currentMembers, raft.getCluster().getConfiguration());
+      });
     }
 
     return super.start().thenRun(this::startTimers).thenApply(v -> this);
@@ -247,29 +246,27 @@ public final class LeaderRole extends ActiveRole implements LogAppender {
 
     ongoingReconfigurationRequestFuture = new CompletableFuture<>();
     configure(updatedMembers, currentMembers)
-        .whenComplete(
-            (jointConsensusIndex, jointConsensusError) -> {
-              if (!isRunning()) {
-                ongoingReconfigurationRequestFuture.complete(
-                    logResponse(
-                        ReconfigureResponse.builder()
-                            .withStatus(RaftResponse.Status.ERROR)
-                            .withError(RaftError.Type.NO_LEADER)
-                            .build()));
-                return;
-              }
-              if (jointConsensusError == null) {
-                leaveJointConsensus(updatedMembers, configuration);
-              } else {
-                ongoingReconfigurationRequestFuture.complete(
-                    logResponse(
-                        ReconfigureResponse.builder()
-                            .withStatus(RaftResponse.Status.ERROR)
-                            .withError(
-                                RaftError.Type.PROTOCOL_ERROR, jointConsensusError.getMessage())
-                            .build()));
-              }
-            });
+        .whenComplete((jointConsensusIndex, jointConsensusError) -> {
+          if (!isRunning()) {
+            ongoingReconfigurationRequestFuture.complete(
+                logResponse(
+                    ReconfigureResponse.builder()
+                        .withStatus(RaftResponse.Status.ERROR)
+                        .withError(RaftError.Type.NO_LEADER)
+                        .build()));
+            return;
+          }
+          if (jointConsensusError == null) {
+            leaveJointConsensus(updatedMembers, configuration);
+          } else {
+            ongoingReconfigurationRequestFuture.complete(
+                logResponse(
+                    ReconfigureResponse.builder()
+                        .withStatus(RaftResponse.Status.ERROR)
+                        .withError(RaftError.Type.PROTOCOL_ERROR, jointConsensusError.getMessage())
+                        .build()));
+          }
+        });
     return ongoingReconfigurationRequestFuture;
   }
 
@@ -295,23 +292,22 @@ public final class LeaderRole extends ActiveRole implements LogAppender {
                 .withMember(request.joiningMember())
                 .from(raft.getCluster().getLocalMember().memberId().id())
                 .build())
-        .handle(
-            (reconfigureResponse, throwable) -> {
-              if (throwable != null) {
-                return JoinResponse.builder()
-                    .withStatus(Status.ERROR)
-                    .withError(Type.PROTOCOL_ERROR, throwable.getMessage())
-                    .build();
-              }
-              if (reconfigureResponse.status() == Status.OK) {
-                return JoinResponse.builder().withStatus(Status.OK).build();
-              } else {
-                return JoinResponse.builder()
-                    .withStatus(Status.ERROR)
-                    .withError(reconfigureResponse.error())
-                    .build();
-              }
-            });
+        .handle((reconfigureResponse, throwable) -> {
+          if (throwable != null) {
+            return JoinResponse.builder()
+                .withStatus(Status.ERROR)
+                .withError(Type.PROTOCOL_ERROR, throwable.getMessage())
+                .build();
+          }
+          if (reconfigureResponse.status() == Status.OK) {
+            return JoinResponse.builder().withStatus(Status.OK).build();
+          } else {
+            return JoinResponse.builder()
+                .withStatus(Status.ERROR)
+                .withError(reconfigureResponse.error())
+                .build();
+          }
+        });
   }
 
   @Override
@@ -330,23 +326,22 @@ public final class LeaderRole extends ActiveRole implements LogAppender {
                 .withMembers(updatedMembers)
                 .from(raft.getCluster().getLocalMember().memberId().id())
                 .build())
-        .handle(
-            (reconfigureResponse, throwable) -> {
-              if (throwable != null) {
-                return LeaveResponse.builder()
-                    .withStatus(Status.ERROR)
-                    .withError(Type.PROTOCOL_ERROR, throwable.getMessage())
-                    .build();
-              }
-              if (reconfigureResponse.status() == Status.OK) {
-                return LeaveResponse.builder().withStatus(Status.OK).build();
-              } else {
-                return LeaveResponse.builder()
-                    .withStatus(Status.ERROR)
-                    .withError(reconfigureResponse.error())
-                    .build();
-              }
-            });
+        .handle((reconfigureResponse, throwable) -> {
+          if (throwable != null) {
+            return LeaveResponse.builder()
+                .withStatus(Status.ERROR)
+                .withError(Type.PROTOCOL_ERROR, throwable.getMessage())
+                .build();
+          }
+          if (reconfigureResponse.status() == Status.OK) {
+            return LeaveResponse.builder().withStatus(Status.OK).build();
+          } else {
+            return LeaveResponse.builder()
+                .withStatus(Status.ERROR)
+                .withError(reconfigureResponse.error())
+                .build();
+          }
+        });
   }
 
   @Override
@@ -382,34 +377,33 @@ public final class LeaderRole extends ActiveRole implements LogAppender {
       return;
     }
     configure(updatedMembers, List.of())
-        .whenComplete(
-            (leftJointConsensusIndex, leftJointConsensusError) -> {
-              if (leftJointConsensusError == null) {
-                ongoingReconfigurationRequestFuture.complete(
-                    logResponse(
-                        ReconfigureResponse.builder()
-                            .withStatus(Status.OK)
-                            .withIndex(leftJointConsensusIndex)
-                            .withTerm(raft.getTerm())
-                            .withTime(configuration.time())
-                            .withMembers(updatedMembers)
-                            .build()));
-              } else if (!isRunning()) {
-                ongoingReconfigurationRequestFuture.complete(
-                    logResponse(
-                        ReconfigureResponse.builder()
-                            .withStatus(Status.ERROR)
-                            .withError(Type.NO_LEADER)
-                            .build()));
-              } else {
-                ongoingReconfigurationRequestFuture.complete(
-                    logResponse(
-                        ReconfigureResponse.builder()
-                            .withStatus(Status.ERROR)
-                            .withError(Type.PROTOCOL_ERROR, leftJointConsensusError.getMessage())
-                            .build()));
-              }
-            });
+        .whenComplete((leftJointConsensusIndex, leftJointConsensusError) -> {
+          if (leftJointConsensusError == null) {
+            ongoingReconfigurationRequestFuture.complete(
+                logResponse(
+                    ReconfigureResponse.builder()
+                        .withStatus(Status.OK)
+                        .withIndex(leftJointConsensusIndex)
+                        .withTerm(raft.getTerm())
+                        .withTime(configuration.time())
+                        .withMembers(updatedMembers)
+                        .build()));
+          } else if (!isRunning()) {
+            ongoingReconfigurationRequestFuture.complete(
+                logResponse(
+                    ReconfigureResponse.builder()
+                        .withStatus(Status.ERROR)
+                        .withError(Type.NO_LEADER)
+                        .build()));
+          } else {
+            ongoingReconfigurationRequestFuture.complete(
+                logResponse(
+                    ReconfigureResponse.builder()
+                        .withStatus(Status.ERROR)
+                        .withError(Type.PROTOCOL_ERROR, leftJointConsensusError.getMessage())
+                        .build()));
+          }
+        });
   }
 
   private boolean isDuplicateReconfigureRequest(final ReconfigureRequest request) {
@@ -516,19 +510,18 @@ public final class LeaderRole extends ActiveRole implements LogAppender {
     final CompletableFuture<Void> future = new CompletableFuture<>();
     appender
         .appendEntries(appender.getIndex())
-        .whenComplete(
-            (resultIndex, error) -> {
-              raft.checkThread();
-              if (isRunning()) {
-                if (error == null) {
-                  future.complete(null);
-                } else {
-                  log.info("Failed to commit the initial entry, stepping down");
-                  raft.setLeader(null);
-                  raft.transition(RaftServer.Role.FOLLOWER);
-                }
-              }
-            });
+        .whenComplete((resultIndex, error) -> {
+          raft.checkThread();
+          if (isRunning()) {
+            if (error == null) {
+              future.complete(null);
+            } else {
+              log.info("Failed to commit the initial entry, stepping down");
+              raft.setLeader(null);
+              raft.transition(RaftServer.Role.FOLLOWER);
+            }
+          }
+        });
     return future;
   }
 
@@ -656,48 +649,47 @@ public final class LeaderRole extends ActiveRole implements LogAppender {
     final CompletableFuture<TransferResponse> future = new CompletableFuture<>();
     appender
         .appendEntries(raft.getLog().getLastIndex())
-        .whenComplete(
-            (result, error) -> {
-              if (isRunning()) {
-                if (error == null) {
-                  log.info("Transferring leadership to {}", request.member());
-                  raft.transition(RaftServer.Role.FOLLOWER);
-                  future.complete(
-                      logResponse(
-                          TransferResponse.builder().withStatus(RaftResponse.Status.OK).build()));
-                } else if (error instanceof CompletionException
-                    && error.getCause() instanceof RaftException) {
-                  future.complete(
-                      logResponse(
-                          TransferResponse.builder()
-                              .withStatus(RaftResponse.Status.ERROR)
-                              .withError(
-                                  ((RaftException) error.getCause()).getType(), error.getMessage())
-                              .build()));
-                } else if (error instanceof RaftException) {
-                  future.complete(
-                      logResponse(
-                          TransferResponse.builder()
-                              .withStatus(RaftResponse.Status.ERROR)
-                              .withError(((RaftException) error).getType(), error.getMessage())
-                              .build()));
-                } else {
-                  future.complete(
-                      logResponse(
-                          TransferResponse.builder()
-                              .withStatus(RaftResponse.Status.ERROR)
-                              .withError(RaftError.Type.PROTOCOL_ERROR, error.getMessage())
-                              .build()));
-                }
-              } else {
-                future.complete(
-                    logResponse(
-                        TransferResponse.builder()
-                            .withStatus(RaftResponse.Status.ERROR)
-                            .withError(RaftError.Type.ILLEGAL_MEMBER_STATE)
-                            .build()));
-              }
-            });
+        .whenComplete((result, error) -> {
+          if (isRunning()) {
+            if (error == null) {
+              log.info("Transferring leadership to {}", request.member());
+              raft.transition(RaftServer.Role.FOLLOWER);
+              future.complete(
+                  logResponse(
+                      TransferResponse.builder().withStatus(RaftResponse.Status.OK).build()));
+            } else if (error instanceof CompletionException
+                && error.getCause() instanceof RaftException) {
+              future.complete(
+                  logResponse(
+                      TransferResponse.builder()
+                          .withStatus(RaftResponse.Status.ERROR)
+                          .withError(
+                              ((RaftException) error.getCause()).getType(), error.getMessage())
+                          .build()));
+            } else if (error instanceof RaftException) {
+              future.complete(
+                  logResponse(
+                      TransferResponse.builder()
+                          .withStatus(RaftResponse.Status.ERROR)
+                          .withError(((RaftException) error).getType(), error.getMessage())
+                          .build()));
+            } else {
+              future.complete(
+                  logResponse(
+                      TransferResponse.builder()
+                          .withStatus(RaftResponse.Status.ERROR)
+                          .withError(RaftError.Type.PROTOCOL_ERROR, error.getMessage())
+                          .build()));
+            }
+          } else {
+            future.complete(
+                logResponse(
+                    TransferResponse.builder()
+                        .withStatus(RaftResponse.Status.ERROR)
+                        .withError(RaftError.Type.ILLEGAL_MEMBER_STATE)
+                        .build()));
+          }
+        });
     return future;
   }
 
@@ -898,11 +890,10 @@ public final class LeaderRole extends ActiveRole implements LogAppender {
       final ByteBuffer data,
       final AppendListener appendListener) {
     raft.getThreadContext()
-        .execute(
-            () ->
-                safeAppendEntry(
-                    new SerializedApplicationEntry(lowestPosition, highestPosition, data),
-                    appendListener));
+        .execute(() ->
+            safeAppendEntry(
+                new SerializedApplicationEntry(lowestPosition, highestPosition, data),
+                appendListener));
   }
 
   @Override
@@ -912,11 +903,10 @@ public final class LeaderRole extends ActiveRole implements LogAppender {
       final BufferWriter data,
       final AppendListener appendListener) {
     raft.getThreadContext()
-        .execute(
-            () ->
-                safeAppendEntry(
-                    new UnserializedApplicationEntry(lowestPosition, highestPosition, data),
-                    appendListener));
+        .execute(() ->
+            safeAppendEntry(
+                new UnserializedApplicationEntry(lowestPosition, highestPosition, data),
+                appendListener));
   }
 
   private void safeAppendEntry(final ApplicationEntry entry, final AppendListener appendListener) {
@@ -959,38 +949,36 @@ public final class LeaderRole extends ActiveRole implements LogAppender {
         isApplicationEntry ? indexed.getApplicationEntry().highestPosition() : -1;
 
     // completeCommits 与 LeaderAppender.close 均在 raft 线程执行，合并为单次同步回调
-    appendEntriesFuture.whenComplete(
-        (commitIndex, commitError) -> {
-          raft.checkThread();
-          // have the state machine apply the index which should do nothing but ensures it keeps
-          // up to date with the latest entries, so it can handle configuration and initial
-          // entries properly on fail over
-          if (commitError == null) {
-            if (isRunning()) {
-              if (isApplicationEntry) {
-                raft.notifyApplicationEntryCommittedPositionListeners(committedPosition);
-              }
-              appendListener.onCommit(commitIndex, committedPosition);
-            }
-          } else {
-            long index = -1L;
-            if (commitError instanceof final AppendFailureException appendFailureException) {
-              index = appendFailureException.getIndex();
-            }
-            appendListener.onCommitError(index, commitError);
-            // replicating the entry will be retried on the next append request
-            log.warn("Failed to replicate entry: {}", commitIndex, commitError);
+    appendEntriesFuture.whenComplete((commitIndex, commitError) -> {
+      raft.checkThread();
+      // have the state machine apply the index which should do nothing but ensures it keeps
+      // up to date with the latest entries, so it can handle configuration and initial
+      // entries properly on fail over
+      if (commitError == null) {
+        if (isRunning()) {
+          if (isApplicationEntry) {
+            raft.notifyApplicationEntryCommittedPositionListeners(committedPosition);
           }
-        });
+          appendListener.onCommit(commitIndex, committedPosition);
+        }
+      } else {
+        long index = -1L;
+        if (commitError instanceof final AppendFailureException appendFailureException) {
+          index = appendFailureException.getIndex();
+        }
+        appendListener.onCommitError(index, commitError);
+        // replicating the entry will be retried on the next append request
+        log.warn("Failed to replicate entry: {}", commitIndex, commitError);
+      }
+    });
   }
 
   public synchronized void onInitialEntriesCommitted(final Runnable runnable) {
-    commitInitialEntriesFuture.whenComplete(
-        (v, error) -> {
-          if (error == null) {
-            runnable.run();
-          }
-        });
+    commitInitialEntriesFuture.whenComplete((v, error) -> {
+      if (error == null) {
+        runnable.run();
+      }
+    });
   }
 
   /**

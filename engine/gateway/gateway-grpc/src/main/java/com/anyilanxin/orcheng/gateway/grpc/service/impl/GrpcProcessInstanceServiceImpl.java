@@ -86,25 +86,24 @@ public class GrpcProcessInstanceServiceImpl
     AuthorizationMetadataContext.attachTo(brokerRequest);
     commands
         .createProcessInstance(brokerRequest)
-        .whenComplete(
-            (brokerResponse, throwable) -> {
-              if (throwable != null) {
-                responseObserver.onError(handle.error(responseObserver, throwable));
-              } else {
-                if (brokerResponse.isSuccess()) {
-                  final ProcessInstanceCreateResponseRecord value = brokerResponse.getValue();
-                  final ProcessInstanceServiceOuterClass.CreateProcessInstanceResponse response =
-                      ProcessInstanceServiceOuterClass.CreateProcessInstanceResponse.newBuilder()
-                          .setProcessInstanceId(value.getProcessInstanceId())
-                          .build();
-                  responseObserver.onNext(response);
-                  value.reset();
-                  responseObserver.onCompleted();
-                } else {
-                  responseObserver.onError(handle.error(responseObserver, brokerResponse));
-                }
-              }
-            });
+        .whenComplete((brokerResponse, throwable) -> {
+          if (throwable != null) {
+            responseObserver.onError(handle.error(responseObserver, throwable));
+          } else {
+            if (brokerResponse.isSuccess()) {
+              final ProcessInstanceCreateResponseRecord value = brokerResponse.getValue();
+              final ProcessInstanceServiceOuterClass.CreateProcessInstanceResponse response =
+                  ProcessInstanceServiceOuterClass.CreateProcessInstanceResponse.newBuilder()
+                      .setProcessInstanceId(value.getProcessInstanceId())
+                      .build();
+              responseObserver.onNext(response);
+              value.reset();
+              responseObserver.onCompleted();
+            } else {
+              responseObserver.onError(handle.error(responseObserver, brokerResponse));
+            }
+          }
+        });
   }
 
   @Override
@@ -130,22 +129,21 @@ public class GrpcProcessInstanceServiceImpl
     AuthorizationMetadataContext.attachTo(brokerRequest);
     commands
         .cancelProcessInstance(brokerRequest)
-        .whenComplete(
-            (brokerResponse, throwable) -> {
-              if (throwable != null) {
-                responseObserver.onError(handle.error(responseObserver, throwable));
-              } else {
-                if (brokerResponse.isSuccess()) {
-                  final ProcessInstanceServiceOuterClass.CancelProcessInstanceResponse response =
-                      ProcessInstanceServiceOuterClass.CancelProcessInstanceResponse.newBuilder()
-                          .build();
-                  responseObserver.onNext(response);
-                  responseObserver.onCompleted();
-                } else {
-                  responseObserver.onError(handle.error(responseObserver, brokerResponse));
-                }
-              }
-            });
+        .whenComplete((brokerResponse, throwable) -> {
+          if (throwable != null) {
+            responseObserver.onError(handle.error(responseObserver, throwable));
+          } else {
+            if (brokerResponse.isSuccess()) {
+              final ProcessInstanceServiceOuterClass.CancelProcessInstanceResponse response =
+                  ProcessInstanceServiceOuterClass.CancelProcessInstanceResponse.newBuilder()
+                      .build();
+              responseObserver.onNext(response);
+              responseObserver.onCompleted();
+            } else {
+              responseObserver.onError(handle.error(responseObserver, brokerResponse));
+            }
+          }
+        });
   }
 
   @Override
@@ -160,22 +158,20 @@ public class GrpcProcessInstanceServiceImpl
     AuthorizationMetadataContext.attachTo(brokerRequest);
     commands
         .setProcessInstanceStartUser(brokerRequest)
-        .whenComplete(
-            (brokerResponse, throwable) -> {
-              if (throwable != null) {
-                responseObserver.onError(handle.error(responseObserver, throwable));
-              } else {
-                if (brokerResponse.isSuccess()) {
-                  responseObserver.onNext(
-                      ProcessInstanceServiceOuterClass.SetProcessInstanceStartUserResponse
-                          .newBuilder()
-                          .build());
-                  responseObserver.onCompleted();
-                } else {
-                  responseObserver.onError(handle.error(responseObserver, brokerResponse));
-                }
-              }
-            });
+        .whenComplete((brokerResponse, throwable) -> {
+          if (throwable != null) {
+            responseObserver.onError(handle.error(responseObserver, throwable));
+          } else {
+            if (brokerResponse.isSuccess()) {
+              responseObserver.onNext(
+                  ProcessInstanceServiceOuterClass.SetProcessInstanceStartUserResponse.newBuilder()
+                      .build());
+              responseObserver.onCompleted();
+            } else {
+              responseObserver.onError(handle.error(responseObserver, brokerResponse));
+            }
+          }
+        });
   }
 
   @Override
@@ -190,22 +186,20 @@ public class GrpcProcessInstanceServiceImpl
     AuthorizationMetadataContext.attachTo(brokerRequest);
     commands
         .setProcessInstanceDelegateUser(brokerRequest)
-        .whenComplete(
-            (brokerResponse, throwable) -> {
-              if (throwable != null) {
-                responseObserver.onError(handle.error(responseObserver, throwable));
-              } else {
-                if (brokerResponse.isSuccess()) {
-                  responseObserver.onNext(
-                      ProcessInstanceServiceOuterClass.SetProcessInstanceDelegateResponse
-                          .newBuilder()
-                          .build());
-                  responseObserver.onCompleted();
-                } else {
-                  responseObserver.onError(handle.error(responseObserver, brokerResponse));
-                }
-              }
-            });
+        .whenComplete((brokerResponse, throwable) -> {
+          if (throwable != null) {
+            responseObserver.onError(handle.error(responseObserver, throwable));
+          } else {
+            if (brokerResponse.isSuccess()) {
+              responseObserver.onNext(
+                  ProcessInstanceServiceOuterClass.SetProcessInstanceDelegateResponse.newBuilder()
+                      .build());
+              responseObserver.onCompleted();
+            } else {
+              responseObserver.onError(handle.error(responseObserver, brokerResponse));
+            }
+          }
+        });
   }
 
   @Override
@@ -226,21 +220,19 @@ public class GrpcProcessInstanceServiceImpl
     AuthorizationMetadataContext.attachTo(brokerRequest);
     commands
         .deleteProcessInstanceHistory(brokerRequest)
-        .whenComplete(
-            (brokerResponse, throwable) -> {
-              if (throwable != null) {
-                responseObserver.onError(handle.error(responseObserver, throwable));
-              } else {
-                if (brokerResponse.isSuccess()) {
-                  responseObserver.onNext(
-                      ProcessInstanceServiceOuterClass.DeleteProcessInstanceHistoryResponse
-                          .newBuilder()
-                          .build());
-                  responseObserver.onCompleted();
-                } else {
-                  responseObserver.onError(handle.error(responseObserver, brokerResponse));
-                }
-              }
-            });
+        .whenComplete((brokerResponse, throwable) -> {
+          if (throwable != null) {
+            responseObserver.onError(handle.error(responseObserver, throwable));
+          } else {
+            if (brokerResponse.isSuccess()) {
+              responseObserver.onNext(
+                  ProcessInstanceServiceOuterClass.DeleteProcessInstanceHistoryResponse.newBuilder()
+                      .build());
+              responseObserver.onCompleted();
+            } else {
+              responseObserver.onError(handle.error(responseObserver, brokerResponse));
+            }
+          }
+        });
   }
 }

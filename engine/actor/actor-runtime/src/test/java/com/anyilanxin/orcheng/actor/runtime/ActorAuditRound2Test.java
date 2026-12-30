@@ -17,6 +17,7 @@
 package com.anyilanxin.orcheng.actor.runtime;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.anyilanxin.orcheng.actor.runtime.core.ActorCell;
 import com.anyilanxin.orcheng.actor.runtime.core.SchedulerMetrics;
@@ -28,7 +29,9 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -251,6 +254,97 @@ class ActorAuditRound2Test {
       t1.join(5000);
       t2.join(5000);
       assertThat(count.get()).isEqualTo(1);
+    }
+  }
+
+  @Test
+  @Timeout(15)
+  @DisplayName("R2-P1-03a: startingFuture 仅在 onActorStarted 执行完毕后才完成，且 onActorStarted 抛异常会失败 startingFuture")
+  void startingFutureCompletesStrictlyAfterOnActorStarted() throws Exception {
+    startScheduler(null);
+    for (int round = 0; round < 30; round++) {
+      final var startedFinished = new AtomicBoolean(false);
+      final var actor =
+          new Actor() {
+            @Override
+            protected void onActorStarted() {
+              try {
+                Thread.sleep(2);
+              } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+              }
+              startedFinished.set(true);
+            }
+          };
+
+      scheduler.submitActor(actor).get(5, TimeUnit.SECONDS);
+      assertThat(startedFinished.get()).isTrue();
+      actor.closeAsync().get(5, TimeUnit.SECONDS);
+    }
+
+    final var failingActor =
+        new Actor() {
+          @Override
+          protected void onActorStarted() {
+            throw new IllegalStateException("onActorStarted failed");
+          }
+        };
+    final var starting = scheduler.submitActor(failingActor);
+    assertThatThrownBy(() -> starting.get(5, TimeUnit.SECONDS))
+        .isInstanceOf(ExecutionException.class)
+        .hasCauseInstanceOf(IllegalStateException.class);
+    failingActor.closeAsync().get(5, TimeUnit.SECONDS);
+  }
+
+  @Test
+  @Timeout(15)
+  @DisplayName("R2-P1-03b: onActorStarting 期间提交 20 个 fastLane 任务后，外部 submitted 任务不得抢跑在 onActorStarted 之前")
+  void startingFastLaneBurstDoesNotAllowExternalSubmittedToPreemptOnActorStarted()
+      throws Exception {
+    startScheduler(null);
+    for (int round = 0; round < 50; round++) {
+      final List<String> events = new CopyOnWriteArrayList<>();
+      final var startingEntered = new CountDownLatch(1);
+      final var externalQueued = new CountDownLatch(1);
+      final var allDone = new CountDownLatch(1);
+
+      final var actor =
+          new Actor() {
+            @Override
+            protected void onActorStarting() {
+              startingEntered.countDown();
+              try {
+                externalQueued.await(5, TimeUnit.SECONDS);
+              } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+              }
+              // 连续提交 20 个 fastLane 任务（超过 ENVELOPE_FAIR_STREAK=16）
+              for (int i = 0; i < 20; i++) {
+                actor.run(() -> {});
+              }
+            }
+
+            @Override
+            protected void onActorStarted() {
+              events.add("onActorStarted");
+            }
+          };
+
+      final var starting = scheduler.submitActor(actor);
+      assertThat(startingEntered.await(5, TimeUnit.SECONDS)).isTrue();
+      actor
+          .getControl()
+          .runVoid(
+              () -> {
+                events.add("external");
+                allDone.countDown();
+              });
+      externalQueued.countDown();
+
+      starting.get(5, TimeUnit.SECONDS);
+      assertThat(allDone.await(5, TimeUnit.SECONDS)).isTrue();
+      assertThat(events).containsExactly("onActorStarted", "external");
+      actor.closeAsync().get(5, TimeUnit.SECONDS);
     }
   }
 }

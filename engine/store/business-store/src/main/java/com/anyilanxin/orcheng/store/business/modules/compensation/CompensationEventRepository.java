@@ -344,39 +344,36 @@ public class CompensationEventRepository
 
   @Override
   public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
-    subscriptionColumnFamily.forEach(
-        (_, _) -> {
-          if (check(subscriptionIdDbKey.getValue(), shardId)) {
-            visitor.visit(
-                writeKey(
-                    subscriptionIdDbKey,
-                    BusinessRepositoryColumnFamilies.COMPENSATION_SUBSCRIPTION),
-                writeValue(entityDbValue));
-            scopeIdDbKey.wrapLong(entityDbValue.getScopeActivityInstanceId());
-            invertedSeqDbKey.wrapLong(invertSeq(entityDbValue.getCompletionSeq()));
-            processInstanceIdDbKey.wrapLong(entityDbValue.getProcessInstanceId());
-            visitor.visit(
-                writeKey(
-                    scopeIndexKey,
-                    BusinessRepositoryColumnFamilies.COMPENSATION_SUBSCRIPTION_SCOPE_INDEX),
-                writeValue(NilType.INSTANCE));
-            visitor.visit(
-                writeKey(
-                    processInstanceIndexKey,
-                    BusinessRepositoryColumnFamilies
-                        .COMPENSATION_SUBSCRIPTION_PROCESS_INSTANCE_INDEX),
-                writeValue(NilType.INSTANCE));
-            if (entityDbValue.getState() == CompensationSubscriptionLifeCycle.TRIGGERED
-                && entityDbValue.getCompensationActivityInstanceId() > 0) {
-              handlerActivityIdDbKey.wrapLong(entityDbValue.getCompensationActivityInstanceId());
-              handlerSubscriptionIdDbValue.wrapLong(subscriptionIdDbKey.getValue());
-              visitor.visit(
-                  writeKey(
-                      handlerActivityIdDbKey,
-                      BusinessRepositoryColumnFamilies.COMPENSATION_SUBSCRIPTION_HANDLER_INDEX),
-                  writeValue(handlerSubscriptionIdDbValue));
-            }
-          }
-        });
+    subscriptionColumnFamily.forEach((_, _) -> {
+      if (check(subscriptionIdDbKey.getValue(), shardId)) {
+        visitor.visit(
+            writeKey(
+                subscriptionIdDbKey, BusinessRepositoryColumnFamilies.COMPENSATION_SUBSCRIPTION),
+            writeValue(entityDbValue));
+        scopeIdDbKey.wrapLong(entityDbValue.getScopeActivityInstanceId());
+        invertedSeqDbKey.wrapLong(invertSeq(entityDbValue.getCompletionSeq()));
+        processInstanceIdDbKey.wrapLong(entityDbValue.getProcessInstanceId());
+        visitor.visit(
+            writeKey(
+                scopeIndexKey,
+                BusinessRepositoryColumnFamilies.COMPENSATION_SUBSCRIPTION_SCOPE_INDEX),
+            writeValue(NilType.INSTANCE));
+        visitor.visit(
+            writeKey(
+                processInstanceIndexKey,
+                BusinessRepositoryColumnFamilies.COMPENSATION_SUBSCRIPTION_PROCESS_INSTANCE_INDEX),
+            writeValue(NilType.INSTANCE));
+        if (entityDbValue.getState() == CompensationSubscriptionLifeCycle.TRIGGERED
+            && entityDbValue.getCompensationActivityInstanceId() > 0) {
+          handlerActivityIdDbKey.wrapLong(entityDbValue.getCompensationActivityInstanceId());
+          handlerSubscriptionIdDbValue.wrapLong(subscriptionIdDbKey.getValue());
+          visitor.visit(
+              writeKey(
+                  handlerActivityIdDbKey,
+                  BusinessRepositoryColumnFamilies.COMPENSATION_SUBSCRIPTION_HANDLER_INDEX),
+              writeValue(handlerSubscriptionIdDbValue));
+        }
+      }
+    });
   }
 }

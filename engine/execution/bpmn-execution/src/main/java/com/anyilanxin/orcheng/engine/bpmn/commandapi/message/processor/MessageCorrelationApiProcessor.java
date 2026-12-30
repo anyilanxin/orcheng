@@ -61,8 +61,10 @@ public class MessageCorrelationApiProcessor
     }
     try {
       authorization.checkCorrelateMessage(messageName);
+      authorization.checkTenantMatch(value.getTenantId(), "关联消息");
     } catch (final AuthorizationDeniedException e) {
-      writer.adErrorResponse(record.getRequestId(), -1, e.getMessage());
+      writer.adErrorResponse(
+          record.getRequestId(), AuthorizationDeniedException.CODE, e.getMessage());
       return;
     }
     final Optional<String> reserved =

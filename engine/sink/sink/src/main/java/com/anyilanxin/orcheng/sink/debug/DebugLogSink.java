@@ -107,11 +107,10 @@ public final class DebugLogSink implements RecordSink {
     return Arrays.stream(LogLevel.values())
         .filter(level -> level.name().equals(normalized))
         .findFirst()
-        .orElseThrow(
-            () ->
-                new IllegalArgumentException(
-                    "Expected debug sink logLevel to be one of %s but got '%s'"
-                        .formatted(Arrays.toString(LogLevel.values()), rawLevel)));
+        .orElseThrow(() ->
+            new IllegalArgumentException(
+                "Expected debug sink logLevel to be one of %s but got '%s'"
+                    .formatted(Arrays.toString(LogLevel.values()), rawLevel)));
   }
 
   @Override

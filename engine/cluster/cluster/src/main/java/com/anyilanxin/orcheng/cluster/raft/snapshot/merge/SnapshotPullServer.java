@@ -119,11 +119,10 @@ public final class SnapshotPullServer {
       registered = false;
       sessions
           .values()
-          .forEach(
-              session -> {
-                session.closeBatcher();
-                orphaned.add(session.snapshotId);
-              });
+          .forEach(session -> {
+            session.closeBatcher();
+            orphaned.add(session.snapshotId);
+          });
       sessions.clear();
     }
     orphaned.forEach(mergeSnapshotStore::deleteSnapshot);
@@ -174,52 +173,48 @@ public final class SnapshotPullServer {
             ? CompletableFuture.completedFuture(null)
             : partition.takeSnapshot().toCompletableFuture();
     return preTake
-        .thenCompose(
-            ignored -> {
-              synchronized (sessionLock) {
-                if (!registered) {
-                  return CompletableFuture.failedFuture(
-                      new SnapshotException("Snapshot pull server unregistered mid-take"));
-                }
-              }
-              final long commitIndex = commitIndexSupplier.getAsLong();
-              final long term = termSupplier.getAsLong();
-              if (commitIndex <= 0) {
-                return CompletableFuture.failedFuture(
-                    new SnapshotException(
-                        "No committed data on partition; cannot take merge snapshot"));
-              }
-              return mergeSnapshotStore
-                  .takeMergeSnapshot(commitIndex, term, parameters)
-                  .toCompletableFuture();
-            })
-        .thenApply(
-            snapshot -> {
-              final PullSession session = newSession(snapshot);
-              session.infoSent = true;
-              final PullSession registeredSession;
-              synchronized (sessionLock) {
-                if (!registered) {
-                  session.closeBatcher();
-                  throw new SnapshotException("Snapshot pull server unregistered mid-take");
-                }
-                final var existing = sessions.putIfAbsent(transferId, session);
-                registeredSession = existing != null ? existing : session;
-                registeredSession.touch();
-                if (existing != null) {
-                  existing.infoSent = true;
-                }
-              }
-              if (registeredSession != session) {
-                session.closeBatcher();
-              } else {
-                LOGGER.info(
-                    "Merge snapshot {} taken for pull transfer {}",
-                    snapshot.snapshotId(),
-                    transferId);
-              }
-              return infoChunk(registeredSession.snapshotId.asString());
-            });
+        .thenCompose(ignored -> {
+          synchronized (sessionLock) {
+            if (!registered) {
+              return CompletableFuture.failedFuture(
+                  new SnapshotException("Snapshot pull server unregistered mid-take"));
+            }
+          }
+          final long commitIndex = commitIndexSupplier.getAsLong();
+          final long term = termSupplier.getAsLong();
+          if (commitIndex <= 0) {
+            return CompletableFuture.failedFuture(
+                new SnapshotException(
+                    "No committed data on partition; cannot take merge snapshot"));
+          }
+          return mergeSnapshotStore
+              .takeMergeSnapshot(commitIndex, term, parameters)
+              .toCompletableFuture();
+        })
+        .thenApply(snapshot -> {
+          final PullSession session = newSession(snapshot);
+          session.infoSent = true;
+          final PullSession registeredSession;
+          synchronized (sessionLock) {
+            if (!registered) {
+              session.closeBatcher();
+              throw new SnapshotException("Snapshot pull server unregistered mid-take");
+            }
+            final var existing = sessions.putIfAbsent(transferId, session);
+            registeredSession = existing != null ? existing : session;
+            registeredSession.touch();
+            if (existing != null) {
+              existing.infoSent = true;
+            }
+          }
+          if (registeredSession != session) {
+            session.closeBatcher();
+          } else {
+            LOGGER.info(
+                "Merge snapshot {} taken for pull transfer {}", snapshot.snapshotId(), transferId);
+          }
+          return infoChunk(registeredSession.snapshotId.asString());
+        });
   }
 
   private byte[] servePull(final String transferId) {
@@ -264,15 +259,14 @@ public final class SnapshotPullServer {
     final var provider = partition.getTransferSnapshotProvider();
     provider
         .mergeSnapshotResult(result.result(), result.message(), null, result.parameters())
-        .onComplete(
-            (ignored, error) -> {
-              if (error != null) {
-                LOGGER.warn(
-                    "Merge result callback failed on provider side for transfer {}",
-                    result.transferId(),
-                    error);
-              }
-            });
+        .onComplete((ignored, error) -> {
+          if (error != null) {
+            LOGGER.warn(
+                "Merge result callback failed on provider side for transfer {}",
+                result.transferId(),
+                error);
+          }
+        });
     return CompletableFuture.completedFuture(new byte[0]);
   }
 
@@ -294,12 +288,11 @@ public final class SnapshotPullServer {
       LOGGER.info("Last reference of merge snapshot {} released, deleting it", session.snapshotId);
       mergeSnapshotStore
           .deleteSnapshot(session.snapshotId)
-          .onComplete(
-              (ignored, error) -> {
-                if (error != null) {
-                  LOGGER.warn("Failed to delete merge snapshot {}", session.snapshotId, error);
-                }
-              });
+          .onComplete((ignored, error) -> {
+            if (error != null) {
+              LOGGER.warn("Failed to delete merge snapshot {}", session.snapshotId, error);
+            }
+          });
     } else {
       LOGGER.debug(
           "Transfer snapshot {} still has other pullers, kept after releasing {}",
@@ -335,16 +328,15 @@ public final class SnapshotPullServer {
     synchronized (sessionLock) {
       sessions
           .entrySet()
-          .removeIf(
-              entry -> {
-                if (now - entry.getValue().lastAccessNanos > SESSION_IDLE_TTL_NANOS) {
-                  entry.getValue().closeBatcher();
-                  evicted.add(entry.getValue().snapshotId);
-                  return true;
-                }
-                activeIds.add(entry.getValue().snapshotId);
-                return false;
-              });
+          .removeIf(entry -> {
+            if (now - entry.getValue().lastAccessNanos > SESSION_IDLE_TTL_NANOS) {
+              entry.getValue().closeBatcher();
+              evicted.add(entry.getValue().snapshotId);
+              return true;
+            }
+            activeIds.add(entry.getValue().snapshotId);
+            return false;
+          });
     }
     for (final SnapshotId snapshotId : evicted) {
       if (!activeIds.contains(snapshotId)) {

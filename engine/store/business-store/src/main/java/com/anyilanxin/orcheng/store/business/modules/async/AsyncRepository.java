@@ -65,14 +65,13 @@ public class AsyncRepository implements MutableAsyncRepository, RockShardDataSpl
 
   @Override
   public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
-    asyncColumnFamily.forEach(
-        (_, _) -> {
-          if (check(asyncIdDbKey.getValue(), shardId)) {
-            visitor.visit(
-                writeKey(asyncIdDbKey, BusinessRepositoryColumnFamilies.ASYNC_REQUEST),
-                writeValue(entityDbValue));
-          }
-        });
+    asyncColumnFamily.forEach((_, _) -> {
+      if (check(asyncIdDbKey.getValue(), shardId)) {
+        visitor.visit(
+            writeKey(asyncIdDbKey, BusinessRepositoryColumnFamilies.ASYNC_REQUEST),
+            writeValue(entityDbValue));
+      }
+    });
   }
 
   @Override

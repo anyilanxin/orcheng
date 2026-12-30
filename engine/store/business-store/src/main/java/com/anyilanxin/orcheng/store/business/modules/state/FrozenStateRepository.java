@@ -63,11 +63,10 @@ public class FrozenStateRepository implements RockShardDataSplit {
   }
 
   public void markFrozen(final boolean drain) {
-    transaction.runInTransaction(
-        () -> {
-          frozenState.setDrain(drain);
-          stateColumnFamily.put(stateKeyDbKey, frozenState);
-        });
+    transaction.runInTransaction(() -> {
+      frozenState.setDrain(drain);
+      stateColumnFamily.put(stateKeyDbKey, frozenState);
+    });
   }
 
   public void clearFrozen() {

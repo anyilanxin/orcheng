@@ -149,14 +149,13 @@ public final class SnapshotTransferServer {
     synchronized (sessionLock) {
       sessions
           .entrySet()
-          .removeIf(
-              entry -> {
-                if (now - entry.getValue().lastAccessNanos > SESSION_IDLE_TTL_NANOS) {
-                  entry.getValue().closeBatcher();
-                  return true;
-                }
-                return false;
-              });
+          .removeIf(entry -> {
+            if (now - entry.getValue().lastAccessNanos > SESSION_IDLE_TTL_NANOS) {
+              entry.getValue().closeBatcher();
+              return true;
+            }
+            return false;
+          });
     }
   }
 

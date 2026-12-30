@@ -156,46 +156,42 @@ public class ClusterAdminService extends Actor implements ClusterAdmin, AdminExe
     final ActorFuture<Void> future = actor.createFuture();
     // 必须在 submit 前赋值：本 actor 任务内触发的 handleJoin（重启重放）依赖它判断初始启动是否在进行
     adminRaftStarting = future;
-    actor.submit(
-        () -> {
-          register();
-          restartExecution();
-          executionAck();
-          actorSchedulingService
-              .submitActor(adminRaftClientService)
-              .andThen(() -> actorSchedulingService.submitActor(businessRaftClientService), actor)
-              .andThen(() -> startAdminRaft(), actor)
-              .onComplete(
-                  (_, throwable) -> {
-                    if (throwable != null) {
-                      future.completeExceptionally(throwable);
-                    } else {
-                      future.complete(null);
-                    }
-                  });
-        });
+    actor.submit(() -> {
+      register();
+      restartExecution();
+      executionAck();
+      actorSchedulingService
+          .submitActor(adminRaftClientService)
+          .andThen(() -> actorSchedulingService.submitActor(businessRaftClientService), actor)
+          .andThen(() -> startAdminRaft(), actor)
+          .onComplete((_, throwable) -> {
+            if (throwable != null) {
+              future.completeExceptionally(throwable);
+            } else {
+              future.complete(null);
+            }
+          });
+    });
     return future;
   }
 
   @Override
   public ActorFuture<Void> stop() {
     final ActorFuture<Void> future = actor.createFuture();
-    actor.submit(
-        () -> {
-          unregister();
-          adminRaftClientService
-              .closeAsync()
-              .andThen(businessRaftClientService::closeAsync, actor)
-              .andThen(this::closeAdminRaft, actor)
-              .onComplete(
-                  (_, throwable) -> {
-                    if (throwable != null) {
-                      future.completeExceptionally(throwable);
-                    } else {
-                      future.complete(null);
-                    }
-                  });
-        });
+    actor.submit(() -> {
+      unregister();
+      adminRaftClientService
+          .closeAsync()
+          .andThen(businessRaftClientService::closeAsync, actor)
+          .andThen(this::closeAdminRaft, actor)
+          .onComplete((_, throwable) -> {
+            if (throwable != null) {
+              future.completeExceptionally(throwable);
+            } else {
+              future.complete(null);
+            }
+          });
+    });
     return future;
   }
 
@@ -209,14 +205,13 @@ public class ClusterAdminService extends Actor implements ClusterAdmin, AdminExe
     if (partitionService != null) {
       partitionService
           .stop()
-          .onComplete(
-              (_, throwable) -> {
-                if (throwable == null) {
-                  future.complete(null);
-                } else {
-                  future.completeExceptionally(throwable);
-                }
-              });
+          .onComplete((_, throwable) -> {
+            if (throwable == null) {
+              future.complete(null);
+            } else {
+              future.completeExceptionally(throwable);
+            }
+          });
     } else {
       future.complete(null);
     }
@@ -269,20 +264,19 @@ public class ClusterAdminService extends Actor implements ClusterAdmin, AdminExe
     partitionService = service;
     service
         .start()
-        .onComplete(
-            (_, throwable) -> {
-              if (throwable == null) {
-                service.attachDiskMonitor(diskDirectoryMonitor);
-                final RaftPartition raftPartition = service.raftPartition();
-                addShardInfo(ADMIN_PARTITION_SHARD, raftPartition);
-                future.complete(null);
-              } else {
-                if (partitionService == service) {
-                  partitionService = null;
-                }
-                future.completeExceptionally(throwable);
-              }
-            });
+        .onComplete((_, throwable) -> {
+          if (throwable == null) {
+            service.attachDiskMonitor(diskDirectoryMonitor);
+            final RaftPartition raftPartition = service.raftPartition();
+            addShardInfo(ADMIN_PARTITION_SHARD, raftPartition);
+            future.complete(null);
+          } else {
+            if (partitionService == service) {
+              partitionService = null;
+            }
+            future.completeExceptionally(throwable);
+          }
+        });
   }
 
   private void startAdminRaft(final ActorFuture<Void> future) {
@@ -396,19 +390,18 @@ public class ClusterAdminService extends Actor implements ClusterAdmin, AdminExe
     partitionService = joining;
     joining
         .start()
-        .onComplete(
-            (_, throwable) -> {
-              if (throwable != null) {
-                LOG.error("Join Admin Raft Execution Service failed", throwable);
-                if (partitionService == joining) {
-                  partitionService = null;
-                }
-                dispatchFailed(throwable);
-              } else {
-                joining.attachDiskMonitor(diskDirectoryMonitor);
-                dispatchComplete(metadata);
-              }
-            });
+        .onComplete((_, throwable) -> {
+          if (throwable != null) {
+            LOG.error("Join Admin Raft Execution Service failed", throwable);
+            if (partitionService == joining) {
+              partitionService = null;
+            }
+            dispatchFailed(throwable);
+          } else {
+            joining.attachDiskMonitor(diskDirectoryMonitor);
+            dispatchComplete(metadata);
+          }
+        });
   }
 
   /** 调度完成且无需更新分区元数据（分区状态已满足调度，避免挂起记录每次重启重放） */
@@ -429,26 +422,24 @@ public class ClusterAdminService extends Actor implements ClusterAdmin, AdminExe
         record.getDispatchPlanExecutionId(),
         PartitionExecutionType.LEAVE,
         bytes);
-    actor.submit(
-        () -> {
-          if (partitionService != null) {
-            partitionService
-                .leave()
-                .onComplete(
-                    (_, throwable) -> {
-                      if (throwable != null) {
-                        LOG.error("Leave Admin Raft Execution Service", throwable);
-                        dispatchFailed(throwable);
-                      } else {
-                        dispatchComplete(null);
-                      }
-                    });
-          } else {
-            // 管理分区不在本节点时离开视为已满足，直接完成调度并 ack
-            LOG.info("Admin raft partition is not started, complete leave dispatch directly");
-            dispatchComplete(null);
-          }
-        });
+    actor.submit(() -> {
+      if (partitionService != null) {
+        partitionService
+            .leave()
+            .onComplete((_, throwable) -> {
+              if (throwable != null) {
+                LOG.error("Leave Admin Raft Execution Service", throwable);
+                dispatchFailed(throwable);
+              } else {
+                dispatchComplete(null);
+              }
+            });
+      } else {
+        // 管理分区不在本节点时离开视为已满足，直接完成调度并 ack
+        LOG.info("Admin raft partition is not started, complete leave dispatch directly");
+        dispatchComplete(null);
+      }
+    });
   }
 
   /** 配置更改调度 */
@@ -460,28 +451,26 @@ public class ClusterAdminService extends Actor implements ClusterAdmin, AdminExe
         record.getDispatchPlanExecutionId(),
         PartitionExecutionType.CONFIG_CHANGE,
         bytes);
-    actor.submit(
-        () -> {
-          final Set<MemberId> memberIds = record.getMemberIds();
-          if (partitionService != null) {
-            partitionService
-                .forceReconfigure(memberIds)
-                .onComplete(
-                    (unused, throwable) -> {
-                      if (throwable == null) {
-                        final PartitionMetadata metadata = record.getTargetMeta().toMetadata();
-                        dispatchComplete(metadata);
-                      } else {
-                        LOG.error("Config Change Admin Raft Execution Service", throwable);
-                        dispatchFailed(throwable);
-                      }
-                    });
-          } else {
-            // 管理分区不在本节点时无配置可改，完成调度并 ack，避免挂起记录每次重启重放
-            LOG.info("Admin raft partition is not started, skip config change dispatch");
-            dispatchComplete();
-          }
-        });
+    actor.submit(() -> {
+      final Set<MemberId> memberIds = record.getMemberIds();
+      if (partitionService != null) {
+        partitionService
+            .forceReconfigure(memberIds)
+            .onComplete((unused, throwable) -> {
+              if (throwable == null) {
+                final PartitionMetadata metadata = record.getTargetMeta().toMetadata();
+                dispatchComplete(metadata);
+              } else {
+                LOG.error("Config Change Admin Raft Execution Service", throwable);
+                dispatchFailed(throwable);
+              }
+            });
+      } else {
+        // 管理分区不在本节点时无配置可改，完成调度并 ack，避免挂起记录每次重启重放
+        LOG.info("Admin raft partition is not started, skip config change dispatch");
+        dispatchComplete();
+      }
+    });
   }
 
   /** 添加调度信息存储 */

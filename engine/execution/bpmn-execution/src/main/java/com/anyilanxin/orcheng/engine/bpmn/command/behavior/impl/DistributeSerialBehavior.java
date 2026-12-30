@@ -108,15 +108,11 @@ public class DistributeSerialBehavior {
     distributeRecord.setCurrentDistributeShardId(writer.getPartitionId());
     distributeRecord.setDistributeAckRecord(recordValue);
     distributeRecord.setDistributeAckSuccess(true);
-    writer.addSideEffect(
-        () -> {
-          commandSender.sendCommand(
-              shardId,
-              DistributeSerialLifeCycle.DISTRIBUTE_ACK,
-              operationReference,
-              distributeRecord);
-          return true;
-        });
+    writer.addSideEffect(() -> {
+      commandSender.sendCommand(
+          shardId, DistributeSerialLifeCycle.DISTRIBUTE_ACK, operationReference, distributeRecord);
+      return true;
+    });
   }
 
   public <T extends UnifiedRecordValue> void distributeSerialFailAck(
@@ -136,15 +132,11 @@ public class DistributeSerialBehavior {
     // 同 distributeSerialOkAck：摘除编号与计账体系（分区 id）保持一致
     distributeRecord.setCurrentDistributeShardId(writer.getPartitionId());
     distributeRecord.setDistributeAckSuccess(false);
-    writer.addSideEffect(
-        () -> {
-          commandSender.sendCommand(
-              shardId,
-              DistributeSerialLifeCycle.DISTRIBUTE_ACK,
-              operationReference,
-              distributeRecord);
-          return true;
-        });
+    writer.addSideEffect(() -> {
+      commandSender.sendCommand(
+          shardId, DistributeSerialLifeCycle.DISTRIBUTE_ACK, operationReference, distributeRecord);
+      return true;
+    });
   }
 
   public void distributeSerial(final DistributeSerialRecord record, final int partitionId) {
@@ -155,12 +147,11 @@ public class DistributeSerialBehavior {
     final UnifiedRecordValue payload = record.getDistributeRecord();
     final UnifiedRecordValue snapshot =
         payload == null ? null : valueMapper.copyValue(lifeCycle, payload);
-    writer.addSideEffect(
-        () -> {
-          commandSender.sendCommand(
-              partitionShardId, lifeCycle, distributeRecordId, distributeId, snapshot);
-          return true;
-        });
+    writer.addSideEffect(() -> {
+      commandSender.sendCommand(
+          partitionShardId, lifeCycle, distributeRecordId, distributeId, snapshot);
+      return true;
+    });
   }
 
   public <T extends UnifiedRecordValue> void distributeSerialConfirmResult(

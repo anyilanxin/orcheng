@@ -116,14 +116,13 @@ public final class OAuthCredentialsCache {
     final Optional<OrchengClientCredentials> optionalCredentials =
         readCache()
             .get(clientId)
-            .flatMap(
-                fetchedCredentials -> {
-                  if (!fetchedCredentials.isValid()) {
-                    return Optional.empty();
-                  } else {
-                    return Optional.of(fetchedCredentials);
-                  }
-                });
+            .flatMap(fetchedCredentials -> {
+              if (!fetchedCredentials.isValid()) {
+                return Optional.empty();
+              } else {
+                return Optional.of(fetchedCredentials);
+              }
+            });
     if (optionalCredentials.isPresent()) {
       return optionalCredentials.get();
     } else {
@@ -146,12 +145,11 @@ public final class OAuthCredentialsCache {
 
   public OAuthCredentialsCache put(
       final String clientId, final OrchengClientCredentials credentials) {
-    credentialsByClientId.getAndUpdate(
-        current -> {
-          final HashMap<String, OAuthCachedCredentials> cache = new HashMap<>(current);
-          cache.put(clientId, new OAuthCachedCredentials(credentials));
-          return cache;
-        });
+    credentialsByClientId.getAndUpdate(current -> {
+      final HashMap<String, OAuthCachedCredentials> cache = new HashMap<>(current);
+      cache.put(clientId, new OAuthCachedCredentials(credentials));
+      return cache;
+    });
     return this;
   }
 

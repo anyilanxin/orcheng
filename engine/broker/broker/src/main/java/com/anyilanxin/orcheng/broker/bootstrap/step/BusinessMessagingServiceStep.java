@@ -58,29 +58,26 @@ public final class BusinessMessagingServiceStep extends AbstractBrokerStartupSte
       final ActorFuture<BrokerStartupContext> startupFuture) {
     brokerStartupContext
         .getConcurrencyControl()
-        .run(
-            () -> {
-              try {
-                final AeronMessagingService service =
-                    buildService(
-                        brokerStartupContext.getBrokerConfiguration(),
-                        brokerStartupContext.getClusterCft());
-                service.start().join();
-                LOGGER.info(
-                    "Business messaging started on port {} (aeron-udp)", service.address().port());
-                // 端口写入唯一传播实体并经管理服务发布（成员属性的唯一写入者）
-                final TopologyManager topologyManager =
-                    brokerStartupContext.getClusterPartitionTopology();
-                topologyManager
-                    .localBroker()
-                    .addPort(CommPortType.BUSINESS, service.address().port());
-                topologyManager.publishBroadcast();
-                brokerStartupContext.setBusinessMessagingService(service);
-                startupFuture.complete(brokerStartupContext);
-              } catch (final Exception e) {
-                startupFuture.completeExceptionally(e);
-              }
-            });
+        .run(() -> {
+          try {
+            final AeronMessagingService service =
+                buildService(
+                    brokerStartupContext.getBrokerConfiguration(),
+                    brokerStartupContext.getClusterCft());
+            service.start().join();
+            LOGGER.info(
+                "Business messaging started on port {} (aeron-udp)", service.address().port());
+            // 端口写入唯一传播实体并经管理服务发布（成员属性的唯一写入者）
+            final TopologyManager topologyManager =
+                brokerStartupContext.getClusterPartitionTopology();
+            topologyManager.localBroker().addPort(CommPortType.BUSINESS, service.address().port());
+            topologyManager.publishBroadcast();
+            brokerStartupContext.setBusinessMessagingService(service);
+            startupFuture.complete(brokerStartupContext);
+          } catch (final Exception e) {
+            startupFuture.completeExceptionally(e);
+          }
+        });
   }
 
   @Override
@@ -90,27 +87,25 @@ public final class BusinessMessagingServiceStep extends AbstractBrokerStartupSte
       final ActorFuture<BrokerStartupContext> shutdownFuture) {
     brokerShutdownContext
         .getConcurrencyControl()
-        .run(
-            () -> {
-              // 逆序关闭时拓扑管理服务尚存活：先摘端口注册并发布，再停服务（服务未启动则无端口可摘）
-              final AeronMessagingService service =
-                  brokerShutdownContext.getBusinessMessagingService();
-              try {
-                final TopologyManager topologyManager =
-                    brokerShutdownContext.getClusterPartitionTopology();
-                if (topologyManager != null && service != null) {
-                  topologyManager.localBroker().getPorts().remove(CommPortType.BUSINESS);
-                  topologyManager.publishBroadcast();
-                }
-                if (service != null) {
-                  service.stop().join();
-                }
-                brokerShutdownContext.setBusinessMessagingService(null);
-                shutdownFuture.complete(brokerShutdownContext);
-              } catch (final Exception e) {
-                shutdownFuture.completeExceptionally(e);
-              }
-            });
+        .run(() -> {
+          // 逆序关闭时拓扑管理服务尚存活：先摘端口注册并发布，再停服务（服务未启动则无端口可摘）
+          final AeronMessagingService service = brokerShutdownContext.getBusinessMessagingService();
+          try {
+            final TopologyManager topologyManager =
+                brokerShutdownContext.getClusterPartitionTopology();
+            if (topologyManager != null && service != null) {
+              topologyManager.localBroker().getPorts().remove(CommPortType.BUSINESS);
+              topologyManager.publishBroadcast();
+            }
+            if (service != null) {
+              service.stop().join();
+            }
+            brokerShutdownContext.setBusinessMessagingService(null);
+            shutdownFuture.complete(brokerShutdownContext);
+          } catch (final Exception e) {
+            shutdownFuture.completeExceptionally(e);
+          }
+        });
   }
 
   /** 构建业务面消息服务实例：独立端口的传输底座（与集群面各自的代理线程/队列/socket/内嵌驱动，驱动刻意不共享）。 */

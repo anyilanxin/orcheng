@@ -73,20 +73,18 @@ public class EmbeddedGatewayServiceStep extends AbstractBrokerStartupStep {
       return;
     }
     CompletableFuture.runAsync(embeddedGatewayService::close)
-        .whenComplete(
-            (ok, error) -> {
-              if (error != null) {
-                shutdownFuture.completeExceptionally(error);
-              } else {
-                concurrencyControl.run(
-                    () ->
-                        forwardExceptions(
-                            () -> {
-                              brokerShutdownContext.setEmbeddedGatewayService(null);
-                              shutdownFuture.complete(brokerShutdownContext);
-                            },
-                            shutdownFuture));
-              }
-            });
+        .whenComplete((ok, error) -> {
+          if (error != null) {
+            shutdownFuture.completeExceptionally(error);
+          } else {
+            concurrencyControl.run(() ->
+                forwardExceptions(
+                    () -> {
+                      brokerShutdownContext.setEmbeddedGatewayService(null);
+                      shutdownFuture.complete(brokerShutdownContext);
+                    },
+                    shutdownFuture));
+          }
+        });
   }
 }

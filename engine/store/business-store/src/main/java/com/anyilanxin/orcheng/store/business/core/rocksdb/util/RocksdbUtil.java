@@ -113,14 +113,9 @@ public final class RocksdbUtil {
             factory.createReadOnlyDb(fromPath.toString(), columnFamilies)) {
       final RocksdbRepositoryTransaction currentTransaction =
           beginRepositoryTransaction(newRocksdbDb);
-      currentTransaction.run(
-          () ->
-              copyColumnFamilies(
-                  oldRocksdbDb,
-                  newRocksdbDb,
-                  currentTransaction.getTransaction(),
-                  familyTypes,
-                  type));
+      currentTransaction.run(() ->
+          copyColumnFamilies(
+              oldRocksdbDb, newRocksdbDb, currentTransaction.getTransaction(), familyTypes, type));
       currentTransaction.commit();
     } catch (final Exception e) {
       LOG.error("Failed to create copy from {} to {}", fromPath, toPath, e);

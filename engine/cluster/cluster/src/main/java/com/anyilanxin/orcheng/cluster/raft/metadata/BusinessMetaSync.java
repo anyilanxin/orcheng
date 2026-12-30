@@ -77,23 +77,21 @@ public final class BusinessMetaSync {
             BusinessMetaSync::decodeSyncResponse,
             leader.memberId(),
             requestTimeout)
-        .whenComplete(
-            (state, error) -> {
-              if (error != null || state == null) {
-                LOGGER.warn(
-                    "Business meta sync from leader {} failed, will retry on next trigger",
-                    leader.memberId(),
-                    error);
-                server.getContext().getBusinessMetaManager().markSyncFailed();
-                return;
-              }
-              // 切 raft 线程应用，与提交重放/角色切换串行
-              server
-                  .getContext()
-                  .getThreadContext()
-                  .execute(
-                      () -> server.getContext().getBusinessMetaManager().applySyncedState(state));
-            });
+        .whenComplete((state, error) -> {
+          if (error != null || state == null) {
+            LOGGER.warn(
+                "Business meta sync from leader {} failed, will retry on next trigger",
+                leader.memberId(),
+                error);
+            server.getContext().getBusinessMetaManager().markSyncFailed();
+            return;
+          }
+          // 切 raft 线程应用，与提交重放/角色切换串行
+          server
+              .getContext()
+              .getThreadContext()
+              .execute(() -> server.getContext().getBusinessMetaManager().applySyncedState(state));
+        });
   }
 
   /** 编码同步响应：1 字节状态 + 可选全量状态载荷。 */

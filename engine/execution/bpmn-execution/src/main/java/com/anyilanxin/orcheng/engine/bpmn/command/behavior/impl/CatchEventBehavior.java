@@ -190,24 +190,23 @@ public class CatchEventBehavior {
         if (correlationKey == null || correlationKey.isBlank()) {
           return Either.left("Throw event correlation key must not be blank");
         }
-        emitters.add(
-            payloadBuffer -> {
-              correlateMessageRecord.reset();
-              correlateMessageRecord
-                  .setCorrelationKey(correlationKey)
-                  .setDistributeMessageSubscriptionId(
-                      writer.nextShardKey(activityContext.getProcessInstanceId()))
-                  .setMessageName(messageName)
-                  .setTenantId(activityContext.getTenantIdBuffer());
-              if (payloadBuffer != null) {
-                correlateMessageRecord.setVariables(payloadBuffer);
-              }
-              writer.addCommand(
-                  correlateMessageRecord.getDistributeMessageSubscriptionId(),
-                  MessageDistributeCorrelateLifeCycle.CREATE,
-                  activityContext.getRequestId(),
-                  correlateMessageRecord);
-            });
+        emitters.add(payloadBuffer -> {
+          correlateMessageRecord.reset();
+          correlateMessageRecord
+              .setCorrelationKey(correlationKey)
+              .setDistributeMessageSubscriptionId(
+                  writer.nextShardKey(activityContext.getProcessInstanceId()))
+              .setMessageName(messageName)
+              .setTenantId(activityContext.getTenantIdBuffer());
+          if (payloadBuffer != null) {
+            correlateMessageRecord.setVariables(payloadBuffer);
+          }
+          writer.addCommand(
+              correlateMessageRecord.getDistributeMessageSubscriptionId(),
+              MessageDistributeCorrelateLifeCycle.CREATE,
+              activityContext.getRequestId(),
+              correlateMessageRecord);
+        });
       } else if (definition.isSignal()) {
         final BpmnSignal signal = definition.getSignal();
         final String signalName;
@@ -224,23 +223,22 @@ public class CatchEventBehavior {
         if (signalName == null || signalName.isBlank()) {
           return Either.left("Throw event signal name must not be blank");
         }
-        emitters.add(
-            payloadBuffer -> {
-              correlateSignalRecord.reset();
-              correlateSignalRecord
-                  .setSignalName(signalName)
-                  .setDistributeSignalSubscriptionId(
-                      writer.nextShardKey(activityContext.getProcessInstanceId()))
-                  .setTenantId(activityContext.getTenantIdBuffer());
-              if (payloadBuffer != null) {
-                correlateSignalRecord.setVariables(payloadBuffer);
-              }
-              writer.addCommand(
-                  correlateSignalRecord.getDistributeSignalSubscriptionId(),
-                  SignalDistributeCorrelateLifeCycle.CREATE,
-                  activityContext.getRequestId(),
-                  correlateSignalRecord);
-            });
+        emitters.add(payloadBuffer -> {
+          correlateSignalRecord.reset();
+          correlateSignalRecord
+              .setSignalName(signalName)
+              .setDistributeSignalSubscriptionId(
+                  writer.nextShardKey(activityContext.getProcessInstanceId()))
+              .setTenantId(activityContext.getTenantIdBuffer());
+          if (payloadBuffer != null) {
+            correlateSignalRecord.setVariables(payloadBuffer);
+          }
+          writer.addCommand(
+              correlateSignalRecord.getDistributeSignalSubscriptionId(),
+              SignalDistributeCorrelateLifeCycle.CREATE,
+              activityContext.getRequestId(),
+              correlateSignalRecord);
+        });
       } else {
         return Either.left(
             "Unsupported event definition in multiple intermediate throw event: "
@@ -698,11 +696,10 @@ public class CatchEventBehavior {
       final long timerId = record.getTimerId();
       record.setState(TimerState.CANCELED);
       record.setEndTime(writer.millis());
-      writer.addSideEffect(
-          () -> {
-            dueDateChecker.onTimerCanceled(timerId);
-            return true;
-          });
+      writer.addSideEffect(() -> {
+        dueDateChecker.onTimerCanceled(timerId);
+        return true;
+      });
       writer.addEvent(
           timerId, TimerLifeCycle.CANCELED, eventSubProcessOnly ? requestId : -1, record);
     }
@@ -918,12 +915,11 @@ public class CatchEventBehavior {
         .setTimerId(timerId)
         .setTenantId(tenantId)
         .setEventDefinitionIndex(eventDefinitionIndex);
-    writer.addSideEffect(
-        () -> {
-          // timerChecker 通过 onRecovered 实现重启恢复，因此 TimerCreatedApplier 中无需再入堆
-          dueDateChecker.onTimerCreated(timerId, dueDate);
-          return true;
-        });
+    writer.addSideEffect(() -> {
+      // timerChecker 通过 onRecovered 实现重启恢复，因此 TimerCreatedApplier 中无需再入堆
+      dueDateChecker.onTimerCreated(timerId, dueDate);
+      return true;
+    });
     writer.addEvent(timerId, TimerLifeCycle.CREATED, -1, timerRecord);
   }
 }

@@ -87,40 +87,38 @@ public final class DispatchProcessServiceTransitionStep
   private ActorFuture<Void> start(final AdminTransitionContent context) {
     final ConcurrencyControl concurrencyControl = context.getConcurrencyControl();
     final ActorFuture<Void> future = concurrencyControl.createFuture();
-    concurrencyControl.run(
-        () -> {
-          final ActorSchedulingService schedulingService = context.getSchedulingService();
-          final AdminCommandApiHandle commandApiHandle =
-              context.getCommandApiService().gettCommandApiHandle();
-          final DispatchProcessService engineService =
-              new DispatchProcessService(
-                  context.getClusterMetaStore(),
-                  context.getEventLog(),
-                  context.getStore(),
-                  commandApiHandle,
-                  context.getPartitionShards(),
-                  context.getRaftPartitionId(),
-                  context.getMeterRegistry(),
-                  context.getStreamClock(),
-                  context.getSchedulingService(),
-                  context.getMessagingService(),
-                  context.getMembershipService(),
-                  context.getDispatchClient(),
-                  context.getBrokerCfg(),
-                  context.getClusterTopologyService(),
-                  context.getCommunicationService());
-          schedulingService
-              .submitActor(engineService)
-              .onComplete(
-                  (_, throwable) -> {
-                    if (throwable != null) {
-                      future.completeExceptionally(throwable);
-                    } else {
-                      context.setDispatchProcessService(engineService);
-                      future.complete(null);
-                    }
-                  });
-        });
+    concurrencyControl.run(() -> {
+      final ActorSchedulingService schedulingService = context.getSchedulingService();
+      final AdminCommandApiHandle commandApiHandle =
+          context.getCommandApiService().gettCommandApiHandle();
+      final DispatchProcessService engineService =
+          new DispatchProcessService(
+              context.getClusterMetaStore(),
+              context.getEventLog(),
+              context.getStore(),
+              commandApiHandle,
+              context.getPartitionShards(),
+              context.getRaftPartitionId(),
+              context.getMeterRegistry(),
+              context.getStreamClock(),
+              context.getSchedulingService(),
+              context.getMessagingService(),
+              context.getMembershipService(),
+              context.getDispatchClient(),
+              context.getBrokerCfg(),
+              context.getClusterTopologyService(),
+              context.getCommunicationService());
+      schedulingService
+          .submitActor(engineService)
+          .onComplete((_, throwable) -> {
+            if (throwable != null) {
+              future.completeExceptionally(throwable);
+            } else {
+              context.setDispatchProcessService(engineService);
+              future.complete(null);
+            }
+          });
+    });
     return future;
   }
 }

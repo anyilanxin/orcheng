@@ -232,7 +232,7 @@ public class BusinessDispatchClusterExecutingProcessor extends AbstractBusinessD
             decode(executionRecord.getPlanData(), PartitionExecutionType.BOOTSTRAP);
         final PartitionInfoMetaRecord targetMeta = bootstrapRecord.getTargetMeta();
         if (!bootstrapRecord.isBootstrapSnapshot()) {
-          final PartitionShardRecord partitionShard = applyNewShard(targetMeta, requestId);
+          final PartitionShardRecord partitionShard = applyNewShard(targetMeta, requestId, true);
           final BusinessDispatchPlanExecutionRecord planExecutionRecord =
               fillBootstrapShard(executionRecord, bootstrapRecord, partitionShard);
           rebuilt.add(planExecutionRecord);
@@ -242,11 +242,8 @@ public class BusinessDispatchClusterExecutingProcessor extends AbstractBusinessD
             final List<Integer> nonOnePartitionIds =
                 dispatchPlan.getMeta().stream()
                     .map(PartitionInfoMetaRecordValue::getPartitionId)
-                    .filter(
-                        id ->
-                            id
-                                != com.anyilanxin.orcheng.protocol.common.Protocol
-                                    .DEPLOYMENT_PARTITION)
+                    .filter(id ->
+                        id != com.anyilanxin.orcheng.protocol.common.Protocol.DEPLOYMENT_PARTITION)
                     .distinct()
                     .sorted()
                     .toList();
@@ -287,7 +284,9 @@ public class BusinessDispatchClusterExecutingProcessor extends AbstractBusinessD
                 dispatchPlan.getMeta(),
                 rebuilt);
           } else {
-            final PartitionShardRecord partitionShard = applyNewShard(targetMeta, requestId);
+            // 扩容新分片同代理分片复用一样：仅预递增全局 shard 序号，APPLIED 延后至 BOOTSTRAP SUCCEED ACK 落账，
+            // 避免计划取消/失败后在 partition_shard 留下孤儿行污染后续重试
+            final PartitionShardRecord partitionShard = applyNewShard(targetMeta, requestId, false);
             final BusinessDispatchPlanExecutionRecord planExecutionRecord =
                 fillBootstrapShard(executionRecord, bootstrapRecord, partitionShard);
             rebuilt.add(planExecutionRecord);
@@ -336,26 +335,24 @@ public class BusinessDispatchClusterExecutingProcessor extends AbstractBusinessD
       final PartitionInfoMetaRecord targetMeta, final Set<Integer> claimedProxiedShards) {
     final PartitionShardRecord partitionShardRecord =
         partitionShardRepository.getPartitionProxiedShards().stream()
-            .filter(
-                resource -> {
+            .filter(resource -> {
+              for (final IntegerValue id : resource.proxiedShardIds()) {
+                if (!claimedProxiedShards.contains(id.getValue())) {
+                  return true;
+                }
+              }
+              return false;
+            })
+            .max(
+                Comparator.comparingLong(resource -> {
+                  long count = 0;
                   for (final IntegerValue id : resource.proxiedShardIds()) {
                     if (!claimedProxiedShards.contains(id.getValue())) {
-                      return true;
+                      count++;
                     }
                   }
-                  return false;
-                })
-            .max(
-                Comparator.comparingLong(
-                    resource -> {
-                      long count = 0;
-                      for (final IntegerValue id : resource.proxiedShardIds()) {
-                        if (!claimedProxiedShards.contains(id.getValue())) {
-                          count++;
-                        }
-                      }
-                      return count;
-                    }))
+                  return count;
+                }))
             .orElse(null);
     if (partitionShardRecord == null) {
       return null;
@@ -378,9 +375,11 @@ public class BusinessDispatchClusterExecutingProcessor extends AbstractBusinessD
         .setSourcePartitionId(partitionShardRecord.getPartitionId());
   }
 
-  /** 无迁移分片可复用时自动申请新分片：分片标识符从全局元数据递增分配 */
+  /** 无迁移分片可复用时自动申请新分片：分片标识符从全局元数据递增分配；扩容场景下 APPLIED 延后至 BOOTSTRAP SUCCEED ACK 落账 */
   private PartitionShardRecord applyNewShard(
-      final PartitionInfoMetaRecord partitionMeta, final long requestId) {
+      final PartitionInfoMetaRecord partitionMeta,
+      final long requestId,
+      final boolean emitApplied) {
     final PartitionShardMetaRecord resourceMeta = partitionShardRepository.getPartitionShardMeta();
     resourceMeta.setMaxPartitionShardId(resourceMeta.getMaxPartitionShardId() + 1);
     final PartitionShardRecord partitionShard =
@@ -389,7 +388,9 @@ public class BusinessDispatchClusterExecutingProcessor extends AbstractBusinessD
             .setPartitionId(partitionMeta.getPartitionId())
             .setShardId(resourceMeta.getMaxPartitionShardId());
     writer.addEvent(PartitionShardMetaLifeCycle.UPDATED, requestId, resourceMeta);
-    writer.addEvent(PartitionShardLifeCycle.APPLIED, requestId, partitionShard);
+    if (emitApplied) {
+      writer.addEvent(PartitionShardLifeCycle.APPLIED, requestId, partitionShard);
+    }
     return partitionShard;
   }
 

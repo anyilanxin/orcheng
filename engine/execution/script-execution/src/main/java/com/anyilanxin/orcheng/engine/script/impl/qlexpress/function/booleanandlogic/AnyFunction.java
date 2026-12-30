@@ -47,7 +47,7 @@ public class AnyFunction implements QLFunction {
       } else {
         throw new CustomBusinessException("不支持的类型:" + value.getClass().getSimpleName());
       }
-      return true;
+      return false;
     }
     for (int i = 0; i < size; i++) {
       final Object value = parameters.getValue(i);

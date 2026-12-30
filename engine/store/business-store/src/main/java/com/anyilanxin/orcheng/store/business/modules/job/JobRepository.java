@@ -177,44 +177,40 @@ public class JobRepository implements MutableJobRepository, RockShardDataSplit {
 
   @Override
   public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
-    jobColumnFamily.forEach(
-        (_, _) -> {
-          if (check(jobIdDbKey.getValue(), shardId)) {
-            visitor.visit(
-                writeKey(jobIdDbKey, BusinessRepositoryColumnFamilies.JOB),
-                writeValue(entityDbValue));
+    jobColumnFamily.forEach((_, _) -> {
+      if (check(jobIdDbKey.getValue(), shardId)) {
+        visitor.visit(
+            writeKey(jobIdDbKey, BusinessRepositoryColumnFamilies.JOB), writeValue(entityDbValue));
 
-            // save()/activated()/unActivated() 维护的激活状态索引(互斥, 按当前实际状态重建)
-            if (activatableColumnFamily.exists(jobIdDbKey)) {
-              visitor.visit(
-                  writeKey(jobIdDbKey, BusinessRepositoryColumnFamilies.JOB_ACTIVITY),
-                  writeValue(NilType.INSTANCE));
-              final long dueDate = entityDbValue.getDueDate();
-              if (dueDate > 0) {
-                deadlineDbKey.wrapLong(dueDate);
-                visitor.visit(
-                    writeKey(
-                        deadlineJobIdDbCompositeKey, BusinessRepositoryColumnFamilies.JOB_DEADLINE),
-                    writeValue(NilType.INSTANCE));
-              }
-            } else {
-              tenantIdDbValue.wrapBuffer(entityDbValue.getTenantIdBuffer());
-              jobTypeDbKey.wrapBuffer(entityDbValue.getJobTypeBuffer());
-              visitor.visit(
-                  writeKey(
-                      jobTypeJobIdDbCompositeKey, BusinessRepositoryColumnFamilies.JOB_UNACTIVITY),
-                  writeValue(tenantIdDbValue));
-            }
-
-            JobKindTypeDbKey.setValue(entityDbValue.getJobKind());
-            correlationIdDbKey.wrapLong(getCorrelationId(entityDbValue));
+        // save()/activated()/unActivated() 维护的激活状态索引(互斥, 按当前实际状态重建)
+        if (activatableColumnFamily.exists(jobIdDbKey)) {
+          visitor.visit(
+              writeKey(jobIdDbKey, BusinessRepositoryColumnFamilies.JOB_ACTIVITY),
+              writeValue(NilType.INSTANCE));
+          final long dueDate = entityDbValue.getDueDate();
+          if (dueDate > 0) {
+            deadlineDbKey.wrapLong(dueDate);
             visitor.visit(
                 writeKey(
-                    jobKindCorrelationIdJobIdDbKey,
-                    BusinessRepositoryColumnFamilies.JOB_CORRELATION),
+                    deadlineJobIdDbCompositeKey, BusinessRepositoryColumnFamilies.JOB_DEADLINE),
                 writeValue(NilType.INSTANCE));
           }
-        });
+        } else {
+          tenantIdDbValue.wrapBuffer(entityDbValue.getTenantIdBuffer());
+          jobTypeDbKey.wrapBuffer(entityDbValue.getJobTypeBuffer());
+          visitor.visit(
+              writeKey(jobTypeJobIdDbCompositeKey, BusinessRepositoryColumnFamilies.JOB_UNACTIVITY),
+              writeValue(tenantIdDbValue));
+        }
+
+        JobKindTypeDbKey.setValue(entityDbValue.getJobKind());
+        correlationIdDbKey.wrapLong(getCorrelationId(entityDbValue));
+        visitor.visit(
+            writeKey(
+                jobKindCorrelationIdJobIdDbKey, BusinessRepositoryColumnFamilies.JOB_CORRELATION),
+            writeValue(NilType.INSTANCE));
+      }
+    });
   }
 
   @Override

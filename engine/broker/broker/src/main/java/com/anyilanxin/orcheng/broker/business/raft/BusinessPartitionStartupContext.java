@@ -37,6 +37,7 @@ import com.anyilanxin.orcheng.configuration.broker.BrokerCfg;
 import com.anyilanxin.orcheng.sink.config.SinksConfig;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.file.Path;
+import java.util.function.IntConsumer;
 import org.springframework.beans.factory.BeanFactory;
 
 /**
@@ -68,6 +69,7 @@ public class BusinessPartitionStartupContext
   private RaftPartitionShards partitionShards;
   private RaftPartition raftPartition;
   private final TopologyManager brokerTopologyService;
+  private volatile IntConsumer partitionQueryDrainer;
 
   public BusinessPartitionStartupContext(
       final ActorSchedulingService schedulingService,
@@ -212,6 +214,14 @@ public class BusinessPartitionStartupContext
 
   public TopologyManager getBrokerTopologyService() {
     return brokerTopologyService;
+  }
+
+  public IntConsumer getPartitionQueryDrainer() {
+    return partitionQueryDrainer;
+  }
+
+  public void setPartitionQueryDrainer(final IntConsumer partitionQueryDrainer) {
+    this.partitionQueryDrainer = partitionQueryDrainer;
   }
 
   @Override

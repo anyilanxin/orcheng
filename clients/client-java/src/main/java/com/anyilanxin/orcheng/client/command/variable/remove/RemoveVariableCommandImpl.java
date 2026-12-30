@@ -12,6 +12,7 @@
  */
 package com.anyilanxin.orcheng.client.command.variable.remove;
 
+import com.anyilanxin.orcheng.client.AuthorizationHeaders;
 import com.anyilanxin.orcheng.client.OrchengClientConfiguration;
 import com.anyilanxin.orcheng.client.command.CredentialsProvider;
 import com.anyilanxin.orcheng.client.command.FinalCommandStep;
@@ -31,6 +32,7 @@ public final class RemoveVariableCommandImpl
         RemoveVariableCommand.RemoveVariableCommandStep2,
         RemoveVariableCommand.RemoveVariableCommandStep3 {
   private final VariableServiceGrpc.VariableServiceStub asyncStub;
+  private final OrchengClientConfiguration config;
   private final Predicate<CredentialsProvider.StatusCode> retryPredicate;
   private final VariableServiceOuterClass.VariableRemoveRequest.Builder requestBuilder;
   private Duration requestTimeout;
@@ -40,6 +42,7 @@ public final class RemoveVariableCommandImpl
       final OrchengClientConfiguration config,
       final Predicate<CredentialsProvider.StatusCode> retryPredicate) {
     this.asyncStub = asyncStub;
+    this.config = config;
     this.retryPredicate = retryPredicate;
 
     requestBuilder = VariableServiceOuterClass.VariableRemoveRequest.newBuilder();
@@ -77,21 +80,24 @@ public final class RemoveVariableCommandImpl
 
   private OrchengFuture<RemoveVariableCommandResponse> sendGrpcRequest() {
     final VariableServiceOuterClass.VariableRemoveRequest request = requestBuilder.build();
+    final VariableServiceGrpc.VariableServiceStub attached =
+        AuthorizationHeaders.attach(asyncStub, null, null, config);
     final RetriableClientFutureImpl<
             RemoveVariableCommandResponse, VariableServiceOuterClass.VariableRemoveResponse>
         future =
             new RetriableClientFutureImpl<>(
                 RemoveVariableCommandResponseImpl::new,
                 retryPredicate,
-                streamObserver -> sendGrpcRequest(request, streamObserver));
-    sendGrpcRequest(request, future);
+                streamObserver -> sendGrpcRequest(attached, request, streamObserver));
+    sendGrpcRequest(attached, request, future);
     return future;
   }
 
   private void sendGrpcRequest(
+      final VariableServiceGrpc.VariableServiceStub attached,
       final VariableServiceOuterClass.VariableRemoveRequest request,
       final StreamObserver<VariableServiceOuterClass.VariableRemoveResponse> streamObserver) {
-    asyncStub
+    attached
         .withDeadlineAfter(requestTimeout.toMillis(), TimeUnit.MILLISECONDS)
         .variableRemove(request, streamObserver);
   }

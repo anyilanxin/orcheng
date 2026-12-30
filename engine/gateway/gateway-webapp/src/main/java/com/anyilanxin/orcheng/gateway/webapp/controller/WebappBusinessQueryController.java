@@ -337,20 +337,19 @@ public class WebappBusinessQueryController {
       @RequestParam(name = "tenantId", required = false) final String tenantId,
       @RequestHeader(name = LanguageConstant.X_ORCHENG_LANGUAGE, required = false)
           final String languageHeader) {
-    return Mono.defer(
-            () ->
-                queryService.timers(
-                    new TimerQueryVo(
-                        requirePositivePartitionId(partitionId),
-                        startEvent,
-                        afterId,
-                        limit,
-                        state,
-                        timerType,
-                        elementType,
-                        definitionKey,
-                        tenantId),
-                    resolveLanguage(languageHeader)))
+    return Mono.defer(() ->
+            queryService.timers(
+                new TimerQueryVo(
+                    requirePositivePartitionId(partitionId),
+                    startEvent,
+                    afterId,
+                    limit,
+                    state,
+                    timerType,
+                    elementType,
+                    definitionKey,
+                    tenantId),
+                resolveLanguage(languageHeader)))
         .map(WebappResult::ok);
   }
 

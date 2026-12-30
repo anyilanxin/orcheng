@@ -151,9 +151,8 @@ public final class LeaderDistributionPlanner {
       // 候选分区按（现任 leader 数降序，分区 id 升序）：优先从最富余的节点取，分布收敛更好
       final var candidates =
           leaders.entrySet().stream()
-              .filter(
-                  entry ->
-                      snapshot.members().getOrDefault(entry.getKey(), List.of()).contains(node))
+              .filter(entry ->
+                  snapshot.members().getOrDefault(entry.getKey(), List.of()).contains(node))
               .filter(entry -> counts.get(entry.getValue()) > floor)
               .filter(entry -> !snapshot.frozen().contains(entry.getKey()))
               .filter(entry -> !plannedPartitions.contains(entry.getKey()))

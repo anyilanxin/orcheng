@@ -52,15 +52,14 @@ public class DefaultClusterLeaderManageService extends Actor
 
   @Override
   public void onNewRole(final RaftServer.Role newRole, final long newTerm) {
-    actor.submit(
-        () -> {
-          if (newRole == RaftServer.Role.LEADER) {
-            setLeader();
-          } else {
-            setNotLeader();
-          }
-          eventNotice();
-        });
+    actor.submit(() -> {
+      if (newRole == RaftServer.Role.LEADER) {
+        setLeader();
+      } else {
+        setNotLeader();
+      }
+      eventNotice();
+    });
   }
 
   private void setLeader() {

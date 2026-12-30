@@ -114,6 +114,75 @@ class BpmnResourceRepositoryCacheTest {
     }
   }
 
+  @Test
+  void cacheKeysDoNotCollideAcrossHyphenatedKeyAndTenant() throws Exception {
+    final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+    final KvStore db =
+        new DefaultRocksdbFactory()
+            .createDb(
+                tempDir.resolve("cache-collision").toString(),
+                meters,
+                0,
+                new RocksdbConfiguration(),
+                BusinessRepositoryColumnFamilies.DEFAULT);
+    try {
+      final var repo = new RocksdbBusinessRepository(null, db, null, meters);
+      final var res = repo.byteArrayResourceRepository();
+      final var bpmn = repo.bpmnResourceRepository();
+
+      final byte[] xml1 = bpmnXml("a-b");
+      final byte[] xml2 = bpmnXml("a");
+      res.save(11L, resource(11L, 1L, "ab.bpmn", xml1));
+      res.save(22L, resource(22L, 2L, "a.bpmn", xml2));
+
+      // 原字符串拼接 "a-b" + "-" + "c" + "-" + 1 与 "a" + "-" + "b-c" + "-" + 1 会拼成同一 key "a-b-c-1"
+      bpmn.save(
+          101L,
+          new ProcessDefinitionRecord()
+              .setProcessDefinitionId(101L)
+              .setProcessDefinitionKey("a-b")
+              .setProcessDefinitionName("Proc A-B")
+              .setProcessDefinitionVersion(1)
+              .setDeploymentId(1L)
+              .setResourceDefinitionId(11L)
+              .setResourceDefinitionName("ab.bpmn")
+              .setTenantId("c")
+              .setResource(xml1));
+      bpmn.save(
+          102L,
+          new ProcessDefinitionRecord()
+              .setProcessDefinitionId(102L)
+              .setProcessDefinitionKey("a")
+              .setProcessDefinitionName("Proc A")
+              .setProcessDefinitionVersion(1)
+              .setDeploymentId(2L)
+              .setResourceDefinitionId(22L)
+              .setResourceDefinitionName("a.bpmn")
+              .setTenantId("b-c")
+              .setResource(xml2));
+
+      final var rt1 = bpmn.getRuntime("a-b", "c", 1);
+      final var rt2 = bpmn.getRuntime("a", "b-c", 1);
+      assertNotNull(rt1);
+      assertNotNull(rt2);
+      assertEquals(101L, rt1.processDefinition().getProcessDefinitionId());
+      assertEquals("a-b", rt1.processDefinition().getProcessDefinitionKey());
+      assertEquals("c", rt1.processDefinition().getTenantId());
+      assertEquals(102L, rt2.processDefinition().getProcessDefinitionId());
+      assertEquals("a", rt2.processDefinition().getProcessDefinitionKey());
+      assertEquals("b-c", rt2.processDefinition().getTenantId());
+
+      final var latest1 = bpmn.getRuntime("a-b", "c", -1);
+      final var latest2 = bpmn.getRuntime("a", "b-c", -1);
+      assertNotNull(latest1);
+      assertNotNull(latest2);
+      assertEquals(101L, latest1.processDefinition().getProcessDefinitionId());
+      assertEquals(102L, latest2.processDefinition().getProcessDefinitionId());
+    } finally {
+      db.close();
+    }
+  }
+
   private static ResourceDefinitionRecord resource(
       final long id, final long deploymentId, final String name, final byte[] bytes) {
     return new ResourceDefinitionRecord()

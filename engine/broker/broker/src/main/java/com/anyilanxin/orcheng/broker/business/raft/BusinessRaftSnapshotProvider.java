@@ -56,9 +56,9 @@ public class BusinessRaftSnapshotProvider
   private final ConcurrencyControl concurrencyControl;
   private KvStore rocksdbDb;
   private final RocksdbFactory rocksdbFactory;
-  private Supplier<Long> processPositionSupplier = () -> -1L;
-  private Supplier<Long> sinkPositionSupplier = () -> -1L;
-  private Supplier<Boolean> hasSinksSupplier = () -> false;
+  private volatile Supplier<Long> processPositionSupplier = () -> -1L;
+  private volatile Supplier<Long> sinkPositionSupplier = () -> -1L;
+  private volatile Supplier<Boolean> hasSinksSupplier = () -> false;
   private final RocksdbConfiguration rocksdbConfiguration;
   private static final Logger LOG = BrokerLoggers.CLUSTER_BUSINESS;
   private Path partitionDirectory;
@@ -328,14 +328,13 @@ public class BusinessRaftSnapshotProvider
                 "Merge snapshot arrived before partition transition recovered the db"));
         return;
       }
-      pending.onComplete(
-          (db, error) -> {
-            if (error != null) {
-              future.completeExceptionally(error);
-            } else {
-              doMerge(received, future);
-            }
-          });
+      pending.onComplete((db, error) -> {
+        if (error != null) {
+          future.completeExceptionally(error);
+        } else {
+          doMerge(received, future);
+        }
+      });
       return;
     }
     doMerge(received, future);
@@ -443,14 +442,13 @@ public class BusinessRaftSnapshotProvider
       }
       snapshotStore
           .getLatestSnapshot()
-          .ifPresent(
-              snapshot -> {
-                rocksdbDb.createCopy(
-                    snapshot.getPath(),
-                    snapshotDirectory,
-                    BusinessRepositoryColumnFamilies.migrationFamilies(),
-                    ColumnCopyType.VIRTUAL_FAMILY);
-              });
+          .ifPresent(snapshot -> {
+            rocksdbDb.createCopy(
+                snapshot.getPath(),
+                snapshotDirectory,
+                BusinessRepositoryColumnFamilies.migrationFamilies(),
+                ColumnCopyType.VIRTUAL_FAMILY);
+          });
       return Map.of();
     }
   }

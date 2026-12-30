@@ -69,22 +69,20 @@ final class BrokerJobStreamService implements JobStreamEndpoint.Service {
   private List<SubscriptionType> subscriptions(final Map<String, List<PushPoint>> mergedByType) {
     final Map<String, String> addresses = gatewayAddresses();
     return mergedByType.entrySet().stream()
-        .map(
-            entry ->
-                new SubscriptionType(
-                    entry.getKey(),
-                    entry.getValue().stream()
-                        .map(
-                            point ->
-                                new SubscriptionSession(
-                                    point.gatewayMemberId(),
-                                    addresses.getOrDefault(point.gatewayMemberId(), ""),
-                                    point.sessionId(),
-                                    point.worker()))
-                        .sorted(
-                            Comparator.comparing(SubscriptionSession::gateway)
-                                .thenComparingLong(SubscriptionSession::sessionId))
-                        .toList()))
+        .map(entry ->
+            new SubscriptionType(
+                entry.getKey(),
+                entry.getValue().stream()
+                    .map(point ->
+                        new SubscriptionSession(
+                            point.gatewayMemberId(),
+                            addresses.getOrDefault(point.gatewayMemberId(), ""),
+                            point.sessionId(),
+                            point.worker()))
+                    .sorted(
+                        Comparator.comparing(SubscriptionSession::gateway)
+                            .thenComparingLong(SubscriptionSession::sessionId))
+                    .toList()))
         .sorted(Comparator.comparing(SubscriptionType::jobType))
         .toList();
   }

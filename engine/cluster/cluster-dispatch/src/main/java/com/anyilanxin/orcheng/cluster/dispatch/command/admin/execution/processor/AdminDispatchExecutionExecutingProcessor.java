@@ -103,11 +103,10 @@ public class AdminDispatchExecutionExecutingProcessor
     value.write(snapshotBuffer, 0);
     snapshot.wrap(snapshotBuffer, 0, snapshotBuffer.capacity());
     final byte[] planData = snapshot.getPlanData();
-    writer.addSideEffect(
-        () -> {
-          dispatchClient.send(snapshot, planData);
-          return true;
-        });
+    writer.addSideEffect(() -> {
+      dispatchClient.send(snapshot, planData);
+      return true;
+    });
   }
 
   @Override

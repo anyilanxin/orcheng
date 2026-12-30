@@ -120,24 +120,23 @@ public class DefaultSnapshotTransfer extends Actor implements SnapshotTransfer {
   @Override
   public ActorFuture<@Nullable PersistedSnapshot> getLatestSnapshot(final PartitionId partitionId) {
     final CompletableActorFuture<PersistedSnapshot> future = new CompletableActorFuture<>();
-    actor.run(
-        () -> {
-          final var leader = leaderOf(partitionId);
-          if (leader.isEmpty()) {
-            future.completeExceptionally(
-                new SnapshotException(
-                    "No known leader for partition " + partitionId + "; cannot pull snapshot"));
-            return;
-          }
-          final String transferId = UUID.randomUUID().toString();
-          startPull(
-              future,
-              leader.get(),
-              subjectOf(RaftPartitionTopology.partitionNameOf(partitionId)),
-              transferId,
-              SnapshotTransferCodec.encodeRequest(transferId, RequestCommand.PULL),
-              RequestCommand.COMPLETE);
-        });
+    actor.run(() -> {
+      final var leader = leaderOf(partitionId);
+      if (leader.isEmpty()) {
+        future.completeExceptionally(
+            new SnapshotException(
+                "No known leader for partition " + partitionId + "; cannot pull snapshot"));
+        return;
+      }
+      final String transferId = UUID.randomUUID().toString();
+      startPull(
+          future,
+          leader.get(),
+          subjectOf(RaftPartitionTopology.partitionNameOf(partitionId)),
+          transferId,
+          SnapshotTransferCodec.encodeRequest(transferId, RequestCommand.PULL),
+          RequestCommand.COMPLETE);
+    });
     return future;
   }
 
@@ -146,15 +145,14 @@ public class DefaultSnapshotTransfer extends Actor implements SnapshotTransfer {
       final PartitionId sourcePartitionId, final MemberId sourceMember) {
     final CompletableActorFuture<PersistedSnapshot> future = new CompletableActorFuture<>();
     final String transferId = UUID.randomUUID().toString();
-    actor.run(
-        () ->
-            startPull(
-                future,
-                sourceMember,
-                bootstrapSubjectOf(RaftPartitionTopology.partitionNameOf(sourcePartitionId)),
-                transferId,
-                SnapshotTransferCodec.encodeRequest(transferId, RequestCommand.BOOTSTRAP),
-                RequestCommand.RELEASE));
+    actor.run(() ->
+        startPull(
+            future,
+            sourceMember,
+            bootstrapSubjectOf(RaftPartitionTopology.partitionNameOf(sourcePartitionId)),
+            transferId,
+            SnapshotTransferCodec.encodeRequest(transferId, RequestCommand.BOOTSTRAP),
+            RequestCommand.RELEASE));
     return future;
   }
 
@@ -165,18 +163,16 @@ public class DefaultSnapshotTransfer extends Actor implements SnapshotTransfer {
       final String transferId,
       final Map<String, String> parameters) {
     final CompletableActorFuture<PersistedSnapshot> future = new CompletableActorFuture<>();
-    actor.run(
-        () ->
-            startPull(
-                future,
-                sourceMember,
-                SnapshotPullServer.subjectOf(
-                    RaftPartitionTopology.partitionNameOf(sourcePartitionId)),
-                transferId,
-                SnapshotTransferCodec.encodeTransferBeginRequest(transferId, parameters),
-                // 传输完成仅清理读取会话（COMPLETE）：拍摄镜像的删除由获取方合并结果通知（成功时）触发，
-                // 传输成功即 RELEASE 会在合并失败时把源端镜像提前删掉，失去保留复用
-                RequestCommand.COMPLETE));
+    actor.run(() ->
+        startPull(
+            future,
+            sourceMember,
+            SnapshotPullServer.subjectOf(RaftPartitionTopology.partitionNameOf(sourcePartitionId)),
+            transferId,
+            SnapshotTransferCodec.encodeTransferBeginRequest(transferId, parameters),
+            // 传输完成仅清理读取会话（COMPLETE）：拍摄镜像的删除由获取方合并结果通知（成功时）触发，
+            // 传输成功即 RELEASE 会在合并失败时把源端镜像提前删掉，失去保留复用
+            RequestCommand.COMPLETE));
     return future;
   }
 
@@ -190,39 +186,35 @@ public class DefaultSnapshotTransfer extends Actor implements SnapshotTransfer {
       final RequestCommand doneCommand) {
     communicator
         .send(subject, firstPayload, IDENTITY, IDENTITY, target, chunkTimeout)
-        .whenComplete(
-            (bytes, error) -> {
-              if (error != null) {
-                future.completeExceptionally(error);
-                return;
-              }
-              final SnapshotChunk info;
-              try {
-                info = SnapshotTransferCodec.decodeChunk(bytes);
-              } catch (final Exception e) {
-                future.completeExceptionally(e);
-                return;
-              }
-              receiveSnapshotStore
-                  .newReceivedSnapshot(info.getChunkName())
-                  .onComplete(
-                      (pending, receiveError) -> {
-                        if (receiveError != null) {
-                          communicator.unicast(
-                              subject,
-                              SnapshotTransferCodec.encodeRequest(transferId, doneCommand),
-                              IDENTITY,
-                              target,
-                              true);
-                          future.completeExceptionally(receiveError);
-                          return;
-                        }
-                        actor.submit(
-                            () ->
-                                pullNext(
-                                    future, pending, target, subject, transferId, doneCommand));
-                      });
-            });
+        .whenComplete((bytes, error) -> {
+          if (error != null) {
+            future.completeExceptionally(error);
+            return;
+          }
+          final SnapshotChunk info;
+          try {
+            info = SnapshotTransferCodec.decodeChunk(bytes);
+          } catch (final Exception e) {
+            future.completeExceptionally(e);
+            return;
+          }
+          receiveSnapshotStore
+              .newReceivedSnapshot(info.getChunkName())
+              .onComplete((pending, receiveError) -> {
+                if (receiveError != null) {
+                  communicator.unicast(
+                      subject,
+                      SnapshotTransferCodec.encodeRequest(transferId, doneCommand),
+                      IDENTITY,
+                      target,
+                      true);
+                  future.completeExceptionally(receiveError);
+                  return;
+                }
+                actor.submit(
+                    () -> pullNext(future, pending, target, subject, transferId, doneCommand));
+              });
+        });
   }
 
   /** 拉取循环：请求下一个传输单元写入 pending；hasMore 则继续，否则提交。 */
@@ -241,44 +233,34 @@ public class DefaultSnapshotTransfer extends Actor implements SnapshotTransfer {
             IDENTITY,
             target,
             chunkTimeout)
-        .whenComplete(
-            (bytes, error) -> {
-              if (error != null) {
-                abortAndFail(future, pending, target, subject, transferId, doneCommand, error);
-                return;
-              }
-              final SnapshotChunkBatch batch;
-              try {
-                batch = SnapshotTransferCodec.decodeChunkBatch(bytes);
-              } catch (final Exception e) {
-                abortAndFail(future, pending, target, subject, transferId, doneCommand, e);
-                return;
-              }
-              pending
-                  .write(batch)
-                  .onComplete(
-                      (ignored, writeError) -> {
-                        if (writeError != null) {
-                          abortAndFail(
-                              future,
-                              pending,
-                              target,
-                              subject,
-                              transferId,
-                              doneCommand,
-                              writeError);
-                          return;
-                        }
-                        if (batch.hasMore()) {
-                          actor.submit(
-                              () ->
-                                  pullNext(
-                                      future, pending, target, subject, transferId, doneCommand));
-                        } else {
-                          persistPending(future, pending, target, subject, transferId, doneCommand);
-                        }
-                      });
-            });
+        .whenComplete((bytes, error) -> {
+          if (error != null) {
+            abortAndFail(future, pending, target, subject, transferId, doneCommand, error);
+            return;
+          }
+          final SnapshotChunkBatch batch;
+          try {
+            batch = SnapshotTransferCodec.decodeChunkBatch(bytes);
+          } catch (final Exception e) {
+            abortAndFail(future, pending, target, subject, transferId, doneCommand, e);
+            return;
+          }
+          pending
+              .write(batch)
+              .onComplete((ignored, writeError) -> {
+                if (writeError != null) {
+                  abortAndFail(
+                      future, pending, target, subject, transferId, doneCommand, writeError);
+                  return;
+                }
+                if (batch.hasMore()) {
+                  actor.submit(
+                      () -> pullNext(future, pending, target, subject, transferId, doneCommand));
+                } else {
+                  persistPending(future, pending, target, subject, transferId, doneCommand);
+                }
+              });
+        });
   }
 
   /** 提交 pending；成功后发送完成通知（常规传输 COMPLETE 清理读取器，引导传输 RELEASE 释放引用）。 */
@@ -291,20 +273,19 @@ public class DefaultSnapshotTransfer extends Actor implements SnapshotTransfer {
       final RequestCommand doneCommand) {
     pending
         .persist()
-        .onComplete(
-            (persisted, error) -> {
-              if (error != null) {
-                abortAndFail(future, pending, target, subject, transferId, doneCommand, error);
-                return;
-              }
-              communicator.unicast(
-                  subject,
-                  SnapshotTransferCodec.encodeRequest(transferId, doneCommand),
-                  IDENTITY,
-                  target,
-                  true);
-              future.complete(persisted);
-            });
+        .onComplete((persisted, error) -> {
+          if (error != null) {
+            abortAndFail(future, pending, target, subject, transferId, doneCommand, error);
+            return;
+          }
+          communicator.unicast(
+              subject,
+              SnapshotTransferCodec.encodeRequest(transferId, doneCommand),
+              IDENTITY,
+              target,
+              true);
+          future.complete(persisted);
+        });
   }
 
   @Override
@@ -314,26 +295,22 @@ public class DefaultSnapshotTransfer extends Actor implements SnapshotTransfer {
       final PartitionId targetPartitionId,
       final Map<String, String> parameters) {
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
-    actor.run(
-        () -> {
-          final var leader = leaderOf(targetPartitionId);
-          if (leader.isEmpty()) {
-            future.completeExceptionally(
-                new SnapshotException(
-                    "No known leader for partition "
-                        + targetPartitionId
-                        + "; cannot push snapshot"));
-            return;
-          }
-          pushTo(
-              future,
-              snapshot,
-              sourcePartitionId,
-              parameters,
-              SnapshotPushServer.subjectOf(
-                  RaftPartitionTopology.partitionNameOf(targetPartitionId)),
-              leader.get());
-        });
+    actor.run(() -> {
+      final var leader = leaderOf(targetPartitionId);
+      if (leader.isEmpty()) {
+        future.completeExceptionally(
+            new SnapshotException(
+                "No known leader for partition " + targetPartitionId + "; cannot push snapshot"));
+        return;
+      }
+      pushTo(
+          future,
+          snapshot,
+          sourcePartitionId,
+          parameters,
+          SnapshotPushServer.subjectOf(RaftPartitionTopology.partitionNameOf(targetPartitionId)),
+          leader.get());
+    });
     return future;
   }
 
@@ -345,16 +322,14 @@ public class DefaultSnapshotTransfer extends Actor implements SnapshotTransfer {
       final MemberId targetMember,
       final Map<String, String> parameters) {
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
-    actor.run(
-        () ->
-            pushTo(
-                future,
-                snapshot,
-                sourcePartitionId,
-                parameters,
-                SnapshotPushServer.subjectOf(
-                    RaftPartitionTopology.partitionNameOf(targetPartitionId)),
-                targetMember));
+    actor.run(() ->
+        pushTo(
+            future,
+            snapshot,
+            sourcePartitionId,
+            parameters,
+            SnapshotPushServer.subjectOf(RaftPartitionTopology.partitionNameOf(targetPartitionId)),
+            targetMember));
     return future;
   }
 
@@ -389,15 +364,14 @@ public class DefaultSnapshotTransfer extends Actor implements SnapshotTransfer {
     }
     communicator
         .send(subject, encodedInfo, IDENTITY, IDENTITY, target, chunkTimeout)
-        .whenComplete(
-            (bytes, error) -> {
-              if (error != null) {
-                batcher.close();
-                future.completeExceptionally(error);
-                return;
-              }
-              pushNext(future, batcher, target, subject);
-            });
+        .whenComplete((bytes, error) -> {
+          if (error != null) {
+            batcher.close();
+            future.completeExceptionally(error);
+            return;
+          }
+          pushNext(future, batcher, target, subject);
+        });
   }
 
   private void pushNext(
@@ -417,20 +391,19 @@ public class DefaultSnapshotTransfer extends Actor implements SnapshotTransfer {
     }
     communicator
         .send(subject, encodedBatch, IDENTITY, IDENTITY, target, chunkTimeout)
-        .whenComplete(
-            (bytes, error) -> {
-              if (error != null) {
-                batcher.close();
-                future.completeExceptionally(error);
-                return;
-              }
-              if (batch.hasMore()) {
-                actor.submit(() -> pushNext(future, batcher, target, subject));
-              } else {
-                batcher.close();
-                future.complete(null);
-              }
-            });
+        .whenComplete((bytes, error) -> {
+          if (error != null) {
+            batcher.close();
+            future.completeExceptionally(error);
+            return;
+          }
+          if (batch.hasMore()) {
+            actor.submit(() -> pushNext(future, batcher, target, subject));
+          } else {
+            batcher.close();
+            future.complete(null);
+          }
+        });
   }
 
   private Optional<MemberId> leaderOf(final PartitionId partitionId) {

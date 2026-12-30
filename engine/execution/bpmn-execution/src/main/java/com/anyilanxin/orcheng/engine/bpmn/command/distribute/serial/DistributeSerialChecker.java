@@ -115,12 +115,11 @@ public class DistributeSerialChecker implements SchedulerCheckerAware<ValueLifeC
       if (!running) {
         return output.build();
       }
-      distribute.foreachRetriableDistribution(
-          (distributionKey, distributeRecord) ->
-              output.appendCommand(
-                  distributeRecord.getDistributeId(),
-                  DistributeSerialLifeCycle.DISTRIBUTE_START,
-                  distributeRecord));
+      distribute.foreachRetriableDistribution((distributionKey, distributeRecord) ->
+          output.appendCommand(
+              distributeRecord.getDistributeId(),
+              DistributeSerialLifeCycle.DISTRIBUTE_START,
+              distributeRecord));
       return output.build();
     }
   }

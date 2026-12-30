@@ -46,4 +46,7 @@ public class JobDbModel {
   private String localVariablesJson;
   private Integer revision;
   private Integer shardId;
+
+  /** 非库表列：标记该更新来自 JOB_BATCH.ACTIVATED，仅局部更新 state / lock_owner / lock_expire_time。 */
+  private boolean activationOnly;
 }

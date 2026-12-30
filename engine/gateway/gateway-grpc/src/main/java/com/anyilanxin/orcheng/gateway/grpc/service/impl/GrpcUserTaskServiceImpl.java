@@ -73,21 +73,20 @@ public class GrpcUserTaskServiceImpl extends UserTaskServiceGrpc.UserTaskService
     }
     commands
         .completeUserTask(brokerRequest)
-        .whenComplete(
-            (brokerResponse, throwable) -> {
-              if (throwable != null) {
-                responseObserver.onError(handle.error(responseObserver, throwable));
-              } else {
-                if (brokerResponse.isSuccess()) {
-                  final UserTaskServiceOuterClass.CompleteUserTaskResponse response =
-                      UserTaskServiceOuterClass.CompleteUserTaskResponse.newBuilder().build();
-                  responseObserver.onNext(response);
-                  responseObserver.onCompleted();
-                } else {
-                  responseObserver.onError(handle.error(responseObserver, brokerResponse));
-                }
-              }
-            });
+        .whenComplete((brokerResponse, throwable) -> {
+          if (throwable != null) {
+            responseObserver.onError(handle.error(responseObserver, throwable));
+          } else {
+            if (brokerResponse.isSuccess()) {
+              final UserTaskServiceOuterClass.CompleteUserTaskResponse response =
+                  UserTaskServiceOuterClass.CompleteUserTaskResponse.newBuilder().build();
+              responseObserver.onNext(response);
+              responseObserver.onCompleted();
+            } else {
+              responseObserver.onError(handle.error(responseObserver, brokerResponse));
+            }
+          }
+        });
   }
 
   @Override
@@ -99,21 +98,20 @@ public class GrpcUserTaskServiceImpl extends UserTaskServiceGrpc.UserTaskService
     AuthorizationMetadataContext.attachTo(brokerRequest);
     commands
         .cancelUserTask(brokerRequest)
-        .whenComplete(
-            (brokerResponse, throwable) -> {
-              if (throwable != null) {
-                responseObserver.onError(handle.error(responseObserver, throwable));
-              } else {
-                if (brokerResponse.isSuccess()) {
-                  final UserTaskServiceOuterClass.CancelUserTaskResponse response =
-                      UserTaskServiceOuterClass.CancelUserTaskResponse.newBuilder().build();
-                  responseObserver.onNext(response);
-                  responseObserver.onCompleted();
-                } else {
-                  responseObserver.onError(handle.error(responseObserver, brokerResponse));
-                }
-              }
-            });
+        .whenComplete((brokerResponse, throwable) -> {
+          if (throwable != null) {
+            responseObserver.onError(handle.error(responseObserver, throwable));
+          } else {
+            if (brokerResponse.isSuccess()) {
+              final UserTaskServiceOuterClass.CancelUserTaskResponse response =
+                  UserTaskServiceOuterClass.CancelUserTaskResponse.newBuilder().build();
+              responseObserver.onNext(response);
+              responseObserver.onCompleted();
+            } else {
+              responseObserver.onError(handle.error(responseObserver, brokerResponse));
+            }
+          }
+        });
   }
 
   @Override
@@ -125,20 +123,19 @@ public class GrpcUserTaskServiceImpl extends UserTaskServiceGrpc.UserTaskService
     AuthorizationMetadataContext.attachTo(brokerRequest);
     commands
         .claimUserTask(brokerRequest)
-        .whenComplete(
-            (brokerResponse, throwable) -> {
-              if (throwable != null) {
-                responseObserver.onError(handle.error(responseObserver, throwable));
-              } else {
-                if (brokerResponse.isSuccess()) {
-                  responseObserver.onNext(
-                      UserTaskServiceOuterClass.ClaimUserTaskResponse.newBuilder().build());
-                  responseObserver.onCompleted();
-                } else {
-                  responseObserver.onError(handle.error(responseObserver, brokerResponse));
-                }
-              }
-            });
+        .whenComplete((brokerResponse, throwable) -> {
+          if (throwable != null) {
+            responseObserver.onError(handle.error(responseObserver, throwable));
+          } else {
+            if (brokerResponse.isSuccess()) {
+              responseObserver.onNext(
+                  UserTaskServiceOuterClass.ClaimUserTaskResponse.newBuilder().build());
+              responseObserver.onCompleted();
+            } else {
+              responseObserver.onError(handle.error(responseObserver, brokerResponse));
+            }
+          }
+        });
   }
 
   @Override
@@ -151,20 +148,19 @@ public class GrpcUserTaskServiceImpl extends UserTaskServiceGrpc.UserTaskService
     AuthorizationMetadataContext.attachTo(brokerRequest);
     commands
         .assignUserTask(brokerRequest)
-        .whenComplete(
-            (brokerResponse, throwable) -> {
-              if (throwable != null) {
-                responseObserver.onError(handle.error(responseObserver, throwable));
-              } else {
-                if (brokerResponse.isSuccess()) {
-                  responseObserver.onNext(
-                      UserTaskServiceOuterClass.AssignUserTaskResponse.newBuilder().build());
-                  responseObserver.onCompleted();
-                } else {
-                  responseObserver.onError(handle.error(responseObserver, brokerResponse));
-                }
-              }
-            });
+        .whenComplete((brokerResponse, throwable) -> {
+          if (throwable != null) {
+            responseObserver.onError(handle.error(responseObserver, throwable));
+          } else {
+            if (brokerResponse.isSuccess()) {
+              responseObserver.onNext(
+                  UserTaskServiceOuterClass.AssignUserTaskResponse.newBuilder().build());
+              responseObserver.onCompleted();
+            } else {
+              responseObserver.onError(handle.error(responseObserver, brokerResponse));
+            }
+          }
+        });
   }
 
   @Override
@@ -178,20 +174,19 @@ public class GrpcUserTaskServiceImpl extends UserTaskServiceGrpc.UserTaskService
     AuthorizationMetadataContext.attachTo(brokerRequest);
     commands
         .setUserTaskDelegate(brokerRequest)
-        .whenComplete(
-            (brokerResponse, throwable) -> {
-              if (throwable != null) {
-                responseObserver.onError(handle.error(responseObserver, throwable));
-              } else {
-                if (brokerResponse.isSuccess()) {
-                  responseObserver.onNext(
-                      UserTaskServiceOuterClass.SetUserTaskDelegateResponse.newBuilder().build());
-                  responseObserver.onCompleted();
-                } else {
-                  responseObserver.onError(handle.error(responseObserver, brokerResponse));
-                }
-              }
-            });
+        .whenComplete((brokerResponse, throwable) -> {
+          if (throwable != null) {
+            responseObserver.onError(handle.error(responseObserver, throwable));
+          } else {
+            if (brokerResponse.isSuccess()) {
+              responseObserver.onNext(
+                  UserTaskServiceOuterClass.SetUserTaskDelegateResponse.newBuilder().build());
+              responseObserver.onCompleted();
+            } else {
+              responseObserver.onError(handle.error(responseObserver, brokerResponse));
+            }
+          }
+        });
   }
 
   @Override
@@ -204,20 +199,19 @@ public class GrpcUserTaskServiceImpl extends UserTaskServiceGrpc.UserTaskService
     AuthorizationMetadataContext.attachTo(brokerRequest);
     commands
         .unclaimUserTask(brokerRequest)
-        .whenComplete(
-            (brokerResponse, throwable) -> {
-              if (throwable != null) {
-                responseObserver.onError(handle.error(responseObserver, throwable));
-              } else {
-                if (brokerResponse.isSuccess()) {
-                  responseObserver.onNext(
-                      UserTaskServiceOuterClass.UnclaimUserTaskResponse.newBuilder().build());
-                  responseObserver.onCompleted();
-                } else {
-                  responseObserver.onError(handle.error(responseObserver, brokerResponse));
-                }
-              }
-            });
+        .whenComplete((brokerResponse, throwable) -> {
+          if (throwable != null) {
+            responseObserver.onError(handle.error(responseObserver, throwable));
+          } else {
+            if (brokerResponse.isSuccess()) {
+              responseObserver.onNext(
+                  UserTaskServiceOuterClass.UnclaimUserTaskResponse.newBuilder().build());
+              responseObserver.onCompleted();
+            } else {
+              responseObserver.onError(handle.error(responseObserver, brokerResponse));
+            }
+          }
+        });
   }
 
   @Override
@@ -232,20 +226,19 @@ public class GrpcUserTaskServiceImpl extends UserTaskServiceGrpc.UserTaskService
     AuthorizationMetadataContext.attachTo(brokerRequest);
     commands
         .addSignBeforeUserTask(brokerRequest)
-        .whenComplete(
-            (brokerResponse, throwable) -> {
-              if (throwable != null) {
-                responseObserver.onError(handle.error(responseObserver, throwable));
-              } else {
-                if (brokerResponse.isSuccess()) {
-                  responseObserver.onNext(
-                      UserTaskServiceOuterClass.AddSignBeforeUserTaskResponse.newBuilder().build());
-                  responseObserver.onCompleted();
-                } else {
-                  responseObserver.onError(handle.error(responseObserver, brokerResponse));
-                }
-              }
-            });
+        .whenComplete((brokerResponse, throwable) -> {
+          if (throwable != null) {
+            responseObserver.onError(handle.error(responseObserver, throwable));
+          } else {
+            if (brokerResponse.isSuccess()) {
+              responseObserver.onNext(
+                  UserTaskServiceOuterClass.AddSignBeforeUserTaskResponse.newBuilder().build());
+              responseObserver.onCompleted();
+            } else {
+              responseObserver.onError(handle.error(responseObserver, brokerResponse));
+            }
+          }
+        });
   }
 
   @Override
@@ -260,20 +253,19 @@ public class GrpcUserTaskServiceImpl extends UserTaskServiceGrpc.UserTaskService
     AuthorizationMetadataContext.attachTo(brokerRequest);
     commands
         .addSignAfterUserTask(brokerRequest)
-        .whenComplete(
-            (brokerResponse, throwable) -> {
-              if (throwable != null) {
-                responseObserver.onError(handle.error(responseObserver, throwable));
-              } else {
-                if (brokerResponse.isSuccess()) {
-                  responseObserver.onNext(
-                      UserTaskServiceOuterClass.AddSignAfterUserTaskResponse.newBuilder().build());
-                  responseObserver.onCompleted();
-                } else {
-                  responseObserver.onError(handle.error(responseObserver, brokerResponse));
-                }
-              }
-            });
+        .whenComplete((brokerResponse, throwable) -> {
+          if (throwable != null) {
+            responseObserver.onError(handle.error(responseObserver, throwable));
+          } else {
+            if (brokerResponse.isSuccess()) {
+              responseObserver.onNext(
+                  UserTaskServiceOuterClass.AddSignAfterUserTaskResponse.newBuilder().build());
+              responseObserver.onCompleted();
+            } else {
+              responseObserver.onError(handle.error(responseObserver, brokerResponse));
+            }
+          }
+        });
   }
 
   private AddSignMode addSignMode(final UserTaskServiceOuterClass.AddSignMode mode) {

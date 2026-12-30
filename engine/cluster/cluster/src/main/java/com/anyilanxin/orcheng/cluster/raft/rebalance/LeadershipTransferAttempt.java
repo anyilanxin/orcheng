@@ -148,16 +148,15 @@ final class LeadershipTransferAttempt {
                     desiredLeader);
                 raft.getLeadershipTransferWriteBarrier()
                     .unfreeze()
-                    .whenComplete(
-                        (ignored, unfreezeError) -> {
-                          if (unfreezeError != null) {
-                            LOG.error(
-                                "Failed to unfreeze partition after leader stopped during transfer"
-                                    + " to {}",
-                                desiredLeader,
-                                unfreezeError);
-                          }
-                        });
+                    .whenComplete((ignored, unfreezeError) -> {
+                      if (unfreezeError != null) {
+                        LOG.error(
+                            "Failed to unfreeze partition after leader stopped during transfer"
+                                + " to {}",
+                            desiredLeader,
+                            unfreezeError);
+                      }
+                    });
                 finish(LeadershipTransferResult.LEADER_CHANGED);
                 return;
               }
@@ -225,11 +224,10 @@ final class LeadershipTransferAttempt {
     activePhase = catchUpWait;
     catchUpWait
         .start()
-        .whenComplete(
-            (failureReason, ignored) -> {
-              activePhase = null;
-              failureReason.ifPresentOrElse(this::finish, this::promote);
-            });
+        .whenComplete((failureReason, ignored) -> {
+          activePhase = null;
+          failureReason.ifPresentOrElse(this::finish, this::promote);
+        });
   }
 
   private void promote() {
@@ -239,11 +237,10 @@ final class LeadershipTransferAttempt {
     activePhase = promotion;
     promotion
         .start()
-        .whenComplete(
-            (result, ignored) -> {
-              activePhase = null;
-              finish(result);
-            });
+        .whenComplete((result, ignored) -> {
+          activePhase = null;
+          finish(result);
+        });
   }
 
   private void finish(final LeadershipTransferResult result) {
@@ -299,16 +296,15 @@ final class LeadershipTransferAttempt {
             .build();
     raft.getProtocol()
         .leadershipTransferResult(coordinator, notification)
-        .whenComplete(
-            (ack, notifyError) -> {
-              if (notifyError != null) {
-                LOG.debug(
-                    "Failed to notify coordinator {} of transfer result {}",
-                    coordinator,
-                    result,
-                    notifyError);
-              }
-            });
+        .whenComplete((ack, notifyError) -> {
+          if (notifyError != null) {
+            LOG.debug(
+                "Failed to notify coordinator {} of transfer result {}",
+                coordinator,
+                result,
+                notifyError);
+          }
+        });
   }
 
   /**
@@ -320,26 +316,25 @@ final class LeadershipTransferAttempt {
   private CompletableFuture<Void> resume() {
     return raft.getLeadershipTransferWriteBarrier()
         .unfreeze()
-        .whenComplete(
-            (ignored, error) -> {
-              final Runnable action =
-                  () -> {
-                    if (error != null) {
-                      LOG.error(
-                          "Failed to resume partition after leadership transfer to {}; leaving the"
-                              + " pause watchdog armed to step down",
-                          desiredLeader,
-                          error);
-                    } else if (leader.isRunning()) {
-                      leader.resumeFromTransfer();
-                    }
-                  };
-              if (ThreadContext.currentContext() == raft.getThreadContext()) {
-                action.run();
-              } else {
-                raft.getThreadContext().execute(action);
-              }
-            });
+        .whenComplete((ignored, error) -> {
+          final Runnable action =
+              () -> {
+                if (error != null) {
+                  LOG.error(
+                      "Failed to resume partition after leadership transfer to {}; leaving the"
+                          + " pause watchdog armed to step down",
+                      desiredLeader,
+                      error);
+                } else if (leader.isRunning()) {
+                  leader.resumeFromTransfer();
+                }
+              };
+          if (ThreadContext.currentContext() == raft.getThreadContext()) {
+            action.run();
+          } else {
+            raft.getThreadContext().execute(action);
+          }
+        });
   }
 
   /**

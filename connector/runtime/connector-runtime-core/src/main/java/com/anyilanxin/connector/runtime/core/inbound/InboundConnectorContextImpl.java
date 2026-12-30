@@ -122,19 +122,16 @@ public class InboundConnectorContextImpl extends AbstractConnectorContext
       return new CorrelationResult.Failure.InvalidInput(
           connectorInputException.getMessage(), connectorInputException);
     } catch (FeelEngineWrapperException feelEngineWrapperException) {
-      log(
-          activity ->
-              activity
-                  .withSeverity(Severity.ERROR)
-                  .withMessage(
-                      "Failed to evaluate Expression expression", feelEngineWrapperException));
+      log(activity ->
+          activity
+              .withSeverity(Severity.ERROR)
+              .withMessage("Failed to evaluate Expression expression", feelEngineWrapperException));
       return new CorrelationResult.Failure.Other(feelEngineWrapperException);
     } catch (Exception exception) {
-      log(
-          activity ->
-              activity
-                  .withSeverity(Severity.ERROR)
-                  .withMessage("Failed to correlate inbound event", exception));
+      log(activity ->
+          activity
+              .withSeverity(Severity.ERROR)
+              .withMessage("Failed to correlate inbound event", exception));
       LOG.error("Failed to correlate inbound event", exception);
       return new CorrelationResult.Failure.Other(exception);
     }
@@ -176,36 +173,33 @@ public class InboundConnectorContextImpl extends AbstractConnectorContext
   private void logCorrelationSuccess(Success success) {
     switch (success) {
       case ProcessInstanceCreated processInstanceCreated:
-        logRuntime(
-            activity ->
-                activity
-                    .withSeverity(Severity.INFO)
-                    .withTag(ActivityLogTag.CORRELATION)
-                    .withMessage("Process instance created")
-                    .withData(
-                        Map.of("processInstanceKey", processInstanceCreated.processInstanceKey())));
+        logRuntime(activity ->
+            activity
+                .withSeverity(Severity.INFO)
+                .withTag(ActivityLogTag.CORRELATION)
+                .withMessage("Process instance created")
+                .withData(
+                    Map.of("processInstanceKey", processInstanceCreated.processInstanceKey())));
         break;
       case MessageCorrelated messageCorrelated:
-        logRuntime(
-            activity ->
-                activity
-                    .withSeverity(Severity.INFO)
-                    .withTag(ActivityLogTag.CORRELATION)
-                    .withMessage("Message correlated")
-                    .withData(Map.of("messageKey", messageCorrelated.messageKey())));
+        logRuntime(activity ->
+            activity
+                .withSeverity(Severity.INFO)
+                .withTag(ActivityLogTag.CORRELATION)
+                .withMessage("Message correlated")
+                .withData(Map.of("messageKey", messageCorrelated.messageKey())));
 
         break;
       case Success.ProcessInstanceCreatedWithResult processInstanceCreatedWithResult:
-        logRuntime(
-            activity ->
-                activity
-                    .withSeverity(Severity.INFO)
-                    .withTag(ActivityLogTag.CORRELATION)
-                    .withMessage("Process instance created with result")
-                    .withData(
-                        Map.of(
-                            "processInstanceKey",
-                            processInstanceCreatedWithResult.processInstanceKey())));
+        logRuntime(activity ->
+            activity
+                .withSeverity(Severity.INFO)
+                .withTag(ActivityLogTag.CORRELATION)
+                .withMessage("Process instance created with result")
+                .withData(
+                    Map.of(
+                        "processInstanceKey",
+                        processInstanceCreatedWithResult.processInstanceKey())));
 
         break;
     }
@@ -214,36 +208,32 @@ public class InboundConnectorContextImpl extends AbstractConnectorContext
   private void logCorrelationFailure(Failure failure) {
     switch (failure) {
       case ActivationConditionNotMet ignored:
-        logRuntime(
-            activity ->
-                activity
-                    .withSeverity(Severity.WARNING)
-                    .withTag(ActivityLogTag.CORRELATION)
-                    .withMessage("Activation condition not met"));
+        logRuntime(activity ->
+            activity
+                .withSeverity(Severity.WARNING)
+                .withTag(ActivityLogTag.CORRELATION)
+                .withMessage("Activation condition not met"));
         break;
       case InvalidInput ignored:
-        logRuntime(
-            activity ->
-                activity
-                    .withSeverity(Severity.ERROR)
-                    .withTag(ActivityLogTag.CORRELATION)
-                    .withMessage("Invalid input: " + failure.message()));
+        logRuntime(activity ->
+            activity
+                .withSeverity(Severity.ERROR)
+                .withTag(ActivityLogTag.CORRELATION)
+                .withMessage("Invalid input: " + failure.message()));
         break;
       case ZeebeClientStatus ignored:
-        logRuntime(
-            activity ->
-                activity
-                    .withSeverity(Severity.ERROR)
-                    .withTag(ActivityLogTag.CORRELATION)
-                    .withMessage("Zeebe client status error: " + failure.message()));
+        logRuntime(activity ->
+            activity
+                .withSeverity(Severity.ERROR)
+                .withTag(ActivityLogTag.CORRELATION)
+                .withMessage("Zeebe client status error: " + failure.message()));
         break;
       case Other ignored:
-        logRuntime(
-            activity ->
-                activity
-                    .withSeverity(Severity.ERROR)
-                    .withTag(ActivityLogTag.CORRELATION)
-                    .withMessage("Other error: " + failure.message()));
+        logRuntime(activity ->
+            activity
+                .withSeverity(Severity.ERROR)
+                .withTag(ActivityLogTag.CORRELATION)
+                .withMessage("Other error: " + failure.message()));
         break;
     }
   }
@@ -459,11 +449,10 @@ public class InboundConnectorContextImpl extends AbstractConnectorContext
               + message);
     }
     connectorDetails = newDetails;
-    logRuntime(
-        builder ->
-            builder
-                .withTag(ActivityLogTag.LIFECYCLE)
-                .withSeverity(Severity.INFO)
-                .withMessage("Updated configuration due to new process version deployment"));
+    logRuntime(builder ->
+        builder
+            .withTag(ActivityLogTag.LIFECYCLE)
+            .withSeverity(Severity.INFO)
+            .withMessage("Updated configuration due to new process version deployment"));
   }
 }

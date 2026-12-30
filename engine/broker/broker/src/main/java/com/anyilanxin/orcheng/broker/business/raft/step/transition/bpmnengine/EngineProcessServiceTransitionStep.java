@@ -53,125 +53,117 @@ public final class EngineProcessServiceTransitionStep
       final BusinessTransitionContent context, final long currentTerm) {
     final ConcurrencyControl concurrencyControl = context.getConcurrencyControl();
     final ActorFuture<Void> future = concurrencyControl.createFuture();
-    concurrencyControl.run(
-        () -> {
-          if (context.getEngineProcessService() != null) {
-            future.complete(null);
-            return;
-          }
-          final int partitionId = context.getRaftPartitionId().id();
-          final JobStreamDispatcher jobStreamDispatcher = context.getJobStreamDispatcher();
-          final var commandSender = context.getPartitionCommandSender();
-          final var commandApiService = context.getCommandApiService();
-          if (jobStreamDispatcher == null || commandSender == null || commandApiService == null) {
-            future.completeExceptionally(
-                new IllegalStateException(
-                    "Job stream wiring missing for engine assembly [partition: %d]"
-                        .formatted(partitionId)));
-            return;
-          }
-          final EngineProcessService engineService =
-              new EngineProcessService(
-                  jobStreamDispatcher.streamer(),
-                  context.getBeanFactory(),
-                  context.getEventLog(),
-                  context.getRepositoryFactory(),
-                  commandApiService.gettCommandApiHandle(),
-                  context.getRaftPartitionShards(),
-                  commandSender,
-                  context.getMeterRegistry(),
-                  TimerClock.passthrough(context.getTimerClock()),
-                  context.getSchedulingService(),
-                  context.getBrokerCfg().getEngine().getTimerCoalesceWindowMs());
-          if (context.getSnapshotProvider() != null) {
+    concurrencyControl.run(() -> {
+      if (context.getEngineProcessService() != null) {
+        future.complete(null);
+        return;
+      }
+      final int partitionId = context.getRaftPartitionId().id();
+      final JobStreamDispatcher jobStreamDispatcher = context.getJobStreamDispatcher();
+      final var commandSender = context.getPartitionCommandSender();
+      final var commandApiService = context.getCommandApiService();
+      if (jobStreamDispatcher == null || commandSender == null || commandApiService == null) {
+        future.completeExceptionally(
+            new IllegalStateException(
+                "Job stream wiring missing for engine assembly [partition: %d]"
+                    .formatted(partitionId)));
+        return;
+      }
+      final EngineProcessService engineService =
+          new EngineProcessService(
+              jobStreamDispatcher.streamer(),
+              context.getBeanFactory(),
+              context.getEventLog(),
+              context.getRepositoryFactory(),
+              commandApiService.gettCommandApiHandle(),
+              context.getRaftPartitionShards(),
+              commandSender,
+              context.getMeterRegistry(),
+              TimerClock.passthrough(context.getTimerClock()),
+              context.getSchedulingService(),
+              context.getBrokerCfg().getEngine().getTimerCoalesceWindowMs());
+      if (context.getSnapshotProvider() != null) {
+        context
+            .getSnapshotProvider()
+            .setDistWatermarkSupplier(engineService::getCommittedDistWatermark);
+        engineService.setPersistedSnapshotDistSeqSupplier(
+            context.getSnapshotProvider()::getLastPersistedDistSeq);
+      }
+      if (partitionId == com.anyilanxin.orcheng.protocol.common.Protocol.DEPLOYMENT_PARTITION) {
+        final var dispatchClient =
             context
-                .getSnapshotProvider()
-                .setDistWatermarkSupplier(engineService::getCommittedDistWatermark);
-            engineService.setPersistedSnapshotDistSeqSupplier(
-                context.getSnapshotProvider()::getLastPersistedDistSeq);
-          }
-          if (partitionId == com.anyilanxin.orcheng.protocol.common.Protocol.DEPLOYMENT_PARTITION) {
-            final var dispatchClient =
-                context
-                    .getBeanFactory()
-                    .getBeanProvider(
-                        com.anyilanxin.orcheng.broker.client.admin.ClusterDispatchClient.class)
-                    .getIfAvailable();
-            if (dispatchClient != null) {
-              engineService.setDispatchPartitionRegistryClient(
-                  () ->
-                      dispatchClient
-                          .businessDispatchQuery()
-                          .thenApply(
-                              brokerResp -> {
-                                if (brokerResp == null
-                                    || !brokerResp.isSuccess()
-                                    || brokerResp.getValue() == null) {
-                                  throw new IllegalStateException(
-                                      "Invalid businessDispatchQuery response: " + brokerResp);
-                                }
-                                final var resp = brokerResp.getValue();
-                                final var clusterMeta = resp.getClusterMeta();
-                                final var dispatchPlan = resp.getDispatchPlan();
-                                final var state =
-                                    dispatchPlan == null ? null : dispatchPlan.getDispatchState();
-                                final boolean planStable =
-                                    dispatchPlan == null
-                                        || dispatchPlan.getDispatchPlanId() <= 0L
-                                        || state
-                                            == com.anyilanxin.orcheng.protocol.admin.record.command
-                                                .DispatchPlanState.UNKNOW
-                                        || state
-                                            == com.anyilanxin.orcheng.protocol.admin.record.command
-                                                .DispatchPlanState.SUCCEED
-                                        || state
-                                            == com.anyilanxin.orcheng.protocol.admin.record.command
-                                                .DispatchPlanState.FAILED
-                                        || state
-                                            == com.anyilanxin.orcheng.protocol.admin.record.command
-                                                .DispatchPlanState.CANCELED;
-                                final var metaList =
-                                    clusterMeta == null ? null : clusterMeta.getMeta();
-                                final boolean metaReady = metaList != null && !metaList.isEmpty();
-                                final boolean stable = metaReady && planStable;
-                                final java.util.Set<Integer> ids = new java.util.TreeSet<>();
-                                if (metaList != null) {
-                                  for (final var partitionInfo : metaList) {
-                                    ids.add(partitionInfo.getPartitionId());
-                                  }
-                                }
-                                return new com.anyilanxin.orcheng.engine.bpmn.command.distribute
-                                    .parallel.DispatchPartitionRegistryClient
-                                    .DispatchPartitionSnapshot(stable, ids);
-                              }));
-            }
-          }
-          context
-              .getSchedulingService()
-              .submitActor(engineService)
-              .onComplete(
-                  (ignored, throwable) -> {
-                    if (throwable != null) {
-                      future.completeExceptionally(throwable);
-                      return;
+                .getBeanFactory()
+                .getBeanProvider(
+                    com.anyilanxin.orcheng.broker.client.admin.ClusterDispatchClient.class)
+                .getIfAvailable();
+        if (dispatchClient != null) {
+          engineService.setDispatchPartitionRegistryClient(() ->
+              dispatchClient
+                  .businessDispatchQuery()
+                  .thenApply(brokerResp -> {
+                    if (brokerResp == null
+                        || !brokerResp.isSuccess()
+                        || brokerResp.getValue() == null) {
+                      throw new IllegalStateException(
+                          "Invalid businessDispatchQuery response: " + brokerResp);
                     }
-                    context.setEngineProcessService(engineService);
-                    // 把写屏障交给 Raft 层：协调转移期间由它冻结本分区的写入
-                    context
-                        .getRaftPartition()
-                        .getServer()
-                        .setLeadershipTransferWriteBarrier(
-                            new EngineLeadershipTransferWriteBarrier(
-                                partitionId, commandApiService, engineService));
-                    // 推送失败回退：leader 期登记本分区日志写入器（WITHDRAW 命令直写）
-                    jobStreamDispatcher
-                        .fallbackHandler()
-                        .registerWriter(partitionId, context.getEventLog().newWriter());
-                    LOG.info(
-                        "Engine process service started on leader [partition: {}]", partitionId);
-                    future.complete(null);
-                  });
-        });
+                    final var resp = brokerResp.getValue();
+                    final var clusterMeta = resp.getClusterMeta();
+                    final var dispatchPlan = resp.getDispatchPlan();
+                    final var state = dispatchPlan == null ? null : dispatchPlan.getDispatchState();
+                    final boolean planStable =
+                        dispatchPlan == null
+                            || dispatchPlan.getDispatchPlanId() <= 0L
+                            || state
+                                == com.anyilanxin.orcheng.protocol.admin.record.command
+                                    .DispatchPlanState.UNKNOW
+                            || state
+                                == com.anyilanxin.orcheng.protocol.admin.record.command
+                                    .DispatchPlanState.SUCCEED
+                            || state
+                                == com.anyilanxin.orcheng.protocol.admin.record.command
+                                    .DispatchPlanState.FAILED
+                            || state
+                                == com.anyilanxin.orcheng.protocol.admin.record.command
+                                    .DispatchPlanState.CANCELED;
+                    final var metaList = clusterMeta == null ? null : clusterMeta.getMeta();
+                    final boolean metaReady = metaList != null && !metaList.isEmpty();
+                    final boolean stable = metaReady && planStable;
+                    final java.util.Set<Integer> ids = new java.util.TreeSet<>();
+                    if (metaList != null) {
+                      for (final var partitionInfo : metaList) {
+                        ids.add(partitionInfo.getPartitionId());
+                      }
+                    }
+                    return new com.anyilanxin.orcheng.engine.bpmn.command.distribute.parallel
+                        .DispatchPartitionRegistryClient.DispatchPartitionSnapshot(stable, ids);
+                  }));
+        }
+      }
+      context
+          .getSchedulingService()
+          .submitActor(engineService)
+          .onComplete((ignored, throwable) -> {
+            if (throwable != null) {
+              future.completeExceptionally(throwable);
+              return;
+            }
+            context.setEngineProcessService(engineService);
+            // 把写屏障交给 Raft 层：协调转移期间由它冻结本分区的写入
+            context
+                .getRaftPartition()
+                .getServer()
+                .setLeadershipTransferWriteBarrier(
+                    new EngineLeadershipTransferWriteBarrier(
+                        partitionId, commandApiService, engineService));
+            // 推送失败回退：leader 期登记本分区日志写入器（WITHDRAW 命令直写）
+            jobStreamDispatcher
+                .fallbackHandler()
+                .registerWriter(partitionId, context.getEventLog().newWriter());
+            LOG.info("Engine process service started on leader [partition: {}]", partitionId);
+            future.complete(null);
+          });
+    });
     return future;
   }
 
@@ -190,35 +182,34 @@ public final class EngineProcessServiceTransitionStep
   private ActorFuture<Void> close(final BusinessTransitionContent context) {
     final ConcurrencyControl concurrencyControl = context.getConcurrencyControl();
     final ActorFuture<Void> future = concurrencyControl.createFuture();
-    concurrencyControl.run(
-        () -> {
-          final int partitionId = context.getRaftPartitionId().id();
-          // 摘除写屏障：引擎关闭后它不能再冻结分区，Raft 层退回空实现
-          context
-              .getRaftPartition()
-              .getServer()
-              .setLeadershipTransferWriteBarrier(LeadershipTransferWriteBarrier.NONE);
-          final JobStreamDispatcher jobStreamDispatcher = context.getJobStreamDispatcher();
-          if (jobStreamDispatcher != null) {
-            jobStreamDispatcher.fallbackHandler().removeWriter(partitionId);
-          }
-          final EngineProcessService engineService = context.getEngineProcessService();
-          if (engineService == null) {
-            future.complete(null);
-            return;
-          }
-          context.setEngineProcessService(null);
-          // 等车道排空（飞行中/已排队的定时任务全部结束）后再放行后续步骤，否则跨越关库窗口的定时任务会撞上已关闭的 RocksDB
-          concurrencyControl.runOnCompletion(
-              engineService.closeAsync(),
-              (ignored, error) -> {
-                if (error != null) {
-                  future.completeExceptionally(error);
-                } else {
-                  future.complete(null);
-                }
-              });
-        });
+    concurrencyControl.run(() -> {
+      final int partitionId = context.getRaftPartitionId().id();
+      // 摘除写屏障：引擎关闭后它不能再冻结分区，Raft 层退回空实现
+      context
+          .getRaftPartition()
+          .getServer()
+          .setLeadershipTransferWriteBarrier(LeadershipTransferWriteBarrier.NONE);
+      final JobStreamDispatcher jobStreamDispatcher = context.getJobStreamDispatcher();
+      if (jobStreamDispatcher != null) {
+        jobStreamDispatcher.fallbackHandler().removeWriter(partitionId);
+      }
+      final EngineProcessService engineService = context.getEngineProcessService();
+      if (engineService == null) {
+        future.complete(null);
+        return;
+      }
+      context.setEngineProcessService(null);
+      // 等车道排空（飞行中/已排队的定时任务全部结束）后再放行后续步骤，否则跨越关库窗口的定时任务会撞上已关闭的 RocksDB
+      concurrencyControl.runOnCompletion(
+          engineService.closeAsync(),
+          (ignored, error) -> {
+            if (error != null) {
+              future.completeExceptionally(error);
+            } else {
+              future.complete(null);
+            }
+          });
+    });
     return future;
   }
 }

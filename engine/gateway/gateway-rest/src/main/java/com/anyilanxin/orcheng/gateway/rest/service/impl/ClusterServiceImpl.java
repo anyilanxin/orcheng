@@ -55,17 +55,15 @@ public class ClusterServiceImpl implements ClusterService {
     final ClusterResourceInfo clusterResourceInfo = to(topology);
     final var brokers =
         clusterResourceInfo.brokers().stream()
-            .map(
-                member ->
-                    new ClusterTopologyVo.BrokerVo(
-                        StreamSupport.stream(member.partitions().spliterator(), false)
-                            .map(
-                                partition ->
-                                    new ClusterTopologyVo.PartitionVo(
-                                        partition.partitionId(),
-                                        partition.role().value(),
-                                        partition.state().value()))
-                            .toList()))
+            .map(member ->
+                new ClusterTopologyVo.BrokerVo(
+                    StreamSupport.stream(member.partitions().spliterator(), false)
+                        .map(partition ->
+                            new ClusterTopologyVo.PartitionVo(
+                                partition.partitionId(),
+                                partition.role().value(),
+                                partition.state().value()))
+                        .toList()))
             .toList();
     final java.util.Map<Integer, Integer> replicaCounts = new java.util.HashMap<>();
     for (final var member : clusterResourceInfo.brokers()) {

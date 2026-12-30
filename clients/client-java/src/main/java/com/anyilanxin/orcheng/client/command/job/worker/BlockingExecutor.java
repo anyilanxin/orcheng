@@ -42,14 +42,13 @@ final class BlockingExecutor implements Executor {
       }
 
       try {
-        wrappedExecutor.execute(
-            () -> {
-              try {
-                command.run();
-              } finally {
-                semaphore.release();
-              }
-            });
+        wrappedExecutor.execute(() -> {
+          try {
+            command.run();
+          } finally {
+            semaphore.release();
+          }
+        });
       } catch (final RejectedExecutionException e) {
         // 已取许可但提交被拒（如执行器已关闭）：归还许可，否则并发额度只减不增永久缩容
         semaphore.release();

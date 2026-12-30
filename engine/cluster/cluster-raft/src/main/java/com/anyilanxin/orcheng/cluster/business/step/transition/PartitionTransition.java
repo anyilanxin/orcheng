@@ -85,83 +85,75 @@ public class PartitionTransition<CONTENT extends TransitionContent> extends Acto
 
   public ActorFuture<Void> start() {
     final ActorFuture<Void> future = actor.createFuture();
-    actor.submit(
-        () -> {
-          raftPartition.addRoleStateListener(this);
-          transitionService.updateTransitionContext(transitionContent);
-          started.set(true);
-          // addRoleStateListener 注册即回调当前角色，首任角色的转变由此触发，无需补跑
-          future.complete(null);
-        });
+    actor.submit(() -> {
+      raftPartition.addRoleStateListener(this);
+      transitionService.updateTransitionContext(transitionContent);
+      started.set(true);
+      // addRoleStateListener 注册即回调当前角色，首任角色的转变由此触发，无需补跑
+      future.complete(null);
+    });
     return future;
   }
 
   public ActorFuture<Void> stop() {
     final ActorFuture<Void> future = actor.createFuture();
-    actor.submit(
-        () -> {
-          // 先落角色门，停机期间 raft 仍在触发角色回调时不再排入新切换
-          started.set(false);
-          // 关机权威路径：先驱动一次 TO_INACTIVE 逐层关闭角色态服务（引擎车道排空→仓储→RocksDB），
-          // 完成后再摘监听。若只等在途切换，角色态服务从不关闭，仍在排期的定时任务会撞上后续关库
-          transitionService
-              .toInactive(transitionContent.getCurrentTerm())
-              .onComplete(
-                  (_, throwable) -> {
-                    raftPartition.removeRoleStateListener(this);
-                    if (throwable != null) {
-                      reportTransitionFailure(
-                          "INACTIVE", transitionContent.getCurrentTerm(), throwable);
-                      future.completeExceptionally(throwable);
-                    } else {
-                      future.complete(null);
-                    }
-                  });
-        });
+    actor.submit(() -> {
+      // 先落角色门，停机期间 raft 仍在触发角色回调时不再排入新切换
+      started.set(false);
+      // 关机权威路径：先驱动一次 TO_INACTIVE 逐层关闭角色态服务（引擎车道排空→仓储→RocksDB），
+      // 完成后再摘监听。若只等在途切换，角色态服务从不关闭，仍在排期的定时任务会撞上后续关库
+      transitionService
+          .toInactive(transitionContent.getCurrentTerm())
+          .onComplete((_, throwable) -> {
+            raftPartition.removeRoleStateListener(this);
+            if (throwable != null) {
+              reportTransitionFailure("INACTIVE", transitionContent.getCurrentTerm(), throwable);
+              future.completeExceptionally(throwable);
+            } else {
+              future.complete(null);
+            }
+          });
+    });
     return future;
   }
 
   @Override
   public void onLeader(final long currentTerm) {
-    actor.run(
-        () -> {
-          if (started.get()) {
-            observeTransition("LEADER", currentTerm, transitionService.toLeader(currentTerm));
-          }
-        });
+    actor.run(() -> {
+      if (started.get()) {
+        observeTransition("LEADER", currentTerm, transitionService.toLeader(currentTerm));
+      }
+    });
   }
 
   @Override
   public void onFollower(final long currentTerm) {
-    actor.run(
-        () -> {
-          if (started.get()) {
-            observeTransition("FOLLOWER", currentTerm, transitionService.toFollower(currentTerm));
-          }
-        });
+    actor.run(() -> {
+      if (started.get()) {
+        observeTransition("FOLLOWER", currentTerm, transitionService.toFollower(currentTerm));
+      }
+    });
   }
 
   @Override
   public void onInactive(final long currentTerm) {
-    actor.run(
-        () -> {
-          if (started.get()) {
-            observeTransition("INACTIVE", currentTerm, transitionService.toInactive(currentTerm));
-          }
-        });
+    actor.run(() -> {
+      if (started.get()) {
+        observeTransition("INACTIVE", currentTerm, transitionService.toInactive(currentTerm));
+      }
+    });
   }
 
   private void observeTransition(
       final String targetRole, final long term, final ActorFuture<Void> transitionFuture) {
-    transitionFuture.onComplete(
-        (_, error) -> {
-          if (error != null) {
-            reportTransitionFailure(targetRole, term, error);
-          } else if (!health.isHealthy()) {
-            health = HealthReport.healthy(this);
-            failureListeners.forEach(l -> l.onRecovered(health));
-          }
-        });
+    transitionFuture.onComplete((_, error) -> {
+      if (error != null) {
+        reportTransitionFailure(targetRole, term, error);
+      } else if (!health.isHealthy()) {
+        health = HealthReport.healthy(this);
+        failureListeners.forEach(l -> l.onRecovered(health));
+      }
+    });
   }
 
   private void reportTransitionFailure(

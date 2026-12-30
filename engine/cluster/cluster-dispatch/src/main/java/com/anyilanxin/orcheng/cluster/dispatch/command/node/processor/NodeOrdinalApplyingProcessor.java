@@ -64,20 +64,18 @@ public class NodeOrdinalApplyingProcessor extends AbstractNodeOrdinalProcessor {
       writer.addEvent(-1, NodeOrdinalLifeCycle.APPLIED, record.getRequestId(), value);
       final MemberId memberId = MemberId.from(value.getMemberId());
       final int assignedOrdinal = value.getNodeOrdinal();
-      writer.addSideEffect(
-          () -> {
-            dispatchClient.send(memberId, assignedOrdinal);
-            return true;
-          });
+      writer.addSideEffect(() -> {
+        dispatchClient.send(memberId, assignedOrdinal);
+        return true;
+      });
     } else {
       // 幂等重推：节点首次可能因网络抖动/未注册 handler 未收到 NODE-SOURCE，不改元数据重发既有序号
       final MemberId memberId = MemberId.from(value.getMemberId());
       final int assignedOrdinal = nodeOrdinal.getNodeOrdinal();
-      writer.addSideEffect(
-          () -> {
-            dispatchClient.send(memberId, assignedOrdinal);
-            return true;
-          });
+      writer.addSideEffect(() -> {
+        dispatchClient.send(memberId, assignedOrdinal);
+        return true;
+      });
     }
   }
 

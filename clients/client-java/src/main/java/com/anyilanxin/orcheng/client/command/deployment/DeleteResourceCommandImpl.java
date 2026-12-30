@@ -12,6 +12,7 @@
  */
 package com.anyilanxin.orcheng.client.command.deployment;
 
+import com.anyilanxin.orcheng.client.AuthorizationHeaders;
 import com.anyilanxin.orcheng.client.OrchengClientConfiguration;
 import com.anyilanxin.orcheng.client.command.*;
 import com.anyilanxin.orcheng.client.response.DeleteResourceResponse;
@@ -27,6 +28,7 @@ public class DeleteResourceCommandImpl implements DeleteResourceCommand {
   private final DeploymentServiceOuterClass.DeleteResourceRequest.Builder requestBuilder =
       DeploymentServiceOuterClass.DeleteResourceRequest.newBuilder();
   private final DeploymentServiceGrpc.DeploymentServiceStub asyncStub;
+  private final OrchengClientConfiguration config;
   private final Predicate<CredentialsProvider.StatusCode> retryPredicate;
   private Duration requestTimeout;
   private final long resourceKey;
@@ -39,6 +41,7 @@ public class DeleteResourceCommandImpl implements DeleteResourceCommand {
       final OrchengClientConfiguration config,
       final JsonMapper jsonMapper) {
     this.asyncStub = asyncStub;
+    this.config = config;
     this.retryPredicate = retryPredicate;
     requestBuilder.setResourceKey(resourceKey);
     requestTimeout = config.getDefaultRequestTimeout();
@@ -60,6 +63,8 @@ public class DeleteResourceCommandImpl implements DeleteResourceCommand {
 
   private OrchengFuture<DeleteResourceResponse> sendGrpcRequest() {
     final DeploymentServiceOuterClass.DeleteResourceRequest request = requestBuilder.build();
+    final DeploymentServiceGrpc.DeploymentServiceStub attached =
+        AuthorizationHeaders.attach(asyncStub, null, null, config);
 
     final RetriableClientFutureImpl<
             DeleteResourceResponse, DeploymentServiceOuterClass.DeleteResourceResponse>
@@ -67,16 +72,17 @@ public class DeleteResourceCommandImpl implements DeleteResourceCommand {
             new RetriableClientFutureImpl<>(
                 DeleteResourceResponse::new,
                 retryPredicate,
-                streamObserver -> sendGrpcRequest(request, streamObserver));
+                streamObserver -> sendGrpcRequest(attached, request, streamObserver));
 
-    sendGrpcRequest(request, future);
+    sendGrpcRequest(attached, request, future);
     return future;
   }
 
   private void sendGrpcRequest(
+      final DeploymentServiceGrpc.DeploymentServiceStub attached,
       final DeploymentServiceOuterClass.DeleteResourceRequest request,
       final StreamObserver<DeploymentServiceOuterClass.DeleteResourceResponse> streamObserver) {
-    asyncStub
+    attached
         .withDeadlineAfter(requestTimeout.toMillis(), TimeUnit.MILLISECONDS)
         .deleteResource(request, streamObserver);
   }

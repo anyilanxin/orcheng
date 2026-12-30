@@ -60,14 +60,13 @@ public class VariableRepository implements MutableVariableRepository, RockShardD
 
   @Override
   public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
-    columnFamily.forEach(
-        (_, _) -> {
-          if (check(scopIdDbKey.getValue(), shardId)) {
-            visitor.visit(
-                writeKey(scopIdDbKey, BusinessRepositoryColumnFamilies.VARIABLE),
-                writeValue(entityDbValue));
-          }
-        });
+    columnFamily.forEach((_, _) -> {
+      if (check(scopIdDbKey.getValue(), shardId)) {
+        visitor.visit(
+            writeKey(scopIdDbKey, BusinessRepositoryColumnFamilies.VARIABLE),
+            writeValue(entityDbValue));
+      }
+    });
   }
 
   @Override

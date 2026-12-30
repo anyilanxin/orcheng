@@ -60,12 +60,11 @@ public class GatewayFaceConfiguration {
 
   @Bean(destroyMethod = "shutdownNow")
   public ScheduledExecutorService gatewayJobHubScheduler() {
-    return Executors.newSingleThreadScheduledExecutor(
-        r -> {
-          final Thread thread = new Thread(r, "gateway-job-hub");
-          thread.setDaemon(true);
-          return thread;
-        });
+    return Executors.newSingleThreadScheduledExecutor(r -> {
+      final Thread thread = new Thread(r, "gateway-job-hub");
+      thread.setDaemon(true);
+      return thread;
+    });
   }
 
   @Bean

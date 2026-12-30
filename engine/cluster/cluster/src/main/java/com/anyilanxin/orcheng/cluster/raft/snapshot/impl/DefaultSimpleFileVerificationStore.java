@@ -58,15 +58,14 @@ public final class DefaultSimpleFileVerificationStore implements SimpleFileVerif
     builder.append("; snapshot: ").append(snapshotPath.getFileName()).append('\n');
     snapshotFileInfo.entrySet().stream()
         .sorted(Map.Entry.comparingByKey())
-        .forEach(
-            entry ->
-                builder
-                    .append(entry.getKey())
-                    .append(' ')
-                    .append(entry.getValue().size())
-                    .append(' ')
-                    .append(String.format("%08x", entry.getValue().checksum()))
-                    .append('\n'));
+        .forEach(entry ->
+            builder
+                .append(entry.getKey())
+                .append(' ')
+                .append(entry.getValue().size())
+                .append(' ')
+                .append(String.format("%08x", entry.getValue().checksum()))
+                .append('\n'));
 
     final Path sfvPath = sfvPathOf(snapshotPath);
     final Path tempPath = sfvPath.resolveSibling(sfvPath.getFileName() + TEMP_SUFFIX);

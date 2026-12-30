@@ -113,15 +113,13 @@ public final class DefaultSinkQueryService implements SinkQueryService {
           // 子作用域优先：父作用域变量只补齐子作用域未定义的键
           variableRepository
               .getRecord(currentParentActivityInstanceId)
-              .ifPresent(
-                  variableRecord ->
-                      variableRecord.getVariables().forEach(variableMap::putIfAbsent));
+              .ifPresent(variableRecord ->
+                  variableRecord.getVariables().forEach(variableMap::putIfAbsent));
         } else {
           variableRepository
               .getRecord(processInstanceId)
-              .ifPresent(
-                  variableRecord ->
-                      variableRecord.getVariables().forEach(variableMap::putIfAbsent));
+              .ifPresent(variableRecord ->
+                  variableRecord.getVariables().forEach(variableMap::putIfAbsent));
           break;
         }
       } while (processInstanceId != currentParentActivityInstanceId);

@@ -124,14 +124,13 @@ public class Gateway implements CloseableSilently {
         jobHub::onJobsAvailable);
     schedulingService
         .submitActor(jobStreamClient)
-        .onComplete(
-            (unused, error) -> {
-              if (error != null) {
-                resultFuture.completeExceptionally(error);
-                return;
-              }
-              completeGrpcStart(resultFuture);
-            });
+        .onComplete((unused, error) -> {
+          if (error != null) {
+            resultFuture.completeExceptionally(error);
+            return;
+          }
+          completeGrpcStart(resultFuture);
+        });
     return resultFuture;
   }
 
@@ -139,14 +138,13 @@ public class Gateway implements CloseableSilently {
     schedulingService
         .submitActor(gatewayGrpcService)
         .andThen(v -> schedulingService.submitActor(gatewayTopologyManager), Runnable::run)
-        .onComplete(
-            (unused, throwable) -> {
-              if (throwable != null) {
-                resultFuture.completeExceptionally(throwable);
-              } else {
-                resultFuture.complete(this);
-              }
-            });
+        .onComplete((unused, throwable) -> {
+          if (throwable != null) {
+            resultFuture.completeExceptionally(throwable);
+          } else {
+            resultFuture.complete(this);
+          }
+        });
   }
 
   @Override

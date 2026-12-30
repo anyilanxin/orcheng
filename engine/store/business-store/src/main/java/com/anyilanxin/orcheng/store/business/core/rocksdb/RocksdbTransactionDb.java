@@ -35,6 +35,7 @@ import java.io.File;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 import org.rocksdb.*;
 
 /**
@@ -54,6 +55,10 @@ public final class RocksdbTransactionDb implements KvStore {
   private final List<AutoCloseable> closeables;
   private final ColumnFamilyHandle[] columnFamilyHandles;
   private final Map<Integer, ColumnFamilies> virtualFamilyById;
+  // 生命周期读写锁：所有 native 读写/事务/快照/校验和持读锁，close()/open() 持写锁，彻底封死关库期 JNI UAF
+  private final ReentrantReadWriteLock lifecycleLock = new ReentrantReadWriteLock();
+  // 保护懒建列族句柄与 closeables 登记的细粒度锁（始终在 lifecycleLock 内部获取，严禁反序）
+  private final Object stateLock = new Object();
   private volatile boolean closed = false;
 
   /** 构造事务数据库实例并准备相关 RocksDB 配置 */
@@ -89,7 +94,8 @@ public final class RocksdbTransactionDb implements KvStore {
   }
 
   /** 初始化事务数据库 */
-  public synchronized void open() {
+  public void open() {
+    lifecycleLock.writeLock().lock();
     try {
       // 创建数据库目录
       final File dbDir = new File(dbPath);
@@ -122,6 +128,8 @@ public final class RocksdbTransactionDb implements KvStore {
         e.addSuppressed(closeError);
       }
       throw e;
+    } finally {
+      lifecycleLock.writeLock().unlock();
     }
   }
 
@@ -182,40 +190,60 @@ public final class RocksdbTransactionDb implements KvStore {
         columnFamilies,
         keyInstance,
         valueInstance,
-        transactionContext);
+        transactionContext,
+        this);
   }
 
   /** 获取指定列族的 handle，不存在时创建并登记到待关闭资源列表 */
-  public synchronized ColumnFamilyHandle createColumnFamilyHandle(
-      final ColumnFamilies columnFamilies) {
-    ensureOpen();
-    var columnFamilyHandle = columnFamilyHandles[columnFamilies.entityFamily()];
-    if (columnFamilyHandle == null) {
-      columnFamilyHandle =
-          createFamilyHandle(
-              columnFamilies,
-              rocksDB,
-              rocksdbOptions.cfOptions().get(columnFamilies.entityFamily()));
-      closeables.add(columnFamilyHandle);
-      columnFamilyHandles[columnFamilies.entityFamily()] = columnFamilyHandle;
+  public ColumnFamilyHandle createColumnFamilyHandle(final ColumnFamilies columnFamilies) {
+    lockRead();
+    try {
+      synchronized (stateLock) {
+        var columnFamilyHandle = columnFamilyHandles[columnFamilies.entityFamily()];
+        if (columnFamilyHandle == null) {
+          columnFamilyHandle =
+              createFamilyHandle(
+                  columnFamilies,
+                  rocksDB,
+                  rocksdbOptions.cfOptions().get(columnFamilies.entityFamily()));
+          closeables.add(columnFamilyHandle);
+          columnFamilyHandles[columnFamilies.entityFamily()] = columnFamilyHandle;
+        }
+        return columnFamilyHandle;
+      }
+    } finally {
+      unlockRead();
     }
-    return columnFamilyHandle;
   }
 
   /** 基于新开启的事务创建事务上下文 */
   @Override
-  public synchronized TransactionContext createTransactionContext() {
-    ensureOpen();
-    final Transaction transaction = beginTransaction();
-    final RocksdbRepositoryTransaction rocksdbTransaction =
-        new RocksdbRepositoryTransaction(transaction, this::beginTransaction);
-    closeables.add(rocksdbTransaction);
-    return new RocksdbTransactionContext(rocksdbTransaction);
+  public TransactionContext createTransactionContext() {
+    lockRead();
+    try {
+      final Transaction transaction = beginTransactionUnchecked();
+      final RocksdbRepositoryTransaction rocksdbTransaction =
+          new RocksdbRepositoryTransaction(transaction, this::beginTransaction, this);
+      synchronized (stateLock) {
+        closeables.add(rocksdbTransaction);
+      }
+      return new RocksdbTransactionContext(rocksdbTransaction);
+    } finally {
+      unlockRead();
+    }
   }
 
   /** 开启一个新事务 */
   public Transaction beginTransaction() {
-    ensureOpen();
+    lockRead();
+    try {
+      return beginTransactionUnchecked();
+    } finally {
+      unlockRead();
+    }
+  }
+
+  private Transaction beginTransactionUnchecked() {
     if (optimisticTransaction) {
       return optimisticTransactionDB.beginTransaction(rocksdbOptions.writeOptions());
     }
@@ -224,23 +252,30 @@ public final class RocksdbTransactionDb implements KvStore {
 
   /** 基于旧事务开启新事务（复用旧事务资源） */
   public Transaction beginTransaction(final Transaction oldTransaction) {
-    ensureOpen();
-    if (optimisticTransaction) {
-      return optimisticTransactionDB.beginTransaction(
-          rocksdbOptions.writeOptions(), oldTransaction);
+    lockRead();
+    try {
+      if (optimisticTransaction) {
+        return optimisticTransactionDB.beginTransaction(
+            rocksdbOptions.writeOptions(), oldTransaction);
+      }
+      return transactionDB.beginTransaction(rocksdbOptions.writeOptions(), oldTransaction);
+    } finally {
+      unlockRead();
     }
-    return transactionDB.beginTransaction(rocksdbOptions.writeOptions(), oldTransaction);
   }
 
   /** 通过 checkpoint 在指定目录创建当前数据库的 snapshot */
   @Override
   public void createSnapshot(final File snapshotDir) {
+    lockRead();
     try (final Checkpoint checkpoint = Checkpoint.create(rocksDB)) {
       try {
         checkpoint.createCheckpoint(snapshotDir.getAbsolutePath());
       } catch (final RocksDBException rocksException) {
         throw new RuntimeException(rocksException);
       }
+    } finally {
+      unlockRead();
     }
   }
 
@@ -260,7 +295,12 @@ public final class RocksdbTransactionDb implements KvStore {
       final Path fromPath,
       final Set<? extends ColumnFamilies> familyTypes,
       final ColumnCopyType type) {
-    RocksdbUtil.merge(fromPath, this, familyTypes, type);
+    lockRead();
+    try {
+      RocksdbUtil.merge(fromPath, this, familyTypes, type);
+    } finally {
+      unlockRead();
+    }
   }
 
   /**
@@ -269,10 +309,13 @@ public final class RocksdbTransactionDb implements KvStore {
    * 根列族，按固定列族删会落错物理列族静默无效）。
    */
   public void deleteRaw(final byte[] key) {
+    lockRead();
     try {
       rocksDB.delete(columnFamilyHandleOfKey(key), key);
     } catch (final RocksDBException e) {
       throw new RuntimeException("Failed to delete raw key from " + dbPath, e);
+    } finally {
+      unlockRead();
     }
   }
 
@@ -289,45 +332,76 @@ public final class RocksdbTransactionDb implements KvStore {
   /** 获取数据库所有存活文件的校验和信息 */
   @Override
   public Map<String, SnapshotFileInfo> getChecksums() {
-    return RocksdbUtil.getChecksums(rocksDB);
+    lockRead();
+    try {
+      return RocksdbUtil.getChecksums(rocksDB);
+    } finally {
+      unlockRead();
+    }
   }
 
   /** 关闭数据库，并按注册的相反顺序释放所有资源 */
   @Override
-  public synchronized void close() throws Exception {
-    if (closed) {
-      return;
-    }
-    closed = true;
-    // 在释放任何 native 句柄之前先摘除指标并置空引用（写锁等待进行中的低频 scrape 结束），防关库期 UAF
-    if (rocksdbOptions.metrics() != null) {
-      rocksdbOptions.metrics().unbind();
-    }
-    Collections.reverse(closeables);
-    Exception firstError = null;
-    for (final AutoCloseable autoCloseable : closeables) {
-      if (autoCloseable == null) {
-        continue;
+  public void close() throws Exception {
+    lifecycleLock.writeLock().lock();
+    try {
+      if (closed) {
+        return;
       }
-      try {
-        autoCloseable.close();
-      } catch (final Exception e) {
-        if (firstError == null) {
-          firstError = e;
-        } else {
-          firstError.addSuppressed(e);
+      closed = true;
+      // 在释放任何 native 句柄之前先摘除指标并置空引用（写锁等待进行中的低频 scrape 结束），防关库期 UAF
+      if (rocksdbOptions.metrics() != null) {
+        rocksdbOptions.metrics().unbind();
+      }
+      Collections.reverse(closeables);
+      Exception firstError = null;
+      for (final AutoCloseable autoCloseable : closeables) {
+        if (autoCloseable == null) {
+          continue;
+        }
+        try {
+          autoCloseable.close();
+        } catch (final Exception e) {
+          if (firstError == null) {
+            firstError = e;
+          } else {
+            firstError.addSuppressed(e);
+          }
         }
       }
-    }
-    if (firstError != null) {
-      throw firstError;
+      if (firstError != null) {
+        throw firstError;
+      }
+    } finally {
+      lifecycleLock.writeLock().unlock();
     }
   }
 
-  private void ensureOpen() {
+  /** 获取库级读锁并校验未关闭；库已关闭时自动释放读锁并抛出 {@link IllegalStateException}。 */
+  void lockRead() {
+    lifecycleLock.readLock().lock();
     if (closed) {
+      lifecycleLock.readLock().unlock();
       throw new IllegalStateException("RocksDB database at " + dbPath + " is already closed");
     }
+  }
+
+  /** 尝试在库未关闭时获取读锁；库已关闭时返回 false（不持锁）。 */
+  boolean tryLockReadIfOpen() {
+    lifecycleLock.readLock().lock();
+    if (closed) {
+      lifecycleLock.readLock().unlock();
+      return false;
+    }
+    return true;
+  }
+
+  void unlockRead() {
+    lifecycleLock.readLock().unlock();
+  }
+
+  public boolean isClosed() {
+    return closed;
   }
 
   /** 获取原始 RocksDB 实例 */

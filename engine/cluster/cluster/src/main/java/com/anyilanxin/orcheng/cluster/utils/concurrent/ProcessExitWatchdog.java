@@ -66,17 +66,16 @@ public final class ProcessExitWatchdog {
         Thread.ofPlatform()
             .daemon()
             .name("process-exit-watchdog-" + exitCode)
-            .unstarted(
-                () -> {
-                  try {
-                    Thread.sleep(haltAfterMs);
-                  } catch (final InterruptedException ignore) {
-                    // 正常退出路径（虚拟机终止中）打断看门狗，无需处理
-                  }
-                  LOGGER.error(
-                      "shutdown hook 链超时({}ms)未完成, 强制终止进程: exitCode={}", haltAfterMs, exitCode);
-                  haltAction.accept(exitCode);
-                });
+            .unstarted(() -> {
+              try {
+                Thread.sleep(haltAfterMs);
+              } catch (final InterruptedException ignore) {
+                // 正常退出路径（虚拟机终止中）打断看门狗，无需处理
+              }
+              LOGGER.error(
+                  "shutdown hook 链超时({}ms)未完成, 强制终止进程: exitCode={}", haltAfterMs, exitCode);
+              haltAction.accept(exitCode);
+            });
     watchdog.start();
     LOGGER.error("进程主动退出: exitCode={}, reason={}", exitCode, reason);
     exitAction.accept(exitCode);

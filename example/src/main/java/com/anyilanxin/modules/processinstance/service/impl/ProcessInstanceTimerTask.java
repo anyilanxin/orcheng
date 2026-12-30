@@ -76,10 +76,9 @@ public class ProcessInstanceTimerTask extends TimerTaskInfo {
       final List<ActivityInstanceEntity> activityInstanceEntities =
           activityInstanceMapper.selectList(lambdaQueryWrapper);
       if (!activityInstanceEntities.isEmpty()) {
-        activityInstanceEntities.forEach(
-            v -> {
-              allActivityInstance.put(v.getActivityInstanceId(), v);
-            });
+        activityInstanceEntities.forEach(v -> {
+          allActivityInstance.put(v.getActivityInstanceId(), v);
+        });
       }
     } else {
       if (maxActivityInstanceId != null) {
@@ -91,10 +90,9 @@ public class ProcessInstanceTimerTask extends TimerTaskInfo {
         final List<ActivityInstanceEntity> activityInstanceEntities =
             activityInstanceMapper.selectList(lambdaQueryWrapper);
         if (!activityInstanceEntities.isEmpty()) {
-          activityInstanceEntities.forEach(
-              v -> {
-                allActivityInstance.put(v.getActivityInstanceId(), v);
-              });
+          activityInstanceEntities.forEach(v -> {
+            allActivityInstance.put(v.getActivityInstanceId(), v);
+          });
         }
       }
       if (minNotCompleteActivityInstanceId != null) {
@@ -102,16 +100,14 @@ public class ProcessInstanceTimerTask extends TimerTaskInfo {
             new LambdaQueryWrapper<>();
         lambdaQueryWrapper
             .eq(ActivityInstanceEntity::getProcessInstanceId, processInstanceId)
-            .and(
-                v ->
-                    v.and(
-                            sv ->
-                                sv.ge(
-                                        ActivityInstanceEntity::getActivityInstanceId,
-                                        minNotCompleteActivityInstanceId)
-                                    .ge(ActivityInstanceEntity::getEndTime, maxCompleteEndTime))
-                        .or()
-                        .isNull(ActivityInstanceEntity::getEndTime));
+            .and(v ->
+                v.and(sv ->
+                        sv.ge(
+                                ActivityInstanceEntity::getActivityInstanceId,
+                                minNotCompleteActivityInstanceId)
+                            .ge(ActivityInstanceEntity::getEndTime, maxCompleteEndTime))
+                    .or()
+                    .isNull(ActivityInstanceEntity::getEndTime));
         final List<ActivityInstanceEntity> activityInstanceEntities =
             activityInstanceMapper.selectList(lambdaQueryWrapper);
         if (!activityInstanceEntities.isEmpty()) {

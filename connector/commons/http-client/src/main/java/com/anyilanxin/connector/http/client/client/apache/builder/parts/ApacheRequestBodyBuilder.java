@@ -51,10 +51,9 @@ public class ApacheRequestBodyBuilder implements ApacheRequestPartBuilder {
   public static final ObjectMapper mapperIgnoreNull =
       HttpClientObjectMapperSupplier.getCopy()
           .rebuild()
-          .changeDefaultPropertyInclusion(
-              _ ->
-                  JsonInclude.Value.construct(
-                      JsonInclude.Include.NON_NULL, JsonInclude.Include.NON_NULL))
+          .changeDefaultPropertyInclusion(_ ->
+              JsonInclude.Value.construct(
+                  JsonInclude.Include.NON_NULL, JsonInclude.Include.NON_NULL))
           .build();
   public static final ObjectMapper mapperSendNull = HttpClientObjectMapperSupplier.getCopy();
 
@@ -136,11 +135,10 @@ public class ApacheRequestBodyBuilder implements ApacheRequestPartBuilder {
   private HttpEntity createUrlEncodedFormEntity(final Map<?, ?> body) {
     return HttpEntities.createUrlEncoded(
         body.entrySet().stream()
-            .map(
-                e ->
-                    new BasicNameValuePair(
-                        String.valueOf(e.getKey()),
-                        Optional.ofNullable(e.getValue()).map(String::valueOf).orElse(null)))
+            .map(e ->
+                new BasicNameValuePair(
+                    String.valueOf(e.getKey()),
+                    Optional.ofNullable(e.getValue()).map(String::valueOf).orElse(null)))
             .collect(Collectors.toList()),
         StandardCharsets.UTF_8);
   }

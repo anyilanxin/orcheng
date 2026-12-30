@@ -298,4 +298,72 @@ class ActorSchedulingAuditRound2Test {
     assertThat(drained.await(5, TimeUnit.SECONDS)).isTrue();
     assertThat(dequeued.get()).isEqualTo(enqueued.get());
   }
+
+  @Test
+  @Timeout(10)
+  @DisplayName("R2-P1-02: 调用方 actor 已进入 CLOSING 阶段时，LanePool.shutdown(cc) 仍能正常完成不挂起")
+  void lanePoolShutdownCompletesWhenCallerControlIsClosing() throws Exception {
+    scheduler =
+        ActorScheduler.newActorScheduler()
+            .setCpuBoundActorThreadCount(2)
+            .setIoBoundActorThreadCount(1)
+            .setSchedulerName("lane-shutdown-closing")
+            .build();
+    scheduler.start();
+
+    final var registry =
+        BoundedPendingCommandRegistry.forIntents(
+            lifeCycle -> size -> {}, TestDomain.LifeCycle.TRIGGER);
+    final var factory =
+        new TimerSchedulerFactory<>(
+            () -> ExecutionPhase.RUNNING,
+            () -> false,
+            () -> mock(EventLogWriter.class),
+            registry,
+            TestDomain.ENVELOPE_FACTORY,
+            InstantSource.system(),
+            Duration.ofMillis(50),
+            TimerMetrics.noop(),
+            LoggerFactory.getLogger(ActorSchedulingAuditRound2Test.class));
+
+    final var pool = new LanePool<>(scheduler, factory, 0);
+    final var shutdownCompleted = new CompletableActorFuture<Void>();
+
+    final var hostActor =
+        new Actor() {
+          @Override
+          protected void onActorClosing() {
+            // 此时 hostActor 的 ConcurrencyControl 处于 CLOSING 相位，cc.execute() 会拒绝外部任务；
+            // LanePool.shutdown(cc) 必须仍能完成聚合 future 而不挂死
+            actor.runOnCompletion(
+                pool.shutdown(actor),
+                (v, err) -> {
+                  if (err != null) {
+                    shutdownCompleted.completeExceptionally(err);
+                  } else {
+                    shutdownCompleted.complete(null);
+                  }
+                });
+          }
+        };
+
+    scheduler.submitActor(hostActor).get(5, TimeUnit.SECONDS);
+    final var launched = new CompletableActorFuture<Void>();
+    hostActor.run(
+        () ->
+            pool.launch(hostActor.getControl())
+                .onComplete(
+                    (v, e) -> {
+                      if (e != null) {
+                        launched.completeExceptionally(e);
+                      } else {
+                        launched.complete(null);
+                      }
+                    },
+                    Runnable::run));
+    launched.get(5, TimeUnit.SECONDS);
+
+    hostActor.closeAsync().get(5, TimeUnit.SECONDS);
+    shutdownCompleted.get(5, TimeUnit.SECONDS);
+  }
 }

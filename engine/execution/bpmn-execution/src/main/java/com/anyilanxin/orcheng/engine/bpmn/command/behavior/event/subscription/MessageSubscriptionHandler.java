@@ -77,28 +77,27 @@ public final class MessageSubscriptionHandler implements EventSubscriptionHandle
     final MessageSubscriptionType subscriptionType = mapSubscriptionType(context.target());
     final ActivityContent owner = context.ownerContext();
     return Either.right(
-        PreparedSubscription.deferred(
-            () -> {
-              final MessageSubscriptionRecord record =
-                  new MessageSubscriptionRecord()
-                      .setMessageName(messageName)
-                      .setProcessDefinitionId(owner.getProcessDefinitionId())
-                      .setProcessDefinitionKey(owner.getProcessDefinitionKeyBuffer())
-                      .setProcessInstanceId(owner.getProcessInstanceId())
-                      .setActivityInstanceId(owner.getActivityInstanceId())
-                      .setCorrelationKey(correlationKey)
-                      .setInterrupting(context.interrupting())
-                      .setActivityDefinitionKey(context.activityDefinitionKey())
-                      .setMessageType(subscriptionType)
-                      .setTenantId(owner.getTenantIdBuffer())
-                      .setEventDefinitionIndex(context.eventDefinitionIndex())
-                      .setMessageSubscriptionId(writer.nextShardKey(owner.getProcessInstanceId()));
-              writer.addEvent(
-                  record.getMessageSubscriptionId(),
-                  MessageSubscriptionLifeCycle.CREATED,
-                  owner.getRequestId(),
-                  record);
-            }));
+        PreparedSubscription.deferred(() -> {
+          final MessageSubscriptionRecord record =
+              new MessageSubscriptionRecord()
+                  .setMessageName(messageName)
+                  .setProcessDefinitionId(owner.getProcessDefinitionId())
+                  .setProcessDefinitionKey(owner.getProcessDefinitionKeyBuffer())
+                  .setProcessInstanceId(owner.getProcessInstanceId())
+                  .setActivityInstanceId(owner.getActivityInstanceId())
+                  .setCorrelationKey(correlationKey)
+                  .setInterrupting(context.interrupting())
+                  .setActivityDefinitionKey(context.activityDefinitionKey())
+                  .setMessageType(subscriptionType)
+                  .setTenantId(owner.getTenantIdBuffer())
+                  .setEventDefinitionIndex(context.eventDefinitionIndex())
+                  .setMessageSubscriptionId(writer.nextShardKey(owner.getProcessInstanceId()));
+          writer.addEvent(
+              record.getMessageSubscriptionId(),
+              MessageSubscriptionLifeCycle.CREATED,
+              owner.getRequestId(),
+              record);
+        }));
   }
 
   private static MessageSubscriptionType mapSubscriptionType(final SubscriptionTarget target) {

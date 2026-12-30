@@ -78,17 +78,16 @@ final class DefaultReceivedSnapshot implements ReceivedSnapshot {
   @Override
   public ActorFuture<Void> write(final SnapshotChunkBatch batch) {
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
-    actor.run(
-        () -> {
-          try {
-            for (final SnapshotChunk chunk : batch.chunks()) {
-              writeChunk(chunk);
-            }
-            future.complete(null);
-          } catch (final Exception e) {
-            future.completeExceptionally(e);
-          }
-        });
+    actor.run(() -> {
+      try {
+        for (final SnapshotChunk chunk : batch.chunks()) {
+          writeChunk(chunk);
+        }
+        future.complete(null);
+      } catch (final Exception e) {
+        future.completeExceptionally(e);
+      }
+    });
     return future;
   }
 
@@ -323,11 +322,10 @@ final class DefaultReceivedSnapshot implements ReceivedSnapshot {
   @Override
   public ActorFuture<Void> abort() {
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
-    actor.run(
-        () -> {
-          abortInternal();
-          future.complete(null);
-        });
+    actor.run(() -> {
+      abortInternal();
+      future.complete(null);
+    });
     return future;
   }
 

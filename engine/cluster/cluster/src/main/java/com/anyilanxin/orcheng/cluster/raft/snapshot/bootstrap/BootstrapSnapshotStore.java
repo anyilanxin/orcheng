@@ -86,46 +86,43 @@ public final class BootstrapSnapshotStore {
    */
   public ActorFuture<PersistedSnapshot> takeBootstrapSnapshot(final long index, final long term) {
     final CompletableActorFuture<PersistedSnapshot> future = new CompletableActorFuture<>();
-    actor.run(
-        () -> {
-          // 复用判定必须在 actor 上与删除串行：引用未归零期间不重拍，保证正在拉取的会话目录稳定
-          final var existing = store.currentSnapshot();
-          if (existing != null) {
-            future.complete(existing);
-            return;
-          }
-          constructable
-              .newTransientSnapshot(index, term, false, this::takeBootstrapContent)
-              .onComplete(
-                  (pending, error) -> {
-                    if (error != null) {
-                      future.completeExceptionally(error);
-                      return;
-                    }
-                    // 复用窗口内被并发拍摄补位（pending 为 null）时直接取现有镜像
-                    if (pending == null) {
-                      final var current = store.currentSnapshot();
-                      if (current != null) {
-                        future.complete(current);
-                      } else {
-                        future.completeExceptionally(
-                            new IllegalStateException(
-                                "Bootstrap snapshot " + index + "-" + term + " was skipped"));
-                      }
-                      return;
-                    }
-                    pending
-                        .persist()
-                        .onComplete(
-                            (persisted, persistError) -> {
-                              if (persistError != null) {
-                                future.completeExceptionally(persistError);
-                              } else {
-                                future.complete(persisted);
-                              }
-                            });
-                  });
-        });
+    actor.run(() -> {
+      // 复用判定必须在 actor 上与删除串行：引用未归零期间不重拍，保证正在拉取的会话目录稳定
+      final var existing = store.currentSnapshot();
+      if (existing != null) {
+        future.complete(existing);
+        return;
+      }
+      constructable
+          .newTransientSnapshot(index, term, false, this::takeBootstrapContent)
+          .onComplete((pending, error) -> {
+            if (error != null) {
+              future.completeExceptionally(error);
+              return;
+            }
+            // 复用窗口内被并发拍摄补位（pending 为 null）时直接取现有镜像
+            if (pending == null) {
+              final var current = store.currentSnapshot();
+              if (current != null) {
+                future.complete(current);
+              } else {
+                future.completeExceptionally(
+                    new IllegalStateException(
+                        "Bootstrap snapshot " + index + "-" + term + " was skipped"));
+              }
+              return;
+            }
+            pending
+                .persist()
+                .onComplete((persisted, persistError) -> {
+                  if (persistError != null) {
+                    future.completeExceptionally(persistError);
+                  } else {
+                    future.complete(persisted);
+                  }
+                });
+          });
+    });
     return future;
   }
 

@@ -20,6 +20,7 @@ configure(jarInfo) {
 
 
 dependencies {
+    implementation project(':connector:commons:http-client')
     compileOnly project(':connector:sdk:core')
     compileOnly project(':connector:template-generator:annotations')
     compileOnly 'jakarta.validation:jakarta.validation-api'

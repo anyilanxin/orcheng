@@ -19,6 +19,9 @@ package com.anyilanxin.connector.emailwatch.subscription;
 import jakarta.mail.*;
 import jakarta.mail.event.MessageCountAdapter;
 import jakarta.mail.event.MessageCountEvent;
+import jakarta.mail.event.MessageCountListener;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 import org.eclipse.angus.mail.imap.IdleManager;
 import org.slf4j.Logger;
@@ -27,10 +30,11 @@ import org.slf4j.LoggerFactory;
 public class IdleManagerHandler implements Runnable {
 
   private static final Logger LOG = LoggerFactory.getLogger(IdleManagerHandler.class);
-  private IdleManager idleManager;
-  private Folder imapFolder;
-
-  private Consumer<EmailWatchServiceSubscriptionEvent> callback;
+  private final IdleManager idleManager;
+  private final Folder imapFolder;
+  private final Consumer<EmailWatchServiceSubscriptionEvent> callback;
+  private final MessageCountListener listener;
+  private boolean attached;
 
   public IdleManagerHandler(
       IdleManager idleManager,
@@ -39,40 +43,65 @@ public class IdleManagerHandler implements Runnable {
     this.idleManager = idleManager;
     this.imapFolder = imapFolder;
     this.callback = callback;
+    this.listener =
+        new MessageCountAdapter() {
+          @Override
+          public void messagesAdded(MessageCountEvent ev) {
+            Folder folder = (Folder) ev.getSource();
+            Message[] msgs = ev.getMessages();
+            LOG.info("Email(s) received in folder: {} with {} new message(s)", folder, msgs.length);
+
+            List<Message> processed = new ArrayList<>(msgs.length);
+            for (Message message : msgs) {
+              try {
+                EmailMessageHandler.parseEmailAndSendtoCamunda(message, callback);
+                processed.add(message);
+              } catch (Exception e) {
+                LOG.error("Failed to correlate email message; leaving message UNSEEN for retry", e);
+              }
+            }
+
+            try {
+              if (!processed.isEmpty()) {
+                folder.setFlags(
+                    processed.toArray(Message[]::new), new Flags(Flags.Flag.SEEN), true);
+              }
+              idleManager.watch(folder); // keep watching for new messages
+            } catch (MessagingException mex) {
+              LOG.error("Error updating message flags or starting new watch", mex);
+            }
+          }
+        };
+  }
+
+  public synchronized void attach() {
+    if (!attached) {
+      imapFolder.addMessageCountListener(listener);
+      attached = true;
+    }
+  }
+
+  public synchronized void detach() {
+    if (attached) {
+      imapFolder.removeMessageCountListener(listener);
+      attached = false;
+    }
+  }
+
+  MessageCountListener getListener() {
+    return listener;
   }
 
   @Override
   public void run() {
     LOG.info("Start long poll cycle");
+    attach();
     try {
-      imapFolder.addMessageCountListener(
-          new MessageCountAdapter() {
-            public void messagesAdded(MessageCountEvent ev) {
-              Folder folder = (Folder) ev.getSource();
-              Message[] msgs = ev.getMessages();
-              LOG.info(
-                  "Email(s) received in folder: "
-                      + folder
-                      + " with "
-                      + msgs.length
-                      + " new message(s)");
-
-              for (Message message : msgs) {
-                EmailMessageHandler.parseEmailAndSendtoCamunda(message, callback);
-              }
-
-              try {
-                // set msgs to SEEN and process new messages
-                folder.setFlags(msgs, new Flags(Flags.Flag.SEEN), true);
-                idleManager.watch(folder); // keep watching for new messages
-              } catch (MessagingException mex) {
-                LOG.error("Error on starting new watch " + mex);
-              }
-            }
-          });
       idleManager.watch(imapFolder);
-    } catch (Exception e) {
-      e.printStackTrace();
+    } catch (MessagingException e) {
+      LOG.error("Error starting IMAP IdleManager watch on folder {}", imapFolder, e);
+      detach();
+      throw new IllegalStateException("Failed to watch IMAP folder", e);
     }
   }
 }

@@ -109,12 +109,11 @@ public final class RecordMetadata implements BufferWriter, BufferReader {
 
     brokerVersion =
         Optional.ofNullable(decoder.brokerVersion())
-            .map(
-                versionDecoder ->
-                    new VersionInfo(
-                        versionDecoder.majorVersion(),
-                        versionDecoder.minorVersion(),
-                        versionDecoder.patchVersion()))
+            .map(versionDecoder ->
+                new VersionInfo(
+                    versionDecoder.majorVersion(),
+                    versionDecoder.minorVersion(),
+                    versionDecoder.patchVersion()))
             .orElse(VersionInfo.UNKNOWN);
 
     final int decodedRecordVersion = decoder.recordVersion();

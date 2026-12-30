@@ -67,16 +67,15 @@ public final class ExecutionRecordFactory {
             .setPrimaryMemberId(primaryMemberId);
     target
         .members()
-        .forEach(
-            member -> {
-              if (member.getMemberId().equals(primaryMemberId)) {
-                bootstrapMeta
-                    .members()
-                    .add()
-                    .setMemberId(member.getMemberId())
-                    .setPriority(member.getPriority());
-              }
-            });
+        .forEach(member -> {
+          if (member.getMemberId().equals(primaryMemberId)) {
+            bootstrapMeta
+                .members()
+                .add()
+                .setMemberId(member.getMemberId())
+                .setPriority(member.getPriority());
+          }
+        });
     return bootstrapMeta;
   }
 

@@ -46,18 +46,17 @@ public final class BrokerCall {
   public static <Value extends ResponseRecordValue, Target> Mono<Target> awaitValue(
       final CompletableFuture<BrokerResponse<Value>> future, final Function<Value, Target> mapper) {
     return Mono.fromFuture(future)
-        .flatMap(
-            response -> {
-              if (response.isSuccess()) {
-                final Value value = response.getValue();
-                try {
-                  return Mono.just(mapper.apply(value));
-                } finally {
-                  value.reset();
-                }
-              }
-              return Mono.error(new BrokerCommandException(response.code(), response.message()));
-            });
+        .flatMap(response -> {
+          if (response.isSuccess()) {
+            final Value value = response.getValue();
+            try {
+              return Mono.just(mapper.apply(value));
+            } finally {
+              value.reset();
+            }
+          }
+          return Mono.error(new BrokerCommandException(response.code(), response.message()));
+        });
   }
 
   /**
@@ -70,13 +69,12 @@ public final class BrokerCall {
   public static <Value extends ResponseRecordValue> Mono<Void> awaitAck(
       final CompletableFuture<BrokerResponse<Value>> future) {
     return Mono.fromFuture(future)
-        .flatMap(
-            response -> {
-              if (response.isSuccess()) {
-                response.getValue().reset();
-                return Mono.empty();
-              }
-              return Mono.error(new BrokerCommandException(response.code(), response.message()));
-            });
+        .flatMap(response -> {
+          if (response.isSuccess()) {
+            response.getValue().reset();
+            return Mono.empty();
+          }
+          return Mono.error(new BrokerCommandException(response.code(), response.message()));
+        });
   }
 }

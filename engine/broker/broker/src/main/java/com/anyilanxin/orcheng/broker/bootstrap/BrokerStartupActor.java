@@ -69,10 +69,9 @@ public class BrokerStartupActor extends Actor {
 
   public ActorFuture<Void> start() {
     final ActorFuture<Void> result = createFuture();
-    actor.run(
-        () -> {
-          actor.runOnCompletion(brokerStartupProcess.start(), result);
-        });
+    actor.run(() -> {
+      actor.runOnCompletion(brokerStartupProcess.start(), result);
+    });
     return result;
   }
 

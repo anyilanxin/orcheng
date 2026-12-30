@@ -129,27 +129,26 @@ public class AdminStoreProcessService extends Actor implements RecordAvailableLi
   void processReplayEvent(final BatchEntryReader.Batch batch) {
     final long[] batchPosition = {processPosition};
     try {
-      repository.runInTransaction(
-          () -> {
-            while (batch.hasNext()) {
-              final LoggedEntry loggedEvent = batch.next();
-              metadata.reset();
-              loggedEvent.readMetadata(metadata);
-              final AdminValueType valueType = metadata.getValueType();
-              final AdminValueLifeCycle lifeCycle = metadata.getLifeCycle();
-              final RecordType recordType = metadata.getRecordType();
-              final long key = loggedEvent.getKey();
-              if (recordType == RecordType.EVENT) {
-                final UnifiedRecordValue recordValue = valueMapper.getCacheValue(lifeCycle);
-                recordValue.reset();
-                loggedEvent.readValue(recordValue);
-                applier.applyState(key, valueType, lifeCycle, recordValue);
-              }
-              batchPosition[0] = loggedEvent.getPosition();
-              repositoryKey.setKeyIfHigher(key);
-            }
-            repositoryPosition.markAsProcessed(batchPosition[0]);
-          });
+      repository.runInTransaction(() -> {
+        while (batch.hasNext()) {
+          final LoggedEntry loggedEvent = batch.next();
+          metadata.reset();
+          loggedEvent.readMetadata(metadata);
+          final AdminValueType valueType = metadata.getValueType();
+          final AdminValueLifeCycle lifeCycle = metadata.getLifeCycle();
+          final RecordType recordType = metadata.getRecordType();
+          final long key = loggedEvent.getKey();
+          if (recordType == RecordType.EVENT) {
+            final UnifiedRecordValue recordValue = valueMapper.getCacheValue(lifeCycle);
+            recordValue.reset();
+            loggedEvent.readValue(recordValue);
+            applier.applyState(key, valueType, lifeCycle, recordValue);
+          }
+          batchPosition[0] = loggedEvent.getPosition();
+          repositoryKey.setKeyIfHigher(key);
+        }
+        repositoryPosition.markAsProcessed(batchPosition[0]);
+      });
       processPosition = batchPosition[0];
     } catch (final Exception e) {
       logStreamReader.seekToNextBatch(processPosition);

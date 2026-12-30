@@ -64,34 +64,33 @@ public final class PushFailureFallback extends Actor implements BiConsumer<Strea
 
   @Override
   public void accept(final StreamPush push, final Throwable failure) {
-    actor.run(
-        () -> {
-          final var writer = partitionWriters.get(push.partitionId());
-          if (writer == null) {
-            LOG.warn("分区 {} 无写入器, 无法处理 job {} 的推送失败(选举期间可能发生)", push.partitionId(), push.jobKey());
-            return;
-          }
-          // 构造精简回退命令（剥离推送前水合的全量变量，避免撑爆 Raft 日志并杜绝原地修改原 record）
-          final var source = push.record();
-          final var withdrawRecord =
-              new com.anyilanxin.orcheng.protocol.business.impl.record.command.job.JobRecord();
-          withdrawRecord.setDueDate(push.deadline());
-          withdrawRecord.setRetries(source.getRetries());
-          withdrawRecord.setRetryBackOff(source.getRetryBackOff());
-          withdrawRecord.setDeniedReason(source.getDeniedReasonBuffer());
-          final var metadata = new RecordMetadata();
-          metadata
-              .recordType(RecordType.COMMAND)
-              .valueType(ValueType.JOB)
-              .valueLifeCycle(JobLifeCycle.WITHDRAW)
-              .requestId(-1);
-          final var result =
-              writer.tryAppend(
-                  WriteContext.INTER_PARTITION,
-                  RecordAppendEntryFactory.of(push.jobKey(), metadata, withdrawRecord));
-          if (!(result instanceof AppendResult.Appended)) {
-            LOG.warn("job {} 的 WITHDRAW 回退写入被拒: {}", push.jobKey(), result);
-          }
-        });
+    actor.run(() -> {
+      final var writer = partitionWriters.get(push.partitionId());
+      if (writer == null) {
+        LOG.warn("分区 {} 无写入器, 无法处理 job {} 的推送失败(选举期间可能发生)", push.partitionId(), push.jobKey());
+        return;
+      }
+      // 构造精简回退命令（剥离推送前水合的全量变量，避免撑爆 Raft 日志并杜绝原地修改原 record）
+      final var source = push.record();
+      final var withdrawRecord =
+          new com.anyilanxin.orcheng.protocol.business.impl.record.command.job.JobRecord();
+      withdrawRecord.setDueDate(push.deadline());
+      withdrawRecord.setRetries(source.getRetries());
+      withdrawRecord.setRetryBackOff(source.getRetryBackOff());
+      withdrawRecord.setDeniedReason(source.getDeniedReasonBuffer());
+      final var metadata = new RecordMetadata();
+      metadata
+          .recordType(RecordType.COMMAND)
+          .valueType(ValueType.JOB)
+          .valueLifeCycle(JobLifeCycle.WITHDRAW)
+          .requestId(-1);
+      final var result =
+          writer.tryAppend(
+              WriteContext.INTER_PARTITION,
+              RecordAppendEntryFactory.of(push.jobKey(), metadata, withdrawRecord));
+      if (!(result instanceof AppendResult.Appended)) {
+        LOG.warn("job {} 的 WITHDRAW 回退写入被拒: {}", push.jobKey(), result);
+      }
+    });
   }
 }

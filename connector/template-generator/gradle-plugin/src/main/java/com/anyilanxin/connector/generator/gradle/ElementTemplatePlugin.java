@@ -57,51 +57,49 @@ public class ElementTemplatePlugin implements Plugin<Project> {
     extension.getVersionHistory().convention(false);
     extension.getOutputDir().convention("element-templates");
 
-    project.afterEvaluate(
-        project1 -> {
-          if (extension.getConnectors().get().isEmpty()) {
-            throw new GradleException(
-                "elementTemplate.connectors must not be empty when the element template plugin is applied in "
-                    + project1.getPath());
-          }
+    project.afterEvaluate(project1 -> {
+      if (extension.getConnectors().get().isEmpty()) {
+        throw new GradleException(
+            "elementTemplate.connectors must not be empty when the element template plugin is applied in "
+                + project1.getPath());
+      }
 
-          Configuration generator =
-              project1
-                  .getConfigurations()
-                  .create(
-                      CONFIGURATION_NAME,
-                      configuration -> {
-                        configuration.setCanBeConsumed(false);
-                        configuration.setCanBeResolved(true);
-                        configuration.setDescription(
-                            "Generator runtime for the template-generator plugin");
-                      });
-          generator
-              .getDependencies()
-              .add(
-                  project1
-                      .getDependencies()
-                      .create(
-                          GENERATOR_GROUP + ":" + GENERATOR_ARTIFACT + ":" + generatorVersion()));
-
-          JavaPluginExtension java = project1.getExtensions().getByType(JavaPluginExtension.class);
-          SourceSet main = java.getSourceSets().getByName(SourceSet.MAIN_SOURCE_SET_NAME);
+      Configuration generator =
           project1
-              .getTasks()
-              .register(
-                  TASK_NAME,
-                  JavaExec.class,
-                  task -> {
-                    task.setGroup("element template");
-                    task.setDescription(
-                        "Generates element-templates JSON from @ElementTemplate annotated connector classes");
-                    task.getMainClass().set(MAIN_CLASS);
-                    task.setWorkingDir(project1.getProjectDir());
-                    task.classpath(
-                        project1.files(main.getOutput(), main.getCompileClasspath(), generator));
-                    task.setArgs(buildArgs(extension));
+              .getConfigurations()
+              .create(
+                  CONFIGURATION_NAME,
+                  configuration -> {
+                    configuration.setCanBeConsumed(false);
+                    configuration.setCanBeResolved(true);
+                    configuration.setDescription(
+                        "Generator runtime for the template-generator plugin");
                   });
-        });
+      generator
+          .getDependencies()
+          .add(
+              project1
+                  .getDependencies()
+                  .create(GENERATOR_GROUP + ":" + GENERATOR_ARTIFACT + ":" + generatorVersion()));
+
+      JavaPluginExtension java = project1.getExtensions().getByType(JavaPluginExtension.class);
+      SourceSet main = java.getSourceSets().getByName(SourceSet.MAIN_SOURCE_SET_NAME);
+      project1
+          .getTasks()
+          .register(
+              TASK_NAME,
+              JavaExec.class,
+              task -> {
+                task.setGroup("element template");
+                task.setDescription(
+                    "Generates element-templates JSON from @ElementTemplate annotated connector classes");
+                task.getMainClass().set(MAIN_CLASS);
+                task.setWorkingDir(project1.getProjectDir());
+                task.classpath(
+                    project1.files(main.getOutput(), main.getCompileClasspath(), generator));
+                task.setArgs(buildArgs(extension));
+              });
+    });
   }
 
   private static List<String> buildArgs(ElementTemplateExtension extension) {
@@ -115,19 +113,17 @@ public class ElementTemplatePlugin implements Plugin<Project> {
     extension
         .getFileNames()
         .get()
-        .forEach(
-            (templateId, fileName) -> {
-              args.add("--file-name");
-              args.add(templateId + "=" + fileName);
-            });
+        .forEach((templateId, fileName) -> {
+          args.add("--file-name");
+          args.add(templateId + "=" + fileName);
+        });
     extension
         .getFeatures()
         .get()
-        .forEach(
-            (name, value) -> {
-              args.add("--feature");
-              args.add(name + "=" + value);
-            });
+        .forEach((name, value) -> {
+          args.add("--feature");
+          args.add(name + "=" + value);
+        });
     String versionedDir = extension.getVersionedDir().getOrNull();
     if (versionedDir != null) {
       args.add("--versioned-dir");

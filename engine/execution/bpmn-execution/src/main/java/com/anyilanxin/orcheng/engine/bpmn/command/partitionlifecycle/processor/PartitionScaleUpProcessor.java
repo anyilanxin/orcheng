@@ -111,11 +111,10 @@ public class PartitionScaleUpProcessor extends AbstractPartitionLifecycleProcess
       // 队列已空（引导快照已齐平 latest）：立即触发安全 GC、回发 SYNC_READY 并完成 1 分区在途扩容 future
       writer.triggerDistributeLogGc();
       distributeParallelBehavior.sendSyncReady(targetPartitionId, latest);
-      writer.addSideEffect(
-          () -> {
-            writer.notifyPartitionScaleUpCompleted(targetPartitionId);
-            return true;
-          });
+      writer.addSideEffect(() -> {
+        writer.notifyPartitionScaleUpCompleted(targetPartitionId);
+        return true;
+      });
     }
   }
 

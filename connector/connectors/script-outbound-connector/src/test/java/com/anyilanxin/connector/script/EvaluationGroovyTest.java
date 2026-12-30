@@ -27,7 +27,7 @@ import org.junit.jupiter.api.Test;
 
 public class EvaluationGroovyTest {
 
-  private final ScriptEvaluator scriptEvaluator = new ScriptEvaluator();
+  private final ScriptEvaluator scriptEvaluator = new ScriptEvaluator(true, false);
 
   @Test
   public void shouldReturnNumber() {

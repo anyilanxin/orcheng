@@ -48,13 +48,22 @@ public final class RocksdbRepositoryTransaction implements RepositoryTransaction
   private Transaction transaction;
   private long nativeHandle;
   private final TransactionRenovator transactionRenovator;
+  private final RocksdbTransactionDb db;
 
   /** 使用给定事务与事务续借器构造实例 */
   public RocksdbRepositoryTransaction(
       final Transaction transaction, final TransactionRenovator transactionRenovator) {
+    this(transaction, transactionRenovator, null);
+  }
+
+  RocksdbRepositoryTransaction(
+      final Transaction transaction,
+      final TransactionRenovator transactionRenovator,
+      final RocksdbTransactionDb db) {
     this.transaction = transaction;
     nativeHandle = getNativeHandle(transaction);
     this.transactionRenovator = transactionRenovator;
+    this.db = db;
   }
 
   /** 通过 renovator 续借事务并刷新 native handle，同时标记为当前事务 */
@@ -106,10 +115,15 @@ public final class RocksdbRepositoryTransaction implements RepositoryTransaction
    */
   @Override
   public void commit() throws RocksDBException {
-    if (!transaction.isOwningHandle()) {
+    if (db != null && !db.tryLockReadIfOpen()) {
+      inCurrentTransaction = false;
       throw new IllegalStateException("RocksDB transaction is already closed; commit is discarded");
     }
     try {
+      if (!transaction.isOwningHandle()) {
+        throw new IllegalStateException(
+            "RocksDB transaction is already closed; commit is discarded");
+      }
       transaction.commit();
     } catch (final RocksDBException rdbex) {
       final String errorMessage = "Unexpected error occurred during RocksDB transaction commit.";
@@ -119,6 +133,9 @@ public final class RocksdbRepositoryTransaction implements RepositoryTransaction
       throw rdbex;
     } finally {
       inCurrentTransaction = false;
+      if (db != null) {
+        db.unlockRead();
+      }
     }
   }
 
@@ -134,6 +151,10 @@ public final class RocksdbRepositoryTransaction implements RepositoryTransaction
    */
   @Override
   public void rollback() throws RocksDBException {
+    if (db != null && !db.tryLockReadIfOpen()) {
+      inCurrentTransaction = false;
+      return;
+    }
     try {
       // 库关闭会先于 DB 释放事务句柄(置 0), 此时关闭即隐式回滚, 跳过 native 调用避免空句柄崩溃
       if (transaction.isOwningHandle()) {
@@ -147,6 +168,9 @@ public final class RocksdbRepositoryTransaction implements RepositoryTransaction
       throw rdbex;
     } finally {
       inCurrentTransaction = false;
+      if (db != null) {
+        db.unlockRead();
+      }
     }
   }
 

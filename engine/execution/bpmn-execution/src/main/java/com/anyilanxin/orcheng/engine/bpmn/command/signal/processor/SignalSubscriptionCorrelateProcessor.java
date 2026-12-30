@@ -387,13 +387,12 @@ public class SignalSubscriptionCorrelateProcessor
 
     // 确定性排序：中断型边界事件/事件子流程优先，阻断同批 FIFO 队列内同宿主后续边界双触发
     batch.sort(
-        Comparator.comparingInt(
-            sub ->
-                (sub.getSignalType() == SignalSubscriptionType.BOUNDARY_EVENT
-                            || sub.getSignalType() == SignalSubscriptionType.EVENT_SUB_PROCESS)
-                        && sub.isInterrupting()
-                    ? 0
-                    : 1));
+        Comparator.comparingInt(sub ->
+            (sub.getSignalType() == SignalSubscriptionType.BOUNDARY_EVENT
+                        || sub.getSignalType() == SignalSubscriptionType.EVENT_SUB_PROCESS)
+                    && sub.isInterrupting()
+                ? 0
+                : 1));
     final Set<Long> interruptedHosts = new HashSet<>();
     for (final SignalSubscriptionRecord sub : batch) {
       if (sub.getSignalType() == SignalSubscriptionType.BOUNDARY_EVENT

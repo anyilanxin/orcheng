@@ -23,10 +23,12 @@ import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.
 import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.AddSignState;
 import com.anyilanxin.orcheng.bpm.common.BpmnElementType;
 import com.anyilanxin.orcheng.protocol.business.record.command.deployment.ProcessDefinitionRecordValue;
+import com.anyilanxin.orcheng.protocol.business.record.command.deployment.StartEventType;
 import com.anyilanxin.orcheng.protocol.business.record.command.deployment.StarterEventRecordValue;
 import com.anyilanxin.orcheng.protocol.business.record.command.historycleanup.HistoryCleanupRecordValue;
 import com.anyilanxin.orcheng.protocol.business.record.command.incident.IncidentRecordValue;
 import com.anyilanxin.orcheng.protocol.business.record.command.incident.IncidentType;
+import com.anyilanxin.orcheng.protocol.business.record.command.job.JobBatchRecordValue;
 import com.anyilanxin.orcheng.protocol.business.record.command.job.JobKindType;
 import com.anyilanxin.orcheng.protocol.business.record.command.job.JobLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.job.JobRecordValue;
@@ -286,6 +288,8 @@ final class Fakes {
     String resourceDefinitionName = "order.bpmn";
     byte[] checksum = {1, 2, 3};
     byte[] resource = "<definitions/>".getBytes();
+    List<StarterEventRecordValue> starterEvents = List.of();
+    boolean suspension = false;
 
     @Override
     public long getProcessDefinitionId() {
@@ -354,7 +358,7 @@ final class Fakes {
 
     @Override
     public List<StarterEventRecordValue> getStarterEvents() {
-      return List.of();
+      return starterEvents;
     }
 
     @Override
@@ -364,7 +368,7 @@ final class Fakes {
 
     @Override
     public boolean isSuspension() {
-      return false;
+      return suspension;
     }
 
     @Override
@@ -931,8 +935,9 @@ final class Fakes {
 
   static final class JobValue implements JobRecordValue {
     long jobId = 6001;
+    long processInstanceId = 2001;
     String jobType = "pack-items";
-    String state = "ACTIVE";
+    JobState jobState = JobState.PENDING;
 
     @Override
     public long getJobId() {
@@ -996,7 +1001,7 @@ final class Fakes {
 
     @Override
     public long getProcessInstanceId() {
-      return 2001;
+      return processInstanceId;
     }
 
     @Override
@@ -1021,7 +1026,7 @@ final class Fakes {
 
     @Override
     public JobState getState() {
-      return JobState.ACTIVE;
+      return jobState;
     }
 
     @Override
@@ -1428,6 +1433,72 @@ final class Fakes {
     @Override
     public String getTenantId() {
       return "";
+    }
+  }
+
+  static final class StarterEventValue implements StarterEventRecordValue {
+    long startEventId = 101L;
+    String startEventName = "order-created";
+    String activityDefinitionKey = "start-msg";
+    StartEventType type = StartEventType.MESSAGE;
+
+    @Override
+    public long getStartEventId() {
+      return startEventId;
+    }
+
+    @Override
+    public String getStartEventName() {
+      return startEventName;
+    }
+
+    @Override
+    public String getActivityDefinitionKey() {
+      return activityDefinitionKey;
+    }
+
+    @Override
+    public StartEventType getType() {
+      return type;
+    }
+  }
+
+  static final class JobBatchValue implements JobBatchRecordValue {
+    long batchJobId = 6901L;
+    long timeout = 99_000L;
+    String worker = "worker-a";
+    int maxJobsActivate = 10;
+    List<Long> jobKeys = List.of(6001L);
+    List<String> tenantIds = List.of("");
+
+    @Override
+    public long getBatchJobId() {
+      return batchJobId;
+    }
+
+    @Override
+    public long getTimeout() {
+      return timeout;
+    }
+
+    @Override
+    public String getWorker() {
+      return worker;
+    }
+
+    @Override
+    public int getMaxJobsActivate() {
+      return maxJobsActivate;
+    }
+
+    @Override
+    public List<Long> getJobKeys() {
+      return jobKeys;
+    }
+
+    @Override
+    public List<String> getTenantIds() {
+      return tenantIds;
     }
   }
 }

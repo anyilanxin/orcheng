@@ -143,25 +143,23 @@ public class UserTaskElementProcessor implements BpmnActivityElementProcessor<Bp
     value.setEndTime(writer.millis());
     inputOutputBehavior
         .createActivityOutput(element, activityContext)
-        .ifRight(
-            _ -> {
-              // 如果需要响应父级活动实力，则响应父级活动实力处理信息
-              if (activityContext.isFeedBackParentActivityInstance()) {
-                activityInstanceBehavior.onCompleted(activityContext);
-                final ActivityInstanceRecord parentActivity =
-                    activityInstance.getRecord(
-                        activityContext.getFeedBackParentActivityInstanceId());
-                writer.addCommand(
-                    parentActivity.getActivityInstanceId(),
-                    ActivityInstanceLifeCycle.COMPLETING,
-                    activityContext.getRequestId(),
-                    parentActivity);
-              } else {
-                sequenceFlowBehavior.onTaking(
-                    element, activityContext, activityInstanceBehavior::onCompleted);
-              }
-              variableBehavior.variableHistory(activityContext);
-            });
+        .ifRight(_ -> {
+          // 如果需要响应父级活动实力，则响应父级活动实力处理信息
+          if (activityContext.isFeedBackParentActivityInstance()) {
+            activityInstanceBehavior.onCompleted(activityContext);
+            final ActivityInstanceRecord parentActivity =
+                activityInstance.getRecord(activityContext.getFeedBackParentActivityInstanceId());
+            writer.addCommand(
+                parentActivity.getActivityInstanceId(),
+                ActivityInstanceLifeCycle.COMPLETING,
+                activityContext.getRequestId(),
+                parentActivity);
+          } else {
+            sequenceFlowBehavior.onTaking(
+                element, activityContext, activityInstanceBehavior::onCompleted);
+          }
+          variableBehavior.variableHistory(activityContext);
+        });
   }
 
   @Override

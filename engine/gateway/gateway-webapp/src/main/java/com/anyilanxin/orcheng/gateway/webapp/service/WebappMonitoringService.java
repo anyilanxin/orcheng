@@ -66,38 +66,35 @@ public class WebappMonitoringService {
    * @return 该 broker 的完整观察窗
    */
   public Mono<MonitoringSnapshotVo> sampleOf(final String nodeId) {
-    return Mono.defer(
-        () -> {
-          if (nodeId == null || nodeId.isBlank()) {
-            return Mono.error(new IllegalArgumentException("node 必填：监控数据来自 broker 节点"));
-          }
-          final Member member =
-              atomixCluster.getMembershipService().getMember(MemberId.from(nodeId));
-          if (member == null) {
-            return Mono.error(new IllegalStateException("节点不在成员清单: " + nodeId));
-          }
-          if (!member.hasRole(NodeRole.BROKER.getType())) {
-            return Mono.error(new IllegalStateException("监控数据来自 broker 节点: " + nodeId));
-          }
-          if (!member.isReachable()) {
-            return Mono.error(new IllegalStateException("节点不可达: " + nodeId));
-          }
-          if (nodeId.equals(localNodeId())) {
-            // 同进程 broker（内嵌网关形态）：本进程必装配快照服务，缺失即装配异常直接抛
-            return Mono.fromSupplier(() -> localSnapshot.getObject().snapshot());
-          }
-          return Mono.fromFuture(
-              () ->
-                  atomixCluster
-                      .getCommunicationService()
-                      .send(
-                          MonitoringSnapshotService.SUBJECT,
-                          new byte[0],
-                          Function.identity(),
-                          WebappMonitoringService::decode,
-                          member.id(),
-                          SNAPSHOT_TIMEOUT));
-        });
+    return Mono.defer(() -> {
+      if (nodeId == null || nodeId.isBlank()) {
+        return Mono.error(new IllegalArgumentException("node 必填：监控数据来自 broker 节点"));
+      }
+      final Member member = atomixCluster.getMembershipService().getMember(MemberId.from(nodeId));
+      if (member == null) {
+        return Mono.error(new IllegalStateException("节点不在成员清单: " + nodeId));
+      }
+      if (!member.hasRole(NodeRole.BROKER.getType())) {
+        return Mono.error(new IllegalStateException("监控数据来自 broker 节点: " + nodeId));
+      }
+      if (!member.isReachable()) {
+        return Mono.error(new IllegalStateException("节点不可达: " + nodeId));
+      }
+      if (nodeId.equals(localNodeId())) {
+        // 同进程 broker（内嵌网关形态）：本进程必装配快照服务，缺失即装配异常直接抛
+        return Mono.fromSupplier(() -> localSnapshot.getObject().snapshot());
+      }
+      return Mono.fromFuture(() ->
+          atomixCluster
+              .getCommunicationService()
+              .send(
+                  MonitoringSnapshotService.SUBJECT,
+                  new byte[0],
+                  Function.identity(),
+                  WebappMonitoringService::decode,
+                  member.id(),
+                  SNAPSHOT_TIMEOUT));
+    });
   }
 
   private String localNodeId() {

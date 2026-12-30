@@ -75,12 +75,11 @@ public interface ActorFuture<V> extends Future<V>, BiConsumer<V, Throwable> {
   <U> ActorFuture<U> thenApply(final Function<V, U> next);
 
   default void onSuccess(final java.util.function.Consumer<V> handler) {
-    onComplete(
-        (v, error) -> {
-          if (error == null) {
-            handler.accept(v);
-          }
-        });
+    onComplete((v, error) -> {
+      if (error == null) {
+        handler.accept(v);
+      }
+    });
   }
 
   default void onSuccess(final java.util.function.Consumer<V> handler, final Executor executor) {
@@ -94,12 +93,11 @@ public interface ActorFuture<V> extends Future<V>, BiConsumer<V, Throwable> {
   }
 
   default void onError(final java.util.function.Consumer<Throwable> handler) {
-    onComplete(
-        (v, error) -> {
-          if (error != null) {
-            handler.accept(error);
-          }
-        });
+    onComplete((v, error) -> {
+      if (error != null) {
+        handler.accept(error);
+      }
+    });
   }
 
   default void onError(

@@ -61,13 +61,11 @@ public final class SfvFileVerificationInfo implements SimpleFileVerificationInfo
     final var crc = new CRC32();
     fileInfos.entrySet().stream()
         .sorted(Map.Entry.comparingByKey())
-        .forEach(
-            entry -> {
-              crc.update(entry.getKey().getBytes(StandardCharsets.UTF_8));
-              crc.update(ByteBuffer.allocate(Long.BYTES).putLong(entry.getValue().size()).array());
-              crc.update(
-                  ByteBuffer.allocate(Long.BYTES).putLong(entry.getValue().checksum()).array());
-            });
+        .forEach(entry -> {
+          crc.update(entry.getKey().getBytes(StandardCharsets.UTF_8));
+          crc.update(ByteBuffer.allocate(Long.BYTES).putLong(entry.getValue().size()).array());
+          crc.update(ByteBuffer.allocate(Long.BYTES).putLong(entry.getValue().checksum()).array());
+        });
     return crc.getValue();
   }
 

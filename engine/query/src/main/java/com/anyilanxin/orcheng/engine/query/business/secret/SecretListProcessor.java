@@ -47,9 +47,8 @@ public final class SecretListProcessor implements QueryProcessor<SecretListQuery
         repository.secretRepository().listSecrets(query.tenantId(), query.afterSecretName(), limit);
     final List<SecretListVo.Row> rows =
         page.rows().stream()
-            .map(
-                row ->
-                    new SecretListVo.Row(row.secretName(), row.secretVersion(), row.updateTime()))
+            .map(row ->
+                new SecretListVo.Row(row.secretName(), row.secretVersion(), row.updateTime()))
             .toList();
     return new SecretListVo(rows, page.nextCursor());
   }

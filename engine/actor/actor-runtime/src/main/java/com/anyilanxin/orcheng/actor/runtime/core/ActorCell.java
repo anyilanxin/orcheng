@@ -590,6 +590,10 @@ public final class ActorCell {
           inDrainLoop = false;
           advancePhase();
           inDrainLoop = true;
+          // 复位 STARTING 期间累积的连续消费计数，避免下一轮循环优先切 submitted 抢跑在 onActorStarted 之前
+          fastStreak = 0;
+          envelopeStreak = 0;
+          preferOther = false;
           continue;
         }
         // 1. 订阅防饿死闸门：无论 fastLane 还是 submitted 连续消费达到上限，强制轮询一次就绪订阅
@@ -818,7 +822,7 @@ public final class ActorCell {
   }
 
   private boolean handleFailure(final ActorEnvelope envelope, final Throwable t) {
-    if (phase == Phases.STARTED) {
+    if (phase == Phases.STARTED && envelope.getKind() != ActorEnvelope.Kind.LIFECYCLE) {
       // 存活: 记日志 + fail 该 job future
       LOG.error(
           "Actor '{}' 任务执行失败（kind={}，phase={}）；actor 保持存活。",
@@ -947,14 +951,11 @@ public final class ActorCell {
       if (metrics != null) {
         metrics.incActorStarted();
       }
-      offerInternal(ActorEnvelope.Kind.LIFECYCLE, actor::internalOnActorStarted, null);
+      offerInternal(ActorEnvelope.Kind.LIFECYCLE, this::runOnActorStartedAndComplete, null);
       if (closeRequestedBeforeStarted) {
         closeRequestedBeforeStarted = false;
         // 排在 onActorStarted 之后再触发关闭请求，避免 requestClose 清空 fastLane 误丢 onActorStarted
         offerInternal(ActorEnvelope.Kind.CLOSE_REQUEST, this::requestClose, null);
-      }
-      if (startingFuture != null && !startingFuture.isDone()) {
-        startingFuture.complete(null);
       }
     } else if (phase == Phases.CLOSE_REQUESTED) {
       phase = Phases.CLOSING;
@@ -965,6 +966,13 @@ public final class ActorCell {
         metrics.incActorClosed();
       }
       offerInternal(ActorEnvelope.Kind.LIFECYCLE, this::runOnActorClosedAndCleanup, null);
+    }
+  }
+
+  private void runOnActorStartedAndComplete() {
+    actor.internalOnActorStarted();
+    if (!phase.isTerminal() && startingFuture != null && !startingFuture.isDone()) {
+      startingFuture.complete(null);
     }
   }
 

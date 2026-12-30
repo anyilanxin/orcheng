@@ -27,7 +27,7 @@ import org.junit.jupiter.api.Test;
 
 public class EvaluationKotlinTest {
 
-  private final ScriptEvaluator scriptEvaluator = new ScriptEvaluator();
+  private final ScriptEvaluator scriptEvaluator = new ScriptEvaluator(false, true);
 
   @Test
   public void shouldReturnNumber() {

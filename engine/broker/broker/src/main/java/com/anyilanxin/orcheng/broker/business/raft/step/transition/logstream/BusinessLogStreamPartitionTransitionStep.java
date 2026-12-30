@@ -76,48 +76,46 @@ public final class BusinessLogStreamPartitionTransitionStep
     final ActorFuture<Void> future = context.getConcurrencyControl().createFuture();
     context
         .getConcurrencyControl()
-        .run(
-            () -> {
-              final var oldEventLog = context.getEventLog();
-              if (oldEventLog != null) {
-                oldEventLog.close();
-                context.setEventLog(null);
-              }
-              future.complete(null);
-            });
+        .run(() -> {
+          final var oldEventLog = context.getEventLog();
+          if (oldEventLog != null) {
+            oldEventLog.close();
+            context.setEventLog(null);
+          }
+          future.complete(null);
+        });
     return future;
   }
 
   private ActorFuture<Void> buildEventLog(final BusinessTransitionContent context) {
     final ActorFuture<Void> future = context.getConcurrencyControl().createFuture();
     final ConcurrencyControl concurrencyControl = context.getConcurrencyControl();
-    concurrencyControl.run(
-        () -> {
-          final var oldEventLog = context.getEventLog();
-          if (oldEventLog != null) {
-            // 直转角色也必须关闭旧日志流，释放定序器、在途等待者及旧 Gauge
-            oldEventLog.close();
-            context.setEventLog(null);
-          }
-          try {
-            final EventLog eventLog =
-                builderSupplier
-                    .get()
-                    .withEventStore(context.getEventStore())
-                    .withLogName("eventLog-" + context.getRaftPartition().name())
-                    .withPartitionId(context.getRaftPartitionId().id())
-                    .withMaxBatchSize(context.getMaxFragmentSize())
-                    .withClock(Clock.systemUTC())
-                    .withFlowControl(toParams(context.getBrokerCfg()))
-                    .withMeterRegistry(context.getMeterRegistry())
-                    .build();
-            context.setEventLog(eventLog);
-            future.complete(null);
-          } catch (final Exception e) {
-            LOG.error("Failed to build event log", e);
-            future.completeExceptionally(e);
-          }
-        });
+    concurrencyControl.run(() -> {
+      final var oldEventLog = context.getEventLog();
+      if (oldEventLog != null) {
+        // 直转角色也必须关闭旧日志流，释放定序器、在途等待者及旧 Gauge
+        oldEventLog.close();
+        context.setEventLog(null);
+      }
+      try {
+        final EventLog eventLog =
+            builderSupplier
+                .get()
+                .withEventStore(context.getEventStore())
+                .withLogName("eventLog-" + context.getRaftPartition().name())
+                .withPartitionId(context.getRaftPartitionId().id())
+                .withMaxBatchSize(context.getMaxFragmentSize())
+                .withClock(Clock.systemUTC())
+                .withFlowControl(toParams(context.getBrokerCfg()))
+                .withMeterRegistry(context.getMeterRegistry())
+                .build();
+        context.setEventLog(eventLog);
+        future.complete(null);
+      } catch (final Exception e) {
+        LOG.error("Failed to build event log", e);
+        future.completeExceptionally(e);
+      }
+    });
     return future;
   }
 

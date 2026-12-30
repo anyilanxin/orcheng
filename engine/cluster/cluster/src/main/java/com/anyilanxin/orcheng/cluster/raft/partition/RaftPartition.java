@@ -307,12 +307,11 @@ public final class RaftPartition implements Partition, HealthMonitorable {
     return startSnapshotStore()
         .thenCompose(v -> pullBootstrapSnapshot(sourcePartitionId, memberId))
         .thenCompose(v -> startBootstrappedServer())
-        .whenComplete(
-            (result, error) -> {
-              if (error != null) {
-                cleanupFailedServer();
-              }
-            });
+        .whenComplete((result, error) -> {
+          if (error != null) {
+            cleanupFailedServer();
+          }
+        });
   }
 
   /** 拉取引导镜像落地到本分区快照存储：崩溃重试时已落地（already-exists）直接沿用。 */
@@ -335,38 +334,35 @@ public final class RaftPartition implements Partition, HealthMonitorable {
     return transfer
         .getBootstrapSnapshot(sourcePartitionId, memberId)
         .toCompletableFuture()
-        .handle(
-            (persisted, error) -> {
-              if (error != null) {
-                final var cause = error.getCause() != null ? error.getCause() : error;
-                if (!(cause instanceof SnapshotAlreadyExistsException)) {
-                  throw new IllegalStateException(
-                      "Failed to pull bootstrap snapshot from partition "
-                          + sourcePartitionId
-                          + " via "
-                          + memberId,
-                      error);
-                }
-                // 上次引导已落地（崩溃重试）：沿用既有镜像进入安装
-                LOG.info(
-                    "Bootstrap snapshot for partition {} already landed, continue installing",
-                    partitionId);
-              }
-              return (Void) null;
-            })
-        .whenComplete(
-            (v, error) ->
-                transfer
-                    .closeAsync()
-                    .toCompletableFuture()
-                    .exceptionally(
-                        closeError -> {
-                          LOG.warn(
-                              "Failed to close bootstrap transfer of partition {}",
-                              partitionId,
-                              closeError);
-                          return null;
-                        }));
+        .handle((persisted, error) -> {
+          if (error != null) {
+            final var cause = error.getCause() != null ? error.getCause() : error;
+            if (!(cause instanceof SnapshotAlreadyExistsException)) {
+              throw new IllegalStateException(
+                  "Failed to pull bootstrap snapshot from partition "
+                      + sourcePartitionId
+                      + " via "
+                      + memberId,
+                  error);
+            }
+            // 上次引导已落地（崩溃重试）：沿用既有镜像进入安装
+            LOG.info(
+                "Bootstrap snapshot for partition {} already landed, continue installing",
+                partitionId);
+          }
+          return (Void) null;
+        })
+        .whenComplete((v, error) ->
+            transfer
+                .closeAsync()
+                .toCompletableFuture()
+                .exceptionally(closeError -> {
+                  LOG.warn(
+                      "Failed to close bootstrap transfer of partition {}",
+                      partitionId,
+                      closeError);
+                  return null;
+                }));
   }
 
   /** 镜像落地后的启动：注册监听器 → 两阶段安装 → 单节点 bootstrap 当选 leader。 */
@@ -382,13 +378,12 @@ public final class RaftPartition implements Partition, HealthMonitorable {
     return server
         .installSnapshot()
         .thenCompose(v -> server.bootstrap())
-        .thenApply(
-            r -> {
-              deferredRoleChangeListeners.removeAll(roleListeners);
-              deferredRoleStateListeners.removeAll(stateListeners);
-              deferredBusinessMetaListeners.removeAll(metaListeners);
-              return this;
-            });
+        .thenApply(r -> {
+          deferredRoleChangeListeners.removeAll(roleListeners);
+          deferredRoleStateListeners.removeAll(stateListeners);
+          deferredBusinessMetaListeners.removeAll(metaListeners);
+          return this;
+        });
   }
 
   /**
@@ -433,33 +428,28 @@ public final class RaftPartition implements Partition, HealthMonitorable {
                   + " is not led by this member; transfer from leader only"));
     }
     return takeMergeSnapshot(current, parameters)
-        .thenCompose(
-            snapshot ->
-                pushMergeSnapshot(snapshot, targetPartitionId, targetMember, parameters)
-                    .thenCompose(
-                        v -> awaitMergeCompletion(snapshot, targetPartitionId, targetMember))
-                    // 推送方结果处理：成功先删除本地拍摄的合并镜像（失败保留，供同位点重试复用上次拍摄残留），
-                    // 最后回调业务 mergeSnapshotResult（成功失败都回调）
-                    .whenComplete(
-                        (v, error) -> {
-                          if (error == null) {
-                            mergeSnapshotStore
-                                .deleteAllSnapshots()
-                                .onComplete(
-                                    (unused, deleteError) -> {
-                                      if (deleteError != null) {
-                                        LOG.warn(
-                                            "Failed to delete local merge snapshot of partition {}",
-                                            partitionId,
-                                            deleteError);
-                                      }
-                                      notifyPushMergeResult(
-                                          error == null, null, snapshot, parameters);
-                                    });
-                          } else {
-                            notifyPushMergeResult(false, errorMessage(error), snapshot, parameters);
+        .thenCompose(snapshot ->
+            pushMergeSnapshot(snapshot, targetPartitionId, targetMember, parameters)
+                .thenCompose(v -> awaitMergeCompletion(snapshot, targetPartitionId, targetMember))
+                // 推送方结果处理：成功先删除本地拍摄的合并镜像（失败保留，供同位点重试复用上次拍摄残留），
+                // 最后回调业务 mergeSnapshotResult（成功失败都回调）
+                .whenComplete((v, error) -> {
+                  if (error == null) {
+                    mergeSnapshotStore
+                        .deleteAllSnapshots()
+                        .onComplete((unused, deleteError) -> {
+                          if (deleteError != null) {
+                            LOG.warn(
+                                "Failed to delete local merge snapshot of partition {}",
+                                partitionId,
+                                deleteError);
                           }
-                        }));
+                          notifyPushMergeResult(error == null, null, snapshot, parameters);
+                        });
+                  } else {
+                    notifyPushMergeResult(false, errorMessage(error), snapshot, parameters);
+                  }
+                }));
   }
 
   /**
@@ -495,34 +485,28 @@ public final class RaftPartition implements Partition, HealthMonitorable {
     return transfer
         .pullTransferSnapshot(sourcePartitionId, sourceMember, transferId, parameters)
         .toCompletableFuture()
-        .thenCompose(
-            received -> {
-              if (received == null) {
-                return CompletableFuture.failedFuture(
-                    new IllegalStateException(
-                        "Pull merge snapshot of partition "
-                            + sourcePartitionId
-                            + " returned no snapshot"));
-              }
-              return mergeReceivedSnapshot(received, sourcePartitionId, parameters);
-            })
-        .whenComplete(
-            (v, error) -> {
-              // 结果通知提供方（成功失败都）：提供方回调业务结果，成功时删除其拍摄的合并镜像（失败保留供重拉复用）
-              notifyPullMergeResult(
-                  sourcePartitionId, sourceMember, transferId, error == null, error, parameters);
-              transfer
-                  .closeAsync()
-                  .toCompletableFuture()
-                  .exceptionally(
-                      closeError -> {
-                        LOG.warn(
-                            "Failed to close pull transfer of partition {}",
-                            partitionId,
-                            closeError);
-                        return null;
-                      });
-            });
+        .thenCompose(received -> {
+          if (received == null) {
+            return CompletableFuture.failedFuture(
+                new IllegalStateException(
+                    "Pull merge snapshot of partition "
+                        + sourcePartitionId
+                        + " returned no snapshot"));
+          }
+          return mergeReceivedSnapshot(received, sourcePartitionId, parameters);
+        })
+        .whenComplete((v, error) -> {
+          // 结果通知提供方（成功失败都）：提供方回调业务结果，成功时删除其拍摄的合并镜像（失败保留供重拉复用）
+          notifyPullMergeResult(
+              sourcePartitionId, sourceMember, transferId, error == null, error, parameters);
+          transfer
+              .closeAsync()
+              .toCompletableFuture()
+              .exceptionally(closeError -> {
+                LOG.warn("Failed to close pull transfer of partition {}", partitionId, closeError);
+                return null;
+              });
+        });
   }
 
   /**
@@ -547,15 +531,14 @@ public final class RaftPartition implements Partition, HealthMonitorable {
             Function.identity(),
             sourceMember,
             config.getSnapshotMergeAwaitTimeout())
-        .whenComplete(
-            (ignored, sendError) -> {
-              if (sendError != null) {
-                LOG.warn(
-                    "Failed to notify merge result to provider of partition {}",
-                    sourcePartitionId,
-                    sendError);
-              }
-            });
+        .whenComplete((ignored, sendError) -> {
+          if (sendError != null) {
+            LOG.warn(
+                "Failed to notify merge result to provider of partition {}",
+                sourcePartitionId,
+                sendError);
+          }
+        });
   }
 
   /** 推送方合并结果回调（先删镜像后回调的收尾步骤）。 */
@@ -566,15 +549,12 @@ public final class RaftPartition implements Partition, HealthMonitorable {
       final Map<String, String> parameters) {
     transferSnapshotProvider
         .mergeSnapshotResult(result, message, result ? null : snapshot, parameters)
-        .onComplete(
-            (ignored, callbackError) -> {
-              if (callbackError != null) {
-                LOG.warn(
-                    "Push merge result callback failed for partition {}",
-                    partitionId,
-                    callbackError);
-              }
-            });
+        .onComplete((ignored, callbackError) -> {
+          if (callbackError != null) {
+            LOG.warn(
+                "Push merge result callback failed for partition {}", partitionId, callbackError);
+          }
+        });
   }
 
   private static String errorMessage(final Throwable error) {
@@ -592,11 +572,8 @@ public final class RaftPartition implements Partition, HealthMonitorable {
               "partition " + partitionId + " has no committed data to transfer"));
     }
     return takeSnapshot()
-        .thenCompose(
-            ignored ->
-                mergeSnapshotStore
-                    .takeMergeSnapshot(index, term, parameters)
-                    .toCompletableFuture());
+        .thenCompose(ignored ->
+            mergeSnapshotStore.takeMergeSnapshot(index, term, parameters).toCompletableFuture());
   }
 
   /** 推送合并镜像到目标分区 leader（目标端接收进其 snapshots/merge 后启动合并流）。 */
@@ -616,19 +593,17 @@ public final class RaftPartition implements Partition, HealthMonitorable {
     return transfer
         .pushSnapshot(snapshot, partitionId, targetPartitionId, targetMember, parameters)
         .toCompletableFuture()
-        .whenComplete(
-            (v, error) ->
-                transfer
-                    .closeAsync()
-                    .toCompletableFuture()
-                    .exceptionally(
-                        closeError -> {
-                          LOG.warn(
-                              "Failed to close merge push transfer of partition {}",
-                              partitionId,
-                              closeError);
-                          return null;
-                        }));
+        .whenComplete((v, error) ->
+            transfer
+                .closeAsync()
+                .toCompletableFuture()
+                .exceptionally(closeError -> {
+                  LOG.warn(
+                      "Failed to close merge push transfer of partition {}",
+                      partitionId,
+                      closeError);
+                  return null;
+                }));
   }
 
   /** 等待目标分区确认合并完成：一问一答，payload 为镜像 id，目标端完成合并流后应答。 */
@@ -684,52 +659,47 @@ public final class RaftPartition implements Partition, HealthMonitorable {
         .toCompletableFuture()
         // 合并成功后：追加合并记录条目（源分区身份）并等待多数派提交，推进日志水位（不触发 follower 安装）
         .thenCompose(v -> current.appendMergeRecord(sourcePartition))
-        .whenComplete(
-            (ignored, error) -> {
-              if (error != null) {
-                mergeFailure.set(error);
-              }
-            })
+        .whenComplete((ignored, error) -> {
+          if (error != null) {
+            mergeFailure.set(error);
+          }
+        })
         .thenApply(ignored -> (Void) null)
         // 成功结果回调：镜像将由传输层删除（persistedSnapshot 为 null），回调完成即业务处理完成
-        .thenCompose(
-            ignored ->
-                transferSnapshotProvider
-                    .mergeSnapshotResult(true, null, null, parameters)
-                    .toCompletableFuture())
-        .exceptionallyCompose(
-            error -> {
-              final Throwable failure = mergeFailure.get();
-              if (failure == null) {
-                // 合并与水位推进均已成功，成功回调自身失败：直接上抛（业务需幂等，源分区整体重推）
-                return CompletableFuture.failedFuture(error);
-              }
-              // 失败结果回调：镜像引用交给业务（回调内自行处理，如数据回滚），回调完成后仍以合并失败应答
-              return transferSnapshotProvider
-                  .mergeSnapshotResult(
-                      false,
-                      failure.getMessage() != null ? failure.getMessage() : failure.toString(),
-                      received,
-                      parameters)
-                  .toCompletableFuture()
-                  .thenCompose(ignored -> CompletableFuture.<Void>failedFuture(failure));
-            })
+        .thenCompose(ignored ->
+            transferSnapshotProvider
+                .mergeSnapshotResult(true, null, null, parameters)
+                .toCompletableFuture())
+        .exceptionallyCompose(error -> {
+          final Throwable failure = mergeFailure.get();
+          if (failure == null) {
+            // 合并与水位推进均已成功，成功回调自身失败：直接上抛（业务需幂等，源分区整体重推）
+            return CompletableFuture.failedFuture(error);
+          }
+          // 失败结果回调：镜像引用交给业务（回调内自行处理，如数据回滚），回调完成后仍以合并失败应答
+          return transferSnapshotProvider
+              .mergeSnapshotResult(
+                  false,
+                  failure.getMessage() != null ? failure.getMessage() : failure.toString(),
+                  received,
+                  parameters)
+              .toCompletableFuture()
+              .thenCompose(ignored -> CompletableFuture.<Void>failedFuture(failure));
+        })
         // 合并流终止（成功/失败结果回调均已完成）：删除本地拉取或推送落地的合并镜像；
         // 删除为清理操作，失败仅记日志，残留由 merge 存储下次启动时的清空兜住
-        .whenComplete(
-            (ignored, error) ->
-                mergeSnapshotStore
-                    .deleteSnapshot(received.snapshotId())
-                    .onComplete(
-                        (unused, deleteError) -> {
-                          if (deleteError != null) {
-                            LOG.warn(
-                                "Failed to delete merged snapshot {} of partition {}",
-                                received.snapshotId(),
-                                partitionId,
-                                deleteError);
-                          }
-                        }));
+        .whenComplete((ignored, error) ->
+            mergeSnapshotStore
+                .deleteSnapshot(received.snapshotId())
+                .onComplete((unused, deleteError) -> {
+                  if (deleteError != null) {
+                    LOG.warn(
+                        "Failed to delete merged snapshot {} of partition {}",
+                        received.snapshotId(),
+                        partitionId,
+                        deleteError);
+                  }
+                }));
   }
 
   /**
@@ -776,31 +746,28 @@ public final class RaftPartition implements Partition, HealthMonitorable {
   /** 启动：先启动快照存储（磁盘加载），再构建并启动 raft；失败时回收 server，防止重试构建第二个 server 共写同一目录。 */
   private CompletableFuture<RaftPartition> startServer(final boolean join) {
     return startSnapshotStore()
-        .thenCompose(
-            v -> {
-              server = createServer();
-              server.addCommitListener(this::onCommitAdvanced);
-              final var roleListeners = List.copyOf(deferredRoleChangeListeners);
-              final var stateListeners = List.copyOf(deferredRoleStateListeners);
-              final var metaListeners = List.copyOf(deferredBusinessMetaListeners);
-              roleListeners.forEach(server::addRoleChangeListener);
-              stateListeners.forEach(server::addRoleStateListener);
-              metaListeners.forEach(server::addBusinessMetaListener);
-              return (join ? server.join() : server.bootstrap())
-                  .thenApply(
-                      r -> {
-                        deferredRoleChangeListeners.removeAll(roleListeners);
-                        deferredRoleStateListeners.removeAll(stateListeners);
-                        deferredBusinessMetaListeners.removeAll(metaListeners);
-                        return this;
-                      });
-            })
-        .whenComplete(
-            (result, error) -> {
-              if (error != null) {
-                cleanupFailedServer();
-              }
-            });
+        .thenCompose(v -> {
+          server = createServer();
+          server.addCommitListener(this::onCommitAdvanced);
+          final var roleListeners = List.copyOf(deferredRoleChangeListeners);
+          final var stateListeners = List.copyOf(deferredRoleStateListeners);
+          final var metaListeners = List.copyOf(deferredBusinessMetaListeners);
+          roleListeners.forEach(server::addRoleChangeListener);
+          stateListeners.forEach(server::addRoleStateListener);
+          metaListeners.forEach(server::addBusinessMetaListener);
+          return (join ? server.join() : server.bootstrap())
+              .thenApply(r -> {
+                deferredRoleChangeListeners.removeAll(roleListeners);
+                deferredRoleStateListeners.removeAll(stateListeners);
+                deferredBusinessMetaListeners.removeAll(metaListeners);
+                return this;
+              });
+        })
+        .whenComplete((result, error) -> {
+          if (error != null) {
+            cleanupFailedServer();
+          }
+        });
   }
 
   /** 启动失败回收：监听器留在延迟队列等待重试，停止 raft 并关闭快照 actor。 */
@@ -810,35 +777,32 @@ public final class RaftPartition implements Partition, HealthMonitorable {
     LOG.warn("Partition {} raft startup failed, cleaning up the failed server", partitionId);
     if (failedServer == null) {
       closeSnapshotActor()
-          .exceptionally(
-              closeError -> {
-                LOG.warn(
-                    "Failed to close snapshot actor of partition {} on startup failure",
-                    partitionId,
-                    closeError);
-                return null;
-              });
+          .exceptionally(closeError -> {
+            LOG.warn(
+                "Failed to close snapshot actor of partition {} on startup failure",
+                partitionId,
+                closeError);
+            return null;
+          });
       return;
     }
     failedServer
         .stop()
-        .exceptionally(
-            stopError -> {
-              LOG.warn(
-                  "Failed to stop raft server of partition {} on startup failure",
-                  partitionId,
-                  stopError);
-              return null;
-            })
+        .exceptionally(stopError -> {
+          LOG.warn(
+              "Failed to stop raft server of partition {} on startup failure",
+              partitionId,
+              stopError);
+          return null;
+        })
         .thenCompose(v -> closeSnapshotActor())
-        .exceptionally(
-            closeError -> {
-              LOG.warn(
-                  "Failed to close snapshot actor of partition {} on startup failure",
-                  partitionId,
-                  closeError);
-              return null;
-            });
+        .exceptionally(closeError -> {
+          LOG.warn(
+              "Failed to close snapshot actor of partition {} on startup failure",
+              partitionId,
+              closeError);
+          return null;
+        });
   }
 
   public CompletableFuture<RaftPartition> leave() {
@@ -887,20 +851,17 @@ public final class RaftPartition implements Partition, HealthMonitorable {
 
     actorSchedulingService
         .submitActor(snapshotActor, SchedulingHints.IO_BOUND)
-        .onComplete(
-            (_, throwable) -> {
-              if (throwable != null) {
-                LOG.error("Failed to initialize snapshot", throwable);
-              } else {
-                snapshotActor.run(
-                    () ->
-                        snapshotActor
-                            .getControl()
-                            .runAtFixedRate(
-                                config.getSnapshotInterval(),
-                                RaftPartition.this::takeSnapshotScheduled));
-              }
-            });
+        .onComplete((_, throwable) -> {
+          if (throwable != null) {
+            LOG.error("Failed to initialize snapshot", throwable);
+          } else {
+            snapshotActor.run(() ->
+                snapshotActor
+                    .getControl()
+                    .runAtFixedRate(
+                        config.getSnapshotInterval(), RaftPartition.this::takeSnapshotScheduled));
+          }
+        });
   }
 
   /**
@@ -971,13 +932,12 @@ public final class RaftPartition implements Partition, HealthMonitorable {
         .newTransientSnapshot(index, term, force)
         .toCompletableFuture()
         // 相同 id 前置跳过时 pending 为 null（本次拍摄已被 store 跳过），直接视为完成
-        .thenCompose(
-            pending -> {
-              if (pending == null) {
-                return CompletableFuture.<Void>completedFuture(null);
-              }
-              return pending.persist().toCompletableFuture().thenApply(ignored -> null);
-            });
+        .thenCompose(pending -> {
+          if (pending == null) {
+            return CompletableFuture.<Void>completedFuture(null);
+          }
+          return pending.persist().toCompletableFuture().thenApply(ignored -> null);
+        });
   }
 
   /**
@@ -1075,12 +1035,11 @@ public final class RaftPartition implements Partition, HealthMonitorable {
       return;
     }
     takeSnapshotInternal(false)
-        .whenComplete(
-            (ignored, error) -> {
-              if (error != null) {
-                LOG.warn("Periodic snapshot failed for partition {}", partitionId, error);
-              }
-            });
+        .whenComplete((ignored, error) -> {
+          if (error != null) {
+            LOG.warn("Periodic snapshot failed for partition {}", partitionId, error);
+          }
+        });
   }
 
   /**
@@ -1092,18 +1051,13 @@ public final class RaftPartition implements Partition, HealthMonitorable {
           "Partition {} commit index {} reached snapshot entry threshold, taking snapshot",
           partitionId,
           commitIndex);
-      snapshotActor.run(
-          () ->
-              takeSnapshotInternal(false)
-                  .whenComplete(
-                      (ignored, error) -> {
-                        if (error != null) {
-                          LOG.warn(
-                              "Entry-threshold snapshot failed for partition {}",
-                              partitionId,
-                              error);
-                        }
-                      }));
+      snapshotActor.run(() ->
+          takeSnapshotInternal(false)
+              .whenComplete((ignored, error) -> {
+                if (error != null) {
+                  LOG.warn("Entry-threshold snapshot failed for partition {}", partitionId, error);
+                }
+              }));
     }
   }
 
@@ -1162,11 +1116,10 @@ public final class RaftPartition implements Partition, HealthMonitorable {
         .thenCompose(v -> closeSnapshotProvider())
         .thenCompose(v -> closeServer())
         .thenCompose(v -> closeSnapshotActor())
-        .exceptionally(
-            error -> {
-              LOG.error("Error on shutdown partition: {}.", partitionId, error);
-              return null;
-            });
+        .exceptionally(error -> {
+          LOG.error("Error on shutdown partition: {}.", partitionId, error);
+          return null;
+        });
   }
 
   /** 关闭前主动删除引导镜像（best-effort）：正常流程镜像在最后一个引用 RELEASE 时已删除， 这里清理引导方中途死亡的残留，失败不阻断关闭。 */
@@ -1177,16 +1130,15 @@ public final class RaftPartition implements Partition, HealthMonitorable {
     return bootstrapSnapshotStore
         .deleteBootstrapSnapshots()
         .toCompletableFuture()
-        .handle(
-            (ignored, error) -> {
-              if (error != null) {
-                LOG.warn(
-                    "Failed to delete bootstrap snapshots of partition {} before closing",
-                    partitionId,
-                    error);
-              }
-              return null;
-            });
+        .handle((ignored, error) -> {
+          if (error != null) {
+            LOG.warn(
+                "Failed to delete bootstrap snapshots of partition {} before closing",
+                partitionId,
+                error);
+          }
+          return null;
+        });
   }
 
   /** 关闭前删除合并镜像（best-effort）：转移已完成/中断的残留一并清理，失败不阻断关闭。 */
@@ -1197,16 +1149,15 @@ public final class RaftPartition implements Partition, HealthMonitorable {
     return mergeSnapshotStore
         .deleteAllSnapshots()
         .toCompletableFuture()
-        .handle(
-            (ignored, error) -> {
-              if (error != null) {
-                LOG.warn(
-                    "Failed to delete merge snapshots of partition {} before closing",
-                    partitionId,
-                    error);
-              }
-              return null;
-            });
+        .handle((ignored, error) -> {
+          if (error != null) {
+            LOG.warn(
+                "Failed to delete merge snapshots of partition {} before closing",
+                partitionId,
+                error);
+          }
+          return null;
+        });
   }
 
   private CompletableFuture<Void> closeSnapshotProvider() {

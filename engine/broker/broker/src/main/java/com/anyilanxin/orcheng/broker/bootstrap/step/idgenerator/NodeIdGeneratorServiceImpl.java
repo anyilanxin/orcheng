@@ -74,22 +74,20 @@ public class NodeIdGeneratorServiceImpl
 
   public ActorFuture<Void> start() {
     final ActorFuture<Void> future = concurrencyControl.createFuture();
-    concurrencyControl.run(
-        () -> {
-          final ClusterNodeConfiguration nodeConfiguration =
-              clusterMetaStore.getNodeConfiguration();
-          if (!nodeConfiguration.isUninitialized()) {
-            LOGGER.info(
-                "\n\n----------------->Node configuration has been initialized<-----------------\n");
-            initializeIdGenerator(nodeConfiguration.getNodeUniqueId());
-          } else {
-            LOGGER.info(
-                "\n\n----------------->Node configuration has not been initialized<-----------------\n");
-            registerInitializeIdGenerator();
-          }
-          leaderFoundService.addLeaderChangeListener(this);
-          future.complete(null);
-        });
+    concurrencyControl.run(() -> {
+      final ClusterNodeConfiguration nodeConfiguration = clusterMetaStore.getNodeConfiguration();
+      if (!nodeConfiguration.isUninitialized()) {
+        LOGGER.info(
+            "\n\n----------------->Node configuration has been initialized<-----------------\n");
+        initializeIdGenerator(nodeConfiguration.getNodeUniqueId());
+      } else {
+        LOGGER.info(
+            "\n\n----------------->Node configuration has not been initialized<-----------------\n");
+        registerInitializeIdGenerator();
+      }
+      leaderFoundService.addLeaderChangeListener(this);
+      future.complete(null);
+    });
     return future;
   }
 
@@ -97,20 +95,19 @@ public class NodeIdGeneratorServiceImpl
     messagingService.registerHandler(
         NODE_SOURCE_TOPIC,
         (_, bytes) -> {
-          concurrencyControl.run(
-              () -> {
-                final Integer nodeUniqueId = SERIALIZER.decode(bytes);
-                LOGGER.info(
-                    "\n\n----------------->Received node initial initialize,nodeUniqueId={}<-----------------\n",
-                    nodeUniqueId);
-                initializeIdGenerator(nodeUniqueId);
-                final ClusterNodeConfiguration nodeConfiguration =
-                    clusterMetaStore.getNodeConfiguration();
-                nodeConfiguration.setNodeUniqueId(nodeUniqueId);
-                nodeConfiguration.setVersion(1);
-                clusterMetaStore.updateNodeConfiguration(nodeConfiguration);
-                messagingService.unregisterHandler(NODE_SOURCE_TOPIC);
-              });
+          concurrencyControl.run(() -> {
+            final Integer nodeUniqueId = SERIALIZER.decode(bytes);
+            LOGGER.info(
+                "\n\n----------------->Received node initial initialize,nodeUniqueId={}<-----------------\n",
+                nodeUniqueId);
+            initializeIdGenerator(nodeUniqueId);
+            final ClusterNodeConfiguration nodeConfiguration =
+                clusterMetaStore.getNodeConfiguration();
+            nodeConfiguration.setNodeUniqueId(nodeUniqueId);
+            nodeConfiguration.setVersion(1);
+            clusterMetaStore.updateNodeConfiguration(nodeConfiguration);
+            messagingService.unregisterHandler(NODE_SOURCE_TOPIC);
+          });
         },
         concurrencyControl);
   }
@@ -136,31 +133,28 @@ public class NodeIdGeneratorServiceImpl
       return;
     }
     final long delaySeconds = Math.min(30L, 3L * (attempt + 1));
-    concurrencyControl.run(
-        () ->
-            concurrencyControl.schedule(
-                Duration.ofSeconds(delaySeconds),
-                () -> {
-                  if (initialized.get()) {
-                    return;
-                  }
-                  final NodeOrdinalApplyRecord record = new NodeOrdinalApplyRecord();
-                  record.setMemberId(localMember.id().id());
-                  LOGGER.info(
-                      "\n\n----------------->Send Apply Node Source (attempt {})<-----------------\n",
-                      attempt + 1);
-                  final byte[] encode = encode(record);
-                  messagingService
-                      .sendAsync(memberId.address(), CLUSTER_NODE_SOURCE_TOPIC, encode)
-                      .whenComplete(
-                          (unused, error) -> {
-                            if (error != null && !initialized.get()) {
-                              LOGGER.warn(
-                                  "Apply node ordinal failed, will retry: {}", error.getMessage());
-                              scheduleApplyNodeOrdinal(memberId, attempt + 1);
-                            }
-                          });
-                }));
+    concurrencyControl.run(() ->
+        concurrencyControl.schedule(
+            Duration.ofSeconds(delaySeconds),
+            () -> {
+              if (initialized.get()) {
+                return;
+              }
+              final NodeOrdinalApplyRecord record = new NodeOrdinalApplyRecord();
+              record.setMemberId(localMember.id().id());
+              LOGGER.info(
+                  "\n\n----------------->Send Apply Node Source (attempt {})<-----------------\n",
+                  attempt + 1);
+              final byte[] encode = encode(record);
+              messagingService
+                  .sendAsync(memberId.address(), CLUSTER_NODE_SOURCE_TOPIC, encode)
+                  .whenComplete((unused, error) -> {
+                    if (error != null && !initialized.get()) {
+                      LOGGER.warn("Apply node ordinal failed, will retry: {}", error.getMessage());
+                      scheduleApplyNodeOrdinal(memberId, attempt + 1);
+                    }
+                  });
+            }));
   }
 
   @Override
@@ -170,12 +164,11 @@ public class NodeIdGeneratorServiceImpl
   @Override
   public ActorFuture<Void> stop() {
     final ActorFuture<Void> future = concurrencyControl.createFuture();
-    concurrencyControl.run(
-        () -> {
-          leaderFoundService.removeLeaderChangeListener(this);
-          messagingService.unregisterHandler(NODE_SOURCE_TOPIC);
-          future.complete(null);
-        });
+    concurrencyControl.run(() -> {
+      leaderFoundService.removeLeaderChangeListener(this);
+      messagingService.unregisterHandler(NODE_SOURCE_TOPIC);
+      future.complete(null);
+    });
     return future;
   }
 

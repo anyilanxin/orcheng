@@ -103,16 +103,14 @@ public class DeploymentAnnotationProcessor extends AbstractOrchengAnnotationProc
         "Deployed: {}",
         Stream.concat(
                 deployment.getDecisionRequirements().stream()
-                    .map(
-                        wf ->
-                            String.format(
-                                "<%s:%d>", wf.getDmnDecisionRequirementsId(), wf.getVersion())),
+                    .map(wf ->
+                        String.format(
+                            "<%s:%d>", wf.getDmnDecisionRequirementsId(), wf.getVersion())),
                 deployment.getProcessDefinitions().stream()
-                    .map(
-                        wf ->
-                            String.format(
-                                "<%s:%d>",
-                                wf.getProcessDefinitionId(), wf.getProcessDefinitionVersion())))
+                    .map(wf ->
+                        String.format(
+                            "<%s:%d>",
+                            wf.getProcessDefinitionId(), wf.getProcessDefinitionVersion())))
             .collect(Collectors.joining(",")));
     publisher.publishEvent(new OrchengPostDeploymentEvent(this, deployment));
   }

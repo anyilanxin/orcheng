@@ -62,15 +62,14 @@ public final class ClusterAdminStep extends AbstractBrokerStartupStep {
     brokerStartupContext.getActorSchedulingService().submitActor(clusterManagerService);
     clusterManagerService
         .start()
-        .onComplete(
-            (_, throwable) -> {
-              if (throwable != null) {
-                startupFuture.completeExceptionally(throwable);
-              } else {
-                brokerStartupContext.setClusterManagerService(clusterManagerService);
-                startupFuture.complete(brokerStartupContext);
-              }
-            });
+        .onComplete((_, throwable) -> {
+          if (throwable != null) {
+            startupFuture.completeExceptionally(throwable);
+          } else {
+            brokerStartupContext.setClusterManagerService(clusterManagerService);
+            startupFuture.complete(brokerStartupContext);
+          }
+        });
   }
 
   @Override
@@ -83,15 +82,14 @@ public final class ClusterAdminStep extends AbstractBrokerStartupStep {
     if (clusterManagerService != null) {
       clusterManagerService
           .stop()
-          .onComplete(
-              (_, throwable) -> {
-                if (throwable != null) {
-                  shutdownFuture.completeExceptionally(throwable);
-                } else {
-                  brokerShutdownContext.setClusterManagerService(null);
-                  shutdownFuture.complete(brokerShutdownContext);
-                }
-              });
+          .onComplete((_, throwable) -> {
+            if (throwable != null) {
+              shutdownFuture.completeExceptionally(throwable);
+            } else {
+              brokerShutdownContext.setClusterManagerService(null);
+              shutdownFuture.complete(brokerShutdownContext);
+            }
+          });
     } else {
       shutdownFuture.complete(brokerShutdownContext);
     }

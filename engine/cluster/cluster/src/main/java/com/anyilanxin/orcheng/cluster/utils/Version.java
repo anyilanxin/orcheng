@@ -75,11 +75,9 @@ public final class Version implements Comparable<Version> {
   public static Version from(final String version) {
     final SemanticVersion semanticVersion =
         SemanticVersion.parse(version)
-            .orElseThrow(
-                () ->
-                    new IllegalArgumentException(
-                        "Expected to parse valid semantic version, but got [%s]"
-                            .formatted(version)));
+            .orElseThrow(() ->
+                new IllegalArgumentException(
+                    "Expected to parse valid semantic version, but got [%s]".formatted(version)));
 
     return new Version(
         semanticVersion.major(),

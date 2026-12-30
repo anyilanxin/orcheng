@@ -93,17 +93,16 @@ public class JobStreamEndpoint {
   public static List<ConnectionType> connectionsOf(final GatewayJobHub hub) {
     final var sessionsByType = new TreeMap<String, List<ConnectionSession>>();
     hub.describe()
-        .forEach(
-            info ->
-                sessionsByType
-                    .computeIfAbsent(info.jobType(), key -> new ArrayList<>())
-                    .add(
-                        new ConnectionSession(
-                            info.streamId(),
-                            info.worker(),
-                            info.capacity(),
-                            info.tenantIds(),
-                            info.fetchVariables())));
+        .forEach(info ->
+            sessionsByType
+                .computeIfAbsent(info.jobType(), key -> new ArrayList<>())
+                .add(
+                    new ConnectionSession(
+                        info.streamId(),
+                        info.worker(),
+                        info.capacity(),
+                        info.tenantIds(),
+                        info.fetchVariables())));
     return sessionsByType.entrySet().stream()
         .map(entry -> new ConnectionType(entry.getKey(), entry.getValue()))
         .toList();

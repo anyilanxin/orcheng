@@ -12,6 +12,7 @@
  */
 package com.anyilanxin.orcheng.client.command.decision;
 
+import com.anyilanxin.orcheng.client.AuthorizationHeaders;
 import com.anyilanxin.orcheng.client.OrchengClientConfiguration;
 import com.anyilanxin.orcheng.client.command.CommandWithTenantStep;
 import com.anyilanxin.orcheng.client.command.CommandWithVariables2;
@@ -31,6 +32,7 @@ public final class EvaluateDecisionCommandImpl
     extends CommandWithVariables2<EvaluateDecisionCommandImpl> implements EvaluateDecisionCommand {
 
   private final DecisionServiceGrpc.DecisionServiceStub asyncStub;
+  private final OrchengClientConfiguration config;
   private final Predicate<CredentialsProvider.StatusCode> retryPredicate;
   private final DecisionServiceOuterClass.EvaluateDecisionRequest.Builder requestBuilder;
   private Duration requestTimeout;
@@ -42,6 +44,7 @@ public final class EvaluateDecisionCommandImpl
       final Predicate<CredentialsProvider.StatusCode> retryPredicate) {
     super(jsonMapper);
     this.asyncStub = asyncStub;
+    this.config = config;
     this.retryPredicate = retryPredicate;
     this.requestBuilder = DecisionServiceOuterClass.EvaluateDecisionRequest.newBuilder();
     tenantId(CommandWithTenantStep.normalizeTenantId(config.getDefaultTenantId()));
@@ -64,21 +67,24 @@ public final class EvaluateDecisionCommandImpl
   @Override
   public OrchengFuture<EvaluateDecisionCommandResponse> send() {
     final DecisionServiceOuterClass.EvaluateDecisionRequest request = requestBuilder.build();
+    final DecisionServiceGrpc.DecisionServiceStub attached =
+        AuthorizationHeaders.attach(asyncStub, null, null, config);
     final RetriableClientFutureImpl<
             EvaluateDecisionCommandResponse, DecisionServiceOuterClass.EvaluateDecisionResponse>
         future =
             new RetriableClientFutureImpl<>(
                 EvaluateDecisionCommandResponseImpl::new,
                 retryPredicate,
-                streamObserver -> sendGrpcRequest(request, streamObserver));
-    sendGrpcRequest(request, future);
+                streamObserver -> sendGrpcRequest(attached, request, streamObserver));
+    sendGrpcRequest(attached, request, future);
     return future;
   }
 
   private void sendGrpcRequest(
+      final DecisionServiceGrpc.DecisionServiceStub attached,
       final DecisionServiceOuterClass.EvaluateDecisionRequest request,
       final StreamObserver<DecisionServiceOuterClass.EvaluateDecisionResponse> streamObserver) {
-    asyncStub
+    attached
         .withDeadlineAfter(requestTimeout.toMillis(), TimeUnit.MILLISECONDS)
         .evaluateDecision(request, streamObserver);
   }

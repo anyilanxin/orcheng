@@ -39,9 +39,13 @@ import org.junit.jupiter.api.AutoClose;
 import org.junit.rules.Timeout;
 
 import java.io.IOException;
+import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Optional;
+import java.util.Queue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -323,6 +327,88 @@ public class PassiveRoleTest {
     // then - the pending snapshot should be aborted
     verify(receivedSnapshot).abort();
     assertThat(getPendingSnapshot()).as("pending snapshot should be cleared").isNull();
+  }
+
+  @Test
+  public void shouldFailPendingAcksOnTermChangeAndRejectStaleTermFlush() throws Exception {
+    // 使用延迟队列捕获合并刷盘任务，验证任期变更时立即失效在途 ack 且旧任期 ack 绝不被误确认
+    final Queue<Runnable> deferredTasks = new ArrayDeque<>();
+    final ThreadContext deferredContext = mock(ThreadContext.class);
+    doAnswer(
+            invocation -> {
+              deferredTasks.add(invocation.getArgument(0));
+              return null;
+            })
+        .when(deferredContext)
+        .execute(any(Runnable.class));
+    when(ctx.getThreadContext()).thenReturn(deferredContext);
+
+    final AtomicLong currentTerm = new AtomicLong(1L);
+    when(ctx.getTerm()).thenAnswer(inv -> currentTerm.get());
+    doAnswer(
+            inv -> {
+              currentTerm.set(inv.getArgument(0));
+              return null;
+            })
+        .when(ctx)
+        .setTerm(anyLong());
+    when(ctx.getRaftRoleMetrics())
+        .thenReturn(
+            mock(com.anyilanxin.orcheng.cluster.raft.metrics.RaftRoleMetrics.class));
+
+    final var entries = List.of(new ReplicatableJournalRecord(1, 1, 1, new byte[1]));
+    final var entryMock = mock(IndexedRaftLogEntry.class);
+    when(entryMock.index()).thenReturn(1L);
+    when(entryMock.term()).thenReturn(1L);
+    when(log.append(any(ReplicatableJournalRecord.class))).thenReturn(entryMock);
+    when(log.getLastEntry()).thenReturn(entryMock);
+
+    // 1. 任期 1 的追加进入合并队列，未执行 flush 前收到任期 2 的 onVote：在途 ack 立即失败
+    final VersionedAppendRequest appendTerm1 =
+        VersionedAppendRequest.builder()
+            .withTerm(1)
+            .withLeader(MemberId.from("leader-1"))
+            .withPrevLogTerm(0)
+            .withPrevLogIndex(0)
+            .withEntries(entries)
+            .withCommitIndex(1)
+            .build();
+    final CompletableFuture<AppendResponse> firstAck =
+        role.onAppend(ProtocolVersionHandler.transform(appendTerm1));
+    assertThat(firstAck.isDone()).isFalse();
+
+    role.onVote(
+        VoteRequest.builder()
+            .withTerm(2)
+            .withCandidate(MemberId.from("candidate-2"))
+            .withLastLogIndex(1)
+            .withLastLogTerm(1)
+            .build());
+    assertThat(firstAck.isCompletedExceptionally()).isTrue();
+    deferredTasks.clear();
+
+    // 2. 即使 term 直接推进而未经过 updateTermAndLeader，flushAndAckPending 仍按 requestTerm 拦截旧任期 ack
+    final VersionedAppendRequest appendTerm2 =
+        VersionedAppendRequest.builder()
+            .withTerm(2)
+            .withLeader(MemberId.from("leader-2"))
+            .withPrevLogTerm(0)
+            .withPrevLogIndex(0)
+            .withEntries(entries)
+            .withCommitIndex(1)
+            .build();
+    final CompletableFuture<AppendResponse> secondAck =
+        role.handleAppend(ProtocolVersionHandler.transform(appendTerm2));
+    assertThat(secondAck.isDone()).isFalse();
+    assertThat(deferredTasks).hasSize(1);
+
+    // 在刷盘回调执行前模拟本地任期已切至 3
+    currentTerm.set(3L);
+    deferredTasks.poll().run();
+
+    assertThat(secondAck.isCompletedExceptionally()).isTrue();
+    verify(log, never()).forceFlush();
+    verify(ctx, never()).setCommitIndex(anyLong());
   }
 
   private void setPendingSnapshot(final ReceivedSnapshot snapshot) throws Exception {

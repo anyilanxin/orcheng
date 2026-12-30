@@ -57,60 +57,56 @@ public final class RepositoryProcessServiceTransitionStep
   private ActorFuture<Void> close(final AdminTransitionContent context) {
     final ConcurrencyControl concurrencyControl = context.getConcurrencyControl();
     final ActorFuture<Void> future = concurrencyControl.createFuture();
-    concurrencyControl.run(
-        () -> {
-          final AdminStoreProcessService repositoryProcessService =
-              context.getRepositoryProcessService();
-          if (repositoryProcessService != null) {
-            context.setRepositoryProcessService(null);
-            // 继承自 Actor 的 closeAsync() 会在本 Actor 线程安全释放事务与读器，避免跨线程直接调 close()
-            repositoryProcessService
-                .closeAsync()
-                .onComplete(
-                    (_, throwable) -> {
-                      if (throwable != null) {
-                        future.completeExceptionally(throwable);
-                      } else {
-                        future.complete(null);
-                      }
-                    });
-          } else {
-            future.complete(null);
-          }
-        });
+    concurrencyControl.run(() -> {
+      final AdminStoreProcessService repositoryProcessService =
+          context.getRepositoryProcessService();
+      if (repositoryProcessService != null) {
+        context.setRepositoryProcessService(null);
+        // 继承自 Actor 的 closeAsync() 会在本 Actor 线程安全释放事务与读器，避免跨线程直接调 close()
+        repositoryProcessService
+            .closeAsync()
+            .onComplete((_, throwable) -> {
+              if (throwable != null) {
+                future.completeExceptionally(throwable);
+              } else {
+                future.complete(null);
+              }
+            });
+      } else {
+        future.complete(null);
+      }
+    });
     return future;
   }
 
   private ActorFuture<Void> start(final AdminTransitionContent context) {
     final ConcurrencyControl concurrencyControl = context.getConcurrencyControl();
     final ActorFuture<Void> future = concurrencyControl.createFuture();
-    concurrencyControl.run(
-        () -> {
-          if (context.getRepositoryProcessService() == null) {
-            final EventLog logStream = context.getEventLog();
-            final ActorSchedulingService schedulingService = context.getSchedulingService();
-            final AdminStoreProcessService applierService =
-                new AdminStoreProcessService(
-                    logStream,
-                    context.getStore(),
-                    context.getRaftPartitionId(),
-                    context.getPartitionShards(),
-                    context.getMeterRegistry());
-            schedulingService
-                .submitActor(applierService)
-                .onComplete(
-                    (_, throwable) -> {
-                      if (throwable != null) {
-                        future.completeExceptionally(throwable);
-                      } else {
-                        context.setRepositoryProcessService(applierService);
-                        future.complete(null);
-                      }
-                    });
-          } else {
-            future.complete(null);
-          }
-        });
+    concurrencyControl.run(() -> {
+      if (context.getRepositoryProcessService() == null) {
+        final EventLog logStream = context.getEventLog();
+        final ActorSchedulingService schedulingService = context.getSchedulingService();
+        final AdminStoreProcessService applierService =
+            new AdminStoreProcessService(
+                logStream,
+                context.getStore(),
+                context.getRaftPartitionId(),
+                context.getPartitionShards(),
+                context.getMeterRegistry());
+        schedulingService
+            .submitActor(applierService)
+            .onComplete((_, throwable) -> {
+              if (throwable != null) {
+                future.completeExceptionally(throwable);
+              } else {
+                context.setRepositoryProcessService(applierService);
+                future.complete(null);
+              }
+            });
+      } else {
+        future.complete(null);
+      }
+    });
     return future;
   }
 }

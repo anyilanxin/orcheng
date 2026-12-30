@@ -72,4 +72,36 @@ class AdminLedgerIdempotencyTest {
       assertThat(shardMetaAfter.getSources().getFirst().getShardId()).isEqualTo(2);
     }
   }
+
+  @Test
+  void partitionShardAppliedUpsertsSingleRowPerPartitionWithoutOrphanRows() {
+    try (var store = SqliteAdminStore.open(directory)) {
+      store.runInTransaction(
+          () -> {
+            final var first =
+                new PartitionShardRecord()
+                    .setPartitionGroup("business")
+                    .setPartitionId(2)
+                    .setShardId(5);
+            store.partitionShardRepository().applied(first);
+
+            // 模拟重试后同一分区分配新 shardId：PK (partition_group, partition_id) 原地覆盖，不留孤儿行
+            final var retried =
+                new PartitionShardRecord()
+                    .setPartitionGroup("business")
+                    .setPartitionId(2)
+                    .setShardId(6);
+            store.partitionShardRepository().applied(retried);
+          });
+
+      final var all =
+          store.callInTransaction(() -> store.partitionShardRepository().getPartitionShards());
+      assertThat(all).hasSize(1);
+      final var lookup =
+          store.callInTransaction(
+              () -> store.partitionShardRepository().getPartitionShard("business", 2));
+      assertThat(lookup).isNotNull();
+      assertThat(lookup.getShardId()).isEqualTo(6);
+    }
+  }
 }

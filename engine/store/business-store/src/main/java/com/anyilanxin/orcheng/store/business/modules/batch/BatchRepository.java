@@ -60,14 +60,13 @@ public class BatchRepository implements MutableBatchRepository, RockShardDataSpl
 
   @Override
   public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
-    batchColumnFamily.forEach(
-        (_, _) -> {
-          if (check(batchIdDbKey.getValue(), shardId)) {
-            visitor.visit(
-                writeKey(batchIdDbKey, BusinessRepositoryColumnFamilies.BATCH),
-                writeValue(entityDbValue));
-          }
-        });
+    batchColumnFamily.forEach((_, _) -> {
+      if (check(batchIdDbKey.getValue(), shardId)) {
+        visitor.visit(
+            writeKey(batchIdDbKey, BusinessRepositoryColumnFamilies.BATCH),
+            writeValue(entityDbValue));
+      }
+    });
   }
 
   @Override

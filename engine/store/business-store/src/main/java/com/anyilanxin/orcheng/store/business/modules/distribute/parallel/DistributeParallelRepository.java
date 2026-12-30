@@ -382,12 +382,11 @@ public class DistributeParallelRepository
 
     // 从全部在途 DISTRIBUTE_PARALLEL_INDEX 摘除已删除分区
     final List<Long> affectedDistributeIds = new ArrayList<>();
-    distributeIndexColumnFamily.forEach(
-        entity -> {
-          if (entity.getDistributeIndex().contains(partitionId)) {
-            affectedDistributeIds.add(entity.getDistributeId());
-          }
-        });
+    distributeIndexColumnFamily.forEach(entity -> {
+      if (entity.getDistributeIndex().contains(partitionId)) {
+        affectedDistributeIds.add(entity.getDistributeId());
+      }
+    });
     for (final Long distId : affectedDistributeIds) {
       ackDistribute(distId, partitionId);
     }
@@ -495,15 +494,14 @@ public class DistributeParallelRepository
       return 0;
     }
     final List<Long> toDelete = new ArrayList<>();
-    distributeLogColumnFamily.whileTrue(
-        (key, _) -> {
-          final long seq = key.getValue();
-          if (seq > gcWatermark) {
-            return false;
-          }
-          toDelete.add(seq);
-          return true;
-        });
+    distributeLogColumnFamily.whileTrue((key, _) -> {
+      final long seq = key.getValue();
+      if (seq > gcWatermark) {
+        return false;
+      }
+      toDelete.add(seq);
+      return true;
+    });
     for (final Long seq : toDelete) {
       distSeqDbKey.wrapLong(seq);
       distributeLogColumnFamily.delete(distSeqDbKey);
@@ -536,33 +534,29 @@ public class DistributeParallelRepository
 
   @Override
   public void foreachRetriableDistribution(final WaitDistributionVisitor visitor) {
-    distributeIndexColumnFamily.forEach(
-        distributeIndexRecordEntity -> {
-          final List<Integer> distributeIndex = distributeIndexRecordEntity.getDistributeIndex();
-          if (distributeIndex.isEmpty()) {
-            return;
-          }
-          final Integer first = distributeIndex.getFirst();
-          distributeIdDbKey.wrapLong(distributeIndexRecordEntity.getDistributeId());
-          distributeRecordEntityDbValue.reset();
-          distributeColumnFamily.get(distributeIdDbKey);
-          distributeRecordEntityDbValue.setCurrentDistributeIndex(first);
-          visitor.visit(
-              distributeIndexRecordEntity.getDistributeId(),
-              distributeRecordEntityDbValue.unwrap(recordBuffer));
-        });
+    distributeIndexColumnFamily.forEach(distributeIndexRecordEntity -> {
+      final List<Integer> distributeIndex = distributeIndexRecordEntity.getDistributeIndex();
+      if (distributeIndex.isEmpty()) {
+        return;
+      }
+      final Integer first = distributeIndex.getFirst();
+      distributeIdDbKey.wrapLong(distributeIndexRecordEntity.getDistributeId());
+      distributeRecordEntityDbValue.reset();
+      distributeColumnFamily.get(distributeIdDbKey);
+      distributeRecordEntityDbValue.setCurrentDistributeIndex(first);
+      visitor.visit(
+          distributeIndexRecordEntity.getDistributeId(),
+          distributeRecordEntityDbValue.unwrap(recordBuffer));
+    });
   }
 
   @Override
   public void foreachRetriableDistributionAfter(final WaitDistributionVisitor visitor) {
-    distributeColumnFamily.forEach(
-        distributeRecord -> {
-          if (distributeRecord.getLifeCycle()
-              == DistributeParallelLifeCycle.DISTRIBUTE_AFTER_STARTED) {
-            visitor.visit(
-                distributeRecord.getDistributeId(), distributeRecord.unwrap(recordBuffer));
-          }
-        });
+    distributeColumnFamily.forEach(distributeRecord -> {
+      if (distributeRecord.getLifeCycle() == DistributeParallelLifeCycle.DISTRIBUTE_AFTER_STARTED) {
+        visitor.visit(distributeRecord.getDistributeId(), distributeRecord.unwrap(recordBuffer));
+      }
+    });
   }
 
   @Override
@@ -601,12 +595,11 @@ public class DistributeParallelRepository
   @Override
   public List<Integer> getReadyManagedPartitionIds() {
     final List<Integer> ids = new ArrayList<>();
-    managedPartitionColumnFamily.forEach(
-        (key, entity) -> {
-          if (!entity.isAwaitingScaleUp()) {
-            ids.add(key.getValue());
-          }
-        });
+    managedPartitionColumnFamily.forEach((key, entity) -> {
+      if (!entity.isAwaitingScaleUp()) {
+        ids.add(key.getValue());
+      }
+    });
     ids.sort(Integer::compareTo);
     return ids;
   }
@@ -675,31 +668,26 @@ public class DistributeParallelRepository
   @Override
   public List<QueueHead> getAllPartitionQueueHeads() {
     final Map<Integer, QueueHead> heads = new LinkedHashMap<>();
-    partitionQueueColumnFamily.forEach(
-        (key, value) -> {
-          final int partitionId = key.getFirst().getValue();
-          heads.computeIfAbsent(
-              partitionId,
-              pid ->
-                  new QueueHead(
-                      pid,
-                      key.getSecond().getValue(),
-                      value.getDistributeId(),
-                      value.isCatchUpOnly()));
-        });
+    partitionQueueColumnFamily.forEach((key, value) -> {
+      final int partitionId = key.getFirst().getValue();
+      heads.computeIfAbsent(
+          partitionId,
+          pid ->
+              new QueueHead(
+                  pid, key.getSecond().getValue(), value.getDistributeId(), value.isCatchUpOnly()));
+    });
     return new ArrayList<>(heads.values());
   }
 
   @Override
   public List<Long> findDistributionsBecomingEmptyOnRemove(final int partitionId) {
     final List<Long> result = new ArrayList<>();
-    distributeIndexColumnFamily.forEach(
-        entity -> {
-          final List<Integer> remain = entity.getDistributeIndex();
-          if (remain.size() == 1 && remain.getFirst() == partitionId) {
-            result.add(entity.getDistributeId());
-          }
-        });
+    distributeIndexColumnFamily.forEach(entity -> {
+      final List<Integer> remain = entity.getDistributeIndex();
+      if (remain.size() == 1 && remain.getFirst() == partitionId) {
+        result.add(entity.getDistributeId());
+      }
+    });
     return result;
   }
 
@@ -741,11 +729,10 @@ public class DistributeParallelRepository
     final long[] minAcked = {Long.MAX_VALUE};
     final boolean[] hasManaged = {false};
     // 遍历全部台账行（含 awaitingScaleUp=true 预登记行，其 ackedDistSeq=0L 天然将安全水位钉在 0，冻结引导期 GC）
-    managedPartitionColumnFamily.forEach(
-        entity -> {
-          hasManaged[0] = true;
-          minAcked[0] = Math.min(minAcked[0], entity.getAckedDistSeq());
-        });
+    managedPartitionColumnFamily.forEach(entity -> {
+      hasManaged[0] = true;
+      minAcked[0] = Math.min(minAcked[0], entity.getAckedDistSeq());
+    });
     final long minManagedAcked = hasManaged[0] ? minAcked[0] : latest;
     return Math.min(minManagedAcked, Math.max(0L, lastPersistedSnapshotDistSeq));
   }

@@ -148,12 +148,11 @@ public class AnYiCoreCommonUtils {
     if (StringUtils.isNotBlank(queryStr)) {
       final String[] queryParam = queryStr.split("&");
       Arrays.stream(queryParam)
-          .forEach(
-              s -> {
-                final String[] kv = s.split("=", 2);
-                final String value = kv.length == 2 ? kv[1] : "";
-                queryMap.put(kv[0], value);
-              });
+          .forEach(s -> {
+            final String[] kv = s.split("=", 2);
+            final String value = kv.length == 2 ? kv[1] : "";
+            queryMap.put(kv[0], value);
+          });
     }
     return queryMap;
   }

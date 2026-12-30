@@ -117,23 +117,22 @@ public class ProcessInstanceRepository
 
   @Override
   public void splitLocalFamilyData(final int shardId, final DataVisitor visitor) {
-    processInstanceColumnFamily.forEach(
-        (_, _) -> {
-          if (check(processInstanceIdDbKey.getValue(), shardId)) {
-            visitor.visit(
-                writeKey(processInstanceIdDbKey, BusinessRepositoryColumnFamilies.PROCESS_INSTANCE),
-                writeValue(entityDbValue));
+    processInstanceColumnFamily.forEach((_, _) -> {
+      if (check(processInstanceIdDbKey.getValue(), shardId)) {
+        visitor.visit(
+            writeKey(processInstanceIdDbKey, BusinessRepositoryColumnFamilies.PROCESS_INSTANCE),
+            writeValue(entityDbValue));
 
-            // getSequenceCounter() 写入的序列号行(键同为流程实例 id, 随资源迁移)
-            if (processInstanceSequenceCounterColumnFamily.get(processInstanceIdDbKey) != null) {
-              visitor.visit(
-                  writeKey(
-                      processInstanceIdDbKey,
-                      BusinessRepositoryColumnFamilies.EXECUTION_INSTANCE_SEQUENCE_COUNTER),
-                  writeValue(sequenceCounterDbValue));
-            }
-          }
-        });
+        // getSequenceCounter() 写入的序列号行(键同为流程实例 id, 随资源迁移)
+        if (processInstanceSequenceCounterColumnFamily.get(processInstanceIdDbKey) != null) {
+          visitor.visit(
+              writeKey(
+                  processInstanceIdDbKey,
+                  BusinessRepositoryColumnFamilies.EXECUTION_INSTANCE_SEQUENCE_COUNTER),
+              writeValue(sequenceCounterDbValue));
+        }
+      }
+    });
   }
 
   @Override

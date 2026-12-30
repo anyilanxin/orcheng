@@ -78,42 +78,40 @@ public final class JobPollerImpl implements JobPoller {
     assembleCommand(maxJobsToActivate)
         .requestTimeout(requestTimeout)
         .send()
-        .whenComplete(
-            (response, error) -> {
-              if (error != null) {
-                if (!openSupplier.getAsBoolean()) {
-                  // 关闭窗口期仍须回调释放 claimableJobPoller，避免 worker.isClosed() 永久卡死（ENG-P1-73）
-                  doneCallback.accept(0);
-                  return;
-                }
-                if (isDeadlineExceeded(error)) {
-                  // 挂起窗口耗尽仍未等到任务: 等效空批, 走正常续拉路径而非失败——拉取本来就不保证有任务
-                  LOG.trace("本轮拉取窗口到期未取到任务（等效空批） [worker: {}, type: {}]", workerName, jobType);
-                  doneCallback.accept(0);
-                  return;
-                }
-                try {
-                  reportFailure(error);
-                } finally {
-                  errorCallback.accept(error);
-                }
-                return;
-              }
+        .whenComplete((response, error) -> {
+          if (error != null) {
+            if (!openSupplier.getAsBoolean()) {
+              // 关闭窗口期仍须回调释放 claimableJobPoller，避免 worker.isClosed() 永久卡死（ENG-P1-73）
+              doneCallback.accept(0);
+              return;
+            }
+            if (isDeadlineExceeded(error)) {
+              // 挂起窗口耗尽仍未等到任务: 等效空批, 走正常续拉路径而非失败——拉取本来就不保证有任务
+              LOG.trace("本轮拉取窗口到期未取到任务（等效空批） [worker: {}, type: {}]", workerName, jobType);
+              doneCallback.accept(0);
+              return;
+            }
+            try {
+              reportFailure(error);
+            } finally {
+              errorCallback.accept(error);
+            }
+            return;
+          }
 
-              if (!openSupplier.getAsBoolean()) {
-                doneCallback.accept(0);
-                return;
-              }
-              final List<ActivatedJob> jobs = response.getJobs();
-              jobs.forEach(jobConsumer);
-              if (jobs.isEmpty()) {
-                LOG.trace("本轮空批（长轮询到期） [worker: {}, type: {}]", workerName, jobType);
-              } else {
-                LOG.debug(
-                    "本轮拉回 {} 条已激活 job [worker: {}, type: {}]", jobs.size(), workerName, jobType);
-              }
-              doneCallback.accept(jobs.size());
-            });
+          if (!openSupplier.getAsBoolean()) {
+            doneCallback.accept(0);
+            return;
+          }
+          final List<ActivatedJob> jobs = response.getJobs();
+          jobs.forEach(jobConsumer);
+          if (jobs.isEmpty()) {
+            LOG.trace("本轮空批（长轮询到期） [worker: {}, type: {}]", workerName, jobType);
+          } else {
+            LOG.debug("本轮拉回 {} 条已激活 job [worker: {}, type: {}]", jobs.size(), workerName, jobType);
+          }
+          doneCallback.accept(jobs.size());
+        });
   }
 
   private ActivateJobsCommandStep1.ActivateJobsCommandStep3 assembleCommand(final int batchLimit) {

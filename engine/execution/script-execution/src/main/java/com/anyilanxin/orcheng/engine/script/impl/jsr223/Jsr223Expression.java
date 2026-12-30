@@ -96,9 +96,8 @@ public abstract class Jsr223Expression extends ScriptAbstractExpression {
         && !scriptContext.getVariable().isEmpty()) {
       scriptContext
           .getVariable()
-          .forEach(
-              (key, value) ->
-                  context.setAttribute(key, value, javax.script.ScriptContext.ENGINE_SCOPE));
+          .forEach((key, value) ->
+              context.setAttribute(key, value, javax.script.ScriptContext.ENGINE_SCOPE));
     }
     try {
       final Object result = compiled.eval(context);

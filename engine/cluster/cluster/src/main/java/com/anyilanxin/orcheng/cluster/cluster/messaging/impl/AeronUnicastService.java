@@ -107,11 +107,10 @@ public final class AeronUnicastService implements ManagedUnicastService {
     transport.setUnicastListener(this::onFrame);
     return transport
         .retain()
-        .thenApply(
-            ignored -> {
-              started.set(true);
-              return this;
-            });
+        .thenApply(ignored -> {
+          started.set(true);
+          return this;
+        });
   }
 
   @Override

@@ -96,13 +96,12 @@ public class DefaultClusterEventService
     // 单次群发(MDC 多目的地扇出)替代逐订阅者单播: 组帧/加密一次, 驱动扇出到全部订阅者
     final Set<Address> targets = new LinkedHashSet<>();
     getSubscriberNodes(topic)
-        .forEach(
-            memberId -> {
-              final Member member = membershipService.getMember(memberId);
-              if (member != null && member.isReachable()) {
-                targets.add(member.address());
-              }
-            });
+        .forEach(memberId -> {
+          final Member member = membershipService.getMember(memberId);
+          if (member != null && member.isReachable()) {
+            targets.add(member.address());
+          }
+        });
     if (targets.isEmpty()) {
       warnNoSubscribers(topic);
     }
@@ -185,12 +184,11 @@ public class DefaultClusterEventService
   /** Updates all active peers with locally subscribed topics only. */
   private CompletableFuture<Void> updateNodes() {
     final Set<String> localTopics = new HashSet<>();
-    topics.forEach(
-        (name, topic) -> {
-          if (!topic.localSubscribers.subscriptions().isEmpty()) {
-            localTopics.add(name);
-          }
-        });
+    topics.forEach((name, topic) -> {
+      if (!topic.localSubscribers.subscriptions().isEmpty()) {
+        localTopics.add(name);
+      }
+    });
     if (localTopics.isEmpty()) {
       membershipService.getLocalMember().properties().remove(SUBSCRIPTION_PROPERTY_NAME);
     } else {
@@ -251,25 +249,23 @@ public class DefaultClusterEventService
     if (!started.get()) {
       return;
     }
-    eventServiceExecutor.execute(
-        () -> {
-          switch (event.type()) {
-            case MEMBER_ADDED:
-              updateRemoteSubscription(event);
-              break;
-            case METADATA_CHANGED:
-              updateRemoteSubscription(event);
-              break;
-            case REACHABILITY_CHANGED:
-              break;
-            case MEMBER_REMOVED:
-              removeAllSubscription(event.subject().id());
-              break;
-            default:
-              LOGGER.warn(
-                  "Unexpected membership event type {} from {}", event.type(), event.subject());
-          }
-        });
+    eventServiceExecutor.execute(() -> {
+      switch (event.type()) {
+        case MEMBER_ADDED:
+          updateRemoteSubscription(event);
+          break;
+        case METADATA_CHANGED:
+          updateRemoteSubscription(event);
+          break;
+        case REACHABILITY_CHANGED:
+          break;
+        case MEMBER_REMOVED:
+          removeAllSubscription(event.subject().id());
+          break;
+        default:
+          LOGGER.warn("Unexpected membership event type {} from {}", event.type(), event.subject());
+      }
+    });
   }
 
   private void removeAllSubscription(final MemberId id) {
@@ -286,11 +282,10 @@ public class DefaultClusterEventService
     if (topicSubscribedAsString != null) {
       final Set<String> topicsSubscribed = topicsFromString(topicSubscribedAsString);
       final Set<String> prev = remoteMemberSubscriptions.put(memberId, topicsSubscribed);
-      topicsSubscribed.forEach(
-          topic ->
-              topics
-                  .computeIfAbsent(topic, t -> new InternalTopic(topic))
-                  .addRemoteSubscription(memberId));
+      topicsSubscribed.forEach(topic ->
+          topics
+              .computeIfAbsent(topic, t -> new InternalTopic(topic))
+              .addRemoteSubscription(memberId));
       if (prev != null) {
         for (final String removedTopic : prev) {
           if (!topicsSubscribed.contains(removedTopic)) {
@@ -386,14 +381,13 @@ public class DefaultClusterEventService
               this,
               payload -> {
                 final CompletableFuture<byte[]> future = new CompletableFuture<>();
-                executor.execute(
-                    () -> {
-                      try {
-                        future.complete(encoder.apply(handler.apply(decoder.apply(payload))));
-                      } catch (final Exception e) {
-                        future.completeExceptionally(e);
-                      }
-                    });
+                executor.execute(() -> {
+                  try {
+                    future.complete(encoder.apply(handler.apply(decoder.apply(payload))));
+                  } catch (final Exception e) {
+                    future.completeExceptionally(e);
+                  }
+                });
                 return future;
               }));
     }
@@ -415,22 +409,21 @@ public class DefaultClusterEventService
           new InternalSubscription(
               this,
               payload -> {
-                executor.execute(
-                    () -> {
-                      final M decoded;
-                      try {
-                        decoded = decoder.apply(payload);
-                      } catch (final RuntimeException e) {
-                        LOGGER.error("Failed to decode message payload for topic {}", topic, e);
-                        return;
-                      }
+                executor.execute(() -> {
+                  final M decoded;
+                  try {
+                    decoded = decoder.apply(payload);
+                  } catch (final RuntimeException e) {
+                    LOGGER.error("Failed to decode message payload for topic {}", topic, e);
+                    return;
+                  }
 
-                      try {
-                        handler.accept(decoded);
-                      } catch (final RuntimeException e) {
-                        LOGGER.error("Failed to handle message {} for topic {}", decoded, topic, e);
-                      }
-                    });
+                  try {
+                    handler.accept(decoded);
+                  } catch (final RuntimeException e) {
+                    LOGGER.error("Failed to handle message {} for topic {}", decoded, topic, e);
+                  }
+                });
                 return CompletableFuture.completedFuture(null);
               }));
     }

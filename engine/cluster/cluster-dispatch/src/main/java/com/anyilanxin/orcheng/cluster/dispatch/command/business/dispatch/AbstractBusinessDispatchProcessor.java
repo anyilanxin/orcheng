@@ -55,21 +55,19 @@ public abstract class AbstractBusinessDispatchProcessor
     final BusinessStore repositoryBusiness = writer.getRepository().businessRepository();
     final List<BusinessDispatchPlanRecord> inFlightPlans =
         repositoryBusiness.getDispatchPlans().stream()
-            .filter(
-                plan ->
-                    plan.getDispatchState() != DispatchPlanState.SUCCEED
-                        && plan.getDispatchState() != DispatchPlanState.FAILED
-                        && plan.getDispatchState() != DispatchPlanState.CANCELED)
+            .filter(plan ->
+                plan.getDispatchState() != DispatchPlanState.SUCCEED
+                    && plan.getDispatchState() != DispatchPlanState.FAILED
+                    && plan.getDispatchState() != DispatchPlanState.CANCELED)
             .toList();
     if (inFlightPlans.isEmpty()) {
       return true;
     }
     final boolean executing =
         inFlightPlans.stream()
-            .anyMatch(
-                plan ->
-                    plan.getDispatchState() != DispatchPlanState.PLAN_DELAYED
-                        && plan.getDispatchState() != DispatchPlanState.PLAN_SUCCEED);
+            .anyMatch(plan ->
+                plan.getDispatchState() != DispatchPlanState.PLAN_DELAYED
+                    && plan.getDispatchState() != DispatchPlanState.PLAN_SUCCEED);
     if (executing) {
       writer.adErrorResponse(requestId, -1, "业务面调度计划执行中，待执行完成后才能发起新调度（单槽互斥）");
       return false;

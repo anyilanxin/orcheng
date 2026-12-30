@@ -34,6 +34,7 @@ public class ProcessDefinitionDbModel {
   private String candidateStarterGroups;
   private String candidateStarterUsers;
   private String resourceContent;
+  private String state;
   private Integer shardId;
 
   /** 业务扩展数据（资源级，随部署携带），JSON 文本 */

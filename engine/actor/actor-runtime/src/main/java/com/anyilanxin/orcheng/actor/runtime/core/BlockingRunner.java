@@ -56,14 +56,13 @@ public final class BlockingRunner {
   }
 
   public void submit(final Runnable task) {
-    executor.execute(
-        () -> {
-          try {
-            task.run();
-          } finally {
-            metrics.incBlockingCompleted();
-          }
-        });
+    executor.execute(() -> {
+      try {
+        task.run();
+      } finally {
+        metrics.incBlockingCompleted();
+      }
+    });
     metrics.incBlockingSubmitted();
   }
 

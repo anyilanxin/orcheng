@@ -45,14 +45,10 @@ public final class SecretGetProcessor implements QueryProcessor<SecretGetQueryVo
     return repository
         .secretRepository()
         .getLiveSecret(query.tenantId(), query.secretName())
-        .map(
-            secret ->
-                (Object)
-                    new SecretGetVo(
-                        true,
-                        query.secretName(),
-                        secret.getSecretValue(),
-                        secret.getSecretVersion()))
+        .map(secret ->
+            (Object)
+                new SecretGetVo(
+                    true, query.secretName(), secret.getSecretValue(), secret.getSecretVersion()))
         .orElseGet(() -> new SecretGetVo(false, query.secretName(), "", 0));
   }
 }

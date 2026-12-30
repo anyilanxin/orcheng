@@ -133,15 +133,14 @@ final class JobStreamerImpl implements JobStreamer {
   }
 
   private void reopen(final FinalCommandStep<StreamJobsResponse> nextCommand) {
-    runLocked(
-        () -> {
-          if (closed) {
-            LOGGER.trace("流已关闭，跳过重挂 [type: {}, worker: {}]", jobType, workerName);
-            return;
-          }
-          command = nextCommand;
-          openUnderLock();
-        });
+    runLocked(() -> {
+      if (closed) {
+        LOGGER.trace("流已关闭，跳过重挂 [type: {}, worker: {}]", jobType, workerName);
+        return;
+      }
+      command = nextCommand;
+      openUnderLock();
+    });
   }
 
   private void onStreamTerminated(final Throwable error) {
@@ -230,20 +229,19 @@ final class JobStreamerImpl implements JobStreamer {
   }
 
   private void rotateUnderLease(final OrchengFuture<StreamJobsResponse> observed) {
-    runLocked(
-        () -> {
-          if (closed) {
-            return;
-          }
-          if (activeStream == observed) {
-            LOGGER.debug("流租约到期，主动轮换 [type: {}, worker: {}]", jobType, workerName);
-            activeStream.cancel(
-                true, Status.CANCELLED.withCause(new StreamLeaseTimeoutException()).asException());
-            activeStream = null;
-          } else if (!observed.isDone()) {
-            LOGGER.error("轮换任务对应的流实例已被替换 [type: {}, worker: {}]", jobType, workerName);
-          }
-        });
+    runLocked(() -> {
+      if (closed) {
+        return;
+      }
+      if (activeStream == observed) {
+        LOGGER.debug("流租约到期，主动轮换 [type: {}, worker: {}]", jobType, workerName);
+        activeStream.cancel(
+            true, Status.CANCELLED.withCause(new StreamLeaseTimeoutException()).asException());
+        activeStream = null;
+      } else if (!observed.isDone()) {
+        LOGGER.error("轮换任务对应的流实例已被替换 [type: {}, worker: {}]", jobType, workerName);
+      }
+    });
   }
 
   @GuardedBy("streamLock") private void onTerminatedUnderLock(final Throwable error) {

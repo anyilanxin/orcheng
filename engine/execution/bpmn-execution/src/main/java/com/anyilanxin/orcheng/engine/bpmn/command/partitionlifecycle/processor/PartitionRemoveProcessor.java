@@ -88,11 +88,10 @@ public class PartitionRemoveProcessor extends AbstractPartitionLifecycleProcesso
           pending);
     }
     writer.triggerDistributeLogGc();
-    writer.addSideEffect(
-        () -> {
-          writer.notifyPartitionRemoved(removedPartitionId);
-          return true;
-        });
+    writer.addSideEffect(() -> {
+      writer.notifyPartitionRemoved(removedPartitionId);
+      return true;
+    });
   }
 
   @Override

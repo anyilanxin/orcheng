@@ -50,11 +50,10 @@ public abstract class RaftBusinessMetaListenerStep<CONTENT extends PartitionStar
     }
     content
         .getConcurrencyControl()
-        .run(
-            () -> {
-              raftBusinessMetaListeners.forEach(raftPartition::addBusinessMetaListener);
-              result.complete(content);
-            });
+        .run(() -> {
+          raftBusinessMetaListeners.forEach(raftPartition::addBusinessMetaListener);
+          result.complete(content);
+        });
     return result;
   }
 
@@ -69,11 +68,10 @@ public abstract class RaftBusinessMetaListenerStep<CONTENT extends PartitionStar
     }
     content
         .getConcurrencyControl()
-        .run(
-            () -> {
-              raftBusinessMetaListeners.forEach(raftPartition::removeBusinessMetaListener);
-              result.complete(content);
-            });
+        .run(() -> {
+          raftBusinessMetaListeners.forEach(raftPartition::removeBusinessMetaListener);
+          result.complete(content);
+        });
     return result;
   }
 }

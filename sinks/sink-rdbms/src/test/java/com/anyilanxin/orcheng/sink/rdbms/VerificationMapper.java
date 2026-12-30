@@ -28,5 +28,9 @@ public interface VerificationMapper {
 
   Map<String, Object> activityInstanceRow();
 
+  Map<String, Object> jobRow();
+
+  Map<String, Object> processDefinitionRow();
+
   long sinkPositionRow();
 }

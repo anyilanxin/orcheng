@@ -77,7 +77,16 @@ public final class BpmnResourceRepository implements MutableBpmnResourceReposito
   private final ColumnFamily<TenantAwareKeyType<StringType>, IntType>
       processDefinitionLasterLasterColumnFamily;
 
-  private final Cache<String, ProcessDefinitionRuntime> cache;
+  private sealed interface CacheKey permits ById, ByIdAndTenant, ByKeyAndVersion {}
+
+  private record ById(long processDefinitionId) implements CacheKey {}
+
+  private record ByIdAndTenant(long processDefinitionId, String tenantId) implements CacheKey {}
+
+  private record ByKeyAndVersion(String tenantId, String processDefinitionKey, int version)
+      implements CacheKey {}
+
+  private final Cache<CacheKey, ProcessDefinitionRuntime> cache;
   private final BpmnTransformer bpmnTransformer;
 
   public BpmnResourceRepository(
@@ -353,8 +362,7 @@ public final class BpmnResourceRepository implements MutableBpmnResourceReposito
   @Override
   public ProcessDefinitionRuntime getRuntime(
       final String processDefinitionKey, final String tenantId, final int version) {
-    final String cacheKey =
-        getProcessDefinitionKeyCacheKey(processDefinitionKey, tenantId, version);
+    final CacheKey cacheKey = new ByKeyAndVersion(tenantId, processDefinitionKey, version);
     final ProcessDefinitionRuntime ifPresent = cache.getIfPresent(cacheKey);
     if (ifPresent == null) {
       final ProcessDefinitionRecord processDefinitionRecord =
@@ -385,15 +393,10 @@ public final class BpmnResourceRepository implements MutableBpmnResourceReposito
     return null;
   }
 
-  private String getProcessDefinitionKeyCacheKey(
-      final String processDefinitionKey, final String tenantId, final int version) {
-    return processDefinitionKey + "-" + tenantId + "-" + version;
-  }
-
   @Override
   public ProcessDefinitionRuntime getRuntime(
       final long processDefinitionId, final String tenantId) {
-    final String cacheKey = getProcessDefinitionIdCacheKey(processDefinitionId, tenantId);
+    final CacheKey cacheKey = new ByIdAndTenant(processDefinitionId, tenantId);
     final ProcessDefinitionRuntime ifPresent = cache.getIfPresent(cacheKey);
     if (ifPresent == null) {
       final ProcessDefinitionRecord processDefinitionRecord = get(processDefinitionId);
@@ -407,8 +410,7 @@ public final class BpmnResourceRepository implements MutableBpmnResourceReposito
 
   @Override
   public ProcessDefinitionRuntime getRuntime(final long processDefinitionId) {
-    final ProcessDefinitionRuntime ifPresent =
-        cache.getIfPresent(String.valueOf(processDefinitionId));
+    final ProcessDefinitionRuntime ifPresent = cache.getIfPresent(new ById(processDefinitionId));
     if (ifPresent == null) {
       final ProcessDefinitionRecord processDefinitionRecord = get(processDefinitionId);
       if (processDefinitionRecord != null) {
@@ -429,14 +431,12 @@ public final class BpmnResourceRepository implements MutableBpmnResourceReposito
       // 必须存入独立快照副本，避免复用 recordBuffer 在后续 get() 时跨租户/跨定义串改缓存内容
       final ProcessDefinitionRecord snapshot = record.copy();
       final ProcessDefinitionRuntime runtime = new ProcessDefinitionRuntime(first.get(), snapshot);
+      cache.put(new ByIdAndTenant(record.getProcessDefinitionId(), record.getTenantId()), runtime);
+      cache.put(new ById(record.getProcessDefinitionId()), runtime);
       cache.put(
-          getProcessDefinitionIdCacheKey(record.getProcessDefinitionId(), record.getTenantId()),
-          runtime);
-      cache.put(String.valueOf(record.getProcessDefinitionId()), runtime);
-      cache.put(
-          getProcessDefinitionKeyCacheKey(
-              record.getProcessDefinitionKey(),
+          new ByKeyAndVersion(
               record.getTenantId(),
+              record.getProcessDefinitionKey(),
               record.getProcessDefinitionVersion()),
           runtime);
 
@@ -448,8 +448,8 @@ public final class BpmnResourceRepository implements MutableBpmnResourceReposito
               processDefinitionKeyVersionDbTenantAwareKey);
       if (dbLong != null && dbLong.getValue() == record.getProcessDefinitionId()) {
         cache.put(
-            getProcessDefinitionKeyCacheKey(
-                record.getProcessDefinitionKey(), record.getTenantId(), -1),
+            new ByKeyAndVersion(
+                record.getTenantId(), record.getProcessDefinitionKey(), LASTER_VERSION),
             runtime);
       }
       return runtime;
@@ -462,22 +462,17 @@ public final class BpmnResourceRepository implements MutableBpmnResourceReposito
       final String processDefinitionKey,
       final String tenantId,
       final int version) {
-    cache.invalidate(getProcessDefinitionIdCacheKey(processDefinitionId, tenantId));
-    cache.invalidate(getProcessDefinitionKeyCacheKey(processDefinitionKey, tenantId, version));
-    cache.invalidate(String.valueOf(processDefinitionId));
+    cache.invalidate(new ByIdAndTenant(processDefinitionId, tenantId));
+    cache.invalidate(new ByKeyAndVersion(tenantId, processDefinitionKey, version));
+    cache.invalidate(new ById(processDefinitionId));
     tenantIdDbKey.wrapString(tenantId);
     processDefinitionKeyDbKey.wrapString(processDefinitionKey);
     processDefinitionVersionDbKey.wrapInt(LASTER_VERSION);
     final LongType dbLong =
         processDefinitionLasterVersionColumnFamily.get(processDefinitionKeyVersionDbTenantAwareKey);
     if (dbLong != null && dbLong.getValue() == processDefinitionId) {
-      cache.invalidate(getProcessDefinitionKeyCacheKey(processDefinitionKey, tenantId, -1));
+      cache.invalidate(new ByKeyAndVersion(tenantId, processDefinitionKey, LASTER_VERSION));
     }
-  }
-
-  private String getProcessDefinitionIdCacheKey(
-      final long processDefinitionId, final String tenantId) {
-    return processDefinitionId + "-" + tenantId;
   }
 
   @Override

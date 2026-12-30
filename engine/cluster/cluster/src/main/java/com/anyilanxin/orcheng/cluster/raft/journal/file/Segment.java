@@ -422,6 +422,10 @@ final class Segment implements AutoCloseable, FlushableSegment {
     descriptorDirty.set(true);
   }
 
+  int lastFlushedPosition() {
+    return lastFlushedPosition;
+  }
+
   private void closeChannelQuietly() {
     try {
       channel.close();

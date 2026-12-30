@@ -37,7 +37,9 @@ public class DurationFunction implements QLFunction {
     }
     final String text = value.toString();
     try {
-      if (text.startsWith("P") && !text.contains("T")) {
+      if (text.startsWith("P")
+          && !text.contains("T")
+          && (text.contains("Y") || text.contains("M"))) {
         return Period.parse(text);
       }
       return Duration.parse(text);

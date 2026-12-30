@@ -65,27 +65,26 @@ public final class SignalSubscriptionHandler implements EventSubscriptionHandler
     final SignalSubscriptionType subscriptionType = mapSubscriptionType(context.target());
     final ActivityContent owner = context.ownerContext();
     return Either.right(
-        PreparedSubscription.deferred(
-            () -> {
-              final SignalSubscriptionRecord record =
-                  new SignalSubscriptionRecord()
-                      .setSignalName(signalName)
-                      .setInterrupting(context.interrupting())
-                      .setProcessDefinitionId(owner.getProcessDefinitionId())
-                      .setProcessDefinitionKey(owner.getProcessDefinitionKeyBuffer())
-                      .setProcessInstanceId(owner.getProcessInstanceId())
-                      .setActivityInstanceId(owner.getActivityInstanceId())
-                      .setActivityDefinitionKey(context.activityDefinitionKey())
-                      .setSignalType(subscriptionType)
-                      .setTenantId(owner.getTenantIdBuffer())
-                      .setEventDefinitionIndex(context.eventDefinitionIndex())
-                      .setSignalSubscriptionId(writer.nextShardKey(owner.getProcessInstanceId()));
-              writer.addEvent(
-                  record.getSignalSubscriptionId(),
-                  SignalSubscriptionLifeCycle.CREATED,
-                  owner.getRequestId(),
-                  record);
-            }));
+        PreparedSubscription.deferred(() -> {
+          final SignalSubscriptionRecord record =
+              new SignalSubscriptionRecord()
+                  .setSignalName(signalName)
+                  .setInterrupting(context.interrupting())
+                  .setProcessDefinitionId(owner.getProcessDefinitionId())
+                  .setProcessDefinitionKey(owner.getProcessDefinitionKeyBuffer())
+                  .setProcessInstanceId(owner.getProcessInstanceId())
+                  .setActivityInstanceId(owner.getActivityInstanceId())
+                  .setActivityDefinitionKey(context.activityDefinitionKey())
+                  .setSignalType(subscriptionType)
+                  .setTenantId(owner.getTenantIdBuffer())
+                  .setEventDefinitionIndex(context.eventDefinitionIndex())
+                  .setSignalSubscriptionId(writer.nextShardKey(owner.getProcessInstanceId()));
+          writer.addEvent(
+              record.getSignalSubscriptionId(),
+              SignalSubscriptionLifeCycle.CREATED,
+              owner.getRequestId(),
+              record);
+        }));
   }
 
   private static SignalSubscriptionType mapSubscriptionType(final SubscriptionTarget target) {

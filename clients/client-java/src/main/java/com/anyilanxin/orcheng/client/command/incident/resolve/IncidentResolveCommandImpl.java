@@ -12,6 +12,7 @@
  */
 package com.anyilanxin.orcheng.client.command.incident.resolve;
 
+import com.anyilanxin.orcheng.client.AuthorizationHeaders;
 import com.anyilanxin.orcheng.client.OrchengClientConfiguration;
 import com.anyilanxin.orcheng.client.command.*;
 import com.anyilanxin.orcheng.gateway.grpc.service.IncidentServiceGrpc;
@@ -60,21 +61,24 @@ public final class IncidentResolveCommandImpl implements IncidentResolveCommand 
 
   private OrchengFuture<IncidentResolveCommandResponse> sendGrpcRequest() {
     final IncidentServiceOuterClass.IncidentResolveRequest request = requestBuilder.build();
+    final IncidentServiceGrpc.IncidentServiceStub attached =
+        AuthorizationHeaders.attach(asyncStub, null, null, config);
     final RetriableClientFutureImpl<
             IncidentResolveCommandResponse, IncidentServiceOuterClass.IncidentResolveResponse>
         future =
             new RetriableClientFutureImpl<>(
                 IncidentResolveCommandResponseImpl::new,
                 retryPredicate,
-                streamObserver -> sendGrpcRequest(request, streamObserver));
-    sendGrpcRequest(request, future);
+                streamObserver -> sendGrpcRequest(attached, request, streamObserver));
+    sendGrpcRequest(attached, request, future);
     return future;
   }
 
   private void sendGrpcRequest(
+      final IncidentServiceGrpc.IncidentServiceStub attached,
       final IncidentServiceOuterClass.IncidentResolveRequest request,
       final StreamObserver<IncidentServiceOuterClass.IncidentResolveResponse> streamObserver) {
-    asyncStub
+    attached
         .withDeadlineAfter(requestTimeout.toMillis(), TimeUnit.MILLISECONDS)
         .incidentResolve(request, streamObserver);
   }

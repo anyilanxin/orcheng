@@ -32,6 +32,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -457,6 +461,75 @@ class RocksdbTransactionDbTest {
 
       assertThat(rawDb.get(expectedKey.toByteArray())).isNotNull();
     }
+  }
+
+  @Test
+  void shouldGuardClosedStateAndWaitForInFlightReaderOnClose() throws Exception {
+    final var context = db.createTransactionContext();
+    final var columnFamily = strings(TestColumnFamilies.FIRST, context);
+    putString(columnFamily, "k1", "v1");
+
+    final CountDownLatch inVisitor = new CountDownLatch(1);
+    final CountDownLatch allowVisitorExit = new CountDownLatch(1);
+    final AtomicBoolean closeFinished = new AtomicBoolean(false);
+    final AtomicReference<Throwable> readerError = new AtomicReference<>();
+
+    final Thread readerThread =
+        new Thread(
+            () -> {
+              try {
+                final var readerCf = strings(TestColumnFamilies.FIRST, db.createTransactionContext());
+                readerCf.whileTrue(
+                    (k, v) -> {
+                      inVisitor.countDown();
+                      try {
+                        allowVisitorExit.await(5, TimeUnit.SECONDS);
+                      } catch (final InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                      }
+                      return true;
+                    });
+              } catch (final Throwable t) {
+                readerError.set(t);
+              }
+            });
+    readerThread.start();
+    assertThat(inVisitor.await(5, TimeUnit.SECONDS)).isTrue();
+
+    final Thread closerThread =
+        new Thread(
+            () -> {
+              try {
+                db.close();
+                closeFinished.set(true);
+              } catch (final Exception e) {
+                throw new RuntimeException(e);
+              }
+            });
+    closerThread.start();
+
+    // 在途迭代仍持有库读锁期间，close() 必须阻塞等待而不得提前释放 native 句柄
+    Thread.sleep(50);
+    assertThat(closeFinished.get()).isFalse();
+
+    allowVisitorExit.countDown();
+    readerThread.join(5000);
+    closerThread.join(5000);
+
+    assertThat(readerError.get()).isNull();
+    assertThat(closeFinished.get()).isTrue();
+    assertThat(db.isClosed()).isTrue();
+
+    // 关库后所有 native 入口必须抛出 IllegalStateException，杜绝 JNI UAF
+    assertThatThrownBy(() -> db.createTransactionContext()).isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> db.beginTransaction()).isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> db.createSnapshot(tempDir.resolve("snap-after-close").toFile()))
+        .isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> db.getChecksums()).isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> db.deleteRaw(new byte[] {0, 0, 0, 1}))
+        .isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> columnFamily.get(newKey("k1")))
+        .isInstanceOf(IllegalStateException.class);
   }
 
   private static StringType newKey(final String key) {

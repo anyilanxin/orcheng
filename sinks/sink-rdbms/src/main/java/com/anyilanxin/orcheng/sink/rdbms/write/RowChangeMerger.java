@@ -20,6 +20,7 @@ import com.anyilanxin.orcheng.sink.rdbms.model.ConditionalSubscriptionDbModel;
 import com.anyilanxin.orcheng.sink.rdbms.model.IncidentDbModel;
 import com.anyilanxin.orcheng.sink.rdbms.model.JobDbModel;
 import com.anyilanxin.orcheng.sink.rdbms.model.MessageSubscriptionDbModel;
+import com.anyilanxin.orcheng.sink.rdbms.model.ProcessDefinitionDbModel;
 import com.anyilanxin.orcheng.sink.rdbms.model.ProcessInstanceDbModel;
 import com.anyilanxin.orcheng.sink.rdbms.model.SignalSubscriptionDbModel;
 import com.anyilanxin.orcheng.sink.rdbms.model.TimerDbModel;
@@ -39,6 +40,15 @@ final class RowChangeMerger {
 
   static boolean mergeIntoInsert(
       final Object targetInsert, final Object incoming, final TableSpec table) {
+    if (table == Tables.PROCESS_DEFINITION) {
+      final var t = (ProcessDefinitionDbModel) targetInsert;
+      final var s = (ProcessDefinitionDbModel) incoming;
+      t.setState(s.getState());
+      if (s.getStarterEvents() != null) {
+        t.setStarterEvents(s.getStarterEvents());
+      }
+      return true;
+    }
     if (table == Tables.PROCESS_INSTANCE) {
       final var t = (ProcessInstanceDbModel) targetInsert;
       final var s = (ProcessInstanceDbModel) incoming;
@@ -97,6 +107,13 @@ final class RowChangeMerger {
     if (table == Tables.JOB) {
       final var t = (JobDbModel) targetInsert;
       final var s = (JobDbModel) incoming;
+      if (s.isActivationOnly()) {
+        t.setState(s.getState());
+        t.setLockOwner(s.getLockOwner());
+        t.setLockExpireTime(s.getLockExpireTime());
+        return true;
+      }
+      t.setActivationOnly(false);
       t.setState(s.getState());
       t.setRetries(s.getRetries());
       t.setRetryBackoff(s.getRetryBackoff());

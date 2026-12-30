@@ -102,61 +102,54 @@ final class PartitionTransitionProcess<CONTENT extends TransitionContent> {
   }
 
   private void proceedWithTransition(final ActorFuture<Void> future) {
-    concurrencyControl.run(
-        () -> {
-          final var nextStep = pendingSteps.removeFirst();
-          currentStep = nextStep;
-          currentStepIndex = totalSteps - pendingSteps.size();
-          stepStartedAtMs = ActorClock.currentTimeMillis();
-          LOG.info(
-              "Transition to {} on term {} - step {}: {}",
-              role,
-              term,
-              stepLabel(),
-              nextStep.getName());
-          // 慢步骤看门狗（只告警不失败）：引导快照、大库恢复、日志回放等步骤可以合法地超过 STEP_TIMEOUT，
-          // 超时即失败会误杀它们；但超过阈值的步骤必须可见——卡死的步骤与慢步骤在日志里要能区分，
-          // 否则后续切换（含关机）只是在队列里无声地等。回调与定时器都在 concurrencyControl 线程上执行
-          final boolean[] stepFinished = {false};
-          final ScheduledTimer slowStepTimer =
-              concurrencyControl.schedule(
-                  STEP_TIMEOUT,
-                  () -> {
-                    if (!stepFinished[0]) {
-                      LOG.warn(
-                          "Transition to {} on term {} - step {}: {} is still running after {} ms;"
-                              + " later transitions for this partition are queued behind it",
-                          role,
-                          term,
-                          stepLabel(),
-                          nextStep.getName(),
-                          ActorClock.currentTimeMillis() - stepStartedAtMs);
-                    }
-                  });
-          final ActorFuture<Void> stepFuture;
-          try {
-            stepFuture =
-                switch (transitionType) {
-                  case TO_LEADER -> nextStep.onLeader(context, term);
-                  case TO_FOLLOWER -> nextStep.onFollower(context, term);
-                  case TO_INACTIVE -> nextStep.onInactive(context, term);
-                };
-            Objects.requireNonNull(
-                stepFuture,
-                () -> "Transition step '" + nextStep.getName() + "' returned null future");
-          } catch (final Throwable t) {
-            stepFinished[0] = true;
-            slowStepTimer.cancel();
-            onStepCompletion(future, t);
-            return;
-          }
-          stepFuture.onComplete(
-              (_, error) -> {
-                stepFinished[0] = true;
-                slowStepTimer.cancel();
-                onStepCompletion(future, error);
+    concurrencyControl.run(() -> {
+      final var nextStep = pendingSteps.removeFirst();
+      currentStep = nextStep;
+      currentStepIndex = totalSteps - pendingSteps.size();
+      stepStartedAtMs = ActorClock.currentTimeMillis();
+      LOG.info(
+          "Transition to {} on term {} - step {}: {}", role, term, stepLabel(), nextStep.getName());
+      // 慢步骤看门狗（只告警不失败）：引导快照、大库恢复、日志回放等步骤可以合法地超过 STEP_TIMEOUT，
+      // 超时即失败会误杀它们；但超过阈值的步骤必须可见——卡死的步骤与慢步骤在日志里要能区分，
+      // 否则后续切换（含关机）只是在队列里无声地等。回调与定时器都在 concurrencyControl 线程上执行
+      final boolean[] stepFinished = {false};
+      final ScheduledTimer slowStepTimer =
+          concurrencyControl.schedule(
+              STEP_TIMEOUT,
+              () -> {
+                if (!stepFinished[0]) {
+                  LOG.warn(
+                      "Transition to {} on term {} - step {}: {} is still running after {} ms;"
+                          + " later transitions for this partition are queued behind it",
+                      role,
+                      term,
+                      stepLabel(),
+                      nextStep.getName(),
+                      ActorClock.currentTimeMillis() - stepStartedAtMs);
+                }
               });
-        });
+      final ActorFuture<Void> stepFuture;
+      try {
+        stepFuture =
+            switch (transitionType) {
+              case TO_LEADER -> nextStep.onLeader(context, term);
+              case TO_FOLLOWER -> nextStep.onFollower(context, term);
+              case TO_INACTIVE -> nextStep.onInactive(context, term);
+            };
+        Objects.requireNonNull(
+            stepFuture, () -> "Transition step '" + nextStep.getName() + "' returned null future");
+      } catch (final Throwable t) {
+        stepFinished[0] = true;
+        slowStepTimer.cancel();
+        onStepCompletion(future, t);
+        return;
+      }
+      stepFuture.onComplete((_, error) -> {
+        stepFinished[0] = true;
+        slowStepTimer.cancel();
+        onStepCompletion(future, error);
+      });
+    });
   }
 
   private void onStepCompletion(final ActorFuture<Void> future, final Throwable error) {

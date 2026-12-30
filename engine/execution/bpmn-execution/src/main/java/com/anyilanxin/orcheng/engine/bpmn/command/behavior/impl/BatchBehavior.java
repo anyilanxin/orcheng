@@ -453,24 +453,22 @@ public class BatchBehavior {
   public void handleTerminatedBatchReference(final ActivityContent activityContext) {
     final Optional<ProcessInstanceBatchRecord> query =
         batch.query(activityContext.getBatchOperationReference());
-    query.ifPresent(
-        batchRecord ->
-            writer.addCommand(
-                batchRecord.getBatchId(),
-                ProcessInstanceBatchState.BATCH_COMPLETE,
-                batchRecord.getRequestId(),
-                batchRecord));
+    query.ifPresent(batchRecord ->
+        writer.addCommand(
+            batchRecord.getBatchId(),
+            ProcessInstanceBatchState.BATCH_COMPLETE,
+            batchRecord.getRequestId(),
+            batchRecord));
   }
 
   public void handleTerminatedBatchReference(final long batchOperationReference) {
     final Optional<ProcessInstanceBatchRecord> query = batch.query(batchOperationReference);
-    query.ifPresent(
-        batchRecord ->
-            writer.addCommand(
-                batchRecord.getBatchId(),
-                ProcessInstanceBatchState.BATCH_COMPLETE,
-                batchRecord.getRequestId(),
-                batchRecord));
+    query.ifPresent(batchRecord ->
+        writer.addCommand(
+            batchRecord.getBatchId(),
+            ProcessInstanceBatchState.BATCH_COMPLETE,
+            batchRecord.getRequestId(),
+            batchRecord));
   }
 
   @SuppressWarnings("rawtypes")

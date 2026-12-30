@@ -139,15 +139,14 @@ public final class SinkService extends Actor implements HealthMonitorable, Recor
     queryRepository = new DefaultSinkQueryService(context.getRepository());
     slots =
         context.getSinks().entrySet().stream()
-            .map(
-                entry ->
-                    new SinkSlot(
-                        entry.getKey(),
-                        partitionId,
-                        entry.getValue(),
-                        meterRegistry,
-                        clock,
-                        queryRepository))
+            .map(entry ->
+                new SinkSlot(
+                    entry.getKey(),
+                    partitionId,
+                    entry.getValue(),
+                    meterRegistry,
+                    clock,
+                    queryRepository))
             .collect(Collectors.toCollection(ArrayList::new));
     metrics = new SinkMetrics(meterRegistry, partitionId);
     metrics.initializePhase(initialPhase);
@@ -254,12 +253,11 @@ public final class SinkService extends Actor implements HealthMonitorable, Recor
     if (actor.isClosed()) {
       return CompletableActorFuture.completed(null);
     }
-    return actor.call(
-        () -> {
-          phase = SinkPhase.PAUSED;
-          metrics.setPhase(phase);
-          slots.forEach(SinkSlot::pauseSink);
-        });
+    return actor.call(() -> {
+      phase = SinkPhase.PAUSED;
+      metrics.setPhase(phase);
+      slots.forEach(SinkSlot::pauseSink);
+    });
   }
 
   /** 继续投递记录，但暂缓位置提交，直到恢复；适用于短暂维护窗口—— 与其让 Sink 落后太多，不如位置稍微滞后。 */
@@ -267,12 +265,11 @@ public final class SinkService extends Actor implements HealthMonitorable, Recor
     if (actor.isClosed()) {
       return CompletableActorFuture.completed(null);
     }
-    return actor.call(
-        () -> {
-          slots.forEach(SinkSlot::softPause);
-          phase = SinkPhase.SOFT_PAUSED;
-          metrics.setPhase(phase);
-        });
+    return actor.call(() -> {
+      slots.forEach(SinkSlot::softPause);
+      phase = SinkPhase.SOFT_PAUSED;
+      metrics.setPhase(phase);
+    });
   }
 
   /** 从任一暂停状态恢复；软暂停缓冲的位置将被写回，硬暂停的 Sink 收到 {@code resume}。 */
@@ -280,21 +277,20 @@ public final class SinkService extends Actor implements HealthMonitorable, Recor
     if (actor.isClosed()) {
       return CompletableActorFuture.completed(null);
     }
-    return actor.call(
-        () -> {
-          final var wasHardPaused = phase == SinkPhase.PAUSED;
-          if (phase == SinkPhase.SOFT_PAUSED) {
-            slots.forEach(SinkSlot::resumeFromSoftPause);
-          }
-          phase = SinkPhase.RUNNING;
-          metrics.setPhase(phase);
-          if (wasHardPaused) {
-            slots.forEach(SinkSlot::resumeSink);
-          }
-          if (role == SinkRole.LEADER && !idle) {
-            actor.submit(this::drain);
-          }
-        });
+    return actor.call(() -> {
+      final var wasHardPaused = phase == SinkPhase.PAUSED;
+      if (phase == SinkPhase.SOFT_PAUSED) {
+        slots.forEach(SinkSlot::resumeFromSoftPause);
+      }
+      phase = SinkPhase.RUNNING;
+      metrics.setPhase(phase);
+      if (wasHardPaused) {
+        slots.forEach(SinkSlot::resumeSink);
+      }
+      if (role == SinkRole.LEADER && !idle) {
+        actor.submit(this::drain);
+      }
+    });
   }
 
   /** 运行时移除一个 Sink ；其持久化位置一并删除。 */
@@ -311,11 +307,10 @@ public final class SinkService extends Actor implements HealthMonitorable, Recor
     if (actor.isClosed()) {
       return CompletableActorFuture.completed(null);
     }
-    return actor.call(
-        () -> {
-          addSlot(sinkId, initInfo, descriptor);
-          return null;
-        });
+    return actor.call(() -> {
+      addSlot(sinkId, initInfo, descriptor);
+      return null;
+    });
   }
 
   /**
@@ -714,14 +709,12 @@ public final class SinkService extends Actor implements HealthMonitorable, Recor
 
   private void dropStateOfRemovedSinks() {
     final var installedIds = slots.stream().map(SinkSlot::getId).collect(Collectors.toSet());
-    state.visitSinkState(
-        (sinkId, entry) -> {
-          if (!installedIds.contains(sinkId)) {
-            state.removeSinkState(sinkId);
-            LOG.info(
-                "Sink '{}' is no longer configured; its persisted position was removed", sinkId);
-          }
-        });
+    state.visitSinkState((sinkId, entry) -> {
+      if (!installedIds.contains(sinkId)) {
+        state.removeSinkState(sinkId);
+        LOG.info("Sink '{}' is no longer configured; its persisted position was removed", sinkId);
+      }
+    });
   }
 
   private void goIdle() {

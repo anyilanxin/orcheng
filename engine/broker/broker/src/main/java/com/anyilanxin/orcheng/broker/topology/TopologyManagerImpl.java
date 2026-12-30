@@ -86,49 +86,45 @@ public final class TopologyManagerImpl extends Actor implements TopologyManager 
   @Override
   public void onPartitionRoleChanged(
       final PartitionId partitionId, final RaftServer.Role newRole, final long newTerm) {
-    actor.submit(
-        () -> {
-          final PartitionMemberInfo info = localPartitionInfo(partitionId);
-          info.setRole(PartitionRole.of(newRole));
-          info.setHealth(PartitionHealth.of(newRole));
-          info.setTerm(newTerm);
-          publishBroadcastInternal();
-        });
+    actor.submit(() -> {
+      final PartitionMemberInfo info = localPartitionInfo(partitionId);
+      info.setRole(PartitionRole.of(newRole));
+      info.setHealth(PartitionHealth.of(newRole));
+      info.setTerm(newTerm);
+      publishBroadcastInternal();
+    });
   }
 
   @Override
   public void onPartitionHealthChanged(
       final PartitionId partitionId, final HealthReport healthReport) {
-    actor.submit(
-        () -> {
-          final PartitionMemberInfo info = localPartitionInfo(partitionId);
-          info.setHealth(PartitionHealth.of(healthReport.getStatus()));
-          publishBroadcastInternal();
-        });
+    actor.submit(() -> {
+      final PartitionMemberInfo info = localPartitionInfo(partitionId);
+      info.setHealth(PartitionHealth.of(healthReport.getStatus()));
+      publishBroadcastInternal();
+    });
   }
 
   @Override
   public void removePartition(final PartitionId partitionId) {
-    actor.submit(
-        () -> {
-          swimPartitionMemberInfo.remove(partitionId);
-          publishBroadcastInternal();
-        });
+    actor.submit(() -> {
+      swimPartitionMemberInfo.remove(partitionId);
+      publishBroadcastInternal();
+    });
   }
 
   @Override
   public void markPartitionFrozen(final PartitionId partitionId, final boolean frozen) {
-    actor.submit(
-        () -> {
-          final PartitionMemberInfo info = localPartitionInfo(partitionId);
-          info.setFrozen(frozen);
-          if (frozen) {
-            frozenSinceMillis.put(partitionId, System.currentTimeMillis());
-          } else {
-            frozenSinceMillis.remove(partitionId);
-          }
-          publishBroadcastInternal();
-        });
+    actor.submit(() -> {
+      final PartitionMemberInfo info = localPartitionInfo(partitionId);
+      info.setFrozen(frozen);
+      if (frozen) {
+        frozenSinceMillis.put(partitionId, System.currentTimeMillis());
+      } else {
+        frozenSinceMillis.remove(partitionId);
+      }
+      publishBroadcastInternal();
+    });
   }
 
   /** 获取本成员分区在视图模型中的条目，首次出现时创建，角色与健康由 PartitionMemberInfo 默认 UNKNOWN 兜底。 */
@@ -233,16 +229,15 @@ public final class TopologyManagerImpl extends Actor implements TopologyManager 
       final Map<String, String> entries,
       final long currentTerm,
       final RaftServer.Role role) {
-    actor.submit(
-        () -> {
-          // 旧元数据即将失效：注销该分区在广播中的资源信息
-          partitionShardMetas.remove(partitionId);
-          final PartitionMemberInfo info = swimPartitionMemberInfo.getInfoMap().get(partitionId);
-          if (info != null) {
-            info.setShardId(-1);
-            info.setProxiedShardIds(Set.of());
-          }
-        });
+    actor.submit(() -> {
+      // 旧元数据即将失效：注销该分区在广播中的资源信息
+      partitionShardMetas.remove(partitionId);
+      final PartitionMemberInfo info = swimPartitionMemberInfo.getInfoMap().get(partitionId);
+      if (info != null) {
+        info.setShardId(-1);
+        info.setProxiedShardIds(Set.of());
+      }
+    });
   }
 
   @Override
@@ -251,11 +246,10 @@ public final class TopologyManagerImpl extends Actor implements TopologyManager 
       final Map<String, String> entries,
       final long currentTerm,
       final RaftServer.Role role) {
-    actor.submit(
-        () -> {
-          // 读取最新资源元数据并写入实体属性
-          partitionShardMetas.put(partitionId, getShardMeta(entries));
-          publishBroadcastInternal();
-        });
+    actor.submit(() -> {
+      // 读取最新资源元数据并写入实体属性
+      partitionShardMetas.put(partitionId, getShardMeta(entries));
+      publishBroadcastInternal();
+    });
   }
 }

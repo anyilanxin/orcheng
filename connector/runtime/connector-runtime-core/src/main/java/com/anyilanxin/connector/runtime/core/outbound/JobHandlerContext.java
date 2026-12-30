@@ -66,8 +66,8 @@ public class JobHandlerContext extends AbstractConnectorContext
   }
 
   /**
-   * Exposes the {@link ObjectMapper} this context was built with (i.e. the correct per-physical-
-   * tenant mapper selected by {@code OutboundConnectorManager}), so that {@link
+   * Exposes the {@link ObjectMapper} this context was built with (i.e. the correct
+   * per-physical-tenant mapper selected by {@code OutboundConnectorManager}), so that {@link
    * com.anyilanxin.connector.runtime.core.outbound.operation.OperationInvoker} can deserialize
    * {@code @Variable}/{@code @Header} parameters with it instead of a mapper captured once at
    * connector registration time.
@@ -102,13 +102,12 @@ public class JobHandlerContext extends AbstractConnectorContext
               .map(JacksonException.Reference::getPropertyName)
               .reduce((s, s2) -> s.concat(", ").concat(s2))
               .map("Json object contains an invalid field: "::concat)
-              .map(
-                  s ->
-                      e.getTargetType() == null
-                          ? s
-                          : s.concat(". It Must be `")
-                              .concat(e.getTargetType().getSimpleName())
-                              .concat("`"))
+              .map(s ->
+                  e.getTargetType() == null
+                      ? s
+                      : s.concat(". It Must be `")
+                          .concat(e.getTargetType().getSimpleName())
+                          .concat("`"))
               .orElse("Unexpected Error, Further investigation is needed");
 
       throw new ConnectorInputException(errorMessage, e);

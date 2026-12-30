@@ -21,7 +21,6 @@ import com.anyilanxin.orcheng.client.OrchengClientConfiguration;
 import com.anyilanxin.orcheng.client.command.*;
 import com.anyilanxin.orcheng.gateway.grpc.service.ProcessInstanceServiceGrpc;
 import com.anyilanxin.orcheng.gateway.grpc.service.ProcessInstanceServiceOuterClass;
-import io.grpc.Metadata;
 import io.grpc.stub.StreamObserver;
 import java.time.Duration;
 import java.util.HashSet;
@@ -37,14 +36,6 @@ public final class CreateProcessInstanceCommandImpl
         CreateProcessInstanceCommand.CreateProcessInstanceCommandStep3 {
 
   private static final Duration DEADLINE_OFFSET = Duration.ofSeconds(10);
-
-  /** 标准 OAuth2 授权头，与网关 AuthorizationMetadataContext 同名契约 */
-  private static final Metadata.Key<String> AUTHORIZATION_HEADER =
-      Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER);
-
-  /** 授权元数据 JSON 头，与网关 AuthorizationMetadataContext 同名契约 */
-  private static final Metadata.Key<String> AUTHORIZATION_METADATA_HEADER =
-      Metadata.Key.of("x-authorization-metadata", Metadata.ASCII_STRING_MARSHALLER);
 
   private final ProcessInstanceServiceGrpc.ProcessInstanceServiceStub asyncStub;
   private final JsonMapper jsonMapper;
@@ -181,7 +172,13 @@ public final class CreateProcessInstanceCommandImpl
   @Override
   public CreateProcessInstanceCommand.CreateProcessInstanceWithResultCommandStep1 withResult() {
     return new CreateProcessInstanceWithResultCommandImpl(
-        asyncStub, config, jsonMapper, retryPredicate, requestBuilder.build());
+        asyncStub,
+        config,
+        jsonMapper,
+        retryPredicate,
+        requestBuilder.build(),
+        authorizationToken,
+        authorizationMetadata);
   }
 
   @Override

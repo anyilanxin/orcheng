@@ -161,11 +161,10 @@ public class LogEventWriter {
 
   /** 广播一次调度变化通知（fire-and-forget）：载荷 {plane, planId} 只作「有变动」信号，business 与 admin 两面共用；延迟至提交后触发 */
   public void announceDispatch(final String plane, final long planId) {
-    addSideEffect(
-        () -> {
-          dispatchEventBroadcaster.announce(plane, planId);
-          return true;
-        });
+    addSideEffect(() -> {
+      dispatchEventBroadcaster.announce(plane, planId);
+      return true;
+    });
   }
 
   public void addEvent(

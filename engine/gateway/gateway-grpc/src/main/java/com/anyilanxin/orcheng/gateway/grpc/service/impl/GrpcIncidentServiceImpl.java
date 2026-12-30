@@ -56,20 +56,19 @@ public class GrpcIncidentServiceImpl extends IncidentServiceGrpc.IncidentService
         new IncidentResolveRequest(request.getIncidentId()).setTenantId(request.getTenantId());
     commands
         .resolveIncident(brokerRequest)
-        .whenComplete(
-            (brokerResponse, throwable) -> {
-              if (throwable != null) {
-                responseObserver.onError(handle.error(responseObserver, throwable));
-              } else {
-                if (brokerResponse.isSuccess()) {
-                  final IncidentServiceOuterClass.IncidentResolveResponse response =
-                      IncidentServiceOuterClass.IncidentResolveResponse.newBuilder().build();
-                  responseObserver.onNext(response);
-                  responseObserver.onCompleted();
-                } else {
-                  responseObserver.onError(handle.error(responseObserver, brokerResponse));
-                }
-              }
-            });
+        .whenComplete((brokerResponse, throwable) -> {
+          if (throwable != null) {
+            responseObserver.onError(handle.error(responseObserver, throwable));
+          } else {
+            if (brokerResponse.isSuccess()) {
+              final IncidentServiceOuterClass.IncidentResolveResponse response =
+                  IncidentServiceOuterClass.IncidentResolveResponse.newBuilder().build();
+              responseObserver.onNext(response);
+              responseObserver.onCompleted();
+            } else {
+              responseObserver.onError(handle.error(responseObserver, brokerResponse));
+            }
+          }
+        });
   }
 }

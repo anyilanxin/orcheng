@@ -227,11 +227,10 @@ public enum BusinessRepositoryColumnFamilies implements ColumnFamilies {
    */
   public static Set<BusinessRepositoryColumnFamilies> migrationFamilies() {
     return Arrays.stream(values())
-        .filter(
-            columnFamily ->
-                (columnFamily.family == LOCAL_COLUMN_FAMILY
-                        || columnFamily.family == HISTORY_COLUMN_FAMILY)
-                    && columnFamily != PROCESS_POSITION)
+        .filter(columnFamily ->
+            (columnFamily.family == LOCAL_COLUMN_FAMILY
+                    || columnFamily.family == HISTORY_COLUMN_FAMILY)
+                && columnFamily != PROCESS_POSITION)
         .collect(Collectors.toUnmodifiableSet());
   }
 }

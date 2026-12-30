@@ -95,58 +95,55 @@ public final class MergeSnapshotStore implements ReceiveSnapshotStore {
   public ActorFuture<PersistedSnapshot> takeMergeSnapshot(
       final long index, final long term, final Map<String, String> parameters) {
     final CompletableActorFuture<PersistedSnapshot> future = new CompletableActorFuture<>();
-    actor.run(
-        () -> {
-          // 复用判定必须在 actor 上与删除串行：引用未归零期间不重拍，保证正在拉取的会话目录稳定
-          final var existing = store.currentSnapshot();
-          if (existing != null) {
-            if (!java.util.Objects.equals(activeParameters, parameters)) {
-              future.completeExceptionally(
-                  new IllegalStateException(
-                      "Cannot reuse merge snapshot "
-                          + existing.snapshotId()
-                          + " with different parameters"));
+    actor.run(() -> {
+      // 复用判定必须在 actor 上与删除串行：引用未归零期间不重拍，保证正在拉取的会话目录稳定
+      final var existing = store.currentSnapshot();
+      if (existing != null) {
+        if (!java.util.Objects.equals(activeParameters, parameters)) {
+          future.completeExceptionally(
+              new IllegalStateException(
+                  "Cannot reuse merge snapshot "
+                      + existing.snapshotId()
+                      + " with different parameters"));
+          return;
+        }
+        future.complete(existing);
+        return;
+      }
+      final Map<String, String> snapshotParams =
+          parameters == null ? Map.of() : Map.copyOf(parameters);
+      activeParameters = snapshotParams;
+      constructable
+          .newTransientSnapshot(
+              index, term, false, directory -> takeMergeContent(directory, snapshotParams))
+          .onComplete((pending, error) -> {
+            if (error != null) {
+              future.completeExceptionally(error);
               return;
             }
-            future.complete(existing);
-            return;
-          }
-          final Map<String, String> snapshotParams =
-              parameters == null ? Map.of() : Map.copyOf(parameters);
-          activeParameters = snapshotParams;
-          constructable
-              .newTransientSnapshot(
-                  index, term, false, directory -> takeMergeContent(directory, snapshotParams))
-              .onComplete(
-                  (pending, error) -> {
-                    if (error != null) {
-                      future.completeExceptionally(error);
-                      return;
-                    }
-                    // 复用窗口内被并发拍摄补位（pending 为 null）时直接取现有镜像
-                    if (pending == null) {
-                      final var current = store.currentSnapshot();
-                      if (current != null) {
-                        future.complete(current);
-                      } else {
-                        future.completeExceptionally(
-                            new IllegalStateException(
-                                "Merge snapshot " + index + "-" + term + " was skipped"));
-                      }
-                      return;
-                    }
-                    pending
-                        .persist()
-                        .onComplete(
-                            (persisted, persistError) -> {
-                              if (persistError != null) {
-                                future.completeExceptionally(persistError);
-                              } else {
-                                future.complete(persisted);
-                              }
-                            });
-                  });
-        });
+            // 复用窗口内被并发拍摄补位（pending 为 null）时直接取现有镜像
+            if (pending == null) {
+              final var current = store.currentSnapshot();
+              if (current != null) {
+                future.complete(current);
+              } else {
+                future.completeExceptionally(
+                    new IllegalStateException(
+                        "Merge snapshot " + index + "-" + term + " was skipped"));
+              }
+              return;
+            }
+            pending
+                .persist()
+                .onComplete((persisted, persistError) -> {
+                  if (persistError != null) {
+                    future.completeExceptionally(persistError);
+                  } else {
+                    future.complete(persisted);
+                  }
+                });
+          });
+    });
     return future;
   }
 

@@ -201,37 +201,35 @@ public final class LeaderBalanceService extends Actor {
         .request(
             transfer.from(),
             new LeaderBalanceTransferRequest(transfer.partitionId(), transfer.to().id()))
-        .whenComplete(
-            (response, error) ->
-                actor.run(
-                    () -> {
-                      if (closed) {
-                        return;
-                      }
-                      final var key = new TransferKey(transfer.partitionId(), transfer.to());
-                      if (error != null) {
-                        LOGGER.warn(
-                            "Leader transfer of partition {} to {} failed",
-                            transfer.partitionId(),
-                            transfer.to().id(),
-                            error);
-                        incrementTransfers("failed");
-                        recordTransferFailure(key);
-                      } else if (!response.success()) {
-                        // 准入拒绝（追平不达标/转移中/配置变更中等）或他人当选：跳过该项并退避，后续轮次重评估
-                        LOGGER.info(
-                            "Leader transfer of partition {} to {} was not applied: {}",
-                            transfer.partitionId(),
-                            transfer.to().id(),
-                            response.detail());
-                        incrementTransfers("rejected");
-                        recordTransferFailure(key);
-                      } else {
-                        incrementTransfers("succeeded");
-                        transferBackoffs.remove(key);
-                      }
-                      executeNext(plan, index + 1);
-                    }));
+        .whenComplete((response, error) ->
+            actor.run(() -> {
+              if (closed) {
+                return;
+              }
+              final var key = new TransferKey(transfer.partitionId(), transfer.to());
+              if (error != null) {
+                LOGGER.warn(
+                    "Leader transfer of partition {} to {} failed",
+                    transfer.partitionId(),
+                    transfer.to().id(),
+                    error);
+                incrementTransfers("failed");
+                recordTransferFailure(key);
+              } else if (!response.success()) {
+                // 准入拒绝（追平不达标/转移中/配置变更中等）或他人当选：跳过该项并退避，后续轮次重评估
+                LOGGER.info(
+                    "Leader transfer of partition {} to {} was not applied: {}",
+                    transfer.partitionId(),
+                    transfer.to().id(),
+                    response.detail());
+                incrementTransfers("rejected");
+                recordTransferFailure(key);
+              } else {
+                incrementTransfers("succeeded");
+                transferBackoffs.remove(key);
+              }
+              executeNext(plan, index + 1);
+            }));
   }
 
   /** 退避是否放行：无记账或在恢复轮次及之后 */

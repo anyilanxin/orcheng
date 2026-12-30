@@ -44,15 +44,14 @@ public abstract class RaftJoinStep<CONTENT extends PartitionStartupContext>
                 context.getTransferSnapshotProvider());
     partition
         .join()
-        .whenComplete(
-            (_, throwable) -> {
-              if (throwable == null) {
-                context.setRaftPartition(partition);
-                result.complete(context);
-              } else {
-                result.completeExceptionally(throwable);
-              }
-            });
+        .whenComplete((_, throwable) -> {
+          if (throwable == null) {
+            context.setRaftPartition(partition);
+            result.complete(context);
+          } else {
+            result.completeExceptionally(throwable);
+          }
+        });
 
     return result;
   }
@@ -67,15 +66,14 @@ public abstract class RaftJoinStep<CONTENT extends PartitionStartupContext>
     }
     raftPartition
         .close()
-        .whenComplete(
-            (ignored, throwable) -> {
-              if (throwable == null) {
-                context.setRaftPartition(null);
-                result.complete(context);
-              } else {
-                result.completeExceptionally(throwable);
-              }
-            });
+        .whenComplete((ignored, throwable) -> {
+          if (throwable == null) {
+            context.setRaftPartition(null);
+            result.complete(context);
+          } else {
+            result.completeExceptionally(throwable);
+          }
+        });
     return result;
   }
 }
