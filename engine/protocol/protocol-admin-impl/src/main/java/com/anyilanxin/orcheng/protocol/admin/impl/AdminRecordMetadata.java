@@ -343,10 +343,10 @@ public final class AdminRecordMetadata implements BufferWriter, BufferReader {
     metadata.recordType = recordType;
     metadata.valueType = valueType;
     metadata.valueLifeCycle = valueLifeCycle;
-    metadata.rejectionType(rejectionType);
+    metadata.rejectionType(getRejectionType());
     metadata.recordVersion = recordVersion;
     metadata.operationReference = operationReference;
-    metadata.rejectionReason(rejectionReason);
+    metadata.rejectionReason(getRejectionReason());
     metadata.brokerVersion = brokerVersion;
     return metadata;
   }
