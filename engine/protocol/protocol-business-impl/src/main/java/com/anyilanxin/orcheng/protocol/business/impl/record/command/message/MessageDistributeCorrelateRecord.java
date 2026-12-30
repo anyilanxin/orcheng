@@ -130,8 +130,11 @@ public final class MessageDistributeCorrelateRecord
 
   @Override
   public MessageSubscriptionRecordValue getSubscriptionRecord() {
+    if (!subscriptionRecordProp.isSet()) {
+      return null;
+    }
     final MessageSubscriptionRecord subscriptionRecord = subscriptionRecordProp.getValue();
-    if (subscriptionRecord.isEmpty()) {
+    if (subscriptionRecord.getMessageSubscriptionId() <= 0) {
       return null;
     }
     return subscriptionRecord;
