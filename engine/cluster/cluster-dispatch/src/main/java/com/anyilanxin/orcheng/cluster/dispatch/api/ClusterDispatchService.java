@@ -99,6 +99,10 @@ public class ClusterDispatchService {
         () -> {
           messagingService.unregisterHandler(CLUSTER_DISPATCH_TOPIC_ACK);
           messagingService.unregisterHandler(CLUSTER_NODE_SOURCE_TOPIC);
+          if (logStreamWriter != null) {
+            logStreamWriter.close();
+            logStreamWriter = null;
+          }
           repository = null;
           repositoryAdmin = null;
           repositoryBusiness = null;
@@ -108,6 +112,10 @@ public class ClusterDispatchService {
   }
 
   private void handleDispatchAck(final Address address, final byte[] bytes) {
+    if (repository == null || logStreamWriter == null) {
+      LOGGER.debug("ClusterDispatchService 已停止，忽略迟到 ACK");
+      return;
+    }
     final PartitionExecutionAckRecord ackRecord = decodePartitionExecutionAck(bytes);
     if (ackRecord.isInProgress()) {
       if (ackRecord.getPartitionType() == PartitionType.ADMIN) {
@@ -132,6 +140,10 @@ public class ClusterDispatchService {
   }
 
   private void handleNodeOrdinal(final Address address, final byte[] bytes) {
+    if (repository == null || logStreamWriter == null) {
+      LOGGER.debug("ClusterDispatchService 已停止，忽略迟到 NODE_ORDINAL 申请");
+      return;
+    }
     final NodeOrdinalApplyRecord applyRecord = decodeNodeOrdinalApply(bytes);
     final AppendResult result = writeCommand(applyRecord);
     if (result instanceof final AppendResult.Rejected rejected) {
