@@ -98,14 +98,29 @@ public class HistoryCleanupRepository
   @Override
   public void delete(final long key, final HistoryCleanupRecord record) {
     historyCleanupIdDbKey.wrapLong(key);
-    dueDateDbKey.wrapLong(record.getDueDate());
+    entityDbValue.reset();
+    final HistoryCleanupEntity existing = historyCleanupColumnFamily.get(historyCleanupIdDbKey);
+    if (existing != null) {
+      dueDateDbKey.wrapLong(existing.getDueDate());
+      dueDateHHistoryCleanupIdColumnFamily.delete(dueDateHistoryCleanupIdDbCompositeKey);
+    }
+    final long paramDueDate = record.getDueDate();
+    if (existing == null || existing.getDueDate() != paramDueDate) {
+      dueDateDbKey.wrapLong(paramDueDate);
+      dueDateHHistoryCleanupIdColumnFamily.delete(dueDateHistoryCleanupIdDbCompositeKey);
+    }
     historyCleanupColumnFamily.delete(historyCleanupIdDbKey);
-    dueDateHHistoryCleanupIdColumnFamily.delete(dueDateHistoryCleanupIdDbCompositeKey);
   }
 
   @Override
   public void save(final long key, final HistoryCleanupRecord record) {
     historyCleanupIdDbKey.wrapLong(key);
+    entityDbValue.reset();
+    final HistoryCleanupEntity existing = historyCleanupColumnFamily.get(historyCleanupIdDbKey);
+    if (existing != null && existing.getDueDate() != record.getDueDate()) {
+      dueDateDbKey.wrapLong(existing.getDueDate());
+      dueDateHHistoryCleanupIdColumnFamily.delete(dueDateHistoryCleanupIdDbCompositeKey);
+    }
     dueDateDbKey.wrapLong(record.getDueDate());
     entityDbValue.reset();
     entityDbValue.wrap(record);
@@ -143,9 +158,11 @@ public class HistoryCleanupRepository
           if (deadlineEntry <= timestamp) {
             final long id = key.getSecond().getValue();
             historyCleanupIdDbKey.wrapLong(id);
-            if (historyCleanupColumnFamily.get(historyCleanupIdDbKey) != null) {
-              shouldContinue = historyCleanupVisitor.visit(entityDbValue.unwrap(recordBuffer));
+            if (historyCleanupColumnFamily.get(historyCleanupIdDbKey) == null) {
+              // 跳过孤儿索引条目，防止 TTL 历史清理永久停摆
+              return true;
             }
+            shouldContinue = historyCleanupVisitor.visit(entityDbValue.unwrap(recordBuffer));
             stoppedByVisitor.set(!shouldContinue);
           }
           return shouldContinue;

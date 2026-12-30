@@ -272,7 +272,11 @@ public class ActivityInstanceRepository
             (key, value) -> {
               final long activityInstanceId = key.getSecond().getValue();
               final ActivityInstanceRecord record = getRecord(activityInstanceId);
-              return record != null && callback.apply(activityInstanceId, record);
+              if (record == null) {
+                // 跳过孤儿索引条目，继续扫描后续有效活动实例
+                return true;
+              }
+              return callback.apply(activityInstanceId, record);
             };
     if (afterActivityInstanceId > 0) {
       // 起始键含起点行语义：游标置起点 +1 起扫实现严格大于（long 键无中间值，续扫无重漏）
