@@ -348,10 +348,11 @@ public final class BusinessStore {
       return null;
     }
     final var planRecord = toPlanRecord(entities.getFirst());
-    // 挂载执行明细（按 executionId 升序，对齐原复合键前缀扫描序）
+    // 挂载执行明细（按 execution_order 升序，与动态插槽重写及 getNextDispatchPlanExecution 顺序契约一致）
     for (final BusinessDispatchPlanExecutionEntity execution :
         jdbc.query(
-            SELECT_EXECUTIONS + " WHERE dispatch_plan_id = ? ORDER BY dispatch_plan_execution_id",
+            SELECT_EXECUTIONS
+                + " WHERE dispatch_plan_id = ? ORDER BY execution_order, dispatch_plan_execution_id",
             BusinessStore::mapExecutionRow,
             targetPlanId)) {
       executionIntoRecord(execution, planRecord.executionPlan().add());
