@@ -83,11 +83,9 @@ public class DelayedTriggerProcessor extends AbstractDelayedProcessor {
       LOGGER.warn("延迟任务触发时管理面调度计划不存在或已过期，跳过。plan id:{}", record.getDispatchPlanId());
       return;
     }
-    if (dispatchPlan.getDispatchState() == DispatchPlanState.SUCCEED
-        || dispatchPlan.getDispatchState() == DispatchPlanState.FAILED
-        || dispatchPlan.getDispatchState() == DispatchPlanState.CANCELED) {
+    if (dispatchPlan.getDispatchState() != DispatchPlanState.PLAN_DELAYED) {
       LOGGER.info(
-          "延迟任务触发时管理面调度计划已终态（被覆盖或已完结），跳过。plan id:{}，state:{}",
+          "延迟任务触发时管理面调度计划非 PLAN_DELAYED（已被覆盖/执行/终态），跳过。plan id:{}，state:{}",
           dispatchPlan.getDispatchPlanId(),
           dispatchPlan.getDispatchState());
       return;
@@ -150,11 +148,9 @@ public class DelayedTriggerProcessor extends AbstractDelayedProcessor {
       LOGGER.warn("延迟任务触发时业务面调度计划不存在，跳过。plan id:{}", dispatchPlanId);
       return;
     }
-    if (dispatchPlan.getDispatchState() == DispatchPlanState.SUCCEED
-        || dispatchPlan.getDispatchState() == DispatchPlanState.FAILED
-        || dispatchPlan.getDispatchState() == DispatchPlanState.CANCELED) {
+    if (dispatchPlan.getDispatchState() != DispatchPlanState.PLAN_DELAYED) {
       LOGGER.info(
-          "延迟任务触发时业务面调度计划已终态（被覆盖或已完结），跳过。plan id:{}，state:{}",
+          "延迟任务触发时业务面调度计划非 PLAN_DELAYED（已被覆盖/执行/终态），跳过。plan id:{}，state:{}",
           dispatchPlan.getDispatchPlanId(),
           dispatchPlan.getDispatchState());
       return;

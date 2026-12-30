@@ -104,11 +104,13 @@ public final class AdminDomainStore {
           + "partition_type = excluded.partition_type, execution_type = excluded.execution_type, "
           + "execution_member_id = excluded.execution_member_id";
 
+  private static final String DELETE_EXECUTIONS_BY_PLAN =
+      "DELETE FROM admin_dispatch_plan_execution WHERE dispatch_plan_id = ?";
   private static final String DELETE_SNAPSHOT =
       "DELETE FROM admin_plan_execution_snapshot WHERE dispatch_plan_id = ?";
   private static final String SELECT_SNAPSHOT =
       "SELECT dispatch_plan_id, plan_position, "
-          + EXECUTION_COLUMNS
+          + EXECUTION_COLUMNS_AFTER_PLAN
           + " "
           + "FROM admin_plan_execution_snapshot WHERE dispatch_plan_id = ? ORDER BY plan_position";
   private static final String INSERT_SNAPSHOT =
@@ -191,6 +193,19 @@ public final class AdminDomainStore {
 
   public void updateDispatchPlan(final AdminDispatchPlanRecord dispatchPlan) {
     final long dispatchPlanId = dispatchPlan.getDispatchPlanId();
+    final var previousIds =
+        jdbc.queryForList("SELECT dispatch_plan_id FROM admin_dispatch_plan WHERE id = 1", Long.class);
+    if (!previousIds.isEmpty()
+        && previousIds.getFirst() != null
+        && previousIds.getFirst() != dispatchPlanId) {
+      final long previousPlanId = previousIds.getFirst();
+      jdbc.update(DELETE_SNAPSHOT, previousPlanId);
+      jdbc.update(DELETE_EXECUTIONS_BY_PLAN, previousPlanId);
+      PartitionInfoMetaRows.replace(
+          jdbc, OWNER_DISPATCH_PLAN, previousPlanId, SCOPE_CURRENT, List.of(), List.of());
+      PartitionInfoMetaRows.replace(
+          jdbc, OWNER_DISPATCH_PLAN, previousPlanId, SCOPE_OLD, List.of(), List.of());
+    }
     final var entity = planEntityFrom(dispatchPlan);
     jdbc.update(
         UPSERT_PLAN,
