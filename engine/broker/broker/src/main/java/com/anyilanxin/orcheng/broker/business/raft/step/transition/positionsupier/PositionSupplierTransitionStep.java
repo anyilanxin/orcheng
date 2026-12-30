@@ -62,45 +62,53 @@ public final class PositionSupplierTransitionStep
   @Override
   public ActorFuture<Void> onInactive(
       final BusinessTransitionContent context, final long currentTerm) {
-    return context.getConcurrencyControl().createCompletedFuture();
+    final ConcurrencyControl concurrencyControl = context.getConcurrencyControl();
+    final ActorFuture<Void> future = concurrencyControl.createFuture();
+    concurrencyControl.run(() -> {
+      // 清理捕获旧 RocksDB 仓储的 supplier，防止关库后快照/压缩线程触碰已关闭数据库
+      context.getSnapshotProvider().setProcessPositionSupplier(() -> -1L);
+      context.getSnapshotProvider().setSinkPositionSupplier(() -> -1L);
+      context.getSnapshotProvider().setHasSinksSupplier(() -> false);
+      final CommandApiServiceImpl commandApiService = context.getCommandApiService();
+      if (commandApiService != null) {
+        commandApiService.bindSinkPositionSupplier(context.getRaftPartitionId().id(), null);
+      }
+      future.complete(null);
+    });
+    return future;
   }
 
   private ActorFuture<Void> start(final BusinessTransitionContent context) {
     final ConcurrencyControl concurrencyControl = context.getConcurrencyControl();
     final ActorFuture<Void> future = concurrencyControl.createFuture();
-    concurrencyControl.run(
-        () -> {
-          final BusinessRepository businessRepository = context.getRepositoryFactory().create();
-          final ImmutableProcessedPositionRepository positionRepository =
-              businessRepository.processedPositionRepository();
-          // 通过 SinkService 维护的 volatile 快照无锁读取，消除快照/背压/监控三线程共享非线程安全 SinkRepository
-          final LongSupplier lowestSinkPositionSupplier =
-              () -> {
-                final SinkService sinkService = context.getSinkService();
-                return sinkService != null ? sinkService.getLowestSinkPositionSnapshot() : -1L;
-              };
-          context
-              .getSnapshotProvider()
-              .setProcessPositionSupplier(
-                  positionRepository::getLastSuccessfulProcessedRecordPosition);
-          context
-              .getSnapshotProvider()
-              .setSinkPositionSupplier(lowestSinkPositionSupplier::getAsLong);
-          context
-              .getSnapshotProvider()
-              .setHasSinksSupplier(
-                  () -> {
-                    final SinkService sinkService = context.getSinkService();
-                    return sinkService != null && sinkService.hasSinksSnapshot();
-                  });
-          // sink 滞后背压闸门信号源同源晚绑定（commandapi 闸门在本步骤之前创建，此处统一绑定无锁快照源）
-          final CommandApiServiceImpl commandApiService = context.getCommandApiService();
-          if (commandApiService != null) {
-            commandApiService.bindSinkPositionSupplier(
-                context.getRaftPartitionId().id(), lowestSinkPositionSupplier);
-          }
-          future.complete(null);
-        });
+    concurrencyControl.run(() -> {
+      final BusinessRepository businessRepository = context.getRepositoryFactory().create();
+      final ImmutableProcessedPositionRepository positionRepository =
+          businessRepository.processedPositionRepository();
+      // 通过 SinkService 维护的 volatile 快照无锁读取，消除快照/背压/监控三线程共享非线程安全 SinkRepository
+      final LongSupplier lowestSinkPositionSupplier =
+          () -> {
+            final SinkService sinkService = context.getSinkService();
+            return sinkService != null ? sinkService.getLowestSinkPositionSnapshot() : -1L;
+          };
+      context
+          .getSnapshotProvider()
+          .setProcessPositionSupplier(positionRepository::getLastSuccessfulProcessedRecordPosition);
+      context.getSnapshotProvider().setSinkPositionSupplier(lowestSinkPositionSupplier::getAsLong);
+      context
+          .getSnapshotProvider()
+          .setHasSinksSupplier(() -> {
+            final SinkService sinkService = context.getSinkService();
+            return sinkService != null && sinkService.hasSinksSnapshot();
+          });
+      // sink 滞后背压闸门信号源同源晚绑定（commandapi 闸门在本步骤之前创建，此处统一绑定无锁快照源）
+      final CommandApiServiceImpl commandApiService = context.getCommandApiService();
+      if (commandApiService != null) {
+        commandApiService.bindSinkPositionSupplier(
+            context.getRaftPartitionId().id(), lowestSinkPositionSupplier);
+      }
+      future.complete(null);
+    });
     return future;
   }
 }

@@ -43,6 +43,7 @@ import com.anyilanxin.orcheng.store.business.BusinessRepositoryProcessService;
 import com.anyilanxin.orcheng.store.business.RocksdbBusinessRepositoryFactory;
 import com.anyilanxin.orcheng.store.business.core.KvStore;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.util.function.IntConsumer;
 import org.springframework.beans.factory.BeanFactory;
 
 /**
@@ -76,8 +77,9 @@ public class BusinessTransitionContent implements TransitionContent {
 
   private BusinessRepositoryProcessService applierService;
   private ConcurrencyControl concurrencyControl;
-  private KvStore rocksdb;
-  private RocksdbBusinessRepositoryFactory rocksdbRepositoryFactory;
+  private volatile KvStore rocksdb;
+  private volatile RocksdbBusinessRepositoryFactory rocksdbRepositoryFactory;
+  private volatile IntConsumer partitionQueryDrainer;
   private long currentTerm;
   private RaftServer.Role currentRole;
   private EventLog eventLog;
@@ -252,6 +254,18 @@ public class BusinessTransitionContent implements TransitionContent {
 
   public RocksdbBusinessRepositoryFactory getRepositoryFactory() {
     return rocksdbRepositoryFactory;
+  }
+
+  public void setPartitionQueryDrainer(final IntConsumer partitionQueryDrainer) {
+    this.partitionQueryDrainer = partitionQueryDrainer;
+  }
+
+  /** 分区进入 INACTIVE 关库前排空本分区的并发只读查询池。 */
+  public void drainPartitionQueries() {
+    final IntConsumer drainer = partitionQueryDrainer;
+    if (drainer != null && raftPartition != null) {
+      drainer.accept(raftPartition.id().id());
+    }
   }
 
   public ActorSchedulingService getSchedulingService() {

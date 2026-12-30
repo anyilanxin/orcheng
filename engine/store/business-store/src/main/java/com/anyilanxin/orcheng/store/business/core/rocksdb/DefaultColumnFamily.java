@@ -71,6 +71,7 @@ public final class DefaultColumnFamily<Key extends StoreKey, Value extends Store
   private final ExpandableArrayBuffer valueWriteBuffer = new ExpandableArrayBuffer(2048);
   private final DirectBuffer valueViewBuffer = new UnsafeBuffer(0, 0);
   private final TransactionContext transactionContext;
+  private final RocksdbTransactionDb db;
   private final ColumnFamilies columnFamilies;
   private final Queue<ExpandableArrayBuffer> prefixKeyBuffers;
   private final ExpandableArrayBuffer seekKeyBuffer = new ExpandableArrayBuffer(200);
@@ -100,7 +101,26 @@ public final class DefaultColumnFamily<Key extends StoreKey, Value extends Store
       final Key keyInstance,
       final Value valueInstance,
       final TransactionContext transactionContext) {
+    this(
+        rocksdbOptions,
+        familyHandle,
+        columnFamilies,
+        keyInstance,
+        valueInstance,
+        transactionContext,
+        null);
+  }
+
+  DefaultColumnFamily(
+      final RocksdbOptions rocksdbOptions,
+      final ColumnFamilyHandle familyHandle,
+      final ColumnFamilies columnFamilies,
+      final Key keyInstance,
+      final Value valueInstance,
+      final TransactionContext transactionContext,
+      final RocksdbTransactionDb db) {
     this.transactionContext = transactionContext;
+    this.db = db;
     prefixReadOptions = rocksdbOptions.prefixReadOptions();
     defaultReadOptions = rocksdbOptions.defaultReadOptions();
     reverseReadOptions = rocksdbOptions.reverseReadOptions();
@@ -198,56 +218,54 @@ public final class DefaultColumnFamily<Key extends StoreKey, Value extends Store
 
   @Override
   public void put(final Key key, final Value value) {
-    ensureInOpenTransaction(
-        _ -> {
-          try {
-            writeKey(key);
-            writeValue(value);
-            putWithHandle.invokeExact(
-                transactionNativeHandle,
-                keyWriteBuffer.byteArray(),
-                0,
-                keyLength,
-                valueWriteBuffer.byteArray(),
-                0,
-                valueLength,
-                familyNativeHandle,
-                false);
-            if (metrics != null) {
-              metrics.recordWrite(keyLength + valueLength);
-            }
-          } catch (final Throwable e) {
-            LangUtil.rethrowUnchecked(e);
-          }
-        });
+    ensureInOpenTransaction(_ -> {
+      try {
+        writeKey(key);
+        writeValue(value);
+        putWithHandle.invokeExact(
+            transactionNativeHandle,
+            keyWriteBuffer.byteArray(),
+            0,
+            keyLength,
+            valueWriteBuffer.byteArray(),
+            0,
+            valueLength,
+            familyNativeHandle,
+            false);
+        if (metrics != null) {
+          metrics.recordWrite(keyLength + valueLength);
+        }
+      } catch (final Throwable e) {
+        LangUtil.rethrowUnchecked(e);
+      }
+    });
   }
 
   @Override
   public Value get(final Key key) {
     // 以返回 null 与否判断存在性：空字节数组 value 也是有效值，不能以长度判断
     final boolean[] found = {false};
-    ensureInOpenTransaction(
-        _ -> {
-          try {
-            writeKey(key);
-            final byte[] bytes =
-                (byte[])
-                    getWithHandle.invokeExact(
-                        transactionNativeHandle,
-                        defaultReadOptionNativeHandle,
-                        keyWriteBuffer.byteArray(),
-                        0,
-                        keyLength,
-                        familyNativeHandle);
-            found[0] = bytes != null;
-            if (bytes != null && metrics != null) {
-              metrics.recordRead(keyLength + bytes.length);
-            }
-            valueViewBuffer.wrap(Objects.requireNonNullElse(bytes, ZERO_SIZE_ARRAY));
-          } catch (final Throwable e) {
-            LangUtil.rethrowUnchecked(e);
-          }
-        });
+    ensureInOpenTransaction(_ -> {
+      try {
+        writeKey(key);
+        final byte[] bytes =
+            (byte[])
+                getWithHandle.invokeExact(
+                    transactionNativeHandle,
+                    defaultReadOptionNativeHandle,
+                    keyWriteBuffer.byteArray(),
+                    0,
+                    keyLength,
+                    familyNativeHandle);
+        found[0] = bytes != null;
+        if (bytes != null && metrics != null) {
+          metrics.recordRead(keyLength + bytes.length);
+        }
+        valueViewBuffer.wrap(Objects.requireNonNullElse(bytes, ZERO_SIZE_ARRAY));
+      } catch (final Throwable e) {
+        LangUtil.rethrowUnchecked(e);
+      }
+    });
     if (!found[0]) {
       return null;
     }
@@ -257,28 +275,26 @@ public final class DefaultColumnFamily<Key extends StoreKey, Value extends Store
 
   @Override
   public void forEach(final Consumer<Value> consumer) {
-    ensureInOpenTransaction(
-        transaction ->
-            forEachInPrefix(
-                NullKeyType.INSTANCE,
-                (_, value) -> {
-                  consumer.accept(value);
-                  return true;
-                },
-                transaction));
+    ensureInOpenTransaction(transaction ->
+        forEachInPrefix(
+            NullKeyType.INSTANCE,
+            (_, value) -> {
+              consumer.accept(value);
+              return true;
+            },
+            transaction));
   }
 
   @Override
   public void forEach(final BiConsumer<Key, Value> consumer) {
-    ensureInOpenTransaction(
-        transaction ->
-            forEachInPrefix(
-                NullKeyType.INSTANCE,
-                (key, value) -> {
-                  consumer.accept(key, value);
-                  return true;
-                },
-                transaction));
+    ensureInOpenTransaction(transaction ->
+        forEachInPrefix(
+            NullKeyType.INSTANCE,
+            (key, value) -> {
+              consumer.accept(key, value);
+              return true;
+            },
+            transaction));
   }
 
   @Override
@@ -289,10 +305,9 @@ public final class DefaultColumnFamily<Key extends StoreKey, Value extends Store
 
   @Override
   public void whileTrue(final Key startAtKey, final KeyValuePairVisitor<Key, Value> visitor) {
-    ensureInOpenTransaction(
-        transaction -> {
-          forEachInPrefix(startAtKey, NullKeyType.INSTANCE, visitor, transaction);
-        });
+    ensureInOpenTransaction(transaction -> {
+      forEachInPrefix(startAtKey, NullKeyType.INSTANCE, visitor, transaction);
+    });
   }
 
   @Override
@@ -304,9 +319,8 @@ public final class DefaultColumnFamily<Key extends StoreKey, Value extends Store
   @Override
   public void whileTrueReverse(
       final Key startAtKey, final KeyValuePairVisitor<Key, Value> visitor) {
-    ensureInOpenTransaction(
-        transaction ->
-            forEachInPrefixReverse(startAtKey, NullKeyType.INSTANCE, visitor, transaction));
+    ensureInOpenTransaction(transaction ->
+        forEachInPrefixReverse(startAtKey, NullKeyType.INSTANCE, visitor, transaction));
   }
 
   /**
@@ -414,16 +428,24 @@ public final class DefaultColumnFamily<Key extends StoreKey, Value extends Store
         });
   }
 
-  /** 本类的所有公有方法都应通过该方法执行操作，以保证对列族的所有操作都发生在事务内。 在私有方法中可以假定事务已经打开。 */
+  /** 本类的所有公有方法都应通过该方法执行操作，以保证对列族的所有操作都发生在事务内并在库读锁保护下执行。 在私有方法中可以假定事务已经打开。 */
   private void ensureInOpenTransaction(final TransactionConsumer operation) {
-    transactionContext.runInTransaction(
-        () -> {
-          final RocksdbRepositoryTransaction currentTransaction =
-              (RocksdbRepositoryTransaction) transactionContext.getCurrentTransaction();
-          final Transaction transaction = currentTransaction.getTransaction();
-          transactionNativeHandle = currentTransaction.getNativeHandle();
-          operation.run(transaction);
-        });
+    if (db != null) {
+      db.lockRead();
+    }
+    try {
+      transactionContext.runInTransaction(() -> {
+        final RocksdbRepositoryTransaction currentTransaction =
+            (RocksdbRepositoryTransaction) transactionContext.getCurrentTransaction();
+        final Transaction transaction = currentTransaction.getTransaction();
+        transactionNativeHandle = currentTransaction.getNativeHandle();
+        operation.run(transaction);
+      });
+    } finally {
+      if (db != null) {
+        db.unlockRead();
+      }
+    }
   }
 
   @Override
@@ -437,10 +459,9 @@ public final class DefaultColumnFamily<Key extends StoreKey, Value extends Store
       final StoreKey keyPrefix,
       final Key startAtKey,
       final KeyValuePairVisitor<Key, Value> visitor) {
-    ensureInOpenTransaction(
-        transaction -> {
-          forEachInPrefix(startAtKey, keyPrefix, visitor, transaction);
-        });
+    ensureInOpenTransaction(transaction -> {
+      forEachInPrefix(startAtKey, keyPrefix, visitor, transaction);
+    });
   }
 
   /** 将列族前缀与给定 key 写入前缀缓冲区，包装成字节数组及其长度交给 consumer 使用，使用完毕后归还缓冲区。 */
@@ -471,50 +492,48 @@ public final class DefaultColumnFamily<Key extends StoreKey, Value extends Store
 
   @Override
   public void delete(final Key key) {
-    ensureInOpenTransaction(
-        _ -> {
-          try {
-            writeKey(key);
-            removeWithHandle.invokeExact(
-                transactionNativeHandle,
-                keyWriteBuffer.byteArray(),
-                keyLength,
-                familyNativeHandle,
-                false);
-            if (metrics != null) {
-              metrics.recordWrite(keyLength);
-            }
-          } catch (final Throwable e) {
-            LangUtil.rethrowUnchecked(e);
-          }
-        });
+    ensureInOpenTransaction(_ -> {
+      try {
+        writeKey(key);
+        removeWithHandle.invokeExact(
+            transactionNativeHandle,
+            keyWriteBuffer.byteArray(),
+            keyLength,
+            familyNativeHandle,
+            false);
+        if (metrics != null) {
+          metrics.recordWrite(keyLength);
+        }
+      } catch (final Throwable e) {
+        LangUtil.rethrowUnchecked(e);
+      }
+    });
   }
 
   @Override
   public boolean exists(final Key key) {
     // 同 get()：空字节数组 value 也视为存在
     final boolean[] found = {false};
-    ensureInOpenTransaction(
-        _ -> {
-          try {
-            writeKey(key);
-            final byte[] bytes =
-                (byte[])
-                    getWithHandle.invokeExact(
-                        transactionNativeHandle,
-                        defaultReadOptionNativeHandle,
-                        keyWriteBuffer.byteArray(),
-                        0,
-                        keyLength,
-                        familyNativeHandle);
-            found[0] = bytes != null;
-            if (bytes != null && metrics != null) {
-              metrics.recordRead(keyLength + bytes.length);
-            }
-          } catch (final Throwable e) {
-            LangUtil.rethrowUnchecked(e);
-          }
-        });
+    ensureInOpenTransaction(_ -> {
+      try {
+        writeKey(key);
+        final byte[] bytes =
+            (byte[])
+                getWithHandle.invokeExact(
+                    transactionNativeHandle,
+                    defaultReadOptionNativeHandle,
+                    keyWriteBuffer.byteArray(),
+                    0,
+                    keyLength,
+                    familyNativeHandle);
+        found[0] = bytes != null;
+        if (bytes != null && metrics != null) {
+          metrics.recordRead(keyLength + bytes.length);
+        }
+      } catch (final Throwable e) {
+        LangUtil.rethrowUnchecked(e);
+      }
+    });
     return found[0];
   }
 
@@ -532,15 +551,14 @@ public final class DefaultColumnFamily<Key extends StoreKey, Value extends Store
   @Override
   public boolean isEmpty() {
     final boolean[] isEmpty = {true};
-    ensureInOpenTransaction(
-        transaction ->
-            forEachInPrefix(
-                NullKeyType.INSTANCE,
-                (key, value) -> {
-                  isEmpty[0] = false;
-                  return false;
-                },
-                transaction));
+    ensureInOpenTransaction(transaction ->
+        forEachInPrefix(
+            NullKeyType.INSTANCE,
+            (key, value) -> {
+              isEmpty[0] = false;
+              return false;
+            },
+            transaction));
 
     return isEmpty[0];
   }
@@ -587,10 +605,9 @@ public final class DefaultColumnFamily<Key extends StoreKey, Value extends Store
   @Override
   public long countEqualPrefix(final StoreKey prefix) {
     final long[] count = {0};
-    ensureInOpenTransaction(
-        transaction -> {
-          count[0] = countEachInPrefix(prefix, transaction);
-        });
+    ensureInOpenTransaction(transaction -> {
+      count[0] = countEachInPrefix(prefix, transaction);
+    });
     return count[0];
   }
 }

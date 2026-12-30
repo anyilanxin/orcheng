@@ -34,6 +34,7 @@ import com.anyilanxin.orcheng.broker.jobstream.JobStreamDispatcher;
 import com.anyilanxin.orcheng.broker.leaderbalance.LeaderBalanceSubjects;
 import com.anyilanxin.orcheng.broker.leaderbalance.LeaderBalanceTransferRequest;
 import com.anyilanxin.orcheng.broker.leaderbalance.LeaderBalanceTransferResponse;
+import com.anyilanxin.orcheng.broker.query.BusinessPartitionQueryExecutor;
 import com.anyilanxin.orcheng.broker.topology.TopologyManager;
 import com.anyilanxin.orcheng.cluster.business.PartitionService;
 import com.anyilanxin.orcheng.cluster.business.RaftPartitionFactory;
@@ -180,41 +181,37 @@ public class ClusterBusinessService extends Actor
   @Override
   public ActorFuture<Void> start() {
     final ActorFuture<Void> future = actor.createFuture();
-    actor.submit(
-        () -> {
-          register();
-          // 等待全部已有分区启动完成后再重放调度，调度重放时能看到分区的最终占位状态
-          startBusinessRaft()
-              .onComplete(
-                  (_, throwable) -> {
-                    if (throwable != null) {
-                      future.completeExceptionally(throwable);
-                    } else {
-                      executionAck(null);
-                      restartExecution();
-                      future.complete(null);
-                    }
-                  });
-        });
+    actor.submit(() -> {
+      register();
+      // 等待全部已有分区启动完成后再重放调度，调度重放时能看到分区的最终占位状态
+      startBusinessRaft()
+          .onComplete((_, throwable) -> {
+            if (throwable != null) {
+              future.completeExceptionally(throwable);
+            } else {
+              executionAck(null);
+              restartExecution();
+              future.complete(null);
+            }
+          });
+    });
     return future;
   }
 
   @Override
   public ActorFuture<Void> stop() {
     final ActorFuture<Void> future = actor.createFuture();
-    actor.submit(
-        () -> {
-          unregister();
-          closeBusinessRaft()
-              .onComplete(
-                  (_, throwable) -> {
-                    if (throwable != null) {
-                      future.completeExceptionally(throwable);
-                    } else {
-                      future.complete(null);
-                    }
-                  });
-        });
+    actor.submit(() -> {
+      unregister();
+      closeBusinessRaft()
+          .onComplete((_, throwable) -> {
+            if (throwable != null) {
+              future.completeExceptionally(throwable);
+            } else {
+              future.complete(null);
+            }
+          });
+    });
     return future;
   }
 
@@ -261,12 +258,11 @@ public class ClusterBusinessService extends Actor
           BusinessPartitionService.bootstrapping(content, false);
       if (raftPartitionMap.putIfAbsent(partition.id().id(), bootstrapping) == null) {
         final var startFuture = bootstrapping.start();
-        startFuture.onComplete(
-            (_, error) -> {
-              if (error == null) {
-                bootstrapping.attachDiskMonitor(diskDirectoryMonitor);
-              }
-            });
+        startFuture.onComplete((_, error) -> {
+          if (error == null) {
+            bootstrapping.attachDiskMonitor(diskDirectoryMonitor);
+          }
+        });
         futures.add(startFuture);
       }
     }
@@ -275,14 +271,13 @@ public class ClusterBusinessService extends Actor
         throwable -> {
           if (throwable != null) {
             final List<Integer> failedPartitionIds = new ArrayList<>();
-            raftPartitionMap.forEach(
-                (id, v) -> {
-                  if (v.isStarted()) {
-                    v.stop();
-                  } else {
-                    failedPartitionIds.add(id);
-                  }
-                });
+            raftPartitionMap.forEach((id, v) -> {
+              if (v.isStarted()) {
+                v.stop();
+              } else {
+                failedPartitionIds.add(id);
+              }
+            });
             // 启动失败的分区从占位 map 移除，避免残留占位阻塞后续调度重试
             failedPartitionIds.forEach(raftPartitionMap::remove);
             result.completeExceptionally(throwable);
@@ -297,22 +292,39 @@ public class ClusterBusinessService extends Actor
     final BusinessRaftSnapshotProvider snapshotProvider =
         new BusinessRaftSnapshotProvider(
             this, brokerCfg.getRocksdb().createRocksDbConfiguration(), meterRegistry, timerClock);
-    return new BusinessPartitionStartupContext(
-        actorSchedulingService,
-        this,
-        raftPartitionFactory,
-        metadata,
-        snapshotProvider,
-        meterRegistry,
-        partitionManagementService,
-        clusterPartitionTopology,
-        timerClock,
-        brokerCfg,
-        beanFactory,
-        sinksConfig,
-        jobStreamDispatcher,
-        commandApiService,
-        topologyService);
+    final BusinessPartitionStartupContext context =
+        new BusinessPartitionStartupContext(
+            actorSchedulingService,
+            this,
+            raftPartitionFactory,
+            metadata,
+            snapshotProvider,
+            meterRegistry,
+            partitionManagementService,
+            clusterPartitionTopology,
+            timerClock,
+            brokerCfg,
+            beanFactory,
+            sinksConfig,
+            jobStreamDispatcher,
+            commandApiService,
+            topologyService);
+    context.setPartitionQueryDrainer(this::drainQueryPartition);
+    return context;
+  }
+
+  private volatile BusinessPartitionQueryExecutor partitionQueryExecutor;
+
+  public void setPartitionQueryExecutor(
+      final BusinessPartitionQueryExecutor partitionQueryExecutor) {
+    this.partitionQueryExecutor = partitionQueryExecutor;
+  }
+
+  public void drainQueryPartition(final int partitionId) {
+    final BusinessPartitionQueryExecutor executor = partitionQueryExecutor;
+    if (executor != null) {
+      executor.drainAndInvalidatePartition(partitionId);
+    }
   }
 
   @Override
@@ -450,224 +462,209 @@ public class ClusterBusinessService extends Actor
         .getServer()
         .transferLeadership(MemberId.from(request.targetMember()))
         .thenApply(ignored -> new LeaderBalanceTransferResponse(true, ""))
-        .exceptionally(
-            error ->
-                new LeaderBalanceTransferResponse(
-                    false,
-                    error.getMessage() == null
-                        ? error.getClass().getSimpleName()
-                        : error.getMessage()));
+        .exceptionally(error ->
+            new LeaderBalanceTransferResponse(
+                false,
+                error.getMessage() == null
+                    ? error.getClass().getSimpleName()
+                    : error.getMessage()));
   }
 
   /** 分区引导调度 */
   private void handleBootstrap(final Address address, final byte[] bytes) {
     final PartitionBootstrapRecord record = decodeBytes(bytes, PartitionExecutionType.BOOTSTRAP);
-    actor.submit(
-        () -> {
-          final PartitionMetadata metadata = record.getPartitionMeta().toMetadata();
-          final PartitionInfoMetaRecord targetMeta = record.getTargetMeta();
-          final PartitionMetadata targetMetadata = targetMeta.toMetadata();
-          final BusinessPartitionStartupContext content = createContent(metadata);
-          final BusinessPartitionService bootstrapping =
-              BusinessPartitionService.bootstrapping(content, record.isBootstrapSnapshot());
-          if (raftPartitionMap.putIfAbsent(bootstrapping.id(), bootstrapping) == null) {
-            bootstrapping
-                .start()
-                .onComplete(
-                    (_, throwable) -> {
-                      if (throwable != null) {
-                        raftPartitionMap.remove(bootstrapping.id());
-                        dispatchFailed(throwable);
-                      } else {
-                        bootstrapping.attachDiskMonitor(diskDirectoryMonitor);
-                        final RaftPartition raftPartition = bootstrapping.raftPartition();
-                        addShardInfo(record.getShardId(), raftPartition);
-                        dispatchComplete(targetMetadata);
-                      }
-                    });
-          } else {
-            // 分区已存在，调度视为已满足：完成调度并 ack，避免挂起记录每次重启重放
-            LOG.info(
-                "Business partition {} already exists, skip bootstrap dispatch",
-                bootstrapping.id());
-            dispatchComplete();
-          }
-        });
+    actor.submit(() -> {
+      final PartitionMetadata metadata = record.getPartitionMeta().toMetadata();
+      final PartitionInfoMetaRecord targetMeta = record.getTargetMeta();
+      final PartitionMetadata targetMetadata = targetMeta.toMetadata();
+      final BusinessPartitionStartupContext content = createContent(metadata);
+      final BusinessPartitionService bootstrapping =
+          BusinessPartitionService.bootstrapping(content, record.isBootstrapSnapshot());
+      if (raftPartitionMap.putIfAbsent(bootstrapping.id(), bootstrapping) == null) {
+        bootstrapping
+            .start()
+            .onComplete((_, throwable) -> {
+              if (throwable != null) {
+                raftPartitionMap.remove(bootstrapping.id());
+                dispatchFailed(throwable);
+              } else {
+                bootstrapping.attachDiskMonitor(diskDirectoryMonitor);
+                final RaftPartition raftPartition = bootstrapping.raftPartition();
+                addShardInfo(record.getShardId(), raftPartition);
+                dispatchComplete(targetMetadata);
+              }
+            });
+      } else {
+        // 分区已存在，调度视为已满足：完成调度并 ack，避免挂起记录每次重启重放
+        LOG.info(
+            "Business partition {} already exists, skip bootstrap dispatch", bootstrapping.id());
+        dispatchComplete();
+      }
+    });
   }
 
   /** 分区加入调度 */
   private void handleJoin(final Address address, final byte[] bytes) {
     final PartitionJoinRecord record = decodeBytes(bytes, PartitionExecutionType.JOIN);
-    actor.submit(
-        () -> {
-          final PartitionMetadata metadata = record.getPartitionMeta().toMetadata();
-          final BusinessPartitionStartupContext content = createContent(metadata);
-          final BusinessPartitionService joining = BusinessPartitionService.joining(content);
-          if (raftPartitionMap.putIfAbsent(joining.id(), joining) == null) {
-            joining
-                .start()
-                .onComplete(
-                    (_, throwable) -> {
-                      if (throwable != null) {
-                        raftPartitionMap.remove(joining.id());
-                        dispatchFailed(throwable);
-                      } else {
-                        joining.attachDiskMonitor(diskDirectoryMonitor);
-                        dispatchComplete(metadata);
-                      }
-                    });
-          } else {
-            // 分区已存在，调度视为已满足：完成调度并 ack，避免挂起记录每次重启重放
-            LOG.info("Business partition {} already exists, skip join dispatch", joining.id());
-            dispatchComplete();
-          }
-        });
+    actor.submit(() -> {
+      final PartitionMetadata metadata = record.getPartitionMeta().toMetadata();
+      final BusinessPartitionStartupContext content = createContent(metadata);
+      final BusinessPartitionService joining = BusinessPartitionService.joining(content);
+      if (raftPartitionMap.putIfAbsent(joining.id(), joining) == null) {
+        joining
+            .start()
+            .onComplete((_, throwable) -> {
+              if (throwable != null) {
+                raftPartitionMap.remove(joining.id());
+                dispatchFailed(throwable);
+              } else {
+                joining.attachDiskMonitor(diskDirectoryMonitor);
+                dispatchComplete(metadata);
+              }
+            });
+      } else {
+        // 分区已存在，调度视为已满足：完成调度并 ack，避免挂起记录每次重启重放
+        LOG.info("Business partition {} already exists, skip join dispatch", joining.id());
+        dispatchComplete();
+      }
+    });
   }
 
   /** 分区离开调度 */
   private void handleLeave(final Address address, final byte[] bytes) {
     final PartitionLeaveRecord record = decodeBytes(bytes, PartitionExecutionType.LEAVE);
-    actor.submit(
-        () -> {
-          final PartitionId partitionId = record.toPartitionId();
-          final BusinessPartitionService businessPartitionService =
-              raftPartitionMap.get(partitionId.id());
-          if (businessPartitionService != null) {
-            businessPartitionService
-                .leave()
-                .onComplete(
-                    (_, throwable) -> {
-                      if (throwable != null) {
-                        // leave 协议失败（如 leader 不可达）：回退本地停止并销毁，成功即视为调度完成
-                        businessPartitionService
-                            .stopAndDelete()
-                            .onComplete(
-                                (_, fallbackError) -> {
-                                  if (fallbackError != null) {
-                                    dispatchFailed(fallbackError);
-                                  } else {
-                                    raftPartitionMap.remove(partitionId.id());
-                                    clusterPartitionTopology.removePartition(partitionId);
-                                    dispatchComplete(partitionId);
-                                  }
-                                });
+    actor.submit(() -> {
+      final PartitionId partitionId = record.toPartitionId();
+      final BusinessPartitionService businessPartitionService =
+          raftPartitionMap.get(partitionId.id());
+      if (businessPartitionService != null) {
+        businessPartitionService
+            .leave()
+            .onComplete((_, throwable) -> {
+              if (throwable != null) {
+                // leave 协议失败（如 leader 不可达）：回退本地停止并销毁，成功即视为调度完成
+                businessPartitionService
+                    .stopAndDelete()
+                    .onComplete((_, fallbackError) -> {
+                      if (fallbackError != null) {
+                        dispatchFailed(fallbackError);
                       } else {
                         raftPartitionMap.remove(partitionId.id());
                         clusterPartitionTopology.removePartition(partitionId);
                         dispatchComplete(partitionId);
                       }
                     });
-          } else {
-            // 分区不在本节点时离开视为已满足，直接完成调度并 ack
-            LOG.info(
-                "Business partition {} is not started, complete leave dispatch directly",
-                partitionId.id());
-            dispatchComplete(partitionId);
-          }
-        });
+              } else {
+                raftPartitionMap.remove(partitionId.id());
+                clusterPartitionTopology.removePartition(partitionId);
+                dispatchComplete(partitionId);
+              }
+            });
+      } else {
+        // 分区不在本节点时离开视为已满足，直接完成调度并 ack
+        LOG.info(
+            "Business partition {} is not started, complete leave dispatch directly",
+            partitionId.id());
+        dispatchComplete(partitionId);
+      }
+    });
   }
 
   /** 分区停止调度（分区最后一个成员本地停止并销毁分区，不走 leave 协议） */
   private void handleStop(final Address address, final byte[] bytes) {
     final PartitionStopRecord record = decodeBytes(bytes, PartitionExecutionType.STOP);
-    actor.submit(
-        () -> {
-          final PartitionId partitionId = record.toPartitionId();
-          final BusinessPartitionService businessPartitionService =
-              raftPartitionMap.get(partitionId.id());
-          if (businessPartitionService != null) {
-            businessPartitionService
-                .stopAndDelete()
-                .onComplete(
-                    (_, throwable) -> {
-                      if (throwable != null) {
-                        dispatchFailed(throwable);
-                      } else {
-                        raftPartitionMap.remove(partitionId.id());
-                        clusterPartitionTopology.removePartition(partitionId);
-                        dispatchComplete(partitionId);
-                      }
-                    });
-          } else {
-            // 分区不在本节点时停止视为已满足，直接完成调度并 ack
-            LOG.info(
-                "Business partition {} is not started, complete stop dispatch directly",
-                partitionId.id());
-            dispatchComplete(partitionId);
-          }
-        });
+    actor.submit(() -> {
+      final PartitionId partitionId = record.toPartitionId();
+      final BusinessPartitionService businessPartitionService =
+          raftPartitionMap.get(partitionId.id());
+      if (businessPartitionService != null) {
+        businessPartitionService
+            .stopAndDelete()
+            .onComplete((_, throwable) -> {
+              if (throwable != null) {
+                dispatchFailed(throwable);
+              } else {
+                raftPartitionMap.remove(partitionId.id());
+                clusterPartitionTopology.removePartition(partitionId);
+                dispatchComplete(partitionId);
+              }
+            });
+      } else {
+        // 分区不在本节点时停止视为已满足，直接完成调度并 ack
+        LOG.info(
+            "Business partition {} is not started, complete stop dispatch directly",
+            partitionId.id());
+        dispatchComplete(partitionId);
+      }
+    });
   }
 
   /** 配置更改调度 */
   private void handleConfigChange(final Address address, final byte[] bytes) {
     final PartitionConfigChangeRecord record =
         decodeBytes(bytes, PartitionExecutionType.CONFIG_CHANGE);
-    actor.submit(
-        () -> {
-          final Set<MemberId> memberIds = record.getMemberIds();
-          final BusinessPartitionService businessPartitionService =
-              raftPartitionMap.get(record.getPartitionId());
-          final PartitionInfoMetaRecord targetMeta = record.getTargetMeta();
-          final PartitionMetadata targetMetadata = targetMeta.toMetadata();
-          if (businessPartitionService != null) {
-            businessPartitionService
-                .forceReconfigure(memberIds)
-                .onComplete(
-                    (unused, throwable) -> {
-                      if (throwable == null) {
-                        dispatchComplete(targetMetadata);
-                      } else {
-                        LOG.error("Config Change Admin Raft Execution Service", throwable);
-                        dispatchFailed(throwable);
-                      }
-                    });
-          } else {
-            // 分区不在本节点时无配置可改，完成调度并 ack，避免挂起记录每次重启重放
-            LOG.info(
-                "Business partition {} is not started, skip config change dispatch",
-                record.getPartitionId());
-            dispatchComplete();
-          }
-        });
+    actor.submit(() -> {
+      final Set<MemberId> memberIds = record.getMemberIds();
+      final BusinessPartitionService businessPartitionService =
+          raftPartitionMap.get(record.getPartitionId());
+      final PartitionInfoMetaRecord targetMeta = record.getTargetMeta();
+      final PartitionMetadata targetMetadata = targetMeta.toMetadata();
+      if (businessPartitionService != null) {
+        businessPartitionService
+            .forceReconfigure(memberIds)
+            .onComplete((unused, throwable) -> {
+              if (throwable == null) {
+                dispatchComplete(targetMetadata);
+              } else {
+                LOG.error("Config Change Admin Raft Execution Service", throwable);
+                dispatchFailed(throwable);
+              }
+            });
+      } else {
+        // 分区不在本节点时无配置可改，完成调度并 ack，避免挂起记录每次重启重放
+        LOG.info(
+            "Business partition {} is not started, skip config change dispatch",
+            record.getPartitionId());
+        dispatchComplete();
+      }
+    });
   }
 
   private void handleBootstrapResourceTransfer(final Address address, final byte[] bytes) {
     final PartitionBootstrapShardTransferRecord record =
         decodeBytes(bytes, PartitionExecutionType.BOOTSTRAP_SHARD_TRANSFER);
-    actor.submit(
-        () -> {
-          final BusinessPartitionService businessPartitionService =
-              raftPartitionMap.get(record.getPartitionId());
-          if (businessPartitionService == null) {
-            dispatchFailed(
-                new IllegalStateException(
-                    "partition "
-                        + record.getPartitionId()
-                        + " is not started on this member for bootstrap shard transfer"));
-            return;
-          }
-          final RaftPartition raftPartition = businessPartitionService.raftPartition();
-          // 拆分安装已确认（明细序保证 DATA_TRANSFER 先于本明细）：删除 donor 被移走数据（幂等），再移除分片台账
-          final PartitionTransition<BusinessTransitionContent> transition =
-              businessPartitionService.context().getPartitionTransition();
-          if (transition == null
-              || transition.content() == null
-              || transition.content().getRepositoryFactory() == null) {
-            dispatchFailed(
-                new IllegalStateException(
-                    "partition "
-                        + record.getPartitionId()
-                        + " has no transition content to remove split shard data"));
-            return;
-          }
-          transition.content().getRepositoryFactory().create().removeShardData(record.getShardId());
-          removeProxiedShards(Set.of(record.getShardId()), raftPartition);
-          final ClusterRaftConfiguration raftConfiguration =
-              clusterMetaStore.getRaftConfiguration();
-          raftConfiguration.setVersion(raftConfiguration.getVersion() + 1);
-          clusterMetaStore.updateRaftConfiguration(raftConfiguration);
-          dispatchComplete();
-        });
+    actor.submit(() -> {
+      final BusinessPartitionService businessPartitionService =
+          raftPartitionMap.get(record.getPartitionId());
+      if (businessPartitionService == null) {
+        dispatchFailed(
+            new IllegalStateException(
+                "partition "
+                    + record.getPartitionId()
+                    + " is not started on this member for bootstrap shard transfer"));
+        return;
+      }
+      final RaftPartition raftPartition = businessPartitionService.raftPartition();
+      // 拆分安装已确认（明细序保证 DATA_TRANSFER 先于本明细）：删除 donor 被移走数据（幂等），再移除分片台账
+      final PartitionTransition<BusinessTransitionContent> transition =
+          businessPartitionService.context().getPartitionTransition();
+      if (transition == null
+          || transition.content() == null
+          || transition.content().getRepositoryFactory() == null) {
+        dispatchFailed(
+            new IllegalStateException(
+                "partition "
+                    + record.getPartitionId()
+                    + " has no transition content to remove split shard data"));
+        return;
+      }
+      transition.content().getRepositoryFactory().create().removeShardData(record.getShardId());
+      removeProxiedShards(Set.of(record.getShardId()), raftPartition);
+      final ClusterRaftConfiguration raftConfiguration = clusterMetaStore.getRaftConfiguration();
+      raftConfiguration.setVersion(raftConfiguration.getVersion() + 1);
+      clusterMetaStore.updateRaftConfiguration(raftConfiguration);
+      dispatchComplete();
+    });
   }
 
   /**
@@ -677,249 +674,231 @@ public class ClusterBusinessService extends Actor
   private void handleBootstrapResourceDataTransfer(final Address address, final byte[] bytes) {
     final PartitionBootstrapShardDataTransferRecord record =
         decodeBytes(bytes, PartitionExecutionType.BOOTSTRAP_SHARD_DATA_TRANSFER);
-    actor.submit(
-        () -> {
-          final BusinessPartitionService businessPartitionService =
-              raftPartitionMap.get(record.getPartitionId());
-          if (businessPartitionService == null) {
-            dispatchFailed(
-                new IllegalStateException(
-                    "partition " + record.getPartitionId() + " is not started on this member"));
-            return;
-          }
-          final long executionId = record.getDispatchPlanExecutionId();
-          if (inFlightDataTransfers.putIfAbsent(executionId, new CompletableFuture<Void>())
-              != null) {
-            // 看门狗重试探：拆分拉取仍在途，回 IN_PROGRESS 进度 ack 续期
-            ackInProgress(record, 0);
-            return;
-          }
-          final PartitionId sourcePartitionId =
-              PartitionId.from(record.getSourcePartitionGroup(), record.getSourcePartitionId());
-          final MemberId sourceMember = topologyService.getPartitionLeader(sourcePartitionId);
-          if (sourceMember == null) {
-            inFlightDataTransfers.remove(executionId);
-            dispatchFailed(
-                new IllegalStateException(
-                    "source partition " + sourcePartitionId + " has no leader"));
-            return;
-          }
-          businessPartitionService
-              .raftPartition()
-              .pullDataMerge(
-                  sourcePartitionId,
-                  sourceMember,
-                  Map.of(
-                      BusinessRaftSnapshotProvider.SHARD_ID_PARAMETER,
-                      String.valueOf(record.getShardId())))
-              .whenComplete(
-                  (unused, error) ->
-                      actor.submit(
-                          () -> {
-                            inFlightDataTransfers.remove(executionId);
-                            if (error != null) {
-                              LOG.error(
-                                  "Bootstrap source data transfer of partition {} failed",
-                                  record.getPartitionId(),
-                                  error);
-                              dispatchFailed(error);
-                            } else {
-                              dispatchComplete();
-                            }
-                          }));
-        });
+    actor.submit(() -> {
+      final BusinessPartitionService businessPartitionService =
+          raftPartitionMap.get(record.getPartitionId());
+      if (businessPartitionService == null) {
+        dispatchFailed(
+            new IllegalStateException(
+                "partition " + record.getPartitionId() + " is not started on this member"));
+        return;
+      }
+      final long executionId = record.getDispatchPlanExecutionId();
+      if (inFlightDataTransfers.putIfAbsent(executionId, new CompletableFuture<Void>()) != null) {
+        // 看门狗重试探：拆分拉取仍在途，回 IN_PROGRESS 进度 ack 续期
+        ackInProgress(record, 0);
+        return;
+      }
+      final PartitionId sourcePartitionId =
+          PartitionId.from(record.getSourcePartitionGroup(), record.getSourcePartitionId());
+      final MemberId sourceMember = topologyService.getPartitionLeader(sourcePartitionId);
+      if (sourceMember == null) {
+        inFlightDataTransfers.remove(executionId);
+        dispatchFailed(
+            new IllegalStateException("source partition " + sourcePartitionId + " has no leader"));
+        return;
+      }
+      businessPartitionService
+          .raftPartition()
+          .pullDataMerge(
+              sourcePartitionId,
+              sourceMember,
+              Map.of(
+                  BusinessRaftSnapshotProvider.SHARD_ID_PARAMETER,
+                  String.valueOf(record.getShardId())))
+          .whenComplete((unused, error) ->
+              actor.submit(() -> {
+                inFlightDataTransfers.remove(executionId);
+                if (error != null) {
+                  LOG.error(
+                      "Bootstrap source data transfer of partition {} failed",
+                      record.getPartitionId(),
+                      error);
+                  dispatchFailed(error);
+                } else {
+                  dispatchComplete();
+                }
+              }));
+    });
   }
 
   /** 配置资源转移调度 */
   private void handleLeaveResourceTransfer(final Address address, final byte[] bytes) {
     final PartitionLeaveShardTransferRecord record =
         decodeBytes(bytes, PartitionExecutionType.LEAVE_SHARD_TRANSFER);
-    actor.submit(
-        () -> {
-          final BusinessPartitionService businessPartitionService =
-              raftPartitionMap.get(record.getPartitionId());
-          if (businessPartitionService == null) {
-            dispatchFailed(
-                new IllegalStateException(
-                    "partition "
-                        + record.getPartitionId()
-                        + " is not started on this member for leave shard transfer"));
-            return;
-          }
-          final RaftPartition raftPartition = businessPartitionService.raftPartition();
-          mergeProxiedShards(record.getProxiedShardIds(), raftPartition);
-          final ClusterRaftConfiguration raftConfiguration =
-              clusterMetaStore.getRaftConfiguration();
-          raftConfiguration.setVersion(raftConfiguration.getVersion() + 1);
-          clusterMetaStore.updateRaftConfiguration(raftConfiguration);
-          dispatchComplete();
-        });
+    actor.submit(() -> {
+      final BusinessPartitionService businessPartitionService =
+          raftPartitionMap.get(record.getPartitionId());
+      if (businessPartitionService == null) {
+        dispatchFailed(
+            new IllegalStateException(
+                "partition "
+                    + record.getPartitionId()
+                    + " is not started on this member for leave shard transfer"));
+        return;
+      }
+      final RaftPartition raftPartition = businessPartitionService.raftPartition();
+      mergeProxiedShards(record.getProxiedShardIds(), raftPartition);
+      final ClusterRaftConfiguration raftConfiguration = clusterMetaStore.getRaftConfiguration();
+      raftConfiguration.setVersion(raftConfiguration.getVersion() + 1);
+      clusterMetaStore.updateRaftConfiguration(raftConfiguration);
+      dispatchComplete();
+    });
   }
 
   /** 分区冻结调度（数据手术前置）：冻结写入+停内部触发，引擎跑干（drain=true 再排干全部 sink）后 ack */
   private void handleFreeze(final Address address, final byte[] bytes) {
     final PartitionFreezeRecord record = decodeBytes(bytes, PartitionExecutionType.FREEZE);
-    actor.submit(
-        () -> {
-          final BusinessPartitionService businessPartitionService =
-              raftPartitionMap.get(record.getPartitionId());
-          if (businessPartitionService == null) {
-            // 分区不在本节点时冻结视为已满足，完成调度并 ack，避免挂起记录每次重启重放
-            LOG.info(
-                "Business partition {} is not started, complete freeze dispatch directly",
-                record.getPartitionId());
-            dispatchComplete();
-            return;
-          }
-          if (businessPartitionService.raftPartition().getRole() != RaftServer.Role.LEADER) {
-            // 计划拓扑视图时滞防护：冻结只对 Leader 有意义，非 Leader 显式失败走既有重试链
-            dispatchFailed(
-                new IllegalStateException(
-                    "partition " + record.getPartitionId() + " is not led by this member"));
-            return;
-          }
-          final EngineProcessService engineProcessService = engineOf(businessPartitionService);
-          if (engineProcessService == null) {
-            dispatchFailed(
-                new IllegalStateException(
-                    "partition " + record.getPartitionId() + " has no engine process service"));
-            return;
-          }
-          // 只认手术自己的冻结：leader 转移冻结进行中时不算手术在途，交给 freezeAndDrain 按互斥失败、走手术的重试链
-          if (engineProcessService.isFrozenForDataSurgery()) {
-            if (engineProcessService.isFreezeSettled()) {
-              // 冻结已落定（重启标记恢复/上游残留，本执行无从在途）：手术要求的冻结态已满足，直接完成；
-              // 不留等待中的终态 ack，避免链路停在无人应答的执行上
-              clusterPartitionTopology.markPartitionFrozen(
-                  PartitionId.from(record.getPartitionGroup(), record.getPartitionId()), true);
-              dispatchComplete();
-            } else {
-              // 看门狗重试探：回 IN_PROGRESS 进度 ack（调度侧不落日志不置终态，观测续期）
-              ackInProgress(record, engineProcessService.freezeRemaining());
-            }
-            return;
-          }
-          // freezeAndDrain 幂等：看门狗重发复用在途 future，ack 只在两段排水全清后发出
+    actor.submit(() -> {
+      final BusinessPartitionService businessPartitionService =
+          raftPartitionMap.get(record.getPartitionId());
+      if (businessPartitionService == null) {
+        // 分区不在本节点时冻结视为已满足，完成调度并 ack，避免挂起记录每次重启重放
+        LOG.info(
+            "Business partition {} is not started, complete freeze dispatch directly",
+            record.getPartitionId());
+        dispatchComplete();
+        return;
+      }
+      if (businessPartitionService.raftPartition().getRole() != RaftServer.Role.LEADER) {
+        // 计划拓扑视图时滞防护：冻结只对 Leader 有意义，非 Leader 显式失败走既有重试链
+        dispatchFailed(
+            new IllegalStateException(
+                "partition " + record.getPartitionId() + " is not led by this member"));
+        return;
+      }
+      final EngineProcessService engineProcessService = engineOf(businessPartitionService);
+      if (engineProcessService == null) {
+        dispatchFailed(
+            new IllegalStateException(
+                "partition " + record.getPartitionId() + " has no engine process service"));
+        return;
+      }
+      // 只认手术自己的冻结：leader 转移冻结进行中时不算手术在途，交给 freezeAndDrain 按互斥失败、走手术的重试链
+      if (engineProcessService.isFrozenForDataSurgery()) {
+        if (engineProcessService.isFreezeSettled()) {
+          // 冻结已落定（重启标记恢复/上游残留，本执行无从在途）：手术要求的冻结态已满足，直接完成；
+          // 不留等待中的终态 ack，避免链路停在无人应答的执行上
           clusterPartitionTopology.markPartitionFrozen(
               PartitionId.from(record.getPartitionGroup(), record.getPartitionId()), true);
-          engineProcessService
-              .freezeAndDrain(record.isDrain())
-              .onComplete(
-                  (ignored, error) ->
-                      // 完成回调跑在完成方线程（引擎 actor/排水车道），ack 落回本服务 actor
-                      actor.submit(
-                          () -> {
-                            if (error != null) {
-                              LOG.error(
-                                  "Freeze partition {} failed", record.getPartitionId(), error);
-                              dispatchFailed(error);
-                            } else {
-                              dispatchComplete();
-                            }
-                          }));
-        });
+          dispatchComplete();
+        } else {
+          // 看门狗重试探：回 IN_PROGRESS 进度 ack（调度侧不落日志不置终态，观测续期）
+          ackInProgress(record, engineProcessService.freezeRemaining());
+        }
+        return;
+      }
+      // freezeAndDrain 幂等：看门狗重发复用在途 future，ack 只在两段排水全清后发出
+      clusterPartitionTopology.markPartitionFrozen(
+          PartitionId.from(record.getPartitionGroup(), record.getPartitionId()), true);
+      engineProcessService
+          .freezeAndDrain(record.isDrain())
+          .onComplete((ignored, error) ->
+              // 完成回调跑在完成方线程（引擎 actor/排水车道），ack 落回本服务 actor
+              actor.submit(() -> {
+                if (error != null) {
+                  LOG.error("Freeze partition {} failed", record.getPartitionId(), error);
+                  dispatchFailed(error);
+                } else {
+                  dispatchComplete();
+                }
+              }));
+    });
   }
 
   /** 分区恢复调度（数据手术收尾）：恢复内部触发与全部写入后 ack */
   private void handleResume(final Address address, final byte[] bytes) {
     final PartitionResumeRecord record = decodeBytes(bytes, PartitionExecutionType.RESUME);
-    actor.submit(
-        () -> {
-          final BusinessPartitionService businessPartitionService =
-              raftPartitionMap.get(record.getPartitionId());
-          if (businessPartitionService == null) {
-            LOG.info(
-                "Business partition {} is not started, complete resume dispatch directly",
-                record.getPartitionId());
-            dispatchComplete();
-            return;
-          }
-          final EngineProcessService engineProcessService = engineOf(businessPartitionService);
-          if (engineProcessService == null) {
-            dispatchFailed(
-                new IllegalStateException(
-                    "partition " + record.getPartitionId() + " has no engine process service"));
-            return;
-          }
-          if (!engineProcessService.isFrozenForDataSurgery()) {
-            // 未处于数据手术冻结即 RESUME 属乱序（FREEZE 未完成或被越位跳过）：显式失败走重试链，
-            // 不幂等吞掉——静默成功会掩盖串行链路缺陷并把分区留在无人解冻的冻结态
-            dispatchFailed(
-                new IllegalStateException(
-                    "partition "
-                        + record.getPartitionId()
-                        + " is not frozen for data surgery when resuming"));
-            return;
-          }
-          clusterPartitionTopology.markPartitionFrozen(
-              PartitionId.from(record.getPartitionGroup(), record.getPartitionId()), false);
-          engineProcessService
-              .resumeFromFreeze()
-              .onComplete(
-                  (ignored, error) ->
-                      actor.submit(
-                          () -> {
-                            if (error != null) {
-                              LOG.error(
-                                  "Resume partition {} failed", record.getPartitionId(), error);
-                              dispatchFailed(error);
-                            } else {
-                              dispatchComplete();
-                            }
-                          }));
-        });
+    actor.submit(() -> {
+      final BusinessPartitionService businessPartitionService =
+          raftPartitionMap.get(record.getPartitionId());
+      if (businessPartitionService == null) {
+        LOG.info(
+            "Business partition {} is not started, complete resume dispatch directly",
+            record.getPartitionId());
+        dispatchComplete();
+        return;
+      }
+      final EngineProcessService engineProcessService = engineOf(businessPartitionService);
+      if (engineProcessService == null) {
+        dispatchFailed(
+            new IllegalStateException(
+                "partition " + record.getPartitionId() + " has no engine process service"));
+        return;
+      }
+      if (!engineProcessService.isFrozenForDataSurgery()) {
+        // 未处于数据手术冻结即 RESUME 属乱序（FREEZE 未完成或被越位跳过）：显式失败走重试链，
+        // 不幂等吞掉——静默成功会掩盖串行链路缺陷并把分区留在无人解冻的冻结态
+        dispatchFailed(
+            new IllegalStateException(
+                "partition "
+                    + record.getPartitionId()
+                    + " is not frozen for data surgery when resuming"));
+        return;
+      }
+      clusterPartitionTopology.markPartitionFrozen(
+          PartitionId.from(record.getPartitionGroup(), record.getPartitionId()), false);
+      engineProcessService
+          .resumeFromFreeze()
+          .onComplete((ignored, error) ->
+              actor.submit(() -> {
+                if (error != null) {
+                  LOG.error("Resume partition {} failed", record.getPartitionId(), error);
+                  dispatchFailed(error);
+                } else {
+                  dispatchComplete();
+                }
+              }));
+    });
   }
 
   /** 扩容新分区生命周期追平调度（固定在业务分区 1 Leader 执行，向新分区 Leader 查询 S_snap 后触发裁低推高并等待追平就绪）。 */
   private void handlePartitionScaleUp(final Address address, final byte[] bytes) {
     final PartitionScaleUpRecord record =
         decodeBytes(bytes, PartitionExecutionType.PARTITION_SCALE_UP);
-    actor.submit(
-        () -> {
-          final int partition1Id = record.getPartitionId();
-          final int scaledUpPartitionId = record.getScaledUpPartitionId();
-          final long executionId = record.getDispatchPlanExecutionId();
-          if (inFlightScaleUpSyncs.putIfAbsent(executionId, new CompletableFuture<>()) != null) {
-            ackInProgress(record, 0);
-            return;
-          }
-          awaitLeaderEngineReady(
-              partition1Id,
-              "partition-scale-up",
-              System.nanoTime() + ENGINE_READY_WAIT_TIMEOUT_NS,
-              p1Engine ->
-                  fetchPartitionDistWatermark(
-                      record.getPartitionGroup(),
-                      scaledUpPartitionId,
-                      snapDistSeq ->
-                          p1Engine
-                              .scaleUpDistributionPartition(scaledUpPartitionId, snapDistSeq)
-                              .onComplete(
-                                  (ignored, error) ->
-                                      actor.submit(
-                                          () -> {
-                                            inFlightScaleUpSyncs.remove(executionId);
-                                            if (error != null) {
-                                              LOG.error(
-                                                  "Scale-up distribution sync failed for partition"
-                                                      + " {} (snapDistSeq={})",
-                                                  scaledUpPartitionId,
-                                                  snapDistSeq,
-                                                  error);
-                                              dispatchFailed(error);
-                                            } else {
-                                              dispatchComplete();
-                                            }
-                                          })),
-                      error -> {
-                        inFlightScaleUpSyncs.remove(executionId);
-                        dispatchFailed(error);
-                      }),
-              error -> {
-                inFlightScaleUpSyncs.remove(executionId);
-                dispatchFailed(error);
-              });
-        });
+    actor.submit(() -> {
+      final int partition1Id = record.getPartitionId();
+      final int scaledUpPartitionId = record.getScaledUpPartitionId();
+      final long executionId = record.getDispatchPlanExecutionId();
+      if (inFlightScaleUpSyncs.putIfAbsent(executionId, new CompletableFuture<>()) != null) {
+        ackInProgress(record, 0);
+        return;
+      }
+      awaitLeaderEngineReady(
+          partition1Id,
+          "partition-scale-up",
+          System.nanoTime() + ENGINE_READY_WAIT_TIMEOUT_NS,
+          p1Engine ->
+              fetchPartitionDistWatermark(
+                  record.getPartitionGroup(),
+                  scaledUpPartitionId,
+                  snapDistSeq ->
+                      p1Engine
+                          .scaleUpDistributionPartition(scaledUpPartitionId, snapDistSeq)
+                          .onComplete((ignored, error) ->
+                              actor.submit(() -> {
+                                inFlightScaleUpSyncs.remove(executionId);
+                                if (error != null) {
+                                  LOG.error(
+                                      "Scale-up distribution sync failed for partition"
+                                          + " {} (snapDistSeq={})",
+                                      scaledUpPartitionId,
+                                      snapDistSeq,
+                                      error);
+                                  dispatchFailed(error);
+                                } else {
+                                  dispatchComplete();
+                                }
+                              })),
+                  error -> {
+                    inFlightScaleUpSyncs.remove(executionId);
+                    dispatchFailed(error);
+                  }),
+          error -> {
+            inFlightScaleUpSyncs.remove(executionId);
+            dispatchFailed(error);
+          });
+    });
   }
 
   private void fetchPartitionDistWatermark(
@@ -952,20 +931,18 @@ public class ClusterBusinessService extends Actor
             ClusterBusinessService::decodeLong,
             targetLeader,
             DIST_WATERMARK_QUERY_TIMEOUT)
-        .whenComplete(
-            (watermark, error) ->
-                actor.submit(
-                    () -> {
-                      if (error != null || watermark == null) {
-                        onFailed.accept(
-                            error != null
-                                ? error
-                                : new IllegalStateException(
-                                    "null dist watermark returned from " + targetLeader));
-                      } else {
-                        onWatermark.accept(watermark);
-                      }
-                    }));
+        .whenComplete((watermark, error) ->
+            actor.submit(() -> {
+              if (error != null || watermark == null) {
+                onFailed.accept(
+                    error != null
+                        ? error
+                        : new IllegalStateException(
+                            "null dist watermark returned from " + targetLeader));
+              } else {
+                onWatermark.accept(watermark);
+              }
+            }));
   }
 
   private CompletableFuture<Long> handleDistWatermarkQuery(final int targetPartitionId) {
@@ -999,68 +976,62 @@ public class ClusterBusinessService extends Actor
   private void handlePartitionRemove(final Address address, final byte[] bytes) {
     final PartitionRemoveRecord record =
         decodeBytes(bytes, PartitionExecutionType.PARTITION_REMOVE);
-    actor.submit(
-        () -> {
-          final int partition1Id = record.getPartitionId();
-          final int removedPartitionId = record.getRemovedPartitionId();
-          awaitLeaderEngineReady(
-              partition1Id,
-              "dist-remove",
-              System.nanoTime() + ENGINE_READY_WAIT_TIMEOUT_NS,
-              engineProcessService ->
-                  engineProcessService
-                      .removeDistributionPartition(removedPartitionId)
-                      .onComplete(
-                          (ignored, error) ->
-                              actor.submit(
-                                  () -> {
-                                    if (error != null) {
-                                      LOG.error(
-                                          "Remove shrunk partition {} from distribution failed",
-                                          removedPartitionId,
-                                          error);
-                                      dispatchFailed(error);
-                                    } else {
-                                      dispatchComplete();
-                                    }
-                                  })),
-              this::dispatchFailed);
-        });
+    actor.submit(() -> {
+      final int partition1Id = record.getPartitionId();
+      final int removedPartitionId = record.getRemovedPartitionId();
+      awaitLeaderEngineReady(
+          partition1Id,
+          "dist-remove",
+          System.nanoTime() + ENGINE_READY_WAIT_TIMEOUT_NS,
+          engineProcessService ->
+              engineProcessService
+                  .removeDistributionPartition(removedPartitionId)
+                  .onComplete((ignored, error) ->
+                      actor.submit(() -> {
+                        if (error != null) {
+                          LOG.error(
+                              "Remove shrunk partition {} from distribution failed",
+                              removedPartitionId,
+                              error);
+                          dispatchFailed(error);
+                        } else {
+                          dispatchComplete();
+                        }
+                      })),
+          this::dispatchFailed);
+    });
   }
 
   /** 业务分区受管台账登记调度（固定在 1 分区 Leader 上执行；Leader 切主过渡期短暂等引擎就绪）。 */
   private void handlePartitionRegister(final Address address, final byte[] bytes) {
     final PartitionRegisterRecord record =
         decodeBytes(bytes, PartitionExecutionType.PARTITION_REGISTER);
-    actor.submit(
-        () -> {
-          final int partition1Id = record.getPartitionId();
-          final var partitionIds = record.getRegisteredPartitionIds();
-          final boolean scaleUpPreRegister = record.isScaleUpPreRegister();
-          awaitLeaderEngineReady(
-              partition1Id,
-              "partition-register",
-              System.nanoTime() + ENGINE_READY_WAIT_TIMEOUT_NS,
-              engineProcessService ->
-                  engineProcessService
-                      .registerDistributionPartitions(partitionIds, scaleUpPreRegister)
-                      .onComplete(
-                          (ignored, error) ->
-                              actor.submit(
-                                  () -> {
-                                    if (error != null) {
-                                      LOG.error(
-                                          "Register business partitions {} into distribution"
-                                              + " registry failed",
-                                          partitionIds,
-                                          error);
-                                      dispatchFailed(error);
-                                    } else {
-                                      dispatchComplete();
-                                    }
-                                  })),
-              this::dispatchFailed);
-        });
+    actor.submit(() -> {
+      final int partition1Id = record.getPartitionId();
+      final var partitionIds = record.getRegisteredPartitionIds();
+      final boolean scaleUpPreRegister = record.isScaleUpPreRegister();
+      awaitLeaderEngineReady(
+          partition1Id,
+          "partition-register",
+          System.nanoTime() + ENGINE_READY_WAIT_TIMEOUT_NS,
+          engineProcessService ->
+              engineProcessService
+                  .registerDistributionPartitions(partitionIds, scaleUpPreRegister)
+                  .onComplete((ignored, error) ->
+                      actor.submit(() -> {
+                        if (error != null) {
+                          LOG.error(
+                              "Register business partitions {} into distribution"
+                                  + " registry failed",
+                              partitionIds,
+                              error);
+                          dispatchFailed(error);
+                        } else {
+                          dispatchComplete();
+                        }
+                      })),
+          this::dispatchFailed);
+    });
   }
 
   /**
@@ -1117,42 +1088,37 @@ public class ClusterBusinessService extends Actor
   private void handleLeaveResourceDataTransfer(final Address address, final byte[] bytes) {
     final PartitionLeaveShardDataTransferRecord record =
         decodeBytes(bytes, PartitionExecutionType.LEAVE_SHARD_DATA_TRANSFER);
-    actor.submit(
-        () -> {
-          final int partitionId = record.getPartitionId();
-          final BusinessPartitionService businessPartitionService =
-              raftPartitionMap.get(partitionId);
-          if (businessPartitionService != null) {
-            final long executionId = record.getDispatchPlanExecutionId();
-            if (inFlightDataTransfers.putIfAbsent(executionId, new CompletableFuture<Void>())
-                != null) {
-              ackInProgress(record, 0);
-              return;
-            }
-            final PartitionId targetPartitionId =
-                PartitionId.from(record.getTargetPartitionGroup(), record.getTargetPartitionId());
-            final MemberId partitionLeader = topologyService.getPartitionLeader(targetPartitionId);
-            businessPartitionService
-                .pushDataMerge(targetPartitionId, partitionLeader)
-                .onComplete(
-                    (unused, throwable) ->
-                        // 完成回调跑在完成方线程（分区 actor），ack 落回本服务 actor
-                        actor.submit(
-                            () -> {
-                              inFlightDataTransfers.remove(executionId);
-                              if (throwable != null) {
-                                LOG.error("Data Merge Admin Raft Execution Service", throwable);
-                                dispatchFailed(throwable);
-                              } else {
-                                dispatchComplete();
-                              }
-                            }));
-          } else {
-            // 分区不在本节点时无数据可合并，完成调度并 ack，避免挂起记录每次重启重放
-            LOG.info("Business partition {} is not started, skip data merge dispatch", partitionId);
-            dispatchComplete();
-          }
-        });
+    actor.submit(() -> {
+      final int partitionId = record.getPartitionId();
+      final BusinessPartitionService businessPartitionService = raftPartitionMap.get(partitionId);
+      if (businessPartitionService != null) {
+        final long executionId = record.getDispatchPlanExecutionId();
+        if (inFlightDataTransfers.putIfAbsent(executionId, new CompletableFuture<Void>()) != null) {
+          ackInProgress(record, 0);
+          return;
+        }
+        final PartitionId targetPartitionId =
+            PartitionId.from(record.getTargetPartitionGroup(), record.getTargetPartitionId());
+        final MemberId partitionLeader = topologyService.getPartitionLeader(targetPartitionId);
+        businessPartitionService
+            .pushDataMerge(targetPartitionId, partitionLeader)
+            .onComplete((unused, throwable) ->
+                // 完成回调跑在完成方线程（分区 actor），ack 落回本服务 actor
+                actor.submit(() -> {
+                  inFlightDataTransfers.remove(executionId);
+                  if (throwable != null) {
+                    LOG.error("Data Merge Admin Raft Execution Service", throwable);
+                    dispatchFailed(throwable);
+                  } else {
+                    dispatchComplete();
+                  }
+                }));
+      } else {
+        // 分区不在本节点时无数据可合并，完成调度并 ack，避免挂起记录每次重启重放
+        LOG.info("Business partition {} is not started, skip data merge dispatch", partitionId);
+        dispatchComplete();
+      }
+    });
   }
 
   /** 看门狗重试探回执：IN_PROGRESS 进度 ack（调度侧不落日志不置终态，观测续期） */

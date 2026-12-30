@@ -44,7 +44,8 @@ import java.util.function.Function;
  * @author zxuanhong
  * @since 2026.9.0
  */
-public final class BusinessPartitionQueryExecutor implements PartitionedQueryExecutor {
+public final class BusinessPartitionQueryExecutor
+    implements PartitionedQueryExecutor, AutoCloseable {
 
   private static final int MAX_READ_THREADS =
       Math.max(4, Runtime.getRuntime().availableProcessors());
@@ -52,6 +53,7 @@ public final class BusinessPartitionQueryExecutor implements PartitionedQueryExe
 
   private final ClusterBusinessService clusterBusinessService;
   private final ExecutorService readExecutor;
+  private volatile boolean closed;
 
   /** 分区仓储池（按分区 id 与工厂身份换代） */
   private final Map<Integer, PartitionRepositoryPool> repositoryPools = new ConcurrentHashMap<>();
@@ -78,6 +80,9 @@ public final class BusinessPartitionQueryExecutor implements PartitionedQueryExe
   @Override
   public <R> CompletableFuture<R> onPartition(
       final int partitionId, final Function<BusinessRepository, R> reader) {
+    if (closed) {
+      throw new IllegalStateException("查询执行器已关闭");
+    }
     if (partitionId <= 0) {
       throw new IllegalArgumentException("partitionId 必须显式指定(>0): " + partitionId);
     }
@@ -92,37 +97,79 @@ public final class BusinessPartitionQueryExecutor implements PartitionedQueryExe
     final BusinessTransitionContent content = transition.content();
     final CompletableFuture<R> result = new CompletableFuture<>();
     try {
-      readExecutor.execute(
-          () -> {
-            try {
-              final BusinessRepositoryFactory factory = content.getRepositoryFactory();
-              if (factory == null) {
-                throw new IllegalStateException("分区库未打开(非活跃): " + partitionId);
-              }
-              final PartitionRepositoryPool pool =
-                  repositoryPools.computeIfAbsent(partitionId, k -> new PartitionRepositoryPool());
-              result.complete(pool.withRepository(factory, reader));
-            } catch (final Throwable t) {
-              result.completeExceptionally(t);
-            }
-          });
+      readExecutor.execute(() -> {
+        try {
+          if (closed) {
+            throw new IllegalStateException("查询执行器已关闭");
+          }
+          final BusinessRepositoryFactory factory = content.getRepositoryFactory();
+          if (factory == null) {
+            throw new IllegalStateException("分区库未打开(非活跃): " + partitionId);
+          }
+          final PartitionRepositoryPool pool =
+              repositoryPools.computeIfAbsent(partitionId, k -> new PartitionRepositoryPool());
+          result.complete(pool.withRepository(content, factory, reader));
+        } catch (final Throwable t) {
+          result.completeExceptionally(t);
+        }
+      });
     } catch (final RuntimeException rejected) {
       result.completeExceptionally(rejected);
     }
     return result;
   }
 
-  /** 分区级仓储实例池：工厂变更时排空重建，读请求持有读锁并借还独立仓储实例。 */
+  /** 分区切入 INACTIVE 或关库前调用：获取该分区池的写锁等待全部在途只读查询退出， 清空池化仓储实例并失效当前工厂，彻底阻断关库期 JNI UAF。 */
+  public void drainAndInvalidatePartition(final int partitionId) {
+    final PartitionRepositoryPool pool = repositoryPools.get(partitionId);
+    if (pool != null) {
+      pool.drainAndInvalidate();
+    }
+  }
+
+  /** 停机关闭只读查询线程池并排空所有分区池，防止线程泄漏与关库期并发访问。 */
+  @Override
+  public void close() {
+    if (closed) {
+      return;
+    }
+    closed = true;
+    readExecutor.shutdown();
+    try {
+      if (!readExecutor.awaitTermination(5, TimeUnit.SECONDS)) {
+        readExecutor.shutdownNow();
+      }
+    } catch (final InterruptedException e) {
+      readExecutor.shutdownNow();
+      Thread.currentThread().interrupt();
+    } finally {
+      for (final PartitionRepositoryPool pool : repositoryPools.values()) {
+        pool.drainAndInvalidate();
+      }
+      repositoryPools.clear();
+    }
+  }
+
+  boolean isExecutorShutdown() {
+    return readExecutor.isShutdown();
+  }
+
+  /** 分区级仓储实例池：工厂变更或分区下线时以写锁排空，读请求持有读锁并复查当前活跃工厂后借还独立仓储实例。 */
   private static final class PartitionRepositoryPool {
     private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
     private volatile BusinessRepositoryFactory currentFactory;
     private final ConcurrentLinkedQueue<BusinessRepository> idle = new ConcurrentLinkedQueue<>();
 
     <R> R withRepository(
-        final BusinessRepositoryFactory factory, final Function<BusinessRepository, R> reader) {
+        final BusinessTransitionContent content,
+        final BusinessRepositoryFactory factory,
+        final Function<BusinessRepository, R> reader) {
       if (currentFactory != factory) {
         lock.writeLock().lock();
         try {
+          if (content.getRepositoryFactory() != factory) {
+            throw new IllegalStateException("分区库已切换或关闭，请重试查询");
+          }
           if (currentFactory != factory) {
             idle.clear();
             currentFactory = factory;
@@ -133,8 +180,8 @@ public final class BusinessPartitionQueryExecutor implements PartitionedQueryExe
       }
       lock.readLock().lock();
       try {
-        if (currentFactory != factory) {
-          throw new IllegalStateException("分区仓储工厂已切换，请重试查询");
+        if (currentFactory != factory || content.getRepositoryFactory() != factory) {
+          throw new IllegalStateException("分区库已切换或关闭，请重试查询");
         }
         BusinessRepository repository = idle.poll();
         if (repository == null) {
@@ -143,10 +190,22 @@ public final class BusinessPartitionQueryExecutor implements PartitionedQueryExe
         try {
           return reader.apply(repository);
         } finally {
-          idle.offer(repository);
+          if (currentFactory == factory && content.getRepositoryFactory() == factory) {
+            idle.offer(repository);
+          }
         }
       } finally {
         lock.readLock().unlock();
+      }
+    }
+
+    void drainAndInvalidate() {
+      lock.writeLock().lock();
+      try {
+        currentFactory = null;
+        idle.clear();
+      } finally {
+        lock.writeLock().unlock();
       }
     }
   }

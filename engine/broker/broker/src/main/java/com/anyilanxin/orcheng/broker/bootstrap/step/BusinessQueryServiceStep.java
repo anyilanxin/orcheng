@@ -62,6 +62,7 @@ public final class BusinessQueryServiceStep extends AbstractBrokerStartupStep {
   private static final Logger LOGGER = LoggerFactory.getLogger(BusinessQueryServiceStep.class);
 
   private EngineQueryService queryService;
+  private BusinessPartitionQueryExecutor partitionQueryExecutor;
 
   @Override
   public String getName() {
@@ -75,43 +76,47 @@ public final class BusinessQueryServiceStep extends AbstractBrokerStartupStep {
       final ActorFuture<BrokerStartupContext> startupFuture) {
     brokerStartupContext
         .getConcurrencyControl()
-        .run(
-            () -> {
-              try {
-                queryService =
-                    new DefaultEngineQueryService(
-                        List.of(
-                            new ProcessDefinitionPageProcessor(),
-                            new ProcessDefinitionDetailProcessor(),
-                            new ProcessElementPageProcessor(),
-                            new ProcessInstancePageProcessor(),
-                            new ProcessInstanceDetailProcessor(),
-                            new UserTaskPageProcessor(),
-                            new JobPageProcessor(),
-                            new ActivityInstancePageProcessor(),
-                            new SecretGetProcessor(),
-                            new SecretListProcessor(),
-                            new TemplateListProcessor(),
-                            new TemplateDetailProcessor(),
-                            new MessageSubscriptionPageProcessor(),
-                            new SignalSubscriptionPageProcessor(),
-                            new ConditionalSubscriptionPageProcessor(),
-                            new CompensationSubscriptionPageProcessor(),
-                            new TimerPageProcessor(),
-                            new DistributionWatermarkProcessor(),
-                            new DecisionDefinitionPageProcessor(),
-                            new DecisionDefinitionDetailProcessor(),
-                            new DecisionRequirementPageProcessor(),
-                            new DecisionRequirementDetailProcessor()),
-                        new BusinessPartitionQueryExecutor(
-                            brokerStartupContext.getClusterBusinessService()));
-                queryService.register(brokerStartupContext.getAtomixCluster());
-                LOGGER.info("Engine query service registered (subject: engine-query)");
-                startupFuture.complete(brokerStartupContext);
-              } catch (final Exception e) {
-                startupFuture.completeExceptionally(e);
-              }
-            });
+        .run(() -> {
+          try {
+            partitionQueryExecutor =
+                new BusinessPartitionQueryExecutor(
+                    brokerStartupContext.getClusterBusinessService());
+            brokerStartupContext
+                .getClusterBusinessService()
+                .setPartitionQueryExecutor(partitionQueryExecutor);
+            queryService =
+                new DefaultEngineQueryService(
+                    List.of(
+                        new ProcessDefinitionPageProcessor(),
+                        new ProcessDefinitionDetailProcessor(),
+                        new ProcessElementPageProcessor(),
+                        new ProcessInstancePageProcessor(),
+                        new ProcessInstanceDetailProcessor(),
+                        new UserTaskPageProcessor(),
+                        new JobPageProcessor(),
+                        new ActivityInstancePageProcessor(),
+                        new SecretGetProcessor(),
+                        new SecretListProcessor(),
+                        new TemplateListProcessor(),
+                        new TemplateDetailProcessor(),
+                        new MessageSubscriptionPageProcessor(),
+                        new SignalSubscriptionPageProcessor(),
+                        new ConditionalSubscriptionPageProcessor(),
+                        new CompensationSubscriptionPageProcessor(),
+                        new TimerPageProcessor(),
+                        new DistributionWatermarkProcessor(),
+                        new DecisionDefinitionPageProcessor(),
+                        new DecisionDefinitionDetailProcessor(),
+                        new DecisionRequirementPageProcessor(),
+                        new DecisionRequirementDetailProcessor()),
+                    partitionQueryExecutor);
+            queryService.register(brokerStartupContext.getAtomixCluster());
+            LOGGER.info("Engine query service registered (subject: engine-query)");
+            startupFuture.complete(brokerStartupContext);
+          } catch (final Exception e) {
+            startupFuture.completeExceptionally(e);
+          }
+        });
   }
 
   @Override
@@ -121,17 +126,23 @@ public final class BusinessQueryServiceStep extends AbstractBrokerStartupStep {
       final ActorFuture<BrokerStartupContext> shutdownFuture) {
     brokerShutdownContext
         .getConcurrencyControl()
-        .run(
-            () -> {
-              try {
-                if (queryService != null) {
-                  queryService.unregister(brokerShutdownContext.getAtomixCluster());
-                  queryService = null;
-                }
-                shutdownFuture.complete(brokerShutdownContext);
-              } catch (final Exception e) {
-                shutdownFuture.completeExceptionally(e);
-              }
-            });
+        .run(() -> {
+          try {
+            if (queryService != null) {
+              queryService.unregister(brokerShutdownContext.getAtomixCluster());
+              queryService = null;
+            }
+            if (brokerShutdownContext.getClusterBusinessService() != null) {
+              brokerShutdownContext.getClusterBusinessService().setPartitionQueryExecutor(null);
+            }
+            if (partitionQueryExecutor != null) {
+              partitionQueryExecutor.close();
+              partitionQueryExecutor = null;
+            }
+            shutdownFuture.complete(brokerShutdownContext);
+          } catch (final Exception e) {
+            shutdownFuture.completeExceptionally(e);
+          }
+        });
   }
 }

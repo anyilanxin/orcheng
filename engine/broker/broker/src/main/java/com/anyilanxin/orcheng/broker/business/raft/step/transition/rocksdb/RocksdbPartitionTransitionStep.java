@@ -63,28 +63,28 @@ public final class RocksdbPartitionTransitionStep
     final RaftSnapshotProvider<KvStore> snapshotProvider = context.getSnapshotProvider();
     final ConcurrencyControl concurrencyControl = context.getConcurrencyControl();
     final ActorFuture<Void> future = concurrencyControl.createFuture();
-    concurrencyControl.run(
-        () -> {
-          if (snapshotProvider instanceof BusinessRaftSnapshotProvider businessProvider) {
-            businessProvider
-                .closeAsync()
-                .onComplete(
-                    (_, throwable) -> {
-                      context.setRocksdb(null);
-                      context.setRepositoryFactory(null);
-                      if (throwable != null) {
-                        future.completeExceptionally(throwable);
-                      } else {
-                        future.complete(null);
-                      }
-                    });
-          } else {
-            snapshotProvider.close();
-            context.setRocksdb(null);
-            context.setRepositoryFactory(null);
-            future.complete(null);
-          }
-        });
+    concurrencyControl.run(() -> {
+      // 先置空 volatile 工厂引用并排空分区只读查询池，确保无并发 JNI 读在途后再关库
+      context.setRepositoryFactory(null);
+      context.drainPartitionQueries();
+      context.getSnapshotProvider().setBusinessRepositorySupplier(null);
+      if (snapshotProvider instanceof BusinessRaftSnapshotProvider businessProvider) {
+        businessProvider
+            .closeAsync()
+            .onComplete((_, throwable) -> {
+              context.setRocksdb(null);
+              if (throwable != null) {
+                future.completeExceptionally(throwable);
+              } else {
+                future.complete(null);
+              }
+            });
+      } else {
+        snapshotProvider.close();
+        context.setRocksdb(null);
+        future.complete(null);
+      }
+    });
     return future;
   }
 
@@ -93,27 +93,24 @@ public final class RocksdbPartitionTransitionStep
     final ActorFuture<KvStore> recoverFuture;
     if (context.getRocksdb() == null) {
       recoverFuture = context.getSnapshotProvider().recover();
-      recoverFuture.onComplete(
-          (db, error) -> {
-            if (error != null) {
-              transitionFuture.completeExceptionally(
-                  new IllegalStateException("recover failed: " + error.getMessage()));
-            } else {
-              context.setRocksdb(db);
-              final RocksdbBusinessRepositoryFactory repositoryFactory =
-                  new RocksdbBusinessRepositoryFactory(
-                      db,
-                      context.getRaftPartitionShards(),
-                      context.getBeanFactory(),
-                      context.getMeterRegistry());
-              context.setRepositoryFactory(repositoryFactory);
-              // 拆分镜像拍摄要遍历业务仓库（数据手术窗口内库静止），provider 晚绑定仓库供应
-              context
-                  .getSnapshotProvider()
-                  .setBusinessRepositorySupplier(repositoryFactory::create);
-              transitionFuture.complete(null);
-            }
-          });
+      recoverFuture.onComplete((db, error) -> {
+        if (error != null) {
+          transitionFuture.completeExceptionally(
+              new IllegalStateException("recover failed: " + error.getMessage()));
+        } else {
+          context.setRocksdb(db);
+          final RocksdbBusinessRepositoryFactory repositoryFactory =
+              new RocksdbBusinessRepositoryFactory(
+                  db,
+                  context.getRaftPartitionShards(),
+                  context.getBeanFactory(),
+                  context.getMeterRegistry());
+          context.setRepositoryFactory(repositoryFactory);
+          // 拆分镜像拍摄要遍历业务仓库（数据手术窗口内库静止），provider 晚绑定仓库供应
+          context.getSnapshotProvider().setBusinessRepositorySupplier(repositoryFactory::create);
+          transitionFuture.complete(null);
+        }
+      });
     } else {
       transitionFuture.complete(null);
     }
