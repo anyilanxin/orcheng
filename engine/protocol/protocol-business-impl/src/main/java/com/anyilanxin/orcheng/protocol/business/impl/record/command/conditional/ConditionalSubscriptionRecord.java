@@ -85,18 +85,7 @@ public final class ConditionalSubscriptionRecord
   }
 
   public void cloneFrom(final ConditionalSubscriptionRecord src) {
-    setConditionalSubscriptionId(src.getConditionalSubscriptionId())
-        .setSubscriptionType(src.getSubscriptionType())
-        .setInterrupting(src.isInterrupting())
-        .setLastEvaluated(src.isLastEvaluated())
-        .setProcessDefinitionId(src.getProcessDefinitionId())
-        .setProcessDefinitionKey(src.getProcessDefinitionKeyBuffer())
-        .setProcessInstanceId(src.getProcessInstanceId())
-        .setActivityDefinitionKey(src.getActivityDefinitionKeyBuffer())
-        .setActivityInstanceId(src.getActivityInstanceId())
-        .setConditionExpression(src.getConditionExpressionBuffer())
-        .setTenantId(src.getTenantIdBuffer())
-        .setEventDefinitionIndex(src.getEventDefinitionIndex());
+    src.copyTo(this);
   }
 
   @Override

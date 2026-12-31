@@ -202,7 +202,8 @@ public class BatchProcessingCollect implements CloseableSilently {
       final UnifiedRecordValue recordValue) {
     final BrokerResponseWriter<UnifiedRecordValue> responseWriter =
         commandApiHandle.newResponse(lifeCycle, requestId, partitionId);
-    responseWriter.setResponse(valueMapper.copyValue(lifeCycle, recordValue));
+    // 直接序列化为独立字节快照，省去 copyValue 的整对象分配、反序列化与发送侧二次序列化
+    responseWriter.setRawResponse(new UnsafeBuffer(recordValue.toSnapshotBytes()));
     this.currentResponse = responseWriter;
     return this;
   }

@@ -19,6 +19,7 @@ package com.anyilanxin.orcheng.protocol.admin.impl.eventlog;
 import com.anyilanxin.orcheng.eventlog.AppendEntry;
 import com.anyilanxin.orcheng.protocol.admin.impl.AdminRecordMetadata;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
+import com.anyilanxin.orcheng.structpack.buffer.BufferWriter;
 
 /**
  * typed record → {@link AppendEntry} 桥接工厂（protocol-impl → logstreams 的唯一入口形态）。
@@ -41,6 +42,17 @@ public final class RecordAppendEntryFactory {
   /** 无 key 形态（key = -1） */
   public static AppendEntry of(final AdminRecordMetadata metadata, final UnifiedRecordValue value) {
     return AppendEntry.of(-1, metadata, value);
+  }
+
+  /** 原始字节载荷透传形态（免反序列化直写事件日志，要求调用方先通过 structpack 帧校验）。 */
+  public static AppendEntry ofRaw(
+      final long key, final AdminRecordMetadata metadata, final BufferWriter rawValue) {
+    return AppendEntry.of(key, metadata, rawValue);
+  }
+
+  /** 原始字节载荷透传形态（key = -1）。 */
+  public static AppendEntry ofRaw(final AdminRecordMetadata metadata, final BufferWriter rawValue) {
+    return AppendEntry.of(-1, metadata, rawValue);
   }
 
   public static AppendEntry of(

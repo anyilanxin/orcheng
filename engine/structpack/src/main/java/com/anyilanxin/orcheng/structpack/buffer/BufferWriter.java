@@ -29,4 +29,14 @@ public interface BufferWriter {
   int getLength();
 
   void write(final MutableDirectBuffer buffer, final int offset);
+
+  /**
+   * 写入 buffer 并直接返回实际写入字节数（免去调用方额外调用 {@link #getLength()} 二次遍历字段）。
+   *
+   * <p>子类可覆写为单遍写出返回写入长度。
+   */
+  default int writeAndGetLength(final MutableDirectBuffer buffer, final int offset) {
+    write(buffer, offset);
+    return getLength();
+  }
 }

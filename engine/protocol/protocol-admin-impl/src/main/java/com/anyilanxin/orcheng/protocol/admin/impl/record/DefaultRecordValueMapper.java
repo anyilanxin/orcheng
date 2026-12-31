@@ -86,18 +86,14 @@ public class DefaultRecordValueMapper<RECORD extends UnifiedRecordValue>
   @Override
   public RECORD copyValue(final AdminValueLifeCycle lifeCycle, final RECORD value) {
     final RECORD copyRecord = getValue(lifeCycle);
-    final var valueBuffer = new UnsafeBuffer(new byte[value.getLength()]);
-    value.write(valueBuffer, 0);
-    copyRecord.wrap(valueBuffer, 0, valueBuffer.capacity());
+    copyRecord.wrapOwned(value.toSnapshotBytes());
     return copyRecord;
   }
 
   @Override
   public RECORD copyCacheValue(final AdminValueLifeCycle lifeCycle, final RECORD value) {
     final RECORD copyRecord = getCacheValue(lifeCycle);
-    final var valueBuffer = new UnsafeBuffer(new byte[value.getLength()]);
-    value.write(valueBuffer, 0);
-    copyRecord.wrap(valueBuffer, 0, valueBuffer.capacity());
+    copyRecord.wrapOwned(value.toSnapshotBytes());
     return copyRecord;
   }
 }

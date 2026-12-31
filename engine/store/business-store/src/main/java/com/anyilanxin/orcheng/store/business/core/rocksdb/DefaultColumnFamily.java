@@ -184,13 +184,11 @@ public final class DefaultColumnFamily<Key extends StoreKey, Value extends Store
 
   void writeKey(final StoreKey key) {
     keyWriteBuffer.putInt(0, columnFamilies.virtualFamily(), ByteOrder.BIG_ENDIAN);
-    key.write(keyWriteBuffer, Integer.BYTES);
-    keyLength = key.getLength() + Integer.BYTES;
+    keyLength = key.writeAndGetLength(keyWriteBuffer, Integer.BYTES) + Integer.BYTES;
   }
 
   void writeValue(final StoreValue value) {
-    value.write(valueWriteBuffer, 0);
-    valueLength = value.getLength();
+    valueLength = value.writeAndGetLength(valueWriteBuffer, 0);
   }
 
   private boolean toInstance(

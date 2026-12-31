@@ -188,6 +188,81 @@ class CommandApiHandleImplTest {
     verify(logStreamWriter).tryAppend(eq(WriteContext.USER_COMMAND), any(AppendEntry.class));
   }
 
+  @Test
+  void shouldRejectCorruptStructPackPayloadBeforeAppendingToLog() {
+    final var request =
+        new ProcessInstanceCreateRequest()
+            .setProcessDefinitionId(123L)
+            .setTenantId("")
+            .setVariable(Map.of());
+    final var corruptPayload = new UnsafeBuffer(new byte[] {0x00, 0x01, 0x02, 0x03, 0x04});
+    final var writer =
+        new ApiRequestWriterImpl()
+            .requestType(request.requestType())
+            .key(request.key())
+            .valueType(request.valueType())
+            .lifeCycle(request.lifeCycle());
+    writer.data(corruptPayload);
+    final var frame = new UnsafeBuffer(new byte[writer.getLength()]);
+    writer.write(frame, 0);
+
+    final var response = handler.get().apply(null, frame.byteArray());
+
+    assertThat(response.isCompletedExceptionally()).isTrue();
+    verify(logStreamWriter, never()).tryAppend(any(WriteContext.class), any(AppendEntry.class));
+  }
+
+  @Test
+  void shouldPassthroughPayloadBytesAndDeliverRawResponse() {
+    final var capturedPayload = new AtomicReference<byte[]>();
+    when(logStreamWriter.tryAppend(eq(WriteContext.USER_COMMAND), any(AppendEntry.class)))
+        .thenAnswer(
+            invocation -> {
+              final AppendEntry entry = invocation.getArgument(1);
+              final byte[] bytes = new byte[entry.value().getLength()];
+              entry.value().write(new UnsafeBuffer(bytes), 0);
+              capturedPayload.set(bytes);
+              return new AppendResult.Appended(1L, 1L);
+            });
+
+    final var request =
+        new ProcessInstanceCreateRequest()
+            .setProcessDefinitionId(456L)
+            .setTenantId("t1")
+            .setVariable(Map.of());
+    final byte[] expectedPayload = request.getValue().toSnapshotBytes();
+    final var writer =
+        new ApiRequestWriterImpl()
+            .requestType(request.requestType())
+            .key(request.key())
+            .valueType(request.valueType())
+            .lifeCycle(request.lifeCycle());
+    writer.data(new UnsafeBuffer(expectedPayload));
+    final var frame = new UnsafeBuffer(new byte[writer.getLength()]);
+    writer.write(frame, 0);
+
+    final var future = handler.get().apply(null, frame.byteArray());
+    assertThat(capturedPayload.get()).isEqualTo(expectedPayload);
+
+    final var responseWriter =
+        handle.newResponse(
+            com.anyilanxin.orcheng.protocol.business.record.commandapi.record.processinstance
+                .CommandApiProcessInstanceValueLifeCycle.CREATE_RESPONSE,
+            1L,
+            PARTITION_ID);
+    responseWriter.setRawResponse(new UnsafeBuffer(expectedPayload));
+    handle.sendResponse(responseWriter);
+
+    assertThat(future.isDone()).isTrue();
+    final byte[] respBytes = future.join();
+    final var reader = new ApiResponseReaderImpl();
+    reader.wrap(new UnsafeBuffer(respBytes), 0, respBytes.length);
+    assertThat(reader.success()).isTrue();
+    final byte[] actualData = new byte[reader.data().capacity()];
+    reader.data().getBytes(0, actualData);
+    assertThat(actualData).isEqualTo(expectedPayload);
+  }
+
   /** 按网关的编码方式构造一条创建流程实例命令帧并交给已登记的处理器 */
   private CompletableFuture<byte[]> submitCommand() {
     final var request =

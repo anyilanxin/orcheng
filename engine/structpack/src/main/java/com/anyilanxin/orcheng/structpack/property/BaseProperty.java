@@ -22,21 +22,21 @@ import com.anyilanxin.orcheng.structpack.StructPackException;
 import com.anyilanxin.orcheng.structpack.value.BaseValue;
 import com.anyilanxin.orcheng.structpack.value.StringValue;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 属性槽位基类：管理 key + 值载体 + 默认值 + isSet；编解码委托给 {@link BaseValue}。
  *
- * <p>两种写出形态：
- *
- * <ul>
- *   <li>{@link #writeValue(PackerWriter)}：只写 value（structpack 帧 declared 路径，wire 上无 key）
- *   <li>{@link #write(PackerWriter)}：key + value（undeclared/独立场景）
- * </ul>
+ * <p>字段名 {@code key} 为编译期常量，通过只读驻留表共享 {@link StringValue}，避免每次构造新 Record 时重复 {@code
+ * String.getBytes(UTF_8)} 编码与分配。
  *
  * @author zxuanhong
  * @since 2026.9.0
  */
 public abstract class BaseProperty<T extends BaseValue> {
+
+  private static final ConcurrentHashMap<String, StringValue> INTERNED_KEYS =
+      new ConcurrentHashMap<>(256);
 
   protected final int id;
   protected final StringValue key;
@@ -53,7 +53,7 @@ public abstract class BaseProperty<T extends BaseValue> {
   }
 
   public BaseProperty(final int id, final String keyString, final T value) {
-    this(id, keyString, value, null);
+    this(id, internKey(keyString), value, null);
   }
 
   public BaseProperty(final int id, final StringValue keyString, final T value) {
@@ -61,7 +61,14 @@ public abstract class BaseProperty<T extends BaseValue> {
   }
 
   public BaseProperty(final int id, final String keyString, final T value, final T defaultValue) {
-    this(id, new StringValue(keyString), value, defaultValue);
+    this(id, internKey(keyString), value, defaultValue);
+  }
+
+  private static StringValue internKey(final String keyString) {
+    if (keyString == null || keyString.isEmpty()) {
+      return new StringValue();
+    }
+    return INTERNED_KEYS.computeIfAbsent(keyString, StringValue::new);
   }
 
   /** 字段 id（wire 身份；由构建任务分配冻结，手写场景直接给值） */
