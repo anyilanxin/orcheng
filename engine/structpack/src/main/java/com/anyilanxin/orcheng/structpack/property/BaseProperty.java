@@ -20,6 +20,7 @@ import com.anyilanxin.orcheng.structpack.PackerReader;
 import com.anyilanxin.orcheng.structpack.PackerWriter;
 import com.anyilanxin.orcheng.structpack.StructPackException;
 import com.anyilanxin.orcheng.structpack.value.BaseValue;
+import com.anyilanxin.orcheng.structpack.value.CopySlab;
 import com.anyilanxin.orcheng.structpack.value.StringValue;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
@@ -88,6 +89,29 @@ public abstract class BaseProperty<T extends BaseValue> {
     if (this.isSet) {
       this.isSet = false;
       this.value.reset();
+    }
+  }
+
+  /** 纯内存深拷贝 / detach 所需的变长字节数（未赋值字段直接返回 0）。 */
+  public int copiedBytesSize() {
+    return isSet ? value.copiedBytesSize() : 0;
+  }
+
+  /** 纯内存深拷贝：未赋值字段 O(1) 跳过，已赋值字段标量直赋、变长视图拷入私有 {@link CopySlab}。 */
+  public void copyFrom(final BaseProperty<?> source, final CopySlab slab) {
+    if (source.isSet) {
+      this.value.copyFrom(source.value, slab);
+      this.isSet = true;
+    } else if (this.isSet) {
+      this.isSet = false;
+      this.value.reset();
+    }
+  }
+
+  /** 就地脱离外部复用 buffer（仅处理已赋值且含外部视图的属性）。 */
+  public void detachInto(final CopySlab slab) {
+    if (this.isSet) {
+      this.value.detachInto(slab);
     }
   }
 

@@ -28,6 +28,7 @@ import com.anyilanxin.orcheng.protocol.admin.record.CommandApiValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.admin.record.RecordValueMapper;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
 import com.anyilanxin.orcheng.store.admin.AdminStoreAppliers;
+import com.anyilanxin.orcheng.structpack.buffer.DirectBufferWriter;
 import com.anyilanxin.orcheng.utils.CloseableSilently;
 import java.util.*;
 import org.agrona.concurrent.UnsafeBuffer;
@@ -39,7 +40,8 @@ import org.agrona.concurrent.UnsafeBuffer;
  * @since 2026.9.0
  */
 public class BatchProcessingCollect implements CloseableSilently {
-  private final Deque<AdminLogRecord<?>> toProcess = new ArrayDeque<>();
+  private AdminLogRecord<?> initCommand;
+  private final Deque<QueuedCommand> toProcess = new ArrayDeque<>();
   private final List<AppendEntry> toWrite = new ArrayList<>();
   private final AdminCommandApiHandle commandApiHandle;
   private Optional<BrokerResponseWriter<UnifiedRecordValue>> responseWriter = Optional.empty();
@@ -51,6 +53,8 @@ public class BatchProcessingCollect implements CloseableSilently {
 
   private final List<SideEffectProducer> sideEffectProducers = new ArrayList<>();
 
+  private record QueuedCommand(long key, AdminRecordMetadata metadata, byte[] snapshotBytes) {}
+
   public BatchProcessingCollect(
       final AdminCommandApiHandle commandApiHandle,
       final AdminStoreAppliers applier,
@@ -61,6 +65,7 @@ public class BatchProcessingCollect implements CloseableSilently {
   }
 
   public void reset() {
+    initCommand = null;
     toProcess.clear();
     toWrite.clear();
     processSize = 0;
@@ -72,21 +77,22 @@ public class BatchProcessingCollect implements CloseableSilently {
   public BatchProcessingCollect addInitCommand(final AdminLogRecord<?> logRecord) {
     reset();
     processSize++;
-    toProcess.addLast(logRecord);
+    initCommand = logRecord;
     return this;
   }
 
   public BatchProcessingCollect addCommand(
       final long key, final UnifiedRecordValue recordValue, final AdminRecordMetadata metadata) {
-    final UnwrittenRecord logRecord = new UnwrittenRecord(key, partitionId, recordValue, metadata);
-    toProcess.addLast(logRecord);
+    // 入队即序列化为独立字节快照：隔离调用方后续原地修改，且出队写 skipped 日志免二次序列化
+    toProcess.addLast(new QueuedCommand(key, metadata, recordValue.toSnapshotBytes()));
     processSize++;
     return this;
   }
 
   public BatchProcessingCollect addCommandWrite(
       final UnifiedRecordValue recordValue, final AdminRecordMetadata metadata) {
-    final AppendEntry logAppendEntry = RecordAppendEntryFactory.of(metadata, recordValue);
+    final AppendEntry logAppendEntry =
+        RecordAppendEntryFactory.ofRaw(metadata, recordValue.toSnapshotWriter());
     toWrite.add(logAppendEntry);
     processSize++;
     return this;
@@ -101,7 +107,8 @@ public class BatchProcessingCollect implements CloseableSilently {
 
   public BatchProcessingCollect addEvent(
       final long key, final UnifiedRecordValue recordValue, final AdminRecordMetadata metadata) {
-    final AppendEntry logAppendEntry = RecordAppendEntryFactory.of(key, metadata, recordValue);
+    final AppendEntry logAppendEntry =
+        RecordAppendEntryFactory.ofRaw(key, metadata, recordValue.toSnapshotWriter());
     toWrite.add(logAppendEntry);
     processSize++;
     return this;
@@ -138,42 +145,72 @@ public class BatchProcessingCollect implements CloseableSilently {
   }
 
   public boolean hasNext() {
-    return !toProcess.isEmpty();
+    return initCommand != null || !toProcess.isEmpty();
   }
 
   public AdminLogRecord<?> next() {
-    final AdminLogRecord<?> logRecord = toProcess.removeFirst();
-    if (logRecord
-        instanceof com.anyilanxin.orcheng.protocol.admin.impl.eventlog.TypedRecordReader) {
-      // 日志读出的初始命令已在日志中，不再重复补写 skipped AppendEntry（避免 2x Raft 写放大）
+    if (initCommand != null) {
+      final AdminLogRecord<?> logRecord = initCommand;
+      initCommand = null;
+      if (logRecord
+          instanceof com.anyilanxin.orcheng.protocol.admin.impl.eventlog.TypedRecordReader) {
+        // 日志读出的初始命令已在日志中，不再重复补写 skipped AppendEntry（避免 2x Raft 写放大）
+        return logRecord;
+      }
+      final AdminRecordMetadata copyMetadata = logRecord.getMetadata().copy();
+      final AppendEntry logAppendEntry =
+          RecordAppendEntryFactory.ofRaw(
+              logRecord.getKey(), copyMetadata, logRecord.getValue().toSnapshotWriter());
+      toWrite.add(AppendEntry.skipped(logAppendEntry));
       return logRecord;
     }
-    final AdminRecordMetadata copyMetadata = logRecord.getMetadata().copy();
-    final UnifiedRecordValue value = logRecord.getValue();
-
-    final UnifiedRecordValue copyRecordValue =
-        valueMapper.copyValue(copyMetadata.getLifeCycle(), value);
-
-    final AppendEntry logAppendEntry =
-        RecordAppendEntryFactory.of(logRecord.getKey(), copyMetadata, copyRecordValue);
-    toWrite.add(AppendEntry.skipped(logAppendEntry));
-    return logRecord;
+    final QueuedCommand queued = toProcess.removeFirst();
+    final UnsafeBuffer snapshotBuf = new UnsafeBuffer(queued.snapshotBytes());
+    final DirectBufferWriter snapshotWriter =
+        new DirectBufferWriter().wrap(snapshotBuf, 0, queued.snapshotBytes().length);
+    // 直接复用入队字节快照挂入待写队列（不二次序列化、不 copyValue）
+    toWrite.add(
+        AppendEntry.skipped(
+            RecordAppendEntryFactory.ofRaw(queued.key(), queued.metadata(), snapshotWriter)));
+    final UnifiedRecordValue cachedValue =
+        valueMapper.getCacheValue(queued.metadata().getLifeCycle());
+    cachedValue.wrap(snapshotBuf, 0, queued.snapshotBytes().length);
+    return new UnwrittenRecord(queued.key(), partitionId, cachedValue, queued.metadata());
   }
 
   public List<AppendEntry> waitWrite() {
+    if (initCommand != null
+        && !(initCommand
+            instanceof com.anyilanxin.orcheng.protocol.admin.impl.eventlog.TypedRecordReader)) {
+      toWrite.add(
+          RecordAppendEntryFactory.ofRaw(
+              initCommand.getKey(),
+              initCommand.getMetadata(),
+              initCommand.getValue().toSnapshotWriter()));
+    }
     if (!toProcess.isEmpty()) {
-      for (final AdminLogRecord<?> logRecord : toProcess) {
-        final AppendEntry logAppendEntry =
-            RecordAppendEntryFactory.of(
-                logRecord.getKey(), logRecord.getMetadata(), logRecord.getValue());
-        toWrite.add(logAppendEntry);
+      for (final QueuedCommand queued : toProcess) {
+        final UnsafeBuffer snapshotBuf = new UnsafeBuffer(queued.snapshotBytes());
+        final DirectBufferWriter snapshotWriter =
+            new DirectBufferWriter().wrap(snapshotBuf, 0, queued.snapshotBytes().length);
+        toWrite.add(RecordAppendEntryFactory.ofRaw(queued.key(), queued.metadata(), snapshotWriter));
       }
     }
     return toWrite;
   }
 
   public List<AdminLogRecord<?>> waitProcess() {
-    return new ArrayList<>(toProcess);
+    final List<AdminLogRecord<?>> pending =
+        new ArrayList<>(toProcess.size() + (initCommand != null ? 1 : 0));
+    if (initCommand != null) {
+      pending.add(initCommand);
+    }
+    for (final QueuedCommand queued : toProcess) {
+      final UnifiedRecordValue value = valueMapper.getValue(queued.metadata().getLifeCycle());
+      value.wrapOwned(queued.snapshotBytes());
+      pending.add(new UnwrittenRecord(queued.key(), partitionId, value, queued.metadata()));
+    }
+    return pending;
   }
 
   public List<SideEffectProducer> sideEffect() {

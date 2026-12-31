@@ -145,8 +145,9 @@ public class DistributeSerialBehavior {
     final long distributeRecordId = record.getDistributeRecordId();
     final long distributeId = record.getDistributeId();
     final UnifiedRecordValue payload = record.getDistributeRecord();
+    // 跨分区仅透传字节：只克隆序列化帧，不再反序列化为具体类型 Record
     final UnifiedRecordValue snapshot =
-        payload == null ? null : valueMapper.copyValue(lifeCycle, payload);
+        payload == null ? null : UnifiedRecordValue.rawSnapshot(payload);
     writer.addSideEffect(() -> {
       commandSender.sendCommand(
           partitionShardId, lifeCycle, distributeRecordId, distributeId, snapshot);

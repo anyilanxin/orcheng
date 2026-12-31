@@ -37,6 +37,19 @@ public abstract class BaseValue {
 
   public abstract int getEncodedLength();
 
+  /** 纯内存深拷贝 / detach 所需的变长字节数（标量恒为 0）。 */
+  public int copiedBytesSize() {
+    return 0;
+  }
+
+  /** 纯内存深拷贝（不经过任何序列化/反序列化）：标量直接值赋值，变长字节视图拷入私有 {@link CopySlab}。 */
+  public abstract void copyFrom(final BaseValue source, final CopySlab slab);
+
+  /** 就地脱离外部复用 buffer：标量无操作，变长字节视图重绑至私有 {@link CopySlab}。 */
+  public void detachInto(final CopySlab slab) {
+    // 标量值本身无外部 buffer 引用，默认无操作
+  }
+
   public abstract void writeJSON(final StringBuilder builder);
 
   /** 调试/导出用字符串形式（复用 writeJSON，非热路径） */

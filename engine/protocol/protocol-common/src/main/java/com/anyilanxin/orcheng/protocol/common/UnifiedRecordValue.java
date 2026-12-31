@@ -57,12 +57,19 @@ public class UnifiedRecordValue<T extends UnifiedRecordValue> extends UnpackedOb
     return sb.toString();
   }
 
+  /** 纯内存安全深度克隆（不走序列化/反序列化，100% 脱离源 buffer）。 */
   public T copy() {
-    final var valueBuffer = new UnsafeBuffer(new byte[getLength()]);
-    write(valueBuffer, 0);
-    final T recordValue = newRecord();
-    recordValue.wrap(valueBuffer, 0, valueBuffer.capacity());
-    return recordValue;
+    return copyTo(newRecord());
+  }
+
+  /**
+   * 仅克隆并序列化为裸透传载体（零反序列化、不分配具体类型 Record）：
+   * 适用于跨分区发送/延迟投递等下游只直接写出字节、不再按字段读取的场景。
+   */
+  public static UnifiedRecordValue<?> rawSnapshot(final UnifiedRecordValue<?> source) {
+    final UnifiedRecordValue<?> bare = new UnifiedRecordValue<>();
+    bare.wrapOwned(source.toSnapshotBytes());
+    return bare;
   }
 
   protected T newRecord() {

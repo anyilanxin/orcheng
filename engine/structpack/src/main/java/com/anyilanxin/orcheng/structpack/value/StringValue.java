@@ -117,6 +117,41 @@ public class StringValue extends BaseValue {
     return PackerWriter.varIntLength(length) + length;
   }
 
+  @Override
+  public int copiedBytesSize() {
+    return length;
+  }
+
+  @Override
+  public void copyFrom(final BaseValue source, final CopySlab slab) {
+    final StringValue src = (StringValue) source;
+    final int len = src.length;
+    if (len == 0) {
+      reset();
+      return;
+    }
+    if (slab != null) {
+      final int start = slab.copy(src.bytes, len);
+      wrap(slab.buffer(), start, len);
+    } else {
+      final byte[] copy = new byte[len];
+      src.bytes.getBytes(0, copy, 0, len);
+      wrap(copy);
+    }
+    this.hashCode = src.hashCode;
+  }
+
+  @Override
+  public void detachInto(final CopySlab slab) {
+    if (length == 0) {
+      return;
+    }
+    final int savedHash = this.hashCode;
+    final int start = slab.copy(bytes, length);
+    wrap(slab.buffer(), start, length);
+    this.hashCode = savedHash;
+  }
+
   /** JSON 字符串输出（转义引号/反斜杠/控制字符, 非 ASCII 原样保留） */
   @Override
   public void writeJSON(final StringBuilder builder) {

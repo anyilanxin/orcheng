@@ -273,4 +273,44 @@ class StructPackOwnershipAndPassthroughTest {
     assertThat(detached.id.getValue()).isEqualTo(42L);
     assertThat(detached.name.getValueAsString()).isEqualTo("guarded");
   }
+
+  @Test
+  @DisplayName("纯内存 copyTo() 不经序列化: 含未设必填字段与容器集合的对象可直接深拷贝并完全脱离源 buffer")
+  void inMemoryCopyToWorksWithoutSerializationEvenWithRequiredFieldUnset() {
+    final class UnwritablePartialRecord extends UnpackedObject {
+      final LongProperty requiredId = new LongProperty(1, "REQ"); // 无默认值，序列化必抛异常
+      final StringProperty name = new StringProperty(2, "NAME", "");
+      final ArrayProperty<LongValue> nums = new ArrayProperty<>(3, "NUMS", LongValue::new);
+      final ObjectProperty<ChildRecord> sub = new ObjectProperty<>(4, "SUB", new ChildRecord());
+
+      UnwritablePartialRecord() {
+        super(4);
+        declareProperty(requiredId).declareProperty(name).declareProperty(nums).declareProperty(sub);
+      }
+    }
+
+    final byte[] backing = "live-bytes".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    final UnsafeBuffer shared = new UnsafeBuffer(backing);
+
+    final UnwritablePartialRecord src = new UnwritablePartialRecord();
+    // 故意不设置 requiredId：若 copyTo 仍走序列化必然抛 StructPackException
+    src.name.setValue(shared);
+    src.nums.add().setValue(7L);
+    src.nums.add().setValue(8L);
+    src.sub.getValue().code.setValue(99L);
+    src.sub.getValue().label.setValue(shared);
+
+    final UnwritablePartialRecord dst = src.copyTo(new UnwritablePartialRecord());
+    // 破坏源 buffer 与源对象，验证纯内存深拷贝完全隔离
+    Arrays.fill(backing, (byte) 'X');
+    src.reset();
+
+    assertThat(dst.requiredId.isSet()).isFalse();
+    assertThat(dst.name.getValueAsString()).isEqualTo("live-bytes");
+    assertThat(dst.nums.size()).isEqualTo(2);
+    assertThat(dst.nums.get(0).getValue()).isEqualTo(7L);
+    assertThat(dst.nums.get(1).getValue()).isEqualTo(8L);
+    assertThat(dst.sub.getValue().code.getValue()).isEqualTo(99L);
+    assertThat(dst.sub.getValue().label.getValueAsString()).isEqualTo("live-bytes");
+  }
 }

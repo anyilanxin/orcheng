@@ -134,7 +134,8 @@ public class LogEventWriter {
         .brokerVersion(BROKER_VERSION)
         .operationReference(-1)
         .requestId(requestId);
-    collectSupplier.get().addCommand(key, valueMapper.copyValue(lifeCycle, recordValue), metadata);
+    // BatchProcessingCollect.addCommand 在入队时立即序列化独立字节快照，免去 copyValue 整对象拷贝与反序列化
+    collectSupplier.get().addCommand(key, recordValue, metadata);
   }
 
   public void addCommand(
@@ -152,7 +153,8 @@ public class LogEventWriter {
         .brokerVersion(BROKER_VERSION)
         .operationReference(operationReference)
         .requestId(requestId);
-    collectSupplier.get().addCommand(key, valueMapper.copyValue(lifeCycle, recordValue), metadata);
+    // BatchProcessingCollect.addCommand 在入队时立即序列化独立字节快照，免去 copyValue 整对象拷贝与反序列化
+    collectSupplier.get().addCommand(key, recordValue, metadata);
   }
 
   public void addSideEffect(final SideEffectProducer producer) {
@@ -184,9 +186,9 @@ public class LogEventWriter {
         .brokerVersion(BROKER_VERSION)
         .operationReference(-1)
         .requestId(requestId);
-    final UnifiedRecordValue value = valueMapper.copyValue(lifeCycle, recordValue);
-    collectSupplier.get().addEvent(key, value, metadata);
-    collectSupplier.get().addState(key, value, metadata);
+    // addEvent 在入队时立即序列化字节快照，addState 同步读取字段入事务，免去 copyValue 整对象拷贝与反序列化
+    collectSupplier.get().addEvent(key, recordValue, metadata);
+    collectSupplier.get().addState(key, recordValue, metadata);
   }
 
   public void addEvent(

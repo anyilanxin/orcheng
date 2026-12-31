@@ -80,6 +80,12 @@ public class EnumValue<E extends Enum<E>> extends BaseValue {
   }
 
   @Override
+  @SuppressWarnings("unchecked")
+  public void copyFrom(final BaseValue source, final CopySlab slab) {
+    this.value = ((EnumValue<E>) source).value;
+  }
+
+  @Override
   public void writeJSON(final StringBuilder builder) {
     if (value == null) {
       builder.append("null");
