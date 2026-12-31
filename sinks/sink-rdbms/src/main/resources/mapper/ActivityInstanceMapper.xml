@@ -134,6 +134,34 @@
     WHERE activity_instance_id = #{activityInstanceId}
   </update>
 
+  <update id="updateBatch" databaseId="postgresql">
+    UPDATE ${table.activity_instance} AS t
+    SET task_id = v.task_id,
+        assignee = v.assignee,
+        state = v.state,
+        incident_id = v.incident_id,
+        end_time = v.end_time,
+        duration = v.duration,
+        revision = v.revision,
+        add_sign_state = v.add_sign_state
+    FROM (VALUES
+      <foreach collection="list" item="item" separator=",">
+        (
+          CAST(#{item.activityInstanceId,jdbcType=BIGINT} AS BIGINT),
+          CAST(#{item.taskId,jdbcType=BIGINT} AS BIGINT),
+          CAST(#{item.assignee,jdbcType=VARCHAR} AS VARCHAR),
+          CAST(#{item.state,jdbcType=VARCHAR} AS VARCHAR),
+          CAST(#{item.incidentId,jdbcType=BIGINT} AS BIGINT),
+          CAST(#{item.endTime,jdbcType=TIMESTAMP} AS TIMESTAMP),
+          CAST(#{item.duration,jdbcType=BIGINT} AS BIGINT),
+          CAST(#{item.revision,jdbcType=INTEGER} AS INTEGER),
+          CAST(#{item.addSignState,jdbcType=VARCHAR} AS VARCHAR)
+        )
+      </foreach>
+    ) AS v(activity_instance_id, task_id, assignee, state, incident_id, end_time, duration, revision, add_sign_state)
+    WHERE t.activity_instance_id = v.activity_instance_id
+  </update>
+
   <delete id="cleanupHistory">
     DELETE FROM ${table.activity_instance} WHERE process_instance_id = #{processInstanceId}
   </delete>

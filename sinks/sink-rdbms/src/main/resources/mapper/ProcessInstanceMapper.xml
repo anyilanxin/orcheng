@@ -100,6 +100,30 @@
     WHERE process_instance_id = #{processInstanceId}
   </update>
 
+  <update id="updateBatch" databaseId="postgresql">
+    UPDATE ${table.process_instance} AS t
+    SET state = v.state,
+        end_time = v.end_time,
+        duration = v.duration,
+        start_user_id = v.start_user_id,
+        delegate_user_id = v.delegate_user_id,
+        revision = v.revision
+    FROM (VALUES
+      <foreach collection="list" item="item" separator=",">
+        (
+          CAST(#{item.processInstanceId,jdbcType=BIGINT} AS BIGINT),
+          CAST(#{item.state,jdbcType=VARCHAR} AS VARCHAR),
+          CAST(#{item.endTime,jdbcType=TIMESTAMP} AS TIMESTAMP),
+          CAST(#{item.duration,jdbcType=BIGINT} AS BIGINT),
+          CAST(#{item.startUser,jdbcType=VARCHAR} AS VARCHAR),
+          CAST(#{item.delegateUserId,jdbcType=VARCHAR} AS VARCHAR),
+          CAST(#{item.revision,jdbcType=INTEGER} AS INTEGER)
+        )
+      </foreach>
+    ) AS v(process_instance_id, state, end_time, duration, start_user_id, delegate_user_id, revision)
+    WHERE t.process_instance_id = v.process_instance_id
+  </update>
+
   <delete id="cleanupHistory">
     DELETE FROM ${table.process_instance} WHERE process_instance_id = #{processInstanceId}
   </delete>

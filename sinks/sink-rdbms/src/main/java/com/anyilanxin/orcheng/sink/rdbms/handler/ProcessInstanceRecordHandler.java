@@ -48,11 +48,9 @@ public final class ProcessInstanceRecordHandler implements RecordModelHandler {
           ProcessInstanceLifeCycle.ACTIVATING,
           ProcessInstanceLifeCycle.ACTIVATED,
           ProcessInstanceLifeCycle.SUSPENDED,
-          ProcessInstanceLifeCycle.COMPLETING,
           ProcessInstanceLifeCycle.COMPLETED,
           ProcessInstanceLifeCycle.CANCEL,
           ProcessInstanceLifeCycle.CANCELED,
-          ProcessInstanceLifeCycle.TERMINATING,
           ProcessInstanceLifeCycle.TERMINATED,
           ProcessInstanceLifeCycle.START_USER,
           ProcessInstanceLifeCycle.DELEGATE_USER);

@@ -13,6 +13,7 @@
 package com.anyilanxin.orcheng.sink.rdbms.mapper;
 
 import com.anyilanxin.orcheng.sink.rdbms.model.ProcessInstanceDbModel;
+import java.util.List;
 import org.apache.ibatis.annotations.Param;
 
 /** 流程实例表语句（XML：mapper/ProcessInstanceMapper.xml）。 */
@@ -21,6 +22,8 @@ public interface ProcessInstanceMapper {
   int insert(ProcessInstanceDbModel model);
 
   int update(ProcessInstanceDbModel model);
+
+  int updateBatch(@Param("list") List<ProcessInstanceDbModel> models);
 
   int cleanupHistory(@Param("processInstanceId") long processInstanceId);
 

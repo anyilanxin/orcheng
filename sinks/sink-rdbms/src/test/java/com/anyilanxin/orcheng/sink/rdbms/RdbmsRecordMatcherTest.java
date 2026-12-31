@@ -16,7 +16,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.anyilanxin.orcheng.protocol.business.ValueType;
 import com.anyilanxin.orcheng.protocol.business.record.RecordType;
+import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.ProcessInstanceLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.usertask.UserTaskLifeCycle;
 import org.junit.jupiter.api.Test;
 
 class RdbmsRecordMatcherTest {
@@ -41,5 +43,24 @@ class RdbmsRecordMatcherTest {
   @Test
   void shouldIgnoreUnknownLifecycle() {
     assertThat(matcher.acceptsIntent(ProcessInstanceLifeCycle.LISTENER_CREATE)).isTrue();
+  }
+
+  @Test
+  void shouldSkipRedundantTransitionalIntentsWhileKeepingEffectiveOnes() {
+    assertThat(matcher.acceptsIntent(ActivityInstanceLifeCycle.ACTIVATING_AFTER)).isFalse();
+    assertThat(matcher.acceptsIntent(ActivityInstanceLifeCycle.COMPLETING)).isFalse();
+    assertThat(matcher.acceptsIntent(ActivityInstanceLifeCycle.COMPLETING_AFTER)).isFalse();
+    assertThat(matcher.acceptsIntent(ActivityInstanceLifeCycle.TERMINATING)).isFalse();
+    assertThat(matcher.acceptsIntent(ActivityInstanceLifeCycle.TERMINATING_AFTER)).isFalse();
+    assertThat(matcher.acceptsIntent(ProcessInstanceLifeCycle.COMPLETING)).isFalse();
+    assertThat(matcher.acceptsIntent(ProcessInstanceLifeCycle.TERMINATING)).isFalse();
+
+    assertThat(matcher.acceptsIntent(ActivityInstanceLifeCycle.ACTIVATING)).isTrue();
+    assertThat(matcher.acceptsIntent(ActivityInstanceLifeCycle.ACTIVATED)).isTrue();
+    assertThat(matcher.acceptsIntent(ActivityInstanceLifeCycle.COMPLETED)).isTrue();
+    assertThat(matcher.acceptsIntent(ActivityInstanceLifeCycle.TERMINATED)).isTrue();
+    assertThat(matcher.acceptsIntent(ProcessInstanceLifeCycle.ACTIVATED)).isTrue();
+    assertThat(matcher.acceptsIntent(ProcessInstanceLifeCycle.COMPLETED)).isTrue();
+    assertThat(matcher.acceptsIntent(UserTaskLifeCycle.COMPLETING)).isTrue();
   }
 }

@@ -185,6 +185,56 @@
     WHERE task_id = #{taskId}
   </update>
 
+  <update id="updateBatch" databaseId="postgresql">
+    UPDATE ${table.user_task} AS t
+    SET assignee = v.assignee,
+        owner = v.owner,
+        delegate_user_id = v.delegate_user_id,
+        priority = v.priority,
+        due_date = v.due_date,
+        follow_up_date = v.follow_up_date,
+        state = v.state,
+        end_time = v.end_time,
+        duration = v.duration,
+        revision = v.revision,
+        add_sign_role = v.add_sign_role,
+        root_activity_instance_id = v.root_activity_instance_id,
+        add_sign_phase = v.add_sign_phase,
+        add_sign_mode = v.add_sign_mode,
+        add_sign_count = v.add_sign_count,
+        add_sign_depth = v.add_sign_depth,
+        add_sign_allowed = v.add_sign_allowed,
+        remaining_assignees = v.remaining_assignees,
+        after_sign_assignees = v.after_sign_assignees
+    FROM (VALUES
+      <foreach collection="list" item="item" separator=",">
+        (
+          CAST(#{item.taskId,jdbcType=BIGINT} AS BIGINT),
+          CAST(#{item.assignee,jdbcType=VARCHAR} AS VARCHAR),
+          CAST(#{item.owner,jdbcType=VARCHAR} AS VARCHAR),
+          CAST(#{item.delegateUserId,jdbcType=VARCHAR} AS VARCHAR),
+          CAST(#{item.priority,jdbcType=INTEGER} AS INTEGER),
+          CAST(#{item.dueTime,jdbcType=TIMESTAMP} AS TIMESTAMP),
+          CAST(#{item.followUpTime,jdbcType=TIMESTAMP} AS TIMESTAMP),
+          CAST(#{item.state,jdbcType=VARCHAR} AS VARCHAR),
+          CAST(#{item.endTime,jdbcType=TIMESTAMP} AS TIMESTAMP),
+          CAST(#{item.duration,jdbcType=BIGINT} AS BIGINT),
+          CAST(#{item.revision,jdbcType=INTEGER} AS INTEGER),
+          CAST(#{item.addSignRole,jdbcType=VARCHAR} AS VARCHAR),
+          CAST(#{item.rootActivityInstanceId,jdbcType=BIGINT} AS BIGINT),
+          CAST(#{item.addSignPhase,jdbcType=VARCHAR} AS VARCHAR),
+          CAST(#{item.addSignMode,jdbcType=VARCHAR} AS VARCHAR),
+          CAST(#{item.addSignCount,jdbcType=INTEGER} AS INTEGER),
+          CAST(#{item.addSignDepth,jdbcType=INTEGER} AS INTEGER),
+          CAST(#{item.addSignAllowed,jdbcType=BOOLEAN} AS BOOLEAN),
+          CAST(#{item.remainingAssignees,jdbcType=VARCHAR} AS TEXT),
+          CAST(#{item.afterSignAssignees,jdbcType=VARCHAR} AS TEXT)
+        )
+      </foreach>
+    ) AS v(task_id, assignee, owner, delegate_user_id, priority, due_date, follow_up_date, state, end_time, duration, revision, add_sign_role, root_activity_instance_id, add_sign_phase, add_sign_mode, add_sign_count, add_sign_depth, add_sign_allowed, remaining_assignees, after_sign_assignees)
+    WHERE t.task_id = v.task_id
+  </update>
+
   <delete id="cleanupHistory">
     DELETE FROM ${table.user_task} WHERE process_instance_id = #{processInstanceId}
   </delete>

@@ -44,6 +44,7 @@ import org.agrona.concurrent.UnsafeBuffer;
 public class BatchProcessingCollect implements CloseableSilently {
   private static final int INITIAL_ARENA_CAPACITY = 256 * 1024;
   private static final int MAX_RETAINED_ARENA_CAPACITY = 2 * 1024 * 1024;
+  private static final int MAX_RETAINED_METADATA_POOL = 2_048;
   private static final UnsafeBuffer EMPTY_BUFFER = new UnsafeBuffer(new byte[0]);
 
   private record QueuedCommand(
@@ -66,6 +67,11 @@ public class BatchProcessingCollect implements CloseableSilently {
   private UnsafeBuffer snapshotArena = new UnsafeBuffer(new byte[INITIAL_ARENA_CAPACITY]);
 
   private int arenaOffset = 0;
+
+  /** 批内复用 RecordMetadata 池：每个事务结束 reset() 归零游标，免去每实例数十次 RecordMetadata 对象图分配。 */
+  private final List<RecordMetadata> metadataPool = new ArrayList<>(64);
+
+  private int metadataCursor = 0;
 
   private final List<SideEffectProducer> sideEffectProducers = new ArrayList<>();
 
@@ -91,6 +97,24 @@ public class BatchProcessingCollect implements CloseableSilently {
       snapshotArena = new UnsafeBuffer(new byte[INITIAL_ARENA_CAPACITY]);
     }
     arenaOffset = 0;
+    if (metadataPool.size() > MAX_RETAINED_METADATA_POOL) {
+      metadataPool.subList(MAX_RETAINED_METADATA_POOL, metadataPool.size()).clear();
+    }
+    metadataCursor = 0;
+  }
+
+  /** 借出一条已重置的 RecordMetadata，生命周期与本批一致（直至 tryAppend 序列化完成与 reset）。 */
+  public RecordMetadata borrowMetadata() {
+    final RecordMetadata metadata;
+    if (metadataCursor < metadataPool.size()) {
+      metadata = metadataPool.get(metadataCursor++);
+      metadata.reset();
+    } else {
+      metadata = new RecordMetadata();
+      metadataPool.add(metadata);
+      metadataCursor++;
+    }
+    return metadata;
   }
 
   public BatchProcessingCollect addInitCommand(final BusinessLogRecord<?> logRecord) {
@@ -251,11 +275,10 @@ public class BatchProcessingCollect implements CloseableSilently {
       return logRecord;
     }
     final QueuedCommand queued = toProcess.removeFirst();
-    final DirectBufferWriter snapshotWriter =
-        new DirectBufferWriter().wrap(queued.buffer(), queued.offset(), queued.length());
-    // 复用入队时的字节快照挂入待写队列（不二次序列化、不拷贝只读 metadata）
-    toWrite.add(
-        AppendEntry.skipped(AppendEntry.of(queued.key(), queued.metadata(), snapshotWriter)));
+    // 批内即刻消费的内部跟随命令不再以 skipped 形态落盘 Raft：
+    // 1) 主引擎与重放均跳过非 EVENT 记录（重放仅应用 EVENT）；
+    // 2) RDBMS Sink 仅订阅 EVENT；
+    // 3) 若受 maxBatch 截断未能在本批消费，finishCommand()/waitWrite() 仍会以正常非 skipped 命令写入日志续跑。
     final UnifiedRecordValue cachedValue =
         valueMapper.getCacheValueForRead(queued.metadata().getLifeCycle());
     if (queued.length() > 0) {

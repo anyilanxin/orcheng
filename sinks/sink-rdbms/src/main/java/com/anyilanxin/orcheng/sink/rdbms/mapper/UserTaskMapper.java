@@ -13,6 +13,7 @@
 package com.anyilanxin.orcheng.sink.rdbms.mapper;
 
 import com.anyilanxin.orcheng.sink.rdbms.model.UserTaskDbModel;
+import java.util.List;
 import org.apache.ibatis.annotations.Param;
 
 /** 用户任务表语句（XML：mapper/UserTaskMapper.xml）。 */
@@ -21,6 +22,8 @@ public interface UserTaskMapper {
   int insert(UserTaskDbModel model);
 
   int update(UserTaskDbModel model);
+
+  int updateBatch(@Param("list") List<UserTaskDbModel> models);
 
   int cleanupHistory(@Param("processInstanceId") long processInstanceId);
 

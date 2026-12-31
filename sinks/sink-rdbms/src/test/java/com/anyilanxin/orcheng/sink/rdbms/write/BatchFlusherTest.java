@@ -15,6 +15,7 @@ package com.anyilanxin.orcheng.sink.rdbms.write;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.anyilanxin.orcheng.sink.rdbms.mapper.Dialect;
 import com.anyilanxin.orcheng.sink.rdbms.mapper.Tables;
 import com.anyilanxin.orcheng.sink.rdbms.model.ActivityInstanceDbModel;
 import com.anyilanxin.orcheng.sink.rdbms.model.ProcessInstanceDbModel;
@@ -95,5 +96,43 @@ class BatchFlusherTest {
             "TimerMapper.cleanupHistory",
             "TimerMapper.cleanupHistory",
             "ProcessInstanceMapper.cleanupHistory");
+  }
+
+  @Test
+  void shouldUseUpdateBatchForMultiRowPostgresUpdates() {
+    final List<String> calls = new ArrayList<>();
+    final Map<Class<?>, Object> mapperCache = new ConcurrentHashMap<>();
+    final var session =
+        (SqlSession)
+            Proxy.newProxyInstance(
+                SqlSession.class.getClassLoader(),
+                new Class<?>[] {SqlSession.class},
+                (proxy, method, args) -> {
+                  if ("getMapper".equals(method.getName())) {
+                    final var iface = (Class<?>) args[0];
+                    return mapperCache.computeIfAbsent(
+                        iface,
+                        key ->
+                            Proxy.newProxyInstance(
+                                key.getClassLoader(),
+                                new Class<?>[] {key},
+                                (mProxy, mMethod, mArgs) -> {
+                                  calls.add(key.getSimpleName() + "." + mMethod.getName());
+                                  return 1;
+                                }));
+                  }
+                  return null;
+                });
+
+    final var changes =
+        List.of(
+            RowChange.update(Tables.PROCESS_INSTANCE, List.of(1L), new ProcessInstanceDbModel()),
+            RowChange.update(Tables.PROCESS_INSTANCE, List.of(2L), new ProcessInstanceDbModel()),
+            RowChange.update(Tables.TIMER, List.of(10L), new TimerDbModel()));
+
+    final int count = new BatchFlusher().enqueue(session, changes, Dialect.POSTGRESQL);
+
+    assertThat(count).isEqualTo(3);
+    assertThat(calls).containsExactly("ProcessInstanceMapper.updateBatch", "TimerMapper.update");
   }
 }

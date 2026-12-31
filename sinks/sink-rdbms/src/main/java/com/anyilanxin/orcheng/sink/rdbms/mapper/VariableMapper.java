@@ -13,6 +13,7 @@
 package com.anyilanxin.orcheng.sink.rdbms.mapper;
 
 import com.anyilanxin.orcheng.sink.rdbms.model.VariableDbModel;
+import java.util.List;
 import org.apache.ibatis.annotations.Param;
 
 /** 变量表语句（XML：mapper/VariableMapper.xml），主键 (scopeId, name)。 */
@@ -21,6 +22,8 @@ public interface VariableMapper {
   int insert(VariableDbModel model);
 
   int update(VariableDbModel model);
+
+  int updateBatch(@Param("list") List<VariableDbModel> models);
 
   int cleanupHistory(@Param("processInstanceId") long processInstanceId);
 

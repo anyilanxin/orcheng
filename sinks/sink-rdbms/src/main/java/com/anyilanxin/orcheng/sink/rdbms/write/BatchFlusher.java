@@ -12,6 +12,7 @@
  */
 package com.anyilanxin.orcheng.sink.rdbms.write;
 
+import com.anyilanxin.orcheng.sink.rdbms.mapper.Dialect;
 import com.anyilanxin.orcheng.sink.rdbms.mapper.SinkMappers;
 import com.anyilanxin.orcheng.sink.rdbms.mapper.TableSpec;
 import com.anyilanxin.orcheng.sink.rdbms.mapper.Tables;
@@ -49,11 +50,21 @@ import org.apache.ibatis.session.SqlSession;
  */
 public final class BatchFlusher {
 
+  /** PostgreSQL 多行 UPDATE ... FROM (VALUES ...) 分片上限：兼顾单次往返吞吐与 65535 绑定参数上限（最宽表 20 列 × 200 = 4000 参数）。 */
+  private static final int PG_UPDATE_BATCH_CHUNK = 200;
+
   /** 单个行实体的目标映射器入口。 */
   @FunctionalInterface
   private interface ModelSink {
 
     void accept(SinkMappers mappers, Object model);
+  }
+
+  /** 多行批量更新的目标映射器入口（PostgreSQL FROM VALUES 批更新用）。 */
+  @FunctionalInterface
+  private interface BatchModelSink {
+
+    void accept(SinkMappers mappers, List<?> models);
   }
 
   /** 按流程实例删除历史数据的映射器入口。 */
@@ -65,6 +76,7 @@ public final class BatchFlusher {
 
   private final Map<TableSpec, ModelSink> inserts = new LinkedHashMap<>();
   private final Map<TableSpec, ModelSink> updates = new LinkedHashMap<>();
+  private final Map<TableSpec, BatchModelSink> pgBatchUpdates = new LinkedHashMap<>();
   private final Map<TableSpec, HistorySink> historyDeletes = new LinkedHashMap<>();
 
   /** 按任务等值删除的路由（候选链接整任务刷新用，filterColumn=task_id）。 */
@@ -153,6 +165,17 @@ public final class BatchFlusher {
         Tables.DECISION_DEFINITION,
         (m, v) -> m.decisionDefinition().update((DecisionDefinitionDbModel) v));
 
+    pgBatchUpdates.put(
+        Tables.PROCESS_INSTANCE,
+        (m, list) -> m.processInstance().updateBatch(castList(list)));
+    pgBatchUpdates.put(
+        Tables.ACTIVITY_INSTANCE,
+        (m, list) -> m.activityInstance().updateBatch(castList(list)));
+    pgBatchUpdates.put(
+        Tables.USER_TASK, (m, list) -> m.userTask().updateBatch(castList(list)));
+    pgBatchUpdates.put(Tables.TIMER, (m, list) -> m.timer().updateBatch(castList(list)));
+    pgBatchUpdates.put(Tables.VARIABLE, (m, list) -> m.variable().updateBatch(castList(list)));
+
     historyDeletes.put(Tables.PROCESS_INSTANCE, (m, id) -> m.processInstance().cleanupHistory(id));
     historyDeletes.put(
         Tables.ACTIVITY_INSTANCE, (m, id) -> m.activityInstance().cleanupHistory(id));
@@ -195,6 +218,11 @@ public final class BatchFlusher {
    * @return 入队的语句数
    */
   public int enqueue(final SqlSession session, final Iterable<RowChange> changes) {
+    return enqueue(session, changes, null);
+  }
+
+  public int enqueue(
+      final SqlSession session, final Iterable<RowChange> changes, final Dialect dialect) {
     final Map<TableSpec, List<RowChange>> taskDeleteGroups = new LinkedHashMap<>();
     final Map<TableSpec, List<RowChange>> insertGroups = new LinkedHashMap<>();
     final Map<TableSpec, List<RowChange>> updateGroups = new LinkedHashMap<>();
@@ -215,9 +243,44 @@ public final class BatchFlusher {
     var count = 0;
     count += enqueueGroups(taskDeleteGroups, mappers);
     count += enqueueGroups(insertGroups, mappers);
-    count += enqueueGroups(updateGroups, mappers);
+    count += enqueueUpdateGroups(updateGroups, mappers, dialect);
     count += enqueueGroups(historyDeleteGroups, mappers);
     return count;
+  }
+
+  private int enqueueUpdateGroups(
+      final Map<TableSpec, List<RowChange>> groups,
+      final SinkMappers mappers,
+      final Dialect dialect) {
+    var count = 0;
+    for (final var entry : groups.entrySet()) {
+      final TableSpec table = entry.getKey();
+      final List<RowChange> group = entry.getValue();
+      final BatchModelSink pgBatch =
+          dialect == Dialect.POSTGRESQL ? pgBatchUpdates.get(table) : null;
+      if (pgBatch != null && group.size() > 1) {
+        final List<Object> models = new ArrayList<>(group.size());
+        for (final var change : group) {
+          models.add(change.model());
+        }
+        for (int from = 0; from < models.size(); from += PG_UPDATE_BATCH_CHUNK) {
+          final int to = Math.min(from + PG_UPDATE_BATCH_CHUNK, models.size());
+          pgBatch.accept(mappers, models.subList(from, to));
+        }
+        count += group.size();
+        continue;
+      }
+      for (final var change : group) {
+        route(change, mappers);
+        count++;
+      }
+    }
+    return count;
+  }
+
+  @SuppressWarnings("unchecked")
+  private static <T> List<T> castList(final List<?> list) {
+    return (List<T>) list;
   }
 
   private int enqueueGroups(

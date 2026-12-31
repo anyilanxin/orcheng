@@ -312,7 +312,7 @@ public final class RdbmsSink implements RecordSink {
     }
     final var sample = Timer.start();
     try (final var session = database.openSession()) {
-      flusher.enqueue(session, target.view());
+      flusher.enqueue(session, target.view(), database.dialect());
       advanceOwnPosition(session, position);
       session.commit();
       ownPosition.accumulateAndGet(position, Math::max);

@@ -39,22 +39,16 @@ public final class ActivityInstanceRecordHandler implements RecordModelHandler {
   private static final Set<ValueLifeCycle> START_EVENTS =
       Set.of(
           ActivityInstanceLifeCycle.ACTIVATING,
-          ActivityInstanceLifeCycle.ACTIVATING_AFTER,
           ActivityInstanceLifeCycle.ACTIVATED,
           ActivityInstanceLifeCycle.TAKING);
 
   private static final Set<ValueLifeCycle> EXPORTABLE =
       Set.of(
           ActivityInstanceLifeCycle.ACTIVATING,
-          ActivityInstanceLifeCycle.ACTIVATING_AFTER,
           ActivityInstanceLifeCycle.ACTIVATED,
           ActivityInstanceLifeCycle.TAKING,
           ActivityInstanceLifeCycle.TAKEN,
-          ActivityInstanceLifeCycle.COMPLETING,
-          ActivityInstanceLifeCycle.COMPLETING_AFTER,
           ActivityInstanceLifeCycle.COMPLETED,
-          ActivityInstanceLifeCycle.TERMINATING,
-          ActivityInstanceLifeCycle.TERMINATING_AFTER,
           ActivityInstanceLifeCycle.TERMINATED,
           ActivityInstanceLifeCycle.UPDATING);
 
