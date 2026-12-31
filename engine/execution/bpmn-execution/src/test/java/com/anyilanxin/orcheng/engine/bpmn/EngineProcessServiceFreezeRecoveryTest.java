@@ -267,6 +267,7 @@ class EngineProcessServiceFreezeRecoveryTest {
     engine.closeAsync().get(10, TimeUnit.SECONDS);
 
     assertFalse(engine.isFrozen());
+    assertTrue(engine.isActorClosed(), "引擎关闭完成后 actor 应进入终态");
     verify(logStreamWriter, timeout(10_000)).unfreeze();
   }
 }

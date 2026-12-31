@@ -544,90 +544,114 @@ public class EngineProcessService extends Actor implements RecordAvailableListen
     closing = true;
     logStream.removeRecordAvailableListener(this);
     if (lanePool == null) {
-      return CompletableActorFuture.completed();
+      return actor.close();
     }
     final CompletableActorFuture<Void> drained = new CompletableActorFuture<>();
-    actor.run(() -> {
-      if (logEventWriter != null) {
-        logEventWriter.schedulerCheckerAwares().forEach(SchedulerCheckerAware::onClose);
-      }
-      pendingScaleUpFutures.forEach((scaledId, scaleUpFuture) -> {
-        if (!scaleUpFuture.isDone()) {
-          scaleUpFuture.completeExceptionally(
-              new IllegalStateException(
-                  "partition " + partitionId + " closed before scaling up partition " + scaledId));
-        }
-      });
-      pendingScaleUpFutures.clear();
-      pendingRemoveFutures.forEach((removedId, removeFuture) -> {
-        if (!removeFuture.isDone()) {
-          removeFuture.completeExceptionally(
-              new IllegalStateException(
-                  "partition " + partitionId + " closed before removing partition " + removedId));
-        }
-      });
-      pendingRemoveFutures.clear();
-      pendingRegisterFutures.forEach((reqKey, registerFuture) -> {
-        if (!registerFuture.isDone()) {
-          registerFuture.completeExceptionally(
-              new IllegalStateException(
-                  "partition "
-                      + partitionId
-                      + " closed before registering partitions (key="
-                      + reqKey
-                      + ")"));
-        }
-      });
-      pendingRegisterFutures.clear();
-      if (currentTransaction != null) {
-        try {
-          currentTransaction.rollback();
-        } catch (final Exception e) {
-          LOGGER.warn("Failed to rollback active transaction during close", e);
-        } finally {
-          currentTransaction = null;
-        }
-      }
-      // 转移冻结只在本任期内有效：转移成功时老 leader 直接退位、没有人来解冻，随引擎关闭一并解除
-      final CompletableActorFuture<Void> transferFreeze;
-      synchronized (freezeLock) {
-        if (freezeFuture != null && freezeReason == FreezeReason.LEADERSHIP_TRANSFER) {
-          transferFreeze = freezeFuture;
-          freezeFuture = null;
-          freezeReason = null;
-          drainAfterQuiesce = false;
-        } else {
-          transferFreeze = null;
-        }
-      }
-      if (transferFreeze != null) {
-        // 已静止的冻结 future 已经正常完成，只有还在等静止的才需要以失败完结
-        if (!transferFreeze.isDone()) {
-          transferFreeze.completeExceptionally(
-              new IllegalStateException(
-                  "partition " + partitionId + " closed while frozen for a leadership transfer"));
-        }
-        if (logStreamWriter != null) {
-          logStreamWriter.unfreeze();
-        }
-      }
-      if (logStreamWriter != null) {
-        logStreamWriter.close();
-      }
-      if (logStreamReader != null) {
-        logStreamReader.close();
-      }
-      lanePool
-          .shutdown(actor)
-          .onComplete((ignored, error) -> {
-            primaryScheduler.close();
-            if (error != null) {
-              drained.completeExceptionally(error);
-            } else {
-              drained.complete(null);
+    actor
+        .run(() -> {
+          if (logEventWriter != null) {
+            logEventWriter.schedulerCheckerAwares().forEach(SchedulerCheckerAware::onClose);
+          }
+          pendingScaleUpFutures.forEach((scaledId, scaleUpFuture) -> {
+            if (!scaleUpFuture.isDone()) {
+              scaleUpFuture.completeExceptionally(
+                  new IllegalStateException(
+                      "partition "
+                          + partitionId
+                          + " closed before scaling up partition "
+                          + scaledId));
             }
           });
-    });
+          pendingScaleUpFutures.clear();
+          pendingRemoveFutures.forEach((removedId, removeFuture) -> {
+            if (!removeFuture.isDone()) {
+              removeFuture.completeExceptionally(
+                  new IllegalStateException(
+                      "partition "
+                          + partitionId
+                          + " closed before removing partition "
+                          + removedId));
+            }
+          });
+          pendingRemoveFutures.clear();
+          pendingRegisterFutures.forEach((reqKey, registerFuture) -> {
+            if (!registerFuture.isDone()) {
+              registerFuture.completeExceptionally(
+                  new IllegalStateException(
+                      "partition "
+                          + partitionId
+                          + " closed before registering partitions (key="
+                          + reqKey
+                          + ")"));
+            }
+          });
+          pendingRegisterFutures.clear();
+          if (currentTransaction != null) {
+            try {
+              currentTransaction.rollback();
+            } catch (final Exception e) {
+              LOGGER.warn("Failed to rollback active transaction during close", e);
+            } finally {
+              currentTransaction = null;
+            }
+          }
+          // 转移冻结只在本任期内有效：转移成功时老 leader 直接退位、没有人来解冻，随引擎关闭一并解除
+          final CompletableActorFuture<Void> transferFreeze;
+          synchronized (freezeLock) {
+            if (freezeFuture != null && freezeReason == FreezeReason.LEADERSHIP_TRANSFER) {
+              transferFreeze = freezeFuture;
+              freezeFuture = null;
+              freezeReason = null;
+              drainAfterQuiesce = false;
+            } else {
+              transferFreeze = null;
+            }
+          }
+          if (transferFreeze != null) {
+            // 已静止的冻结 future 已经正常完成，只有还在等静止的才需要以失败完结
+            if (!transferFreeze.isDone()) {
+              transferFreeze.completeExceptionally(
+                  new IllegalStateException(
+                      "partition "
+                          + partitionId
+                          + " closed while frozen for a leadership transfer"));
+            }
+            if (logStreamWriter != null) {
+              logStreamWriter.unfreeze();
+            }
+          }
+          if (logStreamWriter != null) {
+            logStreamWriter.close();
+          }
+          if (logStreamReader != null) {
+            logStreamReader.close();
+          }
+          lanePool
+              .shutdown(actor)
+              .onComplete((ignored, error) -> {
+                primaryScheduler.close();
+                // 必须显式指定 INLINE_EXECUTOR，避免在自身 actor 线程内将 closeFuture 订阅注册回本 actor
+                actor
+                    .close()
+                    .onComplete(
+                        (cIgnored, cError) -> {
+                          final Throwable failure = error != null ? error : cError;
+                          if (failure != null) {
+                            drained.completeExceptionally(failure);
+                          } else {
+                            drained.complete(null);
+                          }
+                        },
+                        CompletableActorFuture.INLINE_EXECUTOR);
+              });
+        })
+        .onComplete(
+            (ignored, runError) -> {
+              if (runError != null && !drained.isDone()) {
+                drained.completeExceptionally(runError);
+              }
+            },
+            CompletableActorFuture.INLINE_EXECUTOR);
     return drained;
   }
 
