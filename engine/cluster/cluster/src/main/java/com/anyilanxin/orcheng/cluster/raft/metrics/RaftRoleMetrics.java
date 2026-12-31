@@ -92,7 +92,7 @@ public class RaftRoleMetrics extends RaftMetrics {
   }
 
   public void observeHeartbeatInterval(final long milliseconds) {
-    heartbeatTime.record(milliseconds, TimeUnit.MILLISECONDS);
+    heartbeatTime.record(Math.max(0L, milliseconds), TimeUnit.MILLISECONDS);
   }
 
   /** 当前已累计的心跳丢失次数（测试断言用） */

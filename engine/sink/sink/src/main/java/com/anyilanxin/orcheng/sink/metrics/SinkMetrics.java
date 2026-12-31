@@ -132,12 +132,12 @@ public final class SinkMetrics {
             .register(registry));
   }
 
-  /** 记录一条已写入的记录在被取起投递前等待了多久。 */
+  /** 记录一条已写入的记录在被取起投递前等待了多久（墙钟回拨或跨节点时钟偏差时归零保护）。 */
   public void recordPickupLatency(
       final ValueType valueType, final long writtenAtMillis, final long pickedUpAtMillis) {
     pickupLatency
         .computeIfAbsent(valueType, this::registerPickupLatencyTimer)
-        .record(pickedUpAtMillis - writtenAtMillis, TimeUnit.MILLISECONDS);
+        .record(Math.max(0L, pickedUpAtMillis - writtenAtMillis), TimeUnit.MILLISECONDS);
   }
 
   private Timer registerPickupLatencyTimer(final ValueType valueType) {

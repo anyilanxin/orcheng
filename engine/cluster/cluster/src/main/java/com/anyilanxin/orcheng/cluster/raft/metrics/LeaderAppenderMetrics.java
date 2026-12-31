@@ -53,7 +53,7 @@ public class LeaderAppenderMetrics extends RaftMetrics implements CloseableSilen
             NON_COMMITTED_ENTRIES, meterRegistry, "partitionGroupName", partitionGroupName);
   }
 
-  /** 记录一次向 Follower 追加条目的完成耗时 */
+  /** 记录一次向 Follower 追加条目的完成耗时（墙钟回拨时归零保护） */
   public void appendComplete(final long latencyms, final String memberId) {
     Micrometers.timer(
             APPEND_ENTRIES_LATENCY,
@@ -64,7 +64,7 @@ public class LeaderAppenderMetrics extends RaftMetrics implements CloseableSilen
             partitionGroupName,
             "partition",
             partition)
-        .record(latencyms, TimeUnit.MILLISECONDS);
+        .record(Math.max(0L, latencyms), TimeUnit.MILLISECONDS);
   }
 
   /** 记录一次向 Follower 追加的条目数与数据量 */
