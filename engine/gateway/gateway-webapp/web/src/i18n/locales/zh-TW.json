@@ -501,6 +501,30 @@
         }
     },
     "biz": {
+        "stats": {
+            "definitionTotal": "定義版本總數",
+            "definitionLatestKeys": "獨立流程定義",
+            "templateTotal": "已部署模版總數",
+            "templatePageLoaded": "當前頁已載入",
+            "instanceTotal": "流程實例總數",
+            "instanceRunning": "執行中實例",
+            "instanceCompleted": "已完結歸檔",
+            "taskTotal": "使用者任務總數",
+            "taskActive": "活躍任務",
+            "taskCompleted": "已完結歸檔",
+            "jobTotal": "活躍作業總數",
+            "jobPending": "待啟用（PENDING）",
+            "jobActive": "處理中（ACTIVE）",
+            "timerTotal": "定時器總數",
+            "timerStart": "開始事件定時",
+            "timerActivity": "活動與邊界定時",
+            "messageTotal": "訊息訂閱總數",
+            "messageStart": "開始事件訊息訂閱",
+            "messageActivity": "實例訊息訂閱",
+            "signalTotal": "訊號訂閱總數",
+            "signalStart": "開始事件訊號訂閱",
+            "signalActivity": "實例訊號訂閱"
+        },
         "template": {
             "summary": "已部署模版",
             "preview": "預覽",

@@ -501,6 +501,30 @@
         }
     },
     "biz": {
+        "stats": {
+            "definitionTotal": "Definition Versions",
+            "definitionLatestKeys": "Unique Definitions",
+            "templateTotal": "Deployed Templates",
+            "templatePageLoaded": "Loaded On Page",
+            "instanceTotal": "Total Instances",
+            "instanceRunning": "Running Instances",
+            "instanceCompleted": "Archived Instances",
+            "taskTotal": "Total User Tasks",
+            "taskActive": "Active Tasks",
+            "taskCompleted": "Archived Tasks",
+            "jobTotal": "Active Jobs",
+            "jobPending": "Pending Jobs",
+            "jobActive": "Active Jobs (Locked)",
+            "timerTotal": "Total Timers",
+            "timerStart": "Start Event Timers",
+            "timerActivity": "Activity & Boundary Timers",
+            "messageTotal": "Message Subscriptions",
+            "messageStart": "Start Event Subscriptions",
+            "messageActivity": "Instance Subscriptions",
+            "signalTotal": "Signal Subscriptions",
+            "signalStart": "Start Event Subscriptions",
+            "signalActivity": "Instance Subscriptions"
+        },
         "template": {
             "summary": "Deployed templates",
             "preview": "Preview",

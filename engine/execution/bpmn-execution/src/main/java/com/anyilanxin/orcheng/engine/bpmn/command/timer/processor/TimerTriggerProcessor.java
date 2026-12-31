@@ -101,7 +101,7 @@ public final class TimerTriggerProcessor extends TimerAbstractProcessor {
     query.setState(TimerState.TRIGGERED);
     writer.addEvent(timerId, TimerLifeCycle.TRIGGERED, record.getRequestId(), query);
     if (timerElementType == TimerElementType.PROCESS_START_EVENT) {
-      final long processInstanceId = writer.nextShardKey();
+      final long processInstanceId = writer.nextShardKey(timerId);
       final ProcessInstanceRecord instanceRecord =
           new ProcessInstanceRecord()
               .setProcessInstanceId(processInstanceId)
@@ -292,7 +292,8 @@ public final class TimerTriggerProcessor extends TimerAbstractProcessor {
         record.getTenantIdBuffer(),
         refreshedTimer,
         timerElementType,
-        record.getEventDefinitionIndex());
+        record.getEventDefinitionIndex(),
+        record.getTimerId());
   }
 
   private ScriptContext createScriptContext(

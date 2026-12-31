@@ -50,6 +50,8 @@ public enum BusinessRepositoryColumnFamilies implements ColumnFamilies {
   DISTRIBUTE_MANAGED_PARTITION(DEFAULT_COLUMN_FAMILY, 11),
   /** 按目标分区的有序分发队列（仅 1 分区写，key=(partitionId, distSeq) -> PartitionDistQueueEntity） */
   DISTRIBUTE_PARTITION_QUEUE(DEFAULT_COLUMN_FAMILY, 12),
+  /** 本分区本地统计计数器（部署副本族定义/模版/开始订阅；不进 GLOBAL_COLUMN_FAMILY，也不参与迁移覆盖） */
+  BUSINESS_LOCAL_STATS(DEFAULT_COLUMN_FAMILY, 13),
 
   // 全局数据，引导新分区时迁移(全局分区存在)
   RESOURCE_DEFINITION(GLOBAL_COLUMN_FAMILY, 40),
@@ -178,6 +180,8 @@ public enum BusinessRepositoryColumnFamilies implements ColumnFamilies {
    * 存在）
    */
   COMPENSATION_SUBSCRIPTION_HANDLER_INDEX(LOCAL_COLUMN_FAMILY, 144),
+  /** 分片级本地业务统计计数器：key 前缀为 shardId，随分片拆分/合并/摘除自动迁移，零重算 */
+  BUSINESS_SHARD_STATS(LOCAL_COLUMN_FAMILY, 145),
   ;
   private final PredefinedColumnFamily family;
   private final int virtualFamily;

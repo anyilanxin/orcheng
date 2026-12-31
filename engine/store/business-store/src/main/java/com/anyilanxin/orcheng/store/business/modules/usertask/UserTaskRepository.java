@@ -18,6 +18,8 @@ package com.anyilanxin.orcheng.store.business.modules.usertask;
 
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.usertask.UserTaskRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.usertask.AddSignRole;
+import com.anyilanxin.orcheng.protocol.business.record.command.usertask.UserTaskState;
+import com.anyilanxin.orcheng.protocol.common.Protocol;
 import com.anyilanxin.orcheng.store.business.BusinessRepositoryColumnFamilies;
 import com.anyilanxin.orcheng.store.business.DataSplitRegister;
 import com.anyilanxin.orcheng.store.business.RockShardDataSplit;
@@ -27,6 +29,9 @@ import com.anyilanxin.orcheng.store.business.core.TransactionContext;
 import com.anyilanxin.orcheng.store.business.core.types.CompositeKeyType;
 import com.anyilanxin.orcheng.store.business.core.types.LongType;
 import com.anyilanxin.orcheng.store.business.core.types.NilType;
+import com.anyilanxin.orcheng.store.business.modules.stats.BusinessStatsDomain;
+import com.anyilanxin.orcheng.store.business.modules.stats.BusinessStatsRepository;
+import com.anyilanxin.orcheng.store.business.modules.stats.MutableBusinessStatsRepository;
 import com.anyilanxin.orcheng.store.business.modules.usertask.record.UserTaskRecordEntity;
 import java.util.ArrayList;
 import java.util.List;
@@ -50,11 +55,21 @@ public class UserTaskRepository implements MutableUserTaskRepository, RockShardD
   private final CompositeKeyType<LongType, LongType> addSignCorrelationDbCompositeKey;
   private final ColumnFamily<CompositeKeyType<LongType, LongType>, NilType>
       addSignCorrelationColumnFamily;
+  private final MutableBusinessStatsRepository stats;
 
   public UserTaskRepository(
       final KvStore db,
       final TransactionContext transaction,
       final DataSplitRegister splitRegister) {
+    this(db, transaction, splitRegister, new BusinessStatsRepository(db, transaction));
+  }
+
+  public UserTaskRepository(
+      final KvStore db,
+      final TransactionContext transaction,
+      final DataSplitRegister splitRegister,
+      final MutableBusinessStatsRepository stats) {
+    this.stats = stats;
     splitRegister.register(this);
     taskIdDbKey = new LongType();
     entityDbValue = new UserTaskRecordEntity();
@@ -77,21 +92,34 @@ public class UserTaskRepository implements MutableUserTaskRepository, RockShardD
   public void delete(final long taskId) {
     taskIdDbKey.wrapLong(taskId);
     entityDbValue.reset();
-    if (userTaskColumnFamily.get(taskIdDbKey) != null
-        && entityDbValue.getAddSignRole() == AddSignRole.ADD_SIGN) {
-      groupActivityInstanceIdDbKey.wrapLong(entityDbValue.getActivityInstanceId());
-      addSignCorrelationColumnFamily.delete(addSignCorrelationDbCompositeKey);
+    if (userTaskColumnFamily.get(taskIdDbKey) != null) {
+      final UserTaskState oldState = entityDbValue.getState();
+      if (entityDbValue.getAddSignRole() == AddSignRole.ADD_SIGN) {
+        groupActivityInstanceIdDbKey.wrapLong(entityDbValue.getActivityInstanceId());
+        addSignCorrelationColumnFamily.delete(addSignCorrelationDbCompositeKey);
+      }
+      userTaskColumnFamily.delete(taskIdDbKey);
+      stats.onDelete(Protocol.decodeShardId(taskId), BusinessStatsDomain.USER_TASK_ACTIVE, oldState);
     }
-    userTaskColumnFamily.delete(taskIdDbKey);
   }
 
   @Override
   public void save(final long taskId, final UserTaskRecord record) {
     taskIdDbKey.wrapLong(taskId);
     entityDbValue.reset();
+    final UserTaskRecordEntity existing = userTaskColumnFamily.get(taskIdDbKey);
+    final UserTaskState oldState = existing != null ? existing.getState() : null;
+    entityDbValue.reset();
     entityDbValue.wrap(record);
     userTaskColumnFamily.put(taskIdDbKey, entityDbValue);
     saveAddSignCorrelation(record);
+    final int shardId = Protocol.decodeShardId(taskId);
+    if (existing == null) {
+      stats.onInsert(shardId, BusinessStatsDomain.USER_TASK_ACTIVE, record.getState());
+    } else {
+      stats.onStateChange(
+          shardId, BusinessStatsDomain.USER_TASK_ACTIVE, oldState, record.getState());
+    }
   }
 
   /** 加签任务落组员关联（组活动实例 id>0 且角色为加签任务时，键=任务自身活动实例即组实例） */
@@ -143,8 +171,19 @@ public class UserTaskRepository implements MutableUserTaskRepository, RockShardD
   @Override
   public void update(final long taskId, final UserTaskRecord record) {
     taskIdDbKey.wrapLong(taskId);
+    entityDbValue.reset();
+    final UserTaskRecordEntity existing = userTaskColumnFamily.get(taskIdDbKey);
+    final UserTaskState oldState = existing != null ? existing.getState() : null;
+    entityDbValue.reset();
     entityDbValue.wrap(record);
     userTaskColumnFamily.put(taskIdDbKey, entityDbValue);
+    final int shardId = Protocol.decodeShardId(taskId);
+    if (existing == null) {
+      stats.onInsert(shardId, BusinessStatsDomain.USER_TASK_ACTIVE, record.getState());
+    } else {
+      stats.onStateChange(
+          shardId, BusinessStatsDomain.USER_TASK_ACTIVE, oldState, record.getState());
+    }
   }
 
   @Override

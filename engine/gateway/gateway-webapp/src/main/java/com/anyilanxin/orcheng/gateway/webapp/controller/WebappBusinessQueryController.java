@@ -33,6 +33,8 @@ import com.anyilanxin.orcheng.engine.query.business.message.MessageSubscriptionP
 import com.anyilanxin.orcheng.engine.query.business.message.MessageSubscriptionQueryVo;
 import com.anyilanxin.orcheng.engine.query.business.signal.SignalSubscriptionPageVo;
 import com.anyilanxin.orcheng.engine.query.business.signal.SignalSubscriptionQueryVo;
+import com.anyilanxin.orcheng.engine.query.business.stats.BusinessStatsQueryVo;
+import com.anyilanxin.orcheng.engine.query.business.stats.BusinessStatsVo;
 import com.anyilanxin.orcheng.engine.query.business.template.TemplateDetailQueryVo;
 import com.anyilanxin.orcheng.engine.query.business.template.TemplateListQueryVo;
 import com.anyilanxin.orcheng.engine.query.business.template.TemplateListVo;
@@ -360,6 +362,63 @@ public class WebappBusinessQueryController {
           final String languageHeader) {
     return queryService
         .distributionWatermarks(resolveLanguage(languageHeader))
+        .map(WebappResult::ok);
+  }
+
+  /**
+   * 分区级 O(1) 业务统计：definition/template 固定路由部署分区 1；message-subscription/signal-subscription 缺省分区走部署分区
+   * 1、指定非 1 业务分区时并行合并部署分区 1 的开始事件统计与目标分区的实例订阅统计（扩容引导仅拷 GLOBAL_COLUMN_FAMILY，开始订阅权威计数在分区
+   * 1）；instance/user-task/job/timer 须显式指定正整数业务分区。
+   */
+  @GetMapping("/stats")
+  public Mono<WebappResult<BusinessStatsVo>> stats(
+      @RequestParam(name = "domain") final String domain,
+      @RequestParam(name = "partitionId", required = false) final Integer partitionId,
+      @RequestHeader(name = LanguageConstant.X_ORCHENG_LANGUAGE, required = false)
+          final String languageHeader) {
+    return Mono.defer(() -> {
+          final String normalized =
+              domain == null ? "" : domain.trim().toLowerCase(java.util.Locale.ROOT);
+          final var language = resolveLanguage(languageHeader);
+          final int targetPartition =
+              switch (normalized) {
+                case "definition", "template" -> DEPLOYMENT_PARTITION;
+                case "message-subscription", "signal-subscription" ->
+                    partitionId == null
+                        ? DEPLOYMENT_PARTITION
+                        : requirePositivePartitionId(partitionId);
+                default -> requirePositivePartitionId(partitionId);
+              };
+          final boolean mergeStartFromDeployment =
+              ("message-subscription".equals(normalized) || "signal-subscription".equals(normalized))
+                  && targetPartition != DEPLOYMENT_PARTITION;
+          if (mergeStartFromDeployment) {
+            return Mono.zip(
+                    queryService.stats(
+                        new BusinessStatsQueryVo(targetPartition, normalized), language),
+                    queryService.stats(
+                        new BusinessStatsQueryVo(DEPLOYMENT_PARTITION, normalized), language))
+                .map(
+                    tuple -> {
+                      final BusinessStatsVo target = tuple.getT1();
+                      final BusinessStatsVo deployment = tuple.getT2();
+                      final long startEvent = deployment.groups().getOrDefault("startEvent", 0L);
+                      final long activity = target.groups().getOrDefault("activity", 0L);
+                      final java.util.Map<String, Long> groups = new java.util.LinkedHashMap<>();
+                      groups.put("startEvent", startEvent);
+                      groups.put("activity", activity);
+                      return new BusinessStatsVo(
+                          target.domain(),
+                          target.partitionId(),
+                          target.shardIds(),
+                          startEvent + activity,
+                          groups,
+                          target.states());
+                    });
+          }
+          return queryService.stats(
+              new BusinessStatsQueryVo(targetPartition, normalized), language);
+        })
         .map(WebappResult::ok);
   }
 

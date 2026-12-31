@@ -623,25 +623,17 @@ public class LogEventWriter {
     return keyGenerator.nextKey(BUSINESS_RAFT_GLOBAL_SHARD);
   }
 
-  public long nextKey(final int shardId) {
-    return keyGenerator.nextKey(shardId);
-  }
-
   public long nextShardKey() {
     return keyGenerator.nextKey(getShardId());
   }
 
-  public boolean isLeaderPartition() {
-    return isLeaderPartition;
+  /** 直接从本地实体 key 解码 shardId 发号（确定归属本分区自有或代理分片，零额外分支计算）。 */
+  public long nextShardKey(final long key) {
+    return keyGenerator.nextKey(Protocol.decodeShardId(key));
   }
 
-  public long nextShardKey(final long key) {
-    final int shardId = Protocol.decodeShardId(key);
-    if (shardId == 1) {
-      return keyGenerator.nextKey(getShardId());
-    } else {
-      return keyGenerator.nextKey(shardId);
-    }
+  public boolean isLeaderPartition() {
+    return isLeaderPartition;
   }
 
   public Behavior behavior() {

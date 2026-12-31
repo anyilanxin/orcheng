@@ -40,6 +40,7 @@ import com.anyilanxin.orcheng.store.business.modules.processinstance.MutableProc
 import com.anyilanxin.orcheng.store.business.modules.secret.SecretRepository;
 import com.anyilanxin.orcheng.store.business.modules.signal.MutableSignalEventRepository;
 import com.anyilanxin.orcheng.store.business.modules.sink.MutableSinkRepository;
+import com.anyilanxin.orcheng.store.business.modules.stats.MutableBusinessStatsRepository;
 import com.anyilanxin.orcheng.store.business.modules.timer.MutableTimerEventRepository;
 import com.anyilanxin.orcheng.store.business.modules.usertask.MutableUserTaskRepository;
 import com.anyilanxin.orcheng.store.business.modules.variable.MutableVariableRepository;
@@ -77,6 +78,8 @@ public interface MutableBusinessRepository {
   MutableDistributeSerialRepository distributeSerialRepository();
 
   MutableSinkRepository sinkRepository();
+
+  MutableBusinessStatsRepository businessStatsRepository();
 
   MutableHistoryCleanupRepository historyCleanupRepository();
 

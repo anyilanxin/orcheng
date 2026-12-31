@@ -20,7 +20,9 @@ import type { ColumnsType } from 'antd/es/table';
 import { EyeOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
+import BusinessStatsBar, { type BusinessStatItem } from '../business/BusinessStatsBar';
 import { TemplateCatalogVisual } from '../business/BusinessHeroVisuals';
+import { useBusinessStats } from '../business/useBusinessStats';
 import { queryTemplates, type TemplateRow } from '../business/queryApi';
 import { deploymentText, shortType, summarizeTemplate } from '../business/templateModel';
 import { useCursorPage } from '../business/useCursorPage';
@@ -51,6 +53,7 @@ export default function TemplatesPage() {
     fetcher: queryTemplates,
     filterKey: appliedTenant,
   });
+  const statsState = useBusinessStats({ domain: 'template' });
 
   // 引擎模版查询仅支持租户过滤：关键字在当前页已加载行内按模版名称/编码/资源名筛选
   const normalizedKeyword = keyword.trim().toLowerCase();
@@ -178,6 +181,24 @@ export default function TemplatesPage() {
     [t],
   );
 
+  const statItems = useMemo<BusinessStatItem[]>(
+    () => [
+      {
+        key: 'total',
+        label: t('biz.stats.templateTotal'),
+        value: statsState.stats ? (statsState.stats.groups.total ?? statsState.stats.total) : null,
+        tone: 'violet',
+      },
+      {
+        key: 'loaded',
+        label: t('biz.stats.templatePageLoaded'),
+        value: rows.length,
+        tone: 'cyan',
+      },
+    ],
+    [rows.length, statsState.stats, t],
+  );
+
   const { pageRef, fillHeight } = useFillHeight();
 
   return (
@@ -188,6 +209,13 @@ export default function TemplatesPage() {
         description={t('biz.template.description')}
         visual={<TemplateCatalogVisual />}
         compact
+        toolbar={
+          <BusinessStatsBar
+            items={statItems}
+            loading={statsState.loading}
+            partition={{ fixedLabel: t('biz.common.partition', { id: 1 }) }}
+          />
+        }
       />
       {pager.error && <ErrorAlert message={pager.error} />}
       <BusinessTable
@@ -224,7 +252,13 @@ export default function TemplatesPage() {
             >
               {t('biz.common.search')}
             </Button>
-            <Button icon={<ReloadOutlined />} onClick={pager.refresh}>
+            <Button
+              icon={<ReloadOutlined />}
+              onClick={() => {
+                pager.refresh();
+                statsState.refresh();
+              }}
+            >
               {t('biz.common.refresh')}
             </Button>
           </div>

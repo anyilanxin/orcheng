@@ -22,7 +22,9 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { time } from '../api';
 import { useBrokers } from '../data/ClusterDataContext';
+import BusinessStatsBar, { type BusinessStatItem } from '../business/BusinessStatsBar';
 import { InstanceTraceVisual } from '../business/BusinessHeroVisuals';
+import { useBusinessStats } from '../business/useBusinessStats';
 import {
   businessPartitionIds,
   deleteInstanceHistory,
@@ -67,6 +69,11 @@ export default function ProcessInstancesPage() {
     filterKey,
     enabled: effectivePartition != null,
   });
+  const statsState = useBusinessStats({
+    domain: 'instance',
+    partitionId: effectivePartition,
+    enabled: effectivePartition != null,
+  });
 
   const stateOptions = useMemo(() => {
     const running = ['ACTIVATED', 'SUSPENDED', 'TERMINATING', 'CANCEL'];
@@ -81,13 +88,14 @@ export default function ProcessInstancesPage() {
         await deleteInstanceHistory(instanceId);
         message.success(t('biz.instance.deleteHistorySuccess', { id: instanceId }));
         pager.refresh();
+        statsState.refresh();
       } catch (err) {
         message.error(err instanceof Error ? err.message : String(err));
       } finally {
         setDeletingId(null);
       }
     },
-    [message, pager, t],
+    [message, pager, statsState, t],
   );
 
   const columns = useMemo<ColumnsType<InstanceRow>>(() => {
@@ -162,6 +170,34 @@ export default function ProcessInstancesPage() {
     return base;
   }, [completed, deletingId, handleDeleteHistory, t]);
 
+  const statItems = useMemo<BusinessStatItem[]>(
+    () => [
+      {
+        key: 'total',
+        label: t('biz.stats.instanceTotal'),
+        value: statsState.stats ? statsState.stats.total : null,
+        tone: 'blue',
+      },
+      {
+        key: 'running',
+        label: t('biz.stats.instanceRunning'),
+        value: statsState.stats ? (statsState.stats.groups.running ?? 0) : null,
+        tone: 'cyan',
+        active: !completed,
+        breakdown: statsState.stats?.states.running,
+      },
+      {
+        key: 'completed',
+        label: t('biz.stats.instanceCompleted'),
+        value: statsState.stats ? (statsState.stats.groups.completed ?? 0) : null,
+        tone: 'green',
+        active: completed,
+        breakdown: statsState.stats?.states.completed,
+      },
+    ],
+    [completed, statsState.stats, t],
+  );
+
   const applyFilters = () => setApplied({ state, definitionKey, tenantId });
 
   const { pageRef, fillHeight } = useFillHeight();
@@ -174,6 +210,13 @@ export default function ProcessInstancesPage() {
         description={t('biz.instance.description')}
         visual={<InstanceTraceVisual />}
         compact
+        toolbar={
+          <BusinessStatsBar
+            items={statItems}
+            loading={statsState.loading}
+            partition={{ partitionIds, value: effectivePartition, onChange: setPartitionId }}
+          />
+        }
       />
       {pager.error && <ErrorAlert message={pager.error} />}
       <BusinessTable
@@ -207,13 +250,6 @@ export default function ProcessInstancesPage() {
             />
             <div className="biz-filters">
               <Select
-                className="biz-toolbar__partition"
-                value={effectivePartition}
-                onChange={setPartitionId}
-                options={partitionIds.map((id) => ({ value: id, label: t('biz.common.partition', { id }) }))}
-                placeholder={t('biz.common.partitionPlaceholder')}
-              />
-              <Select
                 allowClear
                 placeholder={t('biz.common.filterState')}
                 value={state || undefined}
@@ -241,7 +277,13 @@ export default function ProcessInstancesPage() {
               <Button type="primary" icon={<SearchOutlined />} onClick={applyFilters}>
                 {t('biz.common.search')}
               </Button>
-              <Button icon={<ReloadOutlined />} onClick={pager.refresh}>
+              <Button
+                icon={<ReloadOutlined />}
+                onClick={() => {
+                  pager.refresh();
+                  statsState.refresh();
+                }}
+              >
                 {t('biz.common.refresh')}
               </Button>
             </div>

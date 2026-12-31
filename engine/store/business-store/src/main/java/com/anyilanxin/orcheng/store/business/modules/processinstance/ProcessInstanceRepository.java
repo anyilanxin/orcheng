@@ -17,6 +17,8 @@
 package com.anyilanxin.orcheng.store.business.modules.processinstance;
 
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.processinstance.ProcessInstanceRecord;
+import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.ProcessInstanceState;
+import com.anyilanxin.orcheng.protocol.common.Protocol;
 import com.anyilanxin.orcheng.store.business.BusinessRepositoryColumnFamilies;
 import com.anyilanxin.orcheng.store.business.DataSplitRegister;
 import com.anyilanxin.orcheng.store.business.RockShardDataSplit;
@@ -26,6 +28,9 @@ import com.anyilanxin.orcheng.store.business.core.TransactionContext;
 import com.anyilanxin.orcheng.store.business.core.types.IntType;
 import com.anyilanxin.orcheng.store.business.core.types.LongType;
 import com.anyilanxin.orcheng.store.business.modules.processinstance.record.ProcessInstanceRecordEntity;
+import com.anyilanxin.orcheng.store.business.modules.stats.BusinessStatsDomain;
+import com.anyilanxin.orcheng.store.business.modules.stats.BusinessStatsRepository;
+import com.anyilanxin.orcheng.store.business.modules.stats.MutableBusinessStatsRepository;
 import java.util.function.BiFunction;
 
 /**
@@ -43,11 +48,21 @@ public class ProcessInstanceRepository
 
   private final IntType sequenceCounterDbValue;
   private final ColumnFamily<LongType, IntType> processInstanceSequenceCounterColumnFamily;
+  private final MutableBusinessStatsRepository stats;
 
   public ProcessInstanceRepository(
       final KvStore db,
       final TransactionContext transaction,
       final DataSplitRegister splitRegister) {
+    this(db, transaction, splitRegister, new BusinessStatsRepository(db, transaction));
+  }
+
+  public ProcessInstanceRepository(
+      final KvStore db,
+      final TransactionContext transaction,
+      final DataSplitRegister splitRegister,
+      final MutableBusinessStatsRepository stats) {
+    this.stats = stats;
     splitRegister.register(this);
     processInstanceIdDbKey = new LongType();
     entityDbValue = new ProcessInstanceRecordEntity();
@@ -71,24 +86,44 @@ public class ProcessInstanceRepository
   @Override
   public void delete(final long key) {
     processInstanceIdDbKey.wrapLong(key);
-    processInstanceColumnFamily.delete(processInstanceIdDbKey);
+    entityDbValue.reset();
+    final ProcessInstanceRecordEntity existing =
+        processInstanceColumnFamily.get(processInstanceIdDbKey);
+    if (existing != null) {
+      final ProcessInstanceState oldState = existing.getState();
+      processInstanceColumnFamily.delete(processInstanceIdDbKey);
+      stats.onDelete(
+          Protocol.decodeShardId(key), BusinessStatsDomain.PROCESS_INSTANCE_ACTIVE, oldState);
+    }
     processInstanceSequenceCounterColumnFamily.delete(processInstanceIdDbKey);
   }
 
   @Override
   public void save(final long key, final ProcessInstanceRecord record) {
-    processInstanceIdDbKey.wrapLong(key);
-    entityDbValue.reset();
-    entityDbValue.wrap(record);
-    processInstanceColumnFamily.put(processInstanceIdDbKey, entityDbValue);
+    upsert(key, record);
   }
 
   @Override
   public void update(final long key, final ProcessInstanceRecord record) {
+    upsert(key, record);
+  }
+
+  private void upsert(final long key, final ProcessInstanceRecord record) {
     processInstanceIdDbKey.wrapLong(key);
+    entityDbValue.reset();
+    final ProcessInstanceRecordEntity existing =
+        processInstanceColumnFamily.get(processInstanceIdDbKey);
+    final ProcessInstanceState oldState = existing != null ? existing.getState() : null;
     entityDbValue.reset();
     entityDbValue.wrap(record);
     processInstanceColumnFamily.put(processInstanceIdDbKey, entityDbValue);
+    final int shardId = Protocol.decodeShardId(key);
+    if (existing == null) {
+      stats.onInsert(shardId, BusinessStatsDomain.PROCESS_INSTANCE_ACTIVE, record.getState());
+    } else {
+      stats.onStateChange(
+          shardId, BusinessStatsDomain.PROCESS_INSTANCE_ACTIVE, oldState, record.getState());
+    }
   }
 
   @Override

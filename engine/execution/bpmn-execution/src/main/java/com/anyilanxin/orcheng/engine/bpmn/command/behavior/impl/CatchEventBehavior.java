@@ -894,10 +894,38 @@ public class CatchEventBehavior {
       final Timer timer,
       final TimerElementType timerElementType,
       final int eventDefinitionIndex) {
+    subscribeToTimerEvent(
+        timerProperties,
+        interrupting,
+        activityInstanceId,
+        processInstanceId,
+        processDefinitionId,
+        processDefinitionKey,
+        activityDefinitionKey,
+        tenantId,
+        timer,
+        timerElementType,
+        eventDefinitionIndex,
+        -1L);
+  }
+
+  public void subscribeToTimerEvent(
+      final BpmnCatchEventElement.TimerProperties timerProperties,
+      final boolean interrupting,
+      final long activityInstanceId,
+      final long processInstanceId,
+      final long processDefinitionId,
+      final DirectBuffer processDefinitionKey,
+      final String activityDefinitionKey,
+      final DirectBuffer tenantId,
+      final Timer timer,
+      final TimerElementType timerElementType,
+      final int eventDefinitionIndex,
+      final long sourceKey) {
     final long dueDate = timer.getDueDate(writer.millis());
     timerRecord.reset();
-    final long timerId =
-        processInstanceId > 0 ? writer.nextShardKey(processInstanceId) : writer.nextShardKey();
+    final long baseKey = processInstanceId > 0 ? processInstanceId : sourceKey;
+    final long timerId = baseKey > 0 ? writer.nextShardKey(baseKey) : writer.nextShardKey();
     timerRecord
         .setRepetitions(timer.getRepetitions())
         .setDueDate(dueDate)

@@ -397,6 +397,19 @@ function webappMockPlugin(): Plugin {
           });
           return;
         }
+        if (req.method === 'GET' && path === '/api/v1/webapp/business/stats') {
+          const domain = url.searchParams.get('domain') || 'definition';
+          const partitionId = Number(url.searchParams.get('partitionId') || '1');
+          json({
+            domain,
+            partitionId,
+            shardIds: domain === 'definition' || domain === 'template' ? [1] : [partitionId + 2],
+            total: 0,
+            groups: {},
+            states: {},
+          });
+          return;
+        }
         if (req.method === 'GET' && path.startsWith('/api/v1/webapp/business/')) {
           // 游标分页查询统一空页；单查（/business/xxx/{id}）返回 null，详情页自身有空态
           json(path.match(/\/business\/[^/]+\/[^/]+\/?$/) && !path.includes('?') ? null : { rows: [], nextCursor: null });

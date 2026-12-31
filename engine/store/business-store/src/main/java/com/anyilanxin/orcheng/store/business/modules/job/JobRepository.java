@@ -18,6 +18,8 @@ package com.anyilanxin.orcheng.store.business.modules.job;
 
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.job.JobRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.job.JobKindType;
+import com.anyilanxin.orcheng.protocol.business.record.command.job.JobState;
+import com.anyilanxin.orcheng.protocol.common.Protocol;
 import com.anyilanxin.orcheng.store.business.BusinessRepositoryColumnFamilies;
 import com.anyilanxin.orcheng.store.business.DataSplitRegister;
 import com.anyilanxin.orcheng.store.business.RockShardDataSplit;
@@ -28,6 +30,9 @@ import com.anyilanxin.orcheng.store.business.core.TransactionContext;
 import com.anyilanxin.orcheng.store.business.core.types.*;
 import com.anyilanxin.orcheng.store.business.modules.job.record.DeadlineIndex;
 import com.anyilanxin.orcheng.store.business.modules.job.record.JobEntity;
+import com.anyilanxin.orcheng.store.business.modules.stats.BusinessStatsDomain;
+import com.anyilanxin.orcheng.store.business.modules.stats.BusinessStatsRepository;
+import com.anyilanxin.orcheng.store.business.modules.stats.MutableBusinessStatsRepository;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -71,11 +76,21 @@ public class JobRepository implements MutableJobRepository, RockShardDataSplit {
   private final CompositeKeyType<LongType, LongType> deadlineJobIdDbCompositeKey;
   private final ColumnFamily<CompositeKeyType<LongType, LongType>, NilType>
       deadlineIndexColumnFamily;
+  private final MutableBusinessStatsRepository stats;
 
   public JobRepository(
       final KvStore db,
       final TransactionContext transaction,
       final DataSplitRegister splitRegister) {
+    this(db, transaction, splitRegister, new BusinessStatsRepository(db, transaction));
+  }
+
+  public JobRepository(
+      final KvStore db,
+      final TransactionContext transaction,
+      final DataSplitRegister splitRegister,
+      final MutableBusinessStatsRepository stats) {
+    this.stats = stats;
     splitRegister.register(this);
     recordBuffer = new JobRecord();
     jobIdDbKey = new LongType();
@@ -127,6 +142,7 @@ public class JobRepository implements MutableJobRepository, RockShardDataSplit {
     jobIdDbKey.wrapLong(key);
     entityDbValue.reset();
     if (jobColumnFamily.get(jobIdDbKey) != null) {
+      final JobState oldState = entityDbValue.getState();
       removeDeadlineIndex(key, entityDbValue.getDueDate());
       tenantIdDbValue.wrapBuffer(entityDbValue.getTenantIdBuffer());
       jobTypeDbKey.wrapBuffer(entityDbValue.getJobTypeBuffer());
@@ -137,16 +153,26 @@ public class JobRepository implements MutableJobRepository, RockShardDataSplit {
       JobKindTypeDbKey.setValue(entityDbValue.getJobKind());
       correlationIdDbKey.wrapLong(getCorrelationId(entityDbValue));
       correlationColumnFamily.delete(jobKindCorrelationIdJobIdDbKey);
+      stats.onDelete(Protocol.decodeShardId(key), BusinessStatsDomain.JOB, oldState);
     }
   }
 
   @Override
   public void save(final long key, final JobRecord record) {
     jobIdDbKey.wrapLong(key);
+    entityDbValue.reset();
+    final JobEntity existing = jobColumnFamily.get(jobIdDbKey);
+    final JobState oldState = existing != null ? existing.getState() : null;
     entityDbValue.wrap(record);
     jobColumnFamily.put(jobIdDbKey, entityDbValue);
     unActivityJob(record);
     saveCorrelation(record);
+    final int shardId = Protocol.decodeShardId(key);
+    if (existing == null) {
+      stats.onInsert(shardId, BusinessStatsDomain.JOB, record.getState());
+    } else {
+      stats.onStateChange(shardId, BusinessStatsDomain.JOB, oldState, record.getState());
+    }
   }
 
   private void saveCorrelation(final JobRecord record) {
@@ -219,6 +245,7 @@ public class JobRepository implements MutableJobRepository, RockShardDataSplit {
     entityDbValue.reset();
     final JobEntity existing = jobColumnFamily.get(jobIdDbKey);
     final long oldDueDate = existing != null ? existing.getDueDate() : -1L;
+    final JobState oldState = existing != null ? existing.getState() : null;
     final boolean isActive = activatableColumnFamily.exists(jobIdDbKey);
     // 原地更新主表：不写 JOB_UNACTIVITY 或重复写 JOB_CORRELATION，防已激活 Job 双队列重复消费
     entityDbValue.wrap(record);
@@ -231,6 +258,12 @@ public class JobRepository implements MutableJobRepository, RockShardDataSplit {
         deadlineDbKey.wrapLong(newDueDate);
         deadlineIndexColumnFamily.put(deadlineJobIdDbCompositeKey, NilType.INSTANCE);
       }
+    }
+    final int shardId = Protocol.decodeShardId(key);
+    if (existing == null) {
+      stats.onInsert(shardId, BusinessStatsDomain.JOB, record.getState());
+    } else {
+      stats.onStateChange(shardId, BusinessStatsDomain.JOB, oldState, record.getState());
     }
   }
 

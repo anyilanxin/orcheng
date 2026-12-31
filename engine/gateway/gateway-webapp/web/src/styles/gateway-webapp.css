@@ -1242,6 +1242,203 @@ html[data-theme='dark'] .rf-links use { stroke: rgba(126, 166, 224, 0.4); }
   margin-bottom: 0;
 }
 
+/* 业务监管页顶部 Hero 内嵌「分区切换 + O(1) 统计指标带」：充分利用横幅左下留白，不占下方表格高度 */
+.page-hero:has(.biz-hero-bar) .page-hero__content {
+  width: 64%;
+  padding-bottom: 12px;
+}
+
+.page-hero:has(.biz-hero-bar) .page-hero__visual {
+  width: 38%;
+}
+
+.page-hero:has(.biz-hero-bar) .page-hero__toolbar {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.biz-hero-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  width: 100%;
+}
+
+.biz-hero-bar__scope {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding-right: 14px;
+  border-right: 1px solid var(--line);
+}
+
+.biz-hero-partition-select {
+  min-width: 118px;
+  background: var(--surface) !important;
+  border-radius: 7px;
+}
+
+.biz-hero-partition-select:hover {
+  border-color: var(--accent-mid) !important;
+}
+
+.biz-hero-partition-select .ant-select-content-value,
+.biz-hero-partition-select .ant-select-selection-item {
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.biz-hero-scope-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line, rgba(47, 111, 244, 0.22));
+  color: var(--primary, #1a79ff);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.biz-hero-stats {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  flex: 1;
+  min-width: 0;
+}
+
+.biz-hero-stat {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 96px;
+  padding: 5px 12px 6px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.62);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.biz-hero-stat--active {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: rgba(26, 121, 255, 0.34);
+  box-shadow: 0 2px 8px rgba(26, 121, 255, 0.08);
+}
+
+.biz-hero-stat__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.biz-hero-stat__dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--primary, #1a79ff);
+}
+
+.biz-hero-stat--cyan .biz-hero-stat__dot { background: #13a8b8; }
+.biz-hero-stat--violet .biz-hero-stat__dot { background: #7c5ce6; }
+.biz-hero-stat--green .biz-hero-stat__dot { background: #16a375; }
+.biz-hero-stat--orange .biz-hero-stat__dot { background: #d97706; }
+
+.biz-hero-stat__label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: 0.015em;
+  white-space: nowrap;
+}
+
+.biz-hero-stat__body {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.biz-hero-stat__value {
+  font-family: 'Inter', 'SF Pro Display', ui-sans-serif, -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.biz-hero-stat--blue.biz-hero-stat--active .biz-hero-stat__value { color: #1668dc; }
+.biz-hero-stat--cyan.biz-hero-stat--active .biz-hero-stat__value { color: #0e8a98; }
+.biz-hero-stat--violet.biz-hero-stat--active .biz-hero-stat__value { color: #6746d6; }
+.biz-hero-stat--green.biz-hero-stat--active .biz-hero-stat__value { color: #118a62; }
+.biz-hero-stat--orange.biz-hero-stat--active .biz-hero-stat__value { color: #c46804; }
+
+.biz-hero-stat__chips {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.biz-hero-stat__chip.ant-tag {
+  margin: 0;
+  padding: 0 5px;
+  font-size: 10px;
+  line-height: 16px;
+  border-radius: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-theme='dark'] .biz-hero-stat {
+  background: rgba(255, 255, 255, 0.045);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+html[data-theme='dark'] .biz-hero-stat--active {
+  background: rgba(75, 157, 247, 0.12);
+  border-color: rgba(75, 157, 247, 0.45);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+}
+
+html[data-theme='dark'] .biz-hero-stat--cyan .biz-hero-stat__dot { background: #3fc5d4; }
+html[data-theme='dark'] .biz-hero-stat--violet .biz-hero-stat__dot { background: #b9a3ef; }
+html[data-theme='dark'] .biz-hero-stat--green .biz-hero-stat__dot { background: #35c194; }
+html[data-theme='dark'] .biz-hero-stat--orange .biz-hero-stat__dot { background: #e2a866; }
+
+html[data-theme='dark'] .biz-hero-stat--blue.biz-hero-stat--active .biz-hero-stat__value { color: #69b1ff; }
+html[data-theme='dark'] .biz-hero-stat--cyan.biz-hero-stat--active .biz-hero-stat__value { color: #3fc5d4; }
+html[data-theme='dark'] .biz-hero-stat--violet.biz-hero-stat--active .biz-hero-stat__value { color: #b9a3ef; }
+html[data-theme='dark'] .biz-hero-stat--green.biz-hero-stat--active .biz-hero-stat__value { color: #35c194; }
+html[data-theme='dark'] .biz-hero-stat--orange.biz-hero-stat--active .biz-hero-stat__value { color: #f0b266; }
+
+@media (max-width: 1180px) {
+  .page-hero:has(.biz-hero-bar) .page-hero__content {
+    width: 100%;
+  }
+  .page-hero:has(.biz-hero-bar) .page-hero__visual {
+    opacity: 0.18;
+  }
+}
+
+@media (max-width: 640px) {
+  .biz-hero-bar__scope {
+    padding-right: 0;
+    border-right: 0;
+  }
+}
+
 /* 业务四页表格面板（JobWorker 管理页同款观感）：panel+table-panel 家族自带 11px 表体/10px 表头/内层
    1px 边框+8px 圆角/通栏页脚；此处补顶行与摘要条（worker-panel__top / worker-table-summary 同值镜像）
    与 fill 链上的 flex:none。2026-12-11 前旧形态=biz-toolbar 独立盒子+biz-table-region 无内框表格，观感与集群页割裂 */

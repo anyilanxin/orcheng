@@ -501,6 +501,30 @@
         }
     },
     "biz": {
+        "stats": {
+            "definitionTotal": "定义版本总数",
+            "definitionLatestKeys": "独立流程定义",
+            "templateTotal": "已部署模版总数",
+            "templatePageLoaded": "当前页已加载",
+            "instanceTotal": "流程实例总数",
+            "instanceRunning": "运行中实例",
+            "instanceCompleted": "已完结归档",
+            "taskTotal": "用户任务总数",
+            "taskActive": "活跃任务",
+            "taskCompleted": "已完结归档",
+            "jobTotal": "活跃作业总数",
+            "jobPending": "待激活（PENDING）",
+            "jobActive": "处理中（ACTIVE）",
+            "timerTotal": "定时器总数",
+            "timerStart": "开始事件定时",
+            "timerActivity": "活动与边界定时",
+            "messageTotal": "消息订阅总数",
+            "messageStart": "开始事件消息订阅",
+            "messageActivity": "实例消息订阅",
+            "signalTotal": "信号订阅总数",
+            "signalStart": "开始事件信号订阅",
+            "signalActivity": "实例信号订阅"
+        },
         "template": {
             "summary": "已部署模版",
             "preview": "预览",
