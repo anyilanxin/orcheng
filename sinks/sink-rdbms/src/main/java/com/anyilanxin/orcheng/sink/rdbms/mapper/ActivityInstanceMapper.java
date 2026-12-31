@@ -13,6 +13,7 @@
 package com.anyilanxin.orcheng.sink.rdbms.mapper;
 
 import com.anyilanxin.orcheng.sink.rdbms.model.ActivityInstanceDbModel;
+import java.util.List;
 import org.apache.ibatis.annotations.Param;
 
 /** 活动实例表语句（XML：mapper/ActivityInstanceMapper.xml）。 */
@@ -21,6 +22,8 @@ public interface ActivityInstanceMapper {
   int insert(ActivityInstanceDbModel model);
 
   int update(ActivityInstanceDbModel model);
+
+  int updateBatch(@Param("list") List<ActivityInstanceDbModel> models);
 
   int cleanupHistory(@Param("processInstanceId") long processInstanceId);
 

@@ -109,6 +109,46 @@ class ExecutionHardeningRegressionTest {
   }
 
   @Test
+  void batchProcessingCollectOmitsConsumedInternalCommandsAndReusesMetadataPool() {
+    final CommandApiHandle apiHandle = mock(CommandApiHandle.class);
+    final BusinessRepositoryAppliers appliers = mock(BusinessRepositoryAppliers.class);
+    final BatchProcessingCollect collect = new BatchProcessingCollect(apiHandle, appliers, 1);
+
+    final var m1 = collect.borrowMetadata();
+    m1.valueLifeCycle(
+        com.anyilanxin.orcheng.protocol.business.record.command.timer.TimerLifeCycle.TRIGGER);
+    collect.addCommand(
+        100L,
+        new com.anyilanxin.orcheng.protocol.business.impl.record.command.timer.TimerEventRecord()
+            .setTimerId(100L)
+            .setDueDate(1000L)
+            .setProcessDefinitionKey("test"),
+        m1);
+    final var m2 = collect.borrowMetadata();
+    m2.valueLifeCycle(
+        com.anyilanxin.orcheng.protocol.business.record.command.timer.TimerLifeCycle.TRIGGER);
+    collect.addCommand(
+        200L,
+        new com.anyilanxin.orcheng.protocol.business.impl.record.command.timer.TimerEventRecord()
+            .setTimerId(200L)
+            .setDueDate(2000L)
+            .setProcessDefinitionKey("test"),
+        m2);
+
+    // 消费第一条：不应作为 skipped 写入 Raft 日志
+    final var consumed = collect.next();
+    assertEquals(100L, consumed.getKey());
+    // 剩余未消费的 200L（模拟 maxBatch 溢出）：必须保留在 waitWrite() 中以正常命令续跑
+    assertEquals(1, collect.waitWrite().size());
+    assertEquals(200L, collect.waitWrite().getFirst().key());
+    assertTrue(!collect.waitWrite().getFirst().isSkipProcessing());
+
+    // reset 后 metadata 池复用到同一实例
+    collect.reset();
+    assertTrue(collect.borrowMetadata() == m1);
+  }
+
+  @Test
   void distributeSerialCreateRemovesPartitionByValueNotIndex() {
     final LogEventWriter writer = mock(LogEventWriter.class);
     when(writer.nextShardKey()).thenReturn(99L);

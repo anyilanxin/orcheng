@@ -388,12 +388,18 @@ public class LogEventWriter {
     addCommand(-1, lifeCycle, requestId, recordValue);
   }
 
+  private RecordMetadata borrowMetadata() {
+    final BatchProcessingCollect collect = collectSupplier.get();
+    final RecordMetadata pooled = collect != null ? collect.borrowMetadata() : null;
+    return pooled != null ? pooled : new RecordMetadata();
+  }
+
   public void addCommand(
       final long key,
       final ValueLifeCycle lifeCycle,
       final long requestId,
       final UnifiedRecordValue recordValue) {
-    final RecordMetadata metadata = new RecordMetadata();
+    final RecordMetadata metadata = borrowMetadata();
     metadata
         .valueLifeCycle(lifeCycle)
         .recordType(RecordType.COMMAND)
@@ -419,7 +425,7 @@ public class LogEventWriter {
       final long requestId,
       final long batchOperationReference,
       final UnifiedRecordValue recordValue) {
-    final RecordMetadata metadata = new RecordMetadata();
+    final RecordMetadata metadata = borrowMetadata();
     metadata
         .valueLifeCycle(lifeCycle)
         .recordType(RecordType.COMMAND)
@@ -441,7 +447,7 @@ public class LogEventWriter {
       final long operationReference,
       final long batchOperationReference,
       final UnifiedRecordValue recordValue) {
-    final RecordMetadata metadata = new RecordMetadata();
+    final RecordMetadata metadata = borrowMetadata();
     metadata
         .valueLifeCycle(lifeCycle)
         .recordType(RecordType.COMMAND)
@@ -467,7 +473,7 @@ public class LogEventWriter {
       final UnifiedRecordValue recordValue) {
     // addEvent（写日志）与 addState（应用仓储）都只读 metadata 字段，引擎 actor 单线程执行，
     // 共享同一实例是安全的。
-    final RecordMetadata metadata = new RecordMetadata();
+    final RecordMetadata metadata = borrowMetadata();
 
     metadata
         .valueLifeCycle(lifeCycle)

@@ -12,18 +12,36 @@
  */
 package com.anyilanxin.orcheng.sink.rdbms;
 
+import com.anyilanxin.orcheng.protocol.business.ValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.business.ValueType;
 import com.anyilanxin.orcheng.protocol.business.record.RecordType;
+import com.anyilanxin.orcheng.protocol.business.record.command.activityinstance.ActivityInstanceLifeCycle;
+import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.ProcessInstanceLifeCycle;
 import com.anyilanxin.orcheng.sink.api.context.RecordMatcher;
 import java.util.Map;
+import java.util.Set;
 
 /**
- * 只放行「事件 + 本 sink 关心的负载类型」的匹配器。被拒绝的记录在引擎侧直接确认，零投递开销。
+ * 只放行「事件 + 本 sink 关心的负载类型 + 非纯过渡态意图」的匹配器。被拒绝的记录在引擎侧直接确认，免载荷解码、零投递开销。
  *
  * @author zxuanhong
  * @since 2026.9.0
  */
 final class RdbmsRecordMatcher implements RecordMatcher {
+
+  /**
+   * 与终态（ACTIVATED/COMPLETED/TERMINATED）在同一微秒事务内连续产出的纯过渡态事件：保留 ACTIVATING（输入映射失败产生
+   * incident 时可能停留于此）及 UserTask COMPLETING（代办完成携带 delegate_user_id），其余过渡态在 Sink 投递前直接剪枝。
+   */
+  private static final Set<ValueLifeCycle> SKIPPED_TRANSITIONAL_INTENTS =
+      Set.of(
+          ActivityInstanceLifeCycle.ACTIVATING_AFTER,
+          ActivityInstanceLifeCycle.COMPLETING,
+          ActivityInstanceLifeCycle.COMPLETING_AFTER,
+          ActivityInstanceLifeCycle.TERMINATING,
+          ActivityInstanceLifeCycle.TERMINATING_AFTER,
+          ProcessInstanceLifeCycle.COMPLETING,
+          ProcessInstanceLifeCycle.TERMINATING);
 
   private static final Map<ValueType, Boolean> HANDLED =
       Map.ofEntries(
@@ -54,5 +72,10 @@ final class RdbmsRecordMatcher implements RecordMatcher {
   @Override
   public boolean acceptsValueType(final ValueType valueType) {
     return HANDLED.getOrDefault(valueType, false);
+  }
+
+  @Override
+  public boolean acceptsIntent(final ValueLifeCycle intent) {
+    return intent == null || !SKIPPED_TRANSITIONAL_INTENTS.contains(intent);
   }
 }

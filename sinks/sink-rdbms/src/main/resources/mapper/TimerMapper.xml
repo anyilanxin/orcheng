@@ -85,6 +85,24 @@
     WHERE timer_id = #{timerId}
   </update>
 
+  <update id="updateBatch" databaseId="postgresql">
+    UPDATE ${table.timer} AS t
+    SET due_date = v.due_date,
+        repetitions = v.repetitions,
+        state = v.state
+    FROM (VALUES
+      <foreach collection="list" item="item" separator=",">
+        (
+          CAST(#{item.timerId,jdbcType=BIGINT} AS BIGINT),
+          CAST(#{item.dueTime,jdbcType=TIMESTAMP} AS TIMESTAMP),
+          CAST(#{item.repetitions,jdbcType=INTEGER} AS INTEGER),
+          CAST(#{item.state,jdbcType=VARCHAR} AS VARCHAR)
+        )
+      </foreach>
+    ) AS v(timer_id, due_date, repetitions, state)
+    WHERE t.timer_id = v.timer_id
+  </update>
+
   <delete id="cleanupHistory">
     DELETE FROM ${table.timer} WHERE process_instance_id = #{processInstanceId}
   </delete>

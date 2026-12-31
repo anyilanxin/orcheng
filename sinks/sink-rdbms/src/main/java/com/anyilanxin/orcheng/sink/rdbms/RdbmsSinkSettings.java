@@ -26,7 +26,7 @@ import java.time.Duration;
 public class RdbmsSinkSettings {
 
   private static final Duration DEFAULT_FLUSH_INTERVAL = Duration.ofMillis(500);
-  private static final int DEFAULT_FLUSH_THRESHOLD = 2_000;
+  private static final int DEFAULT_FLUSH_THRESHOLD = 5_000;
   private static final int DEFAULT_MAX_POOL_SIZE = 8;
 
   /** JDBC 连接地址，必填；方言默认由地址前缀推断。 */

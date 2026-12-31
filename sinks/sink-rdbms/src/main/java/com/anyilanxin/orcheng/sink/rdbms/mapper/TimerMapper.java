@@ -13,6 +13,7 @@
 package com.anyilanxin.orcheng.sink.rdbms.mapper;
 
 import com.anyilanxin.orcheng.sink.rdbms.model.TimerDbModel;
+import java.util.List;
 import org.apache.ibatis.annotations.Param;
 
 /** 定时器表语句（XML：mapper/TimerMapper.xml）。 */
@@ -21,6 +22,8 @@ public interface TimerMapper {
   int insert(TimerDbModel model);
 
   int update(TimerDbModel model);
+
+  int updateBatch(@Param("list") List<TimerDbModel> models);
 
   int cleanupHistory(@Param("processInstanceId") long processInstanceId);
 

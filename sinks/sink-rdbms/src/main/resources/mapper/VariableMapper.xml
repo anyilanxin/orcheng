@@ -73,6 +73,23 @@
     WHERE scope_id = #{scopeId} AND name = #{name}
   </update>
 
+  <update id="updateBatch" databaseId="postgresql">
+    UPDATE ${table.variable} AS t
+    SET value_json = v.value_json,
+        revision = v.revision
+    FROM (VALUES
+      <foreach collection="list" item="item" separator=",">
+        (
+          CAST(#{item.scopeId,jdbcType=BIGINT} AS BIGINT),
+          CAST(#{item.name,jdbcType=VARCHAR} AS VARCHAR),
+          CAST(#{item.valueJson,jdbcType=VARCHAR} AS TEXT),
+          CAST(#{item.revision,jdbcType=INTEGER} AS INTEGER)
+        )
+      </foreach>
+    ) AS v(scope_id, name, value_json, revision)
+    WHERE t.scope_id = v.scope_id AND t.name = v.name
+  </update>
+
   <delete id="cleanupHistory">
     DELETE FROM ${table.variable} WHERE process_instance_id = #{processInstanceId}
   </delete>
