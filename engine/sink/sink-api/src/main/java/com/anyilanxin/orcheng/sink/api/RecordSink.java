@@ -84,9 +84,18 @@ public interface RecordSink {
    */
   default void resume() {}
 
-  /** 删除该 Sink 到目前为止写出的全部数据；由集群级清理操作触发。必须幂等，且可能被重试。 */
+  /**
+   * 清空本 Sink 实例所属分区已写出的全部数据并重置该分区的外部位置元数据；由分区级清理调度（如管理节点手动清空分区外部数据）触发。
+   *
+   * <p>作用范围仅限当前分区（{@code context.getPartitionId()}），不得影响其他分区的数据与位置；必须幂等，且可能被重试。
+   */
   default void purge() throws Exception {}
 
-  /** 当该 Sink 实例所属的分区从集群移除时调用。实现通常在此清理仅属于该分区的数据。 */
-  default void onPartitionRemoved() throws Exception {}
+  /**
+   * 当该 Sink 实例所属的分区即将从集群移除（缩容销毁最后一个副本 / Leader 之前，且数据合并与日志排水已完成）时调用。
+   *
+   * <p>实现通常在此清理仅属于该分区的导出位置元数据（如 {@code sink_position} 行），避免同 ID 分区后续扩容重建时因残留旧位点跳过新记录；
+   * 注意缩容场景下被移除分区的业务数据已合并至存活分区，通常不应删除历史业务行。必须幂等，且可能被重试。
+   */
+  default void removed() throws Exception {}
 }

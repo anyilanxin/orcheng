@@ -51,6 +51,10 @@ public enum PartitionExecutionType {
   PARTITION_REMOVE(14),
   /** 业务分区台账登记（初始化 BOOTSTRAP(P1) 后或扩容首条 BOOTSTRAP 前下发给 1 分区 Leader） */
   PARTITION_REGISTER(15),
+  /** 分区移除 Sink 通知（缩容 STOP 销毁最后一个副本前下发给被缩分区 Leader，触发全部 Sink 的 removed） */
+  PARTITION_SINK_REMOVE(16),
+  /** 分区外部 Sink 数据清空（管理指令下发给目标分区 Leader，触发全部 Sink 的分区级 purge） */
+  PARTITION_SINK_PURGE(17),
   ;
 
   /** 全部成员中最大的 value，类加载时计算并缓存 */

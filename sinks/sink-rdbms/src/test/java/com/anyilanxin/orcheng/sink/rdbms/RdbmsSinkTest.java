@@ -611,12 +611,122 @@ class RdbmsSinkTest {
 
     sink.purge();
 
-    // 集群级清理：数据与位置行一并清空并重建 -1 行，重导出从 0 开始
+    // 分区级清理：本分区数据与位置行一并清空并重建 -1 行
     try (var session = verifyFactory.openSession()) {
       final var mapper = session.getMapper(VerificationMapper.class);
       assertThat(mapper.totalRows()).isZero();
       assertThat(mapper.sinkPositionRow()).isEqualTo(-1L);
     }
+  }
+
+  @Test
+  void shouldPurgeOnlyOwnPartitionAndPreserveOtherPartitions() throws Exception {
+    final var p1 = new Fakes.ProcessInstanceValue();
+    p1.processInstanceId = 1001L;
+    emit(5L, ValueType.PROCESS_INSTANCE, ProcessInstanceLifeCycle.ACTIVATED, p1);
+    sink.flush();
+
+    // 同一外部库下再起一个分区 2 的 Sink，写入分区 2 的业务数据与位置行
+    final var args =
+        Map.<String, Object>of(
+            "url", jdbcUrl, "userName", "sa", "password", "", "flushInterval", 0L);
+    final var sinkP2 = new RdbmsSink();
+    sinkP2.initialize(Fakes.context(args, 2));
+    sinkP2.start(new Fakes.RecordingController());
+    try {
+      final var p2 = new Fakes.ProcessInstanceValue();
+      p2.processInstanceId = 2002L;
+      sinkP2.sink(
+          new Fakes.FakeRecord<>(
+              9L, 1L, 2002L, 2, ValueType.PROCESS_INSTANCE, ProcessInstanceLifeCycle.ACTIVATED, p2));
+      sinkP2.flush();
+
+      // 对分区 1 执行 purge()（并验证幂等重复调用）：仅清理分区 1 数据与位点，分区 2 完好无损
+      sink.purge();
+      sink.purge();
+
+      try (var session = verifyFactory.openSession()) {
+        final var mapper = session.getMapper(VerificationMapper.class);
+        assertThat(mapper.instanceCountForShard(1)).isZero();
+        assertThat(mapper.sinkPositionRowForPartition(1)).isEqualTo(-1L);
+        assertThat(mapper.instanceCountForShard(2)).isOne();
+        assertThat(mapper.sinkPositionRowForPartition(2)).isEqualTo(9L);
+      }
+    } finally {
+      sinkP2.close();
+    }
+  }
+
+  @Test
+  void shouldDeleteOnlyPositionRowOnRemovedAndPreserveBusinessRows() throws Exception {
+    final var p1 = new Fakes.ProcessInstanceValue();
+    p1.processInstanceId = 1001L;
+    emit(5L, ValueType.PROCESS_INSTANCE, ProcessInstanceLifeCycle.ACTIVATED, p1);
+    sink.flush();
+
+    final var args =
+        Map.<String, Object>of(
+            "url", jdbcUrl, "userName", "sa", "password", "", "flushInterval", 0L);
+    final var sinkP2 = new RdbmsSink();
+    sinkP2.initialize(Fakes.context(args, 2));
+    sinkP2.start(new Fakes.RecordingController());
+    try {
+      final var p2 = new Fakes.ProcessInstanceValue();
+      p2.processInstanceId = 2002L;
+      sinkP2.sink(
+          new Fakes.FakeRecord<>(
+              9L, 1L, 2002L, 2, ValueType.PROCESS_INSTANCE, ProcessInstanceLifeCycle.ACTIVATED, p2));
+      sinkP2.flush();
+
+      // 缩容移除分区 1：removed() 仅删分区 1 的位置行，保留已合并业务行且不影响分区 2；重复调用与随后 close() 均不重建位置行
+      sink.removed();
+      sink.removed();
+      sink.close();
+
+      try (var session = verifyFactory.openSession()) {
+        final var mapper = session.getMapper(VerificationMapper.class);
+        assertThat(mapper.sinkPositionRowForPartition(1)).isNull();
+        assertThat(mapper.instanceCountForShard(1)).isOne();
+        assertThat(mapper.sinkPositionRowForPartition(2)).isEqualTo(9L);
+        assertThat(mapper.instanceCountForShard(2)).isOne();
+      }
+
+      // 后续扩容重建分区 1（从位点 1 起步）：不会因旧位点 5 跳过新记录
+      final var recreatedP1 = new RdbmsSink();
+      recreatedP1.initialize(Fakes.context(args, 1));
+      final var recreatedController = new Fakes.RecordingController();
+      recreatedP1.start(recreatedController);
+      try {
+        final var p1New = new Fakes.ProcessInstanceValue();
+        p1New.processInstanceId = 3003L;
+        recreatedP1.sink(
+            new Fakes.FakeRecord<>(
+                1L,
+                1L,
+                3003L,
+                1,
+                ValueType.PROCESS_INSTANCE,
+                ProcessInstanceLifeCycle.ACTIVATED,
+                p1New));
+        recreatedP1.flush();
+
+        try (var session = verifyFactory.openSession()) {
+          final var mapper = session.getMapper(VerificationMapper.class);
+          assertThat(mapper.instanceCountForShard(1)).isEqualTo(2L);
+          assertThat(mapper.sinkPositionRowForPartition(1)).isEqualTo(1L);
+        }
+        assertThat(recreatedController.getPosition()).isEqualTo(1L);
+      } finally {
+        recreatedP1.close();
+      }
+    } finally {
+      sinkP2.close();
+    }
+
+    // 供 tearDown 安全 close
+    sink = new RdbmsSink();
+    sink.initialize(Fakes.context(args, 1));
+    sink.start(new Fakes.RecordingController());
   }
 
   @Test

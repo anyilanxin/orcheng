@@ -44,6 +44,8 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.Partitio
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionRemoveRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionResumeRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionScaleUpRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionSinkPurgeRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionSinkRemoveRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionStopRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionBootstrapShardDataTransferRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionBootstrapShardTransferRecord;
@@ -934,6 +936,8 @@ public class WebappConsoleService {
       case PartitionScaleUpRecord scaleUp -> scaleUp.getPartitionId();
       case PartitionRemoveRecord remove -> remove.getPartitionId();
       case PartitionRegisterRecord register -> register.getPartitionId();
+      case PartitionSinkRemoveRecord sinkRemove -> sinkRemove.getPartitionId();
+      case PartitionSinkPurgeRecord sinkPurge -> sinkPurge.getPartitionId();
       case PartitionLeaveShardDataTransferRecord leaveDataTransfer ->
           leaveDataTransfer.getPartitionId();
       case PartitionLeaveShardTransferRecord leaveTransfer -> leaveTransfer.getPartitionId();

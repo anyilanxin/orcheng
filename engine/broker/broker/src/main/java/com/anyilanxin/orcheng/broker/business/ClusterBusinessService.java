@@ -72,6 +72,8 @@ import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionExecutionTy
 import com.anyilanxin.orcheng.protocol.admin.record.command.PartitionType;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
 import com.anyilanxin.orcheng.sink.config.SinksConfig;
+import com.anyilanxin.orcheng.sink.runtime.SinkRole;
+import com.anyilanxin.orcheng.sink.runtime.SinkService;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -390,6 +392,14 @@ public class ClusterBusinessService extends Actor
         getTopic(PartitionType.BUSINESS, PartitionExecutionType.PARTITION_REGISTER),
         this::handlePartitionRegister,
         actor);
+    messagingService.registerHandler(
+        getTopic(PartitionType.BUSINESS, PartitionExecutionType.PARTITION_SINK_REMOVE),
+        this::handlePartitionSinkRemove,
+        actor);
+    messagingService.registerHandler(
+        getTopic(PartitionType.BUSINESS, PartitionExecutionType.PARTITION_SINK_PURGE),
+        this::handlePartitionSinkPurge,
+        actor);
     // Leader 均衡转移请求（管理分区 leader 上的均衡器发起）：异步应答在转移完成（目标当选）后回送
     communicationService.replyToAsync(
         LeaderBalanceSubjects.LEADER_BALANCE_TRANSFER,
@@ -436,6 +446,10 @@ public class ClusterBusinessService extends Actor
         getTopic(PartitionType.BUSINESS, PartitionExecutionType.PARTITION_REMOVE));
     messagingService.unregisterHandler(
         getTopic(PartitionType.BUSINESS, PartitionExecutionType.PARTITION_REGISTER));
+    messagingService.unregisterHandler(
+        getTopic(PartitionType.BUSINESS, PartitionExecutionType.PARTITION_SINK_REMOVE));
+    messagingService.unregisterHandler(
+        getTopic(PartitionType.BUSINESS, PartitionExecutionType.PARTITION_SINK_PURGE));
     communicationService.unsubscribe(LeaderBalanceSubjects.LEADER_BALANCE_TRANSFER);
     communicationService.unsubscribe(DIST_WATERMARK_SUBJECT);
   }
@@ -1084,6 +1098,109 @@ public class ClusterBusinessService extends Actor
     return transition == null ? null : transition.content().getEngineProcessService();
   }
 
+  /** 分区移除 Sink 通知调度（缩容 STOP 前发往被缩分区 Leader，触发全部 Sink 的 {@code removed()}）。 */
+  private void handlePartitionSinkRemove(final Address address, final byte[] bytes) {
+    final PartitionSinkRemoveRecord record =
+        decodeBytes(bytes, PartitionExecutionType.PARTITION_SINK_REMOVE);
+    actor.submit(() -> {
+      final int partitionId = record.getPartitionId();
+      awaitLeaderSinkReady(
+          partitionId,
+          "partition-sink-remove",
+          System.nanoTime() + ENGINE_READY_WAIT_TIMEOUT_NS,
+          sinkService ->
+              sinkService
+                  .removed()
+                  .onComplete((ignored, error) ->
+                      actor.submit(() -> {
+                        if (error != null) {
+                          LOG.error(
+                              "Notify sinks removed for partition {} failed", partitionId, error);
+                          dispatchFailed(error);
+                        } else {
+                          dispatchComplete();
+                        }
+                      })),
+          this::dispatchFailed);
+    });
+  }
+
+  /** 分区外部 Sink 数据清空调度（发往目标分区 Leader，触发全部 Sink 的分区级 {@code purge()}）。 */
+  private void handlePartitionSinkPurge(final Address address, final byte[] bytes) {
+    final PartitionSinkPurgeRecord record =
+        decodeBytes(bytes, PartitionExecutionType.PARTITION_SINK_PURGE);
+    actor.submit(() -> {
+      final int partitionId = record.getPartitionId();
+      awaitLeaderSinkReady(
+          partitionId,
+          "partition-sink-purge",
+          System.nanoTime() + ENGINE_READY_WAIT_TIMEOUT_NS,
+          sinkService ->
+              sinkService
+                  .purge()
+                  .onComplete((ignored, error) ->
+                      actor.submit(() -> {
+                        if (error != null) {
+                          LOG.error("Purge sinks for partition {} failed", partitionId, error);
+                          dispatchFailed(error);
+                        } else {
+                          dispatchComplete();
+                        }
+                      })),
+          this::dispatchFailed);
+    });
+  }
+
+  /**
+   * 校验本节点为目标分区 Leader 并等待异步切主步骤启动 LEADER 角色 {@link SinkService}：
+   * 非本节点托管或非 Leader 立即快速失败；已是 Leader 但 SinkService 尚在初始化/切换时按 200ms 轮询至超时。
+   */
+  private void awaitLeaderSinkReady(
+      final int partitionId,
+      final String operation,
+      final long deadlineNs,
+      final java.util.function.Consumer<SinkService> onReady,
+      final java.util.function.Consumer<Throwable> onFailed) {
+    final BusinessPartitionService businessPartitionService = raftPartitionMap.get(partitionId);
+    if (businessPartitionService == null) {
+      onFailed.accept(
+          new IllegalStateException(
+              "partition " + partitionId + " is not started on this member for " + operation));
+      return;
+    }
+    if (businessPartitionService.raftPartition().getRole() != RaftServer.Role.LEADER) {
+      onFailed.accept(
+          new IllegalStateException(
+              "partition " + partitionId + " is not led by this member for " + operation));
+      return;
+    }
+    final SinkService sinkService = sinkOf(businessPartitionService);
+    if (sinkService != null && sinkService.getRole() == SinkRole.LEADER) {
+      onReady.accept(sinkService);
+      return;
+    }
+    if (System.nanoTime() >= deadlineNs) {
+      onFailed.accept(
+          new IllegalStateException(
+              "partition "
+                  + partitionId
+                  + " has no leader sink service for "
+                  + operation
+                  + " after waiting transition"));
+      return;
+    }
+    actor.schedule(
+        ENGINE_READY_POLL_INTERVAL,
+        () -> awaitLeaderSinkReady(partitionId, operation, deadlineNs, onReady, onFailed));
+  }
+
+  /** 取分区的 Sink 外发服务（经启动上下文持有的分区转换对象透出） */
+  private SinkService sinkOf(final BusinessPartitionService service) {
+    final PartitionTransition<BusinessTransitionContent> transition =
+        service.context().getPartitionTransition();
+    return transition == null ? null : transition.content().getSinkService();
+  }
+
   /** 数据合并调度（在飞守卫：看门狗重发不重入，回 IN_PROGRESS 续期） */
   private void handleLeaveResourceDataTransfer(final Address address, final byte[] bytes) {
     final PartitionLeaveShardDataTransferRecord record =
@@ -1226,6 +1343,8 @@ public class ClusterBusinessService extends Actor
           case PARTITION_SCALE_UP -> handlePartitionScaleUp(null, bytes);
           case PARTITION_REMOVE -> handlePartitionRemove(null, bytes);
           case PARTITION_REGISTER -> handlePartitionRegister(null, bytes);
+          case PARTITION_SINK_REMOVE -> handlePartitionSinkRemove(null, bytes);
+          case PARTITION_SINK_PURGE -> handlePartitionSinkPurge(null, bytes);
         }
       }
     }

@@ -61,6 +61,7 @@ public final class SinkSlot implements SinkController {
   /** 最后一条交给 Sink 的记录位置，无论是否已确认。 */
   private long lastDeliveredPosition = -1L;
 
+  private boolean started;
   private boolean softPaused;
   private long pendingPosition = -1L;
   private byte[] pendingMetadata;
@@ -162,6 +163,23 @@ public final class SinkSlot implements SinkController {
   void startSink() {
     LOG.info("Starting sink '{}'", getId());
     ThreadContextUtil.runWithClassLoader(() -> sink.start(this), sink.getClass().getClassLoader());
+    started = true;
+  }
+
+  boolean isStarted() {
+    return started;
+  }
+
+  /** 在 Sink 自己的类加载器上下文中执行其 {@code removed} 回调（分区移除前清理外部位点元数据）。 */
+  void removedSink() throws Exception {
+    LOG.info("Notifying sink '{}' of partition {} removal", getId(), context.getPartitionId());
+    ThreadContextUtil.runCheckedWithClassLoader(sink::removed, sink.getClass().getClassLoader());
+  }
+
+  /** 在 Sink 自己的类加载器上下文中执行其 {@code purge} 回调（按分区清空外部业务数据并重置外部位点）。 */
+  void purgeSink() throws Exception {
+    LOG.info("Purging sink '{}' for partition {}", getId(), context.getPartitionId());
+    ThreadContextUtil.runCheckedWithClassLoader(sink::purge, sink.getClass().getClassLoader());
   }
 
   String getId() {
@@ -339,6 +357,7 @@ public final class SinkSlot implements SinkController {
   }
 
   void close() {
+    started = false;
     try {
       ThreadContextUtil.runCheckedWithClassLoader(sink::close, sink.getClass().getClassLoader());
     } catch (final Exception e) {

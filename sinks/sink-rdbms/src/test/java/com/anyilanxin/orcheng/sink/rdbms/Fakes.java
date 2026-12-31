@@ -78,6 +78,10 @@ final class Fakes {
   private Fakes() {}
 
   static SinkContext context(final Map<String, Object> args) {
+    return context(args, 1);
+  }
+
+  static SinkContext context(final Map<String, Object> args, final int partitionId) {
     return new SinkContext() {
       private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
       private RecordMatcher matcher;
@@ -104,7 +108,7 @@ final class Fakes {
 
       @Override
       public int getPartitionId() {
-        return 1;
+        return partitionId;
       }
 
       @Override

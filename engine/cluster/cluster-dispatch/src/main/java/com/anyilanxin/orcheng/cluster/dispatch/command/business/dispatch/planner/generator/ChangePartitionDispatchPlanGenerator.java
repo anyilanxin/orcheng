@@ -234,9 +234,14 @@ public class ChangePartitionDispatchPlanGenerator extends AbstractDispatchPlanGe
       resourceTransfers.add(resourceTransfer);
       resourceTransferMembers.add(targetLeader.id());
     }
-    // 第三阶段：被缩分区 Leader 停止分区并销毁（排水已完成，日志删除对外部无损）
+    // 第三阶段：被缩分区 Leader 先通知外部 Sink 清理分区位点元数据（removed），再停止分区并销毁（排水与合并已完成，删除无损）
     for (final PartitionInfoMetaRecord partition : removedPartitions) {
       final MemberId leader = requireLeader(partition);
+      addExecution(
+          dispatchPlan,
+          ExecutionRecordFactory.sinkRemove(
+              dispatchPlanId, nextExecutionId(), leader.id(), partitionIdOf(partition)),
+          leader.id());
       addExecution(
           dispatchPlan,
           ExecutionRecordFactory.stop(

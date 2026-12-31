@@ -228,7 +228,7 @@ class BusinessDispatchPlanGeneratorTest {
         changePartitionGenerator(topologyWithLeaders("member-0", "member-1", "member-2"))
             .createPlan(planRecord, Set.of(M0, M1, M2));
 
-    assertOrderAndIds(plan, 13);
+    assertOrderAndIds(plan, 14);
 
     // 阶段一：双侧非 Leader 离开——被缩分区 p3 [m0,m1]、接收分区 p1 [m1,m2]（按 ID 升序）；
     // p2 未命中合并映射，全程不动
@@ -242,21 +242,22 @@ class BusinessDispatchPlanGeneratorTest {
     assertFreeze(plan, 5, 3, "member-2", true);
     assertDataTransfer(plan, 6, 3, 1, "member-2");
 
-    // 阶段三：p3 Leader 停止分区并销毁（最后一个成员不走 leave 协议，排水已完成删除无损）
-    assertStop(plan, 7, 3, "member-2");
+    // 阶段三：p3 Leader 先通知外部 Sink 清理分区位点元数据（removed），再停止分区并销毁（排水已完成删除无损）
+    assertSinkRemove(plan, 7, 3, "member-2");
+    assertStop(plan, 8, 3, "member-2");
 
     // 阶段四：分片标识符转移至保留分区 p1 Leader（源分区销毁后再转移）
-    assertResourceTransfer(plan, 8, 1, 3, "member-0");
+    assertResourceTransfer(plan, 9, 1, 3, "member-0");
 
     // 阶段五：先解冻接收分区 p1（仍保持单副本 Leader），再清理 1 分区受管登记与队列，最后 re-JOIN 恢复期望副本
-    assertResume(plan, 9, 1, "member-0");
+    assertResume(plan, 10, 1, "member-0");
     final PartitionRemoveRecord partitionRemove =
-        payload(plan, 10, PartitionExecutionType.PARTITION_REMOVE);
+        payload(plan, 11, PartitionExecutionType.PARTITION_REMOVE);
     assertThat(partitionRemove.getPartitionId()).isEqualTo(1);
     assertThat(partitionRemove.getRemovedPartitionId()).isEqualTo(3);
     assertThat(partitionRemove.executionMemberId()).isEqualTo("member-0");
-    assertJoin(plan, 11, 1, "member-1");
-    assertJoin(plan, 12, 1, "member-2");
+    assertJoin(plan, 12, 1, "member-1");
+    assertJoin(plan, 13, 1, "member-2");
 
     // 最终拓扑：保留分区维持完整副本，被缩分区移除
     final List<PartitionInfoMetaRecord> finalMeta = metaOf(plan);
@@ -280,7 +281,7 @@ class BusinessDispatchPlanGeneratorTest {
         changePartitionGenerator(topologyWithLeaders("member-0", "member-1", "member-2"))
             .createPlan(planRecord, Set.of(M0, M1, M2));
 
-    assertOrderAndIds(plan, 20);
+    assertOrderAndIds(plan, 22);
 
     // 阶段一：双侧非 Leader 离开——p2 [m0,m2]、p3 [m0,m1]、接收分区 p1 [m1,m2]
     assertLeave(plan, 0, 2, "member-0");
@@ -297,24 +298,26 @@ class BusinessDispatchPlanGeneratorTest {
     assertFreeze(plan, 9, 3, "member-2", true);
     assertDataTransfer(plan, 10, 3, 1, "member-2");
 
-    // 阶段三：p2、p3 Leader 停止分区并销毁
-    assertStop(plan, 11, 2, "member-1");
-    assertStop(plan, 12, 3, "member-2");
+    // 阶段三：p2、p3 Leader 依次先通知外部 Sink 清理位点（removed），再停止分区并销毁
+    assertSinkRemove(plan, 11, 2, "member-1");
+    assertStop(plan, 12, 2, "member-1");
+    assertSinkRemove(plan, 13, 3, "member-2");
+    assertStop(plan, 14, 3, "member-2");
 
     // 阶段四：分片标识符依次转移至 p1 Leader
-    assertResourceTransfer(plan, 13, 1, 2, "member-0");
-    assertResourceTransfer(plan, 14, 1, 3, "member-0");
+    assertResourceTransfer(plan, 15, 1, 2, "member-0");
+    assertResourceTransfer(plan, 16, 1, 3, "member-0");
 
     // 阶段五：先解冻 p1，再向 1 分区 Leader 清理 p2、p3 受管登记与队列，最后 re-JOIN
-    assertResume(plan, 15, 1, "member-0");
+    assertResume(plan, 17, 1, "member-0");
     final PartitionRemoveRecord removeP2 =
-        payload(plan, 16, PartitionExecutionType.PARTITION_REMOVE);
+        payload(plan, 18, PartitionExecutionType.PARTITION_REMOVE);
     assertThat(removeP2.getRemovedPartitionId()).isEqualTo(2);
     final PartitionRemoveRecord removeP3 =
-        payload(plan, 17, PartitionExecutionType.PARTITION_REMOVE);
+        payload(plan, 19, PartitionExecutionType.PARTITION_REMOVE);
     assertThat(removeP3.getRemovedPartitionId()).isEqualTo(3);
-    assertJoin(plan, 18, 1, "member-1");
-    assertJoin(plan, 19, 1, "member-2");
+    assertJoin(plan, 20, 1, "member-1");
+    assertJoin(plan, 21, 1, "member-2");
 
     final List<PartitionInfoMetaRecord> finalMeta = metaOf(plan);
     assertThat(finalMeta).hasSize(1);
@@ -343,13 +346,15 @@ class BusinessDispatchPlanGeneratorTest {
                 topologyWithLeaders("member-0", "member-1", "member-2"), partitionShardRepository)
             .createPlan(planRecord, Set.of(M0, M1, M2));
 
-    // 双侧 LEAVE×4 → FREEZE(p1)→FREEZE(p3)→MERGE(idx6) → STOP(idx7) → TRANSFER(idx8) → RESUME(idx9) → DIST_REMOVE(idx10) → JOIN×2
-    assertOrderAndIds(plan, 13);
+    // 双侧 LEAVE×4 → FREEZE(p1)→FREEZE(p3)→MERGE(idx6) → SINK_REMOVE(idx7) → STOP(idx8) → TRANSFER(idx9) → RESUME(idx10) → DIST_REMOVE(idx11) → JOIN×2
+    assertOrderAndIds(plan, 14);
     final PartitionLeaveShardDataTransferRecord dataMerge =
         payload(plan, 6, PartitionExecutionType.LEAVE_SHARD_DATA_TRANSFER);
     assertThat(dataMerge.getProxiedShardIds()).containsExactlyInAnyOrder(7, 8, 9);
+    assertSinkRemove(plan, 7, 3, "member-2");
+    assertStop(plan, 8, 3, "member-2");
     final PartitionLeaveShardTransferRecord resourceTransfer =
-        payload(plan, 8, PartitionExecutionType.LEAVE_SHARD_TRANSFER);
+        payload(plan, 9, PartitionExecutionType.LEAVE_SHARD_TRANSFER);
     assertThat(resourceTransfer.getProxiedShardIds()).containsExactlyInAnyOrder(7, 8, 9);
   }
 
@@ -601,6 +606,18 @@ class BusinessDispatchPlanGeneratorTest {
     final PartitionLeaveRecord leave = payload(plan, order, PartitionExecutionType.LEAVE);
     assertThat(leave.toPartitionId()).isEqualTo(PartitionId.from(GROUP, partitionId));
     assertThat(leave.executionMemberId()).isEqualTo(executionMemberId);
+    assertThat(executionEntry(plan, order).getDispatchMemberId()).isEqualTo(executionMemberId);
+  }
+
+  private static void assertSinkRemove(
+      final BusinessDispatchPlanRecord plan,
+      final int order,
+      final int partitionId,
+      final String executionMemberId) {
+    final PartitionSinkRemoveRecord sinkRemove =
+        payload(plan, order, PartitionExecutionType.PARTITION_SINK_REMOVE);
+    assertThat(sinkRemove.toPartitionId()).isEqualTo(PartitionId.from(GROUP, partitionId));
+    assertThat(sinkRemove.executionMemberId()).isEqualTo(executionMemberId);
     assertThat(executionEntry(plan, order).getDispatchMemberId()).isEqualTo(executionMemberId);
   }
 

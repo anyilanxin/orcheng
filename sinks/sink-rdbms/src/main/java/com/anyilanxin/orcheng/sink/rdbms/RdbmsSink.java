@@ -232,24 +232,37 @@ public final class RdbmsSink implements RecordSink {
 
   @Override
   public void purge() {
+    if (partitionId == SinkContext.PARTITION_ID_UNSET || database == null) {
+      return;
+    }
     awaitInFlightQuietly();
     failedBuffer = null;
     asyncFailure = null;
     buffer = new ChangeBuffer();
-    database.purge();
-    // 集群级清理：引擎侧位置同样重置，权威位置归零并重建位置行（保持「活跃分区必有位置行」不变量）
+    // 分区级清空：仅删除本分区全部业务行与位置行，不影响其他分区，随后重建 -1 位置行
+    database.removePartitionData(partitionId);
     ownPosition.set(-1L);
     ackedPosition.set(-1L);
     insertOwnPositionRow();
   }
 
   @Override
-  public void onPartitionRemoved() {
-    // 本 sink 的行都带 shard_id 列（分片 id，分区移除时按列清理对应数据）
+  public void removed() {
     if (partitionId == SinkContext.PARTITION_ID_UNSET || database == null) {
       return;
     }
-    database.removePartitionData(partitionId);
+    if (flushTask != null) {
+      flushTask.cancel();
+      flushTask = null;
+    }
+    awaitInFlightQuietly();
+    failedBuffer = null;
+    asyncFailure = null;
+    buffer = new ChangeBuffer();
+    // 分区移除（缩容销毁前数据已合并至存活分区）：仅删除本分区的位置行，保留历史与已迁移业务数据行
+    database.removePartitionPosition(partitionId);
+    ownPosition.set(-1L);
+    ackedPosition.set(-1L);
   }
 
   /** 同步刷盘：等待在途异步批并重刷失败快照（如有），再将当前缓冲单事务批量提交。 失败时抛出——调用方若在记录处理路径上，引擎将重投递当前记录；缓冲内容未动，重试基于同一份快照。 */

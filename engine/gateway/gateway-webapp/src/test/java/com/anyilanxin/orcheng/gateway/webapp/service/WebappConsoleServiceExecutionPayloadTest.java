@@ -30,6 +30,8 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.Partitio
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionJoinRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionLeaveRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionResumeRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionSinkPurgeRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionSinkRemoveRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionStopRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionBootstrapShardDataTransferRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionBootstrapShardTransferRecord;
@@ -94,6 +96,10 @@ class WebappConsoleServiceExecutionPayloadTest {
                 new PartitionRegisterRecord()
                     .setPartitionId(expectedPartitionId)
                     .setRegisteredPartitionIds(List.of(2, 3, 4));
+            case PARTITION_SINK_REMOVE ->
+                new PartitionSinkRemoveRecord().setPartitionId(expectedPartitionId);
+            case PARTITION_SINK_PURGE ->
+                new PartitionSinkPurgeRecord().setPartitionId(expectedPartitionId);
           };
       final byte[] encoded = ExecutionRecordSerialize.encode(payload);
       assertEquals(

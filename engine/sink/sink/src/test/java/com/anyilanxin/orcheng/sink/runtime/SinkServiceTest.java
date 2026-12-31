@@ -18,6 +18,7 @@ package com.anyilanxin.orcheng.sink.runtime;
 
 import static com.anyilanxin.orcheng.store.business.modules.sink.ImmutableSinkRepository.VALUE_NOT_FOUND;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.anyilanxin.orcheng.cluster.cluster.MemberId;
 import com.anyilanxin.orcheng.cluster.cluster.PartitionId;
@@ -101,6 +102,10 @@ class SinkServiceTest {
     communication = new RecordingCommunication();
     RecordingSink.deliveredPositions.clear();
     RecordingSink.lastController = null;
+    RecordingSink.removedCount = 0;
+    RecordingSink.purgeCount = 0;
+    RecordingSink.failOnRemoved = false;
+    RecordingSink.failOnPurge = false;
   }
 
   @AfterEach
@@ -150,7 +155,44 @@ class SinkServiceTest {
     assertThat(service.hasSinksSnapshot()).isTrue();
   }
 
+  @Test
+  @DisplayName("Leader 侧调用 removed() 与 purge() 触发全部 Sink 对应回调并传播异常")
+  void shouldInvokeRemovedAndPurgeOnLeaderAndPropagateErrors() throws Exception {
+    final var service = bootService();
+    awaitTrue(() -> RecordingSink.lastController != null, service);
+
+    service.removed().join();
+    assertThat(RecordingSink.removedCount).isEqualTo(1);
+
+    service.purge().join();
+    assertThat(RecordingSink.purgeCount).isEqualTo(1);
+
+    RecordingSink.failOnRemoved = true;
+    assertThatThrownBy(() -> service.removed().join())
+        .hasMessageContaining("simulated removed failure");
+
+    RecordingSink.failOnPurge = true;
+    assertThatThrownBy(() -> service.purge().join())
+        .hasMessageContaining("simulated purge failure");
+  }
+
+  @Test
+  @DisplayName("Follower 侧拒绝执行 removed() 与 purge()")
+  void shouldRejectRemovedAndPurgeOnFollower() throws Exception {
+    final var service = bootService(SinkRole.FOLLOWER);
+    awaitTrue(() -> service.getPhase().join() == SinkPhase.RUNNING, service);
+
+    assertThatThrownBy(() -> service.removed().join()).hasMessageContaining("non-leader");
+    assertThatThrownBy(() -> service.purge().join()).hasMessageContaining("non-leader");
+    assertThat(RecordingSink.removedCount).isZero();
+    assertThat(RecordingSink.purgeCount).isZero();
+  }
+
   private SinkService bootService() {
+    return bootService(SinkRole.LEADER);
+  }
+
+  private SinkService bootService(final SinkRole role) {
     final var messaging =
         new PartitionMessagingService(
             communication,
@@ -161,6 +203,7 @@ class SinkServiceTest {
         new SinkServiceContext()
             .actorName("sink-service-test-0")
             .eventLog(eventLog)
+            .role(role)
             .sinks(Map.of(new SinkDescriptor(SINK_ID, RecordingSink.class), new SinkInitInfo(0, null)))
             .repository(fakeBusinessRepository())
             .messaging(messaging)
@@ -238,6 +281,10 @@ class SinkServiceTest {
 
     static final List<Long> deliveredPositions = new CopyOnWriteArrayList<>();
     static volatile com.anyilanxin.orcheng.sink.api.context.SinkController lastController;
+    static volatile int removedCount;
+    static volatile int purgeCount;
+    static volatile boolean failOnRemoved;
+    static volatile boolean failOnPurge;
 
     @Override
     public void start(final com.anyilanxin.orcheng.sink.api.context.SinkController controller) {
@@ -247,6 +294,22 @@ class SinkServiceTest {
     @Override
     public void sink(final BusinessEventRecord<?> record) {
       deliveredPositions.add(record.getPosition());
+    }
+
+    @Override
+    public void removed() {
+      if (failOnRemoved) {
+        throw new IllegalStateException("simulated removed failure");
+      }
+      removedCount++;
+    }
+
+    @Override
+    public void purge() {
+      if (failOnPurge) {
+        throw new IllegalStateException("simulated purge failure");
+      }
+      purgeCount++;
     }
   }
 
