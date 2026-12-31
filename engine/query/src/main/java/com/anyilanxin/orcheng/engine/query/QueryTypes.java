@@ -90,5 +90,8 @@ public final class QueryTypes {
   /** 决策需求定义详情（部署分区，含 DMN XML 全文） */
   public static final String DECISION_REQUIREMENT_DETAIL = "decision-requirement-detail";
 
+  /** 分区级 O(1) 业务统计（按 domain 读取 BUSINESS_SHARD_STATS / BUSINESS_LOCAL_STATS 计数） */
+  public static final String BUSINESS_STATS = "business-stats";
+
   private QueryTypes() {}
 }

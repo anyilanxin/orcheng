@@ -28,6 +28,8 @@ import {
   type JobRow,
 } from '../business/queryApi';
 import { useCursorPage } from '../business/useCursorPage';
+import { useBusinessStats } from '../business/useBusinessStats';
+import BusinessStatsBar, { type BusinessStatItem } from '../business/BusinessStatsBar';
 import BusinessTable from '../business/BusinessTable';
 import { useFillHeight } from '../hooks/useFillHeight';
 import { JobQueueVisual } from '../business/BusinessHeroVisuals';
@@ -60,6 +62,11 @@ export default function JobsPage() {
     }),
     fetcher: queryJobs,
     filterKey,
+    enabled: effectivePartition != null,
+  });
+  const statsState = useBusinessStats({
+    domain: 'job',
+    partitionId: effectivePartition,
     enabled: effectivePartition != null,
   });
 
@@ -120,6 +127,31 @@ export default function JobsPage() {
     [t],
   );
 
+  const statItems = useMemo<BusinessStatItem[]>(() => {
+    const activeStates = statsState.stats?.states.active;
+    return [
+      {
+        key: 'total',
+        label: t('biz.stats.jobTotal'),
+        value: statsState.stats ? statsState.stats.total : null,
+        tone: 'blue',
+        breakdown: activeStates,
+      },
+      {
+        key: 'pending',
+        label: t('biz.stats.jobPending'),
+        value: statsState.stats ? (activeStates?.PENDING ?? 0) : null,
+        tone: 'orange',
+      },
+      {
+        key: 'active',
+        label: t('biz.stats.jobActive'),
+        value: statsState.stats ? (activeStates?.ACTIVE ?? 0) : null,
+        tone: 'cyan',
+      },
+    ];
+  }, [statsState.stats, t]);
+
   const applyFilters = () => setApplied({ state, jobType, lockOwner, tenantId });
 
   const { pageRef, fillHeight } = useFillHeight();
@@ -132,6 +164,13 @@ export default function JobsPage() {
         description={t('biz.job.description')}
         visual={<JobQueueVisual />}
         compact
+        toolbar={
+          <BusinessStatsBar
+            items={statItems}
+            loading={statsState.loading}
+            partition={{ partitionIds, value: effectivePartition, onChange: setPartitionId }}
+          />
+        }
       />
       {pager.error && <ErrorAlert message={pager.error} />}
       <BusinessTable
@@ -145,13 +184,6 @@ export default function JobsPage() {
         summaryNote={effectivePartition != null ? t('biz.common.partition', { id: effectivePartition }) : undefined}
         top={
           <div className="biz-filters">
-            <Select
-              className="biz-toolbar__partition"
-              value={effectivePartition}
-              onChange={setPartitionId}
-              options={partitionIds.map((id) => ({ value: id, label: t('biz.common.partition', { id }) }))}
-              placeholder={t('biz.common.partitionPlaceholder')}
-            />
             <Select
               allowClear
               placeholder={t('biz.common.filterState')}
@@ -188,7 +220,13 @@ export default function JobsPage() {
             <Button type="primary" icon={<SearchOutlined />} onClick={applyFilters}>
               {t('biz.common.search')}
             </Button>
-            <Button icon={<ReloadOutlined />} onClick={pager.refresh}>
+            <Button
+              icon={<ReloadOutlined />}
+              onClick={() => {
+                pager.refresh();
+                statsState.refresh();
+              }}
+            >
               {t('biz.common.refresh')}
             </Button>
           </div>

@@ -69,6 +69,8 @@ import com.anyilanxin.orcheng.store.business.modules.signal.SignalEventRepositor
 import com.anyilanxin.orcheng.store.business.modules.sink.MutableSinkRepository;
 import com.anyilanxin.orcheng.store.business.modules.sink.SinkRepository;
 import com.anyilanxin.orcheng.store.business.modules.state.FrozenStateRepository;
+import com.anyilanxin.orcheng.store.business.modules.stats.BusinessStatsRepository;
+import com.anyilanxin.orcheng.store.business.modules.stats.MutableBusinessStatsRepository;
 import com.anyilanxin.orcheng.store.business.modules.timer.MutableTimerEventRepository;
 import com.anyilanxin.orcheng.store.business.modules.timer.TimerEventRepository;
 import com.anyilanxin.orcheng.store.business.modules.usertask.MutableUserTaskRepository;
@@ -77,7 +79,9 @@ import com.anyilanxin.orcheng.store.business.modules.variable.MutableVariableRep
 import com.anyilanxin.orcheng.store.business.modules.variable.VariableRepository;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
+import org.agrona.collections.IntHashSet;
 import org.springframework.beans.factory.BeanFactory;
 
 /**
@@ -104,6 +108,7 @@ final class RocksdbBusinessRepository implements BusinessRepository {
   private final DistributeParallelRepository distributeParallelRepository;
   private final DistributeSerialRepository distributeSerialRepository;
   private final SinkRepository sinkRepository;
+  private final BusinessStatsRepository businessStatsRepository;
   private final HistoryCleanupRepository historyCleanupRepository;
   private final HistoryArchiveRepository historyArchiveRepository;
   private final IncidentRepository incidentRepository;
@@ -139,6 +144,7 @@ final class RocksdbBusinessRepository implements BusinessRepository {
     this.transaction = transaction;
     this.db = db;
     splitRegister = new DataSplitRegister();
+    businessStatsRepository = new BusinessStatsRepository(db, transaction, splitRegister);
     frozenStateRepository = new FrozenStateRepository(db, transaction, splitRegister);
     instanceRepository = new ActivityInstanceRepository(db, transaction, splitRegister);
     asyncRepository = new AsyncRepository(db, transaction, splitRegister);
@@ -146,8 +152,10 @@ final class RocksdbBusinessRepository implements BusinessRepository {
     delayRepository = new DelayRepository(db, transaction, splitRegister);
     secretRepository = new SecretRepository(db, transaction);
     bpmnResourceRepository =
-        new BpmnResourceRepository(db, transaction, splitRegister, beanFactory, meterRegistry);
-    byteArrayResourceRepository = new ByteArrayResourceRepository(db, transaction, splitRegister);
+        new BpmnResourceRepository(
+            db, transaction, splitRegister, beanFactory, meterRegistry, businessStatsRepository);
+    byteArrayResourceRepository =
+        new ByteArrayResourceRepository(db, transaction, splitRegister, businessStatsRepository);
     dmnResourceRepository =
         new DmnResourceRepository(db, transaction, splitRegister, beanFactory, meterRegistry);
     templateDefinitionRepository = new TemplateDefinitionRepository(db, transaction, splitRegister);
@@ -164,18 +172,24 @@ final class RocksdbBusinessRepository implements BusinessRepository {
     distributeSerialRepository = new DistributeSerialRepository(db, transaction, splitRegister);
     sinkRepository = new SinkRepository(db, transaction, splitRegister);
     historyCleanupRepository = new HistoryCleanupRepository(db, transaction, splitRegister);
-    historyArchiveRepository = new HistoryArchiveRepository(db, transaction, splitRegister);
+    historyArchiveRepository =
+        new HistoryArchiveRepository(db, transaction, splitRegister, businessStatsRepository);
     incidentRepository = new IncidentRepository(db, transaction, splitRegister);
-    jobRepository = new JobRepository(db, transaction, splitRegister);
+    jobRepository = new JobRepository(db, transaction, splitRegister, businessStatsRepository);
     keyGeneratorRepository = new KeyGeneratorRepository(db, transaction, splitRegister);
-    messageEventRepository = new MessageEventRepository(db, transaction, splitRegister);
+    messageEventRepository =
+        new MessageEventRepository(db, transaction, splitRegister, businessStatsRepository);
     processedPositionRepository = new ProcessedPositionRepository(db, transaction, splitRegister);
-    processInstanceRepository = new ProcessInstanceRepository(db, transaction, splitRegister);
-    signalEventRepository = new SignalEventRepository(db, transaction, splitRegister);
+    processInstanceRepository =
+        new ProcessInstanceRepository(db, transaction, splitRegister, businessStatsRepository);
+    signalEventRepository =
+        new SignalEventRepository(db, transaction, splitRegister, businessStatsRepository);
     conditionalEventRepository = new ConditionalEventRepository(db, transaction, splitRegister);
     compensationEventRepository = new CompensationEventRepository(db, transaction, splitRegister);
-    timerEventRepository = new TimerEventRepository(db, transaction, splitRegister);
-    userTaskRepository = new UserTaskRepository(db, transaction, splitRegister);
+    timerEventRepository =
+        new TimerEventRepository(db, transaction, splitRegister, businessStatsRepository);
+    userTaskRepository =
+        new UserTaskRepository(db, transaction, splitRegister, businessStatsRepository);
     variableRepository = new VariableRepository(db, transaction, splitRegister);
     appliers = new RocksdbBusinessRepositoryApplier(this);
   }
@@ -200,7 +214,7 @@ final class RocksdbBusinessRepository implements BusinessRepository {
   public void removeShardData(final int shardId) {
     final RocksdbTransactionDb rocksdbDb = (RocksdbTransactionDb) db;
     for (final ShardDataSplit dataSplit : splitRegister.getDataSplits()) {
-      // 物理列族按 key 前缀路由（迁移集合含 history 根列族）
+      // 物理列族按 key 前缀路由（迁移集合含 history 根列族与 BUSINESS_SHARD_STATS，随分片自动摘除）
       dataSplit.removeLocalFamilyData(shardId, rocksdbDb::deleteRaw);
     }
   }
@@ -288,6 +302,46 @@ final class RocksdbBusinessRepository implements BusinessRepository {
   @Override
   public MutableSinkRepository sinkRepository() {
     return sinkRepository;
+  }
+
+  @Override
+  public MutableBusinessStatsRepository businessStatsRepository() {
+    return businessStatsRepository;
+  }
+
+  @Override
+  public RaftPartitionShards partitionShards() {
+    return partitionShards;
+  }
+
+  @Override
+  public int[] partitionShardIds() {
+    if (partitionShards == null) {
+      throw new IllegalStateException("分区分片视图未初始化，无法汇总分片统计");
+    }
+    final IntHashSet all = new IntHashSet();
+    final int ownShardId = partitionShards.getShardId();
+    if (ownShardId > 0) {
+      all.add(ownShardId);
+    }
+    final IntHashSet proxied = partitionShards.getProxiedShardIds();
+    if (proxied != null) {
+      final IntHashSet.IntIterator it = proxied.iterator();
+      while (it.hasNext()) {
+        final int proxiedShardId = it.nextValue();
+        if (proxiedShardId > 0) {
+          all.add(proxiedShardId);
+        }
+      }
+    }
+    final int[] result = new int[all.size()];
+    int idx = 0;
+    final IntHashSet.IntIterator it = all.iterator();
+    while (it.hasNext()) {
+      result[idx++] = it.nextValue();
+    }
+    Arrays.sort(result);
+    return result;
   }
 
   @Override

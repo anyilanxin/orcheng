@@ -41,6 +41,7 @@ import com.anyilanxin.orcheng.engine.query.business.message.MessageSubscriptionP
 import com.anyilanxin.orcheng.engine.query.business.secret.SecretGetProcessor;
 import com.anyilanxin.orcheng.engine.query.business.secret.SecretListProcessor;
 import com.anyilanxin.orcheng.engine.query.business.signal.SignalSubscriptionPageProcessor;
+import com.anyilanxin.orcheng.engine.query.business.stats.BusinessStatsProcessor;
 import com.anyilanxin.orcheng.engine.query.business.template.TemplateDetailProcessor;
 import com.anyilanxin.orcheng.engine.query.business.template.TemplateListProcessor;
 import com.anyilanxin.orcheng.engine.query.business.timer.TimerPageProcessor;
@@ -108,7 +109,8 @@ public final class BusinessQueryServiceStep extends AbstractBrokerStartupStep {
                         new DecisionDefinitionPageProcessor(),
                         new DecisionDefinitionDetailProcessor(),
                         new DecisionRequirementPageProcessor(),
-                        new DecisionRequirementDetailProcessor()),
+                        new DecisionRequirementDetailProcessor(),
+                        new BusinessStatsProcessor()),
                     partitionQueryExecutor);
             queryService.register(brokerStartupContext.getAtomixCluster());
             LOGGER.info("Engine query service registered (subject: engine-query)");

@@ -16,6 +16,7 @@
  */
 package com.anyilanxin.orcheng.store.business;
 
+import com.anyilanxin.orcheng.cluster.raft.partition.RaftPartitionShards;
 import com.anyilanxin.orcheng.store.business.modules.activityinstance.ImmutableActivityInstanceRepository;
 import com.anyilanxin.orcheng.store.business.modules.async.ImmutableAsyncRepository;
 import com.anyilanxin.orcheng.store.business.modules.batch.ImmutableBatchRepository;
@@ -40,6 +41,7 @@ import com.anyilanxin.orcheng.store.business.modules.processinstance.ImmutablePr
 import com.anyilanxin.orcheng.store.business.modules.secret.ImmutableSecretRepository;
 import com.anyilanxin.orcheng.store.business.modules.signal.ImmutableSignalEventRepository;
 import com.anyilanxin.orcheng.store.business.modules.sink.ImmutableSinkRepository;
+import com.anyilanxin.orcheng.store.business.modules.stats.ImmutableBusinessStatsRepository;
 import com.anyilanxin.orcheng.store.business.modules.timer.ImmutableTimerEventRepository;
 import com.anyilanxin.orcheng.store.business.modules.usertask.ImmutableUserTaskRepository;
 import com.anyilanxin.orcheng.store.business.modules.variable.ImmutableVariableRepository;
@@ -77,6 +79,14 @@ public interface ImmutableBusinessRepository {
   ImmutableDistributeSerialRepository distributeSerialRepository();
 
   ImmutableSinkRepository sinkRepository();
+
+  ImmutableBusinessStatsRepository businessStatsRepository();
+
+  /** 当前分区持有的分片视图（本分区分片 + 代理分片） */
+  RaftPartitionShards partitionShards();
+
+  /** 当前分区归属的全部分片 id（本分区分片 ∪ 代理分片，已去重升序），供分片级统计汇总使用 */
+  int[] partitionShardIds();
 
   ImmutableHistoryCleanupRepository historyCleanupRepository();
 

@@ -87,7 +87,7 @@ public class DecisionEvaluateApiProcessor
     }
 
     final Map<String, Object> variables = request.getVariables();
-    final long evaluationId = writer.nextKey(writer.getShardId());
+    final long evaluationId = writer.nextShardKey();
     try {
       final DmnEvaluationOutcome outcome =
           dmnEngine.evaluateDecisionWithTrace(

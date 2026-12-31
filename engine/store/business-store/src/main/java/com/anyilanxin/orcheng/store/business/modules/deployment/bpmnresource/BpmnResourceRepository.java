@@ -16,6 +16,8 @@
  */
 package com.anyilanxin.orcheng.store.business.modules.deployment.bpmnresource;
 
+import static com.anyilanxin.orcheng.protocol.common.ClusterCommonConstant.BUSINESS_RAFT_GLOBAL_SHARD;
+
 import com.anyilanxin.orcheng.bpm.parse.bpmn.BpmnFactory;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.element.BpmnProcess;
 import com.anyilanxin.orcheng.bpm.parse.bpmn.transformation.BpmnTransformer;
@@ -34,6 +36,9 @@ import com.anyilanxin.orcheng.store.business.modules.deployment.bytearray.ByteAr
 import com.anyilanxin.orcheng.store.business.modules.deployment.bytearray.MutableByteArrayResourceRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.deployment.DeploymentAndDefinitionRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.deployment.record.DeploymentAndDefinitionType;
+import com.anyilanxin.orcheng.store.business.modules.stats.BusinessStatsDomain;
+import com.anyilanxin.orcheng.store.business.modules.stats.BusinessStatsRepository;
+import com.anyilanxin.orcheng.store.business.modules.stats.MutableBusinessStatsRepository;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -96,6 +101,7 @@ public final class BpmnResourceRepository implements MutableBpmnResourceReposito
   private volatile ProcessDefinitionRuntime lastRuntimeById;
   private volatile LastRuntimeByKeyVersion lastRuntimeByKeyVersion;
   private final BpmnTransformer bpmnTransformer;
+  private final MutableBusinessStatsRepository stats;
 
   public BpmnResourceRepository(
       final KvStore db,
@@ -103,7 +109,24 @@ public final class BpmnResourceRepository implements MutableBpmnResourceReposito
       final DataSplitRegister splitRegister,
       final BeanFactory beanFactory,
       final MeterRegistry meterRegistry) {
-    byteArrayResource = new ByteArrayResourceRepository(db, transaction, splitRegister);
+    this(
+        db,
+        transaction,
+        splitRegister,
+        beanFactory,
+        meterRegistry,
+        new BusinessStatsRepository(db, transaction));
+  }
+
+  public BpmnResourceRepository(
+      final KvStore db,
+      final TransactionContext transaction,
+      final DataSplitRegister splitRegister,
+      final BeanFactory beanFactory,
+      final MeterRegistry meterRegistry,
+      final MutableBusinessStatsRepository stats) {
+    this.stats = stats;
+    byteArrayResource = new ByteArrayResourceRepository(db, transaction, splitRegister, stats);
     deploymentAndDefinition = new DeploymentAndDefinitionRepository(db, transaction, splitRegister);
 
     recordBuffer = new ProcessDefinitionRecord();
@@ -168,6 +191,7 @@ public final class BpmnResourceRepository implements MutableBpmnResourceReposito
     tenantIdDbKey.wrapString(tenantId);
     processDefinitionKeyDbKey.wrapString(processKey);
     processDefinitionIdDbKey.wrapLong(key);
+    final boolean existed = processDefinitionColumnFamily.exists(processDefinitionIdDbKey);
     entityDbValue.wrap(record);
     processDefinitionColumnFamily.put(processDefinitionIdDbKey, entityDbValue);
 
@@ -177,6 +201,10 @@ public final class BpmnResourceRepository implements MutableBpmnResourceReposito
         processDefinitionKeyVersionDbTenantAwareKey, processDefinitionIdDbKey);
 
     // 仅当 >= 当前最高版本时更新 LATEST 指针与版本号高水位（防止乱序分发回退）
+    processDefinitionVersionDbKey.wrapInt(LASTER_VERSION);
+    final boolean hadLatest =
+        processDefinitionLasterVersionColumnFamily.exists(
+            processDefinitionKeyVersionDbTenantAwareKey);
     final IntType currentMax =
         processDefinitionLasterLasterColumnFamily.get(
             processDefinitionKeyLatestVersionDbTenantAwareKey);
@@ -187,6 +215,20 @@ public final class BpmnResourceRepository implements MutableBpmnResourceReposito
       processDefinitionVersionDbKey.wrapInt(version);
       processDefinitionLasterLasterColumnFamily.put(
           processDefinitionKeyLatestVersionDbTenantAwareKey, processDefinitionVersionDbKey);
+      if (!hadLatest) {
+        stats.addDelta(
+            BUSINESS_RAFT_GLOBAL_SHARD,
+            BusinessStatsDomain.PROCESS_DEFINITION,
+            MutableBusinessStatsRepository.SUB_EXTRA_1,
+            1L);
+      }
+    }
+    if (!existed) {
+      stats.addDelta(
+          BUSINESS_RAFT_GLOBAL_SHARD,
+          BusinessStatsDomain.PROCESS_DEFINITION,
+          MutableBusinessStatsRepository.SUB_TOTAL,
+          1L);
     }
 
     // 部署-定义关系
@@ -232,6 +274,11 @@ public final class BpmnResourceRepository implements MutableBpmnResourceReposito
     processDefinitionIdDbKey.wrapLong(key);
     processDefinitionColumnFamily.delete(processDefinitionIdDbKey);
     deploymentAndDefinition.remove(deploymentId, key);
+    stats.addDelta(
+        BUSINESS_RAFT_GLOBAL_SHARD,
+        BusinessStatsDomain.PROCESS_DEFINITION,
+        MutableBusinessStatsRepository.SUB_TOTAL,
+        -1L);
 
     // 仅当被删除的正是当前 LATEST(-1) 指针所指版本时，才按最大剩余活跃版本重建 LATEST(-1)；
     // 严禁回退或删除 PROCESS_DEFINITION_KEY_LASTER_VERSION 单调高水位
@@ -252,6 +299,12 @@ public final class BpmnResourceRepository implements MutableBpmnResourceReposito
         processDefinitionIdDbKey.wrapLong(maxVersionProcessDefinitionId);
         processDefinitionLasterVersionColumnFamily.put(
             processDefinitionKeyVersionDbTenantAwareKey, processDefinitionIdDbKey);
+      } else {
+        stats.addDelta(
+            BUSINESS_RAFT_GLOBAL_SHARD,
+            BusinessStatsDomain.PROCESS_DEFINITION,
+            MutableBusinessStatsRepository.SUB_EXTRA_1,
+            -1L);
       }
     }
   }

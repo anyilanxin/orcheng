@@ -21,7 +21,9 @@ import { EyeOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
 import { useThemeMode } from '../theme/ThemeModeContext';
 import BpmnDiagram from '../business/BpmnDiagram';
+import BusinessStatsBar, { type BusinessStatItem } from '../business/BusinessStatsBar';
 import { DefinitionFlowVisual } from '../business/BusinessHeroVisuals';
+import { useBusinessStats } from '../business/useBusinessStats';
 import {
   queryDefinitionDetail,
   queryDefinitions,
@@ -59,6 +61,25 @@ export default function DefinitionsPage() {
     fetcher: queryDefinitions,
     filterKey,
   });
+  const statsState = useBusinessStats({ domain: 'definition' });
+
+  const statItems = useMemo<BusinessStatItem[]>(
+    () => [
+      {
+        key: 'total',
+        label: t('biz.stats.definitionTotal'),
+        value: statsState.stats ? (statsState.stats.groups.total ?? statsState.stats.total) : null,
+        tone: 'blue',
+      },
+      {
+        key: 'latestKeys',
+        label: t('biz.stats.definitionLatestKeys'),
+        value: statsState.stats ? (statsState.stats.groups.latestKeys ?? 0) : null,
+        tone: 'cyan',
+      },
+    ],
+    [statsState.stats, t],
+  );
 
   const columns = useMemo<ColumnsType<DefinitionRow>>(
     () => [
@@ -152,6 +173,13 @@ export default function DefinitionsPage() {
         description={t('biz.definition.description')}
         visual={<DefinitionFlowVisual />}
         compact
+        toolbar={
+          <BusinessStatsBar
+            items={statItems}
+            loading={statsState.loading}
+            partition={{ fixedLabel: t('biz.common.partition', { id: 1 }) }}
+          />
+        }
       />
       {pager.error && <ErrorAlert message={pager.error} />}
       <BusinessTable
@@ -188,7 +216,13 @@ export default function DefinitionsPage() {
             >
               {t('biz.common.search')}
             </Button>
-            <Button icon={<ReloadOutlined />} onClick={pager.refresh}>
+            <Button
+              icon={<ReloadOutlined />}
+              onClick={() => {
+                pager.refresh();
+                statsState.refresh();
+              }}
+            >
               {t('biz.common.refresh')}
             </Button>
           </div>

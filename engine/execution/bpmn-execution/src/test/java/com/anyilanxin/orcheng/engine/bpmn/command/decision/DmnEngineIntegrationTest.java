@@ -173,7 +173,7 @@ class DmnEngineIntegrationTest {
     when(writer.getDmnValidator()).thenReturn(new DmnValidator());
     when(writer.millis()).thenReturn(1_700_000_000_000L);
     when(writer.getShardId()).thenReturn(1);
-    when(writer.nextKey(anyInt())).thenReturn(EVAL_ID);
+    when(writer.nextShardKey()).thenReturn(EVAL_ID);
     when(writer.nextShardKey(anyLong())).thenReturn(EVAL_ID);
 
     when(repository.dmnResourceRepository()).thenReturn(dmnResource);

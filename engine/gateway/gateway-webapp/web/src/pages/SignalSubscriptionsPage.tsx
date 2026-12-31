@@ -15,7 +15,7 @@
  *   along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { useCallback, useMemo, useState } from 'react';
-import { App, Button, Input, Select, Tabs, Tag, Typography } from 'antd';
+import { App, Button, Input, Tabs, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
@@ -27,6 +27,8 @@ import {
   type SignalSubscriptionRow,
 } from '../business/queryApi';
 import { useCursorPage } from '../business/useCursorPage';
+import { useBusinessStats } from '../business/useBusinessStats';
+import BusinessStatsBar, { type BusinessStatItem } from '../business/BusinessStatsBar';
 import BusinessTable from '../business/BusinessTable';
 import { useFillHeight } from '../hooks/useFillHeight';
 import { SignalBroadcastVisual } from '../business/BusinessHeroVisuals';
@@ -64,6 +66,11 @@ export default function SignalSubscriptionsPage() {
     }),
     fetcher: querySignalSubscriptions,
     filterKey,
+    enabled: startEvent || effectivePartition != null,
+  });
+  const statsState = useBusinessStats({
+    domain: 'signal-subscription',
+    partitionId: startEvent ? undefined : effectivePartition,
     enabled: startEvent || effectivePartition != null,
   });
 
@@ -243,6 +250,52 @@ export default function SignalSubscriptionsPage() {
     ];
   }, [copyConfig, effectivePartition, navigate, startEvent, subscriptionTypeTag, t]);
 
+  const formatSubType = useCallback(
+    (code: string) => {
+      if (code === 'ACTIVITY') return t('biz.subscription.typeActivity');
+      if (code === 'BOUNDARY_EVENT') return t('biz.subscription.typeBoundary');
+      if (code === 'PROCESS_START_EVENT') return t('biz.subscription.typeStart');
+      return code;
+    },
+    [t],
+  );
+
+  const subTypeColor = useCallback((code: string) => {
+    if (code === 'ACTIVITY') return 'blue';
+    if (code === 'BOUNDARY_EVENT') return 'purple';
+    if (code === 'PROCESS_START_EVENT') return 'cyan';
+    return 'default';
+  }, []);
+
+  const statItems = useMemo<BusinessStatItem[]>(
+    () => [
+      {
+        key: 'total',
+        label: t('biz.stats.signalTotal'),
+        value: statsState.stats ? statsState.stats.total : null,
+        tone: 'violet',
+      },
+      {
+        key: 'startEvent',
+        label: t('biz.stats.signalStart'),
+        value: statsState.stats ? (statsState.stats.groups.startEvent ?? 0) : null,
+        tone: 'cyan',
+        active: startEvent,
+      },
+      {
+        key: 'activity',
+        label: t('biz.stats.signalActivity'),
+        value: statsState.stats ? (statsState.stats.groups.activity ?? 0) : null,
+        tone: 'blue',
+        active: !startEvent,
+        breakdown: statsState.stats?.states.activity,
+        formatBreakdownLabel: formatSubType,
+        breakdownColor: subTypeColor,
+      },
+    ],
+    [formatSubType, startEvent, statsState.stats, subTypeColor, t],
+  );
+
   const applyFilters = () => setApplied({ signalName, definitionKey, tenantId });
   const { pageRef, fillHeight } = useFillHeight();
 
@@ -254,6 +307,17 @@ export default function SignalSubscriptionsPage() {
         description={t('biz.signal.description')}
         visual={<SignalBroadcastVisual />}
         compact
+        toolbar={
+          <BusinessStatsBar
+            items={statItems}
+            loading={statsState.loading}
+            partition={
+              startEvent
+                ? { fixedLabel: t('biz.common.partition', { id: 1 }) }
+                : { partitionIds, value: effectivePartition, onChange: setPartitionId }
+            }
+          />
+        }
       />
       {pager.error && <ErrorAlert message={pager.error} />}
       <BusinessTable
@@ -283,15 +347,6 @@ export default function SignalSubscriptionsPage() {
               ]}
             />
             <div className="biz-filters">
-              {!startEvent && (
-                <Select
-                  className="biz-toolbar__partition"
-                  value={effectivePartition}
-                  onChange={setPartitionId}
-                  options={partitionIds.map((id) => ({ value: id, label: t('biz.common.partition', { id }) }))}
-                  placeholder={t('biz.common.partitionPlaceholder')}
-                />
-              )}
               <Input
                 allowClear
                 prefix={<SearchOutlined />}
@@ -320,7 +375,13 @@ export default function SignalSubscriptionsPage() {
               <Button type="primary" icon={<SearchOutlined />} onClick={applyFilters}>
                 {t('biz.common.search')}
               </Button>
-              <Button icon={<ReloadOutlined />} onClick={pager.refresh}>
+              <Button
+                icon={<ReloadOutlined />}
+                onClick={() => {
+                  pager.refresh();
+                  statsState.refresh();
+                }}
+              >
                 {t('biz.common.refresh')}
               </Button>
             </div>

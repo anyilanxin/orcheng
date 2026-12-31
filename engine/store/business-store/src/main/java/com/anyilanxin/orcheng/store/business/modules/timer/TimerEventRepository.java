@@ -18,6 +18,8 @@ package com.anyilanxin.orcheng.store.business.modules.timer;
 
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.timer.TimerEventRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.timer.TimerElementType;
+import com.anyilanxin.orcheng.protocol.business.record.command.timer.TimerState;
+import com.anyilanxin.orcheng.protocol.common.Protocol;
 import com.anyilanxin.orcheng.store.business.BusinessRepositoryColumnFamilies;
 import com.anyilanxin.orcheng.store.business.DataSplitRegister;
 import com.anyilanxin.orcheng.store.business.RockShardDataSplit;
@@ -26,6 +28,9 @@ import com.anyilanxin.orcheng.store.business.core.KeyValuePairVisitor;
 import com.anyilanxin.orcheng.store.business.core.KvStore;
 import com.anyilanxin.orcheng.store.business.core.TransactionContext;
 import com.anyilanxin.orcheng.store.business.core.types.*;
+import com.anyilanxin.orcheng.store.business.modules.stats.BusinessStatsDomain;
+import com.anyilanxin.orcheng.store.business.modules.stats.BusinessStatsRepository;
+import com.anyilanxin.orcheng.store.business.modules.stats.MutableBusinessStatsRepository;
 import com.anyilanxin.orcheng.store.business.modules.timer.record.TimerEntity;
 import java.util.function.BiFunction;
 import java.util.function.LongPredicate;
@@ -67,12 +72,22 @@ public class TimerEventRepository implements MutableTimerEventRepository, RockSh
   private final CompositeKeyType<LongType, LongType> activityInstanceTimerIdDbCompositeKey;
   private final ColumnFamily<CompositeKeyType<LongType, LongType>, NilType>
       activityTimerColumnFamily;
+  private final MutableBusinessStatsRepository stats;
   private long nextDueDate;
 
   public TimerEventRepository(
       final KvStore db,
       final TransactionContext transaction,
       final DataSplitRegister splitRegister) {
+    this(db, transaction, splitRegister, new BusinessStatsRepository(db, transaction));
+  }
+
+  public TimerEventRepository(
+      final KvStore db,
+      final TransactionContext transaction,
+      final DataSplitRegister splitRegister,
+      final MutableBusinessStatsRepository stats) {
+    this.stats = stats;
     splitRegister.register(this);
     recordBuffer = new TimerEventRecord();
     timerIdDbKey = new LongType();
@@ -139,6 +154,7 @@ public class TimerEventRepository implements MutableTimerEventRepository, RockSh
     timerIdDbKey.wrapLong(key);
     entityDbValue.reset();
     if (timerColumnFamily.get(timerIdDbKey) != null) {
+      final TimerState oldState = entityDbValue.getState();
       dueDateDbKey.wrapLong(entityDbValue.getDueDate());
       dueDateTimerIdColumnFamily.delete(dueDateTimerIdDbCompositeKey);
       final TimerElementType timerElementType = entityDbValue.getTimerElementType();
@@ -149,25 +165,33 @@ public class TimerEventRepository implements MutableTimerEventRepository, RockSh
         activityTimerColumnFamily.delete(activityInstanceTimerIdDbCompositeKey);
       }
       timerColumnFamily.delete(timerIdDbKey);
+      stats.onDelete(Protocol.decodeShardId(key), BusinessStatsDomain.TIMER_ACTIVITY, oldState);
       return;
     }
     entityDbValue.reset();
     if (startTimerColumnFamily.get(timerIdDbKey) != null) {
+      final TimerState oldState = entityDbValue.getState();
       dueDateDbKey.wrapLong(entityDbValue.getDueDate());
       dueDateTimerIdColumnFamily.delete(dueDateTimerIdDbCompositeKey);
       tenantIdDbKey.wrapString(entityDbValue.getTenantId());
       processDefinitionKeyDbKey.wrapString(entityDbValue.getProcessDefinitionKey());
       startTimerEventColumnFamily.delete(processDefinitionKeyTimerIdDbTenantAwareKey);
       startTimerColumnFamily.delete(timerIdDbKey);
+      stats.onDelete(Protocol.decodeShardId(key), BusinessStatsDomain.TIMER_START, oldState);
     }
   }
 
   @Override
   public void save(final long key, final TimerEventRecord record) {
     timerIdDbKey.wrapLong(key);
-    entityDbValue.wrap(record);
+    final int shardId = Protocol.decodeShardId(key);
     final TimerElementType timerElementType = record.getTimerElementType();
     if (timerElementType == TimerElementType.PROCESS_START_EVENT) {
+      entityDbValue.reset();
+      final TimerEntity existing = startTimerColumnFamily.get(timerIdDbKey);
+      final TimerState oldState = existing != null ? existing.getState() : null;
+      entityDbValue.reset();
+      entityDbValue.wrap(record);
       startTimerColumnFamily.put(timerIdDbKey, entityDbValue);
       dueDateDbKey.wrapLong(entityDbValue.getDueDate());
       dueDateTimerIdColumnFamily.put(dueDateTimerIdDbCompositeKey, NilType.INSTANCE);
@@ -175,7 +199,17 @@ public class TimerEventRepository implements MutableTimerEventRepository, RockSh
       processDefinitionKeyDbKey.wrapString(entityDbValue.getProcessDefinitionKey());
       startTimerEventColumnFamily.put(
           processDefinitionKeyTimerIdDbTenantAwareKey, NilType.INSTANCE);
+      if (existing == null) {
+        stats.onInsert(shardId, BusinessStatsDomain.TIMER_START, record.getState());
+      } else {
+        stats.onStateChange(shardId, BusinessStatsDomain.TIMER_START, oldState, record.getState());
+      }
     } else {
+      entityDbValue.reset();
+      final TimerEntity existing = timerColumnFamily.get(timerIdDbKey);
+      final TimerState oldState = existing != null ? existing.getState() : null;
+      entityDbValue.reset();
+      entityDbValue.wrap(record);
       timerColumnFamily.put(timerIdDbKey, entityDbValue);
       dueDateDbKey.wrapLong(entityDbValue.getDueDate());
       dueDateTimerIdColumnFamily.put(dueDateTimerIdDbCompositeKey, NilType.INSTANCE);
@@ -184,6 +218,12 @@ public class TimerEventRepository implements MutableTimerEventRepository, RockSh
           || timerElementType == TimerElementType.EVENT_SUB_PROCESS) {
         activityInstanceDbKey.wrapLong(entityDbValue.getActivityInstanceId());
         activityTimerColumnFamily.put(activityInstanceTimerIdDbCompositeKey, NilType.INSTANCE);
+      }
+      if (existing == null) {
+        stats.onInsert(shardId, BusinessStatsDomain.TIMER_ACTIVITY, record.getState());
+      } else {
+        stats.onStateChange(
+            shardId, BusinessStatsDomain.TIMER_ACTIVITY, oldState, record.getState());
       }
     }
   }

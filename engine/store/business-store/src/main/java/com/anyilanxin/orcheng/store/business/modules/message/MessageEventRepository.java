@@ -31,6 +31,9 @@ import com.anyilanxin.orcheng.store.business.core.TransactionContext;
 import com.anyilanxin.orcheng.store.business.core.types.*;
 import com.anyilanxin.orcheng.store.business.modules.message.record.MessageDistributeCorrelateEntity;
 import com.anyilanxin.orcheng.store.business.modules.message.record.MessageSubscriptionEntity;
+import com.anyilanxin.orcheng.store.business.modules.stats.BusinessStatsDomain;
+import com.anyilanxin.orcheng.store.business.modules.stats.BusinessStatsRepository;
+import com.anyilanxin.orcheng.store.business.modules.stats.MutableBusinessStatsRepository;
 import java.util.Optional;
 import java.util.function.BiFunction;
 import org.agrona.collections.MutableReference;
@@ -100,11 +103,21 @@ public class MessageEventRepository implements MutableMessageEventRepository, Ro
   private final MessageDistributeCorrelateEntity distributeCorrelateDbValue;
   private final ColumnFamily<LongType, MessageDistributeCorrelateEntity>
       messagedistributeCorrelateColumnFamily;
+  private final MutableBusinessStatsRepository stats;
 
   public MessageEventRepository(
       final KvStore db,
       final TransactionContext transaction,
       final DataSplitRegister splitRegister) {
+    this(db, transaction, splitRegister, new BusinessStatsRepository(db, transaction));
+  }
+
+  public MessageEventRepository(
+      final KvStore db,
+      final TransactionContext transaction,
+      final DataSplitRegister splitRegister,
+      final MutableBusinessStatsRepository stats) {
+    this.stats = stats;
     splitRegister.register(this);
     // common
     recordBuffer = new MessageSubscriptionRecord();
@@ -231,9 +244,12 @@ public class MessageEventRepository implements MutableMessageEventRepository, Ro
           startEventSessageSubscriptionCorrelationColumnFamily.delete(
               messageNameProcessDefinitionKeyCorrelationDbTenantAwareKey);
         }
+        stats.onDelete(
+            BUSINESS_RAFT_GLOBAL_SHARD, BusinessStatsDomain.MESSAGE_SUBSCRIPTION_START, null);
       }
     } else {
       if (messageSubscriptionColumnFamily.get(messageSubscriptionIdDbKey) != null) {
+        final MessageSubscriptionType oldType = entityDbValue.getMessageType();
         tenantIdDbKey.wrapString(entityDbValue.getTenantId());
         messageNameDbKey.wrapString(entityDbValue.getMessageName());
         activityInstanceIdDbKey.wrapLong(entityDbValue.getActivityInstanceId());
@@ -243,6 +259,8 @@ public class MessageEventRepository implements MutableMessageEventRepository, Ro
             messageNameMessageCorrelationKeySubscriptionIdDbTenantAwareKey);
         messageActivityInstanceIdSubscriptionIdColumnFamily.delete(
             activityInstanceIdMessageSubscriptionIdDbCompositeKey);
+        stats.onDelete(
+            Protocol.decodeShardId(key), BusinessStatsDomain.MESSAGE_SUBSCRIPTION_ACTIVITY, oldType);
       }
     }
   }
@@ -250,18 +268,30 @@ public class MessageEventRepository implements MutableMessageEventRepository, Ro
   @Override
   public void save(final long key, final MessageSubscriptionRecord record) {
     messageSubscriptionIdDbKey.wrapLong(key);
-    entityDbValue.reset();
-    entityDbValue.wrap(record);
     messageNameDbKey.wrapString(record.getMessageName());
     tenantIdDbKey.wrapString(record.getTenantId());
     if (record.getMessageType() == MessageSubscriptionType.PROCESS_START_EVENT) {
+      final boolean existed =
+          startEventSessageSubscriptionColumnFamily.exists(messageSubscriptionIdDbKey);
+      entityDbValue.reset();
+      entityDbValue.wrap(record);
       startEventSessageSubscriptionColumnFamily.put(messageSubscriptionIdDbKey, entityDbValue);
       processDefinitionKeyDbKey.wrapString(record.getProcessDefinitionKey());
       startEventSessageSubscriptionCorrelationColumnFamily.put(
           messageNameProcessDefinitionKeyCorrelationDbTenantAwareKey, messageSubscriptionIdDbKey);
       startMessageTenantProcessDefinitionKeyMessageSubscriptionIdCompositeColumnFamily.put(
           processDefinitionKeyMessageSubscriptionIdDbTenantAwareKey, NilType.INSTANCE);
+      if (!existed) {
+        stats.onInsert(
+            BUSINESS_RAFT_GLOBAL_SHARD, BusinessStatsDomain.MESSAGE_SUBSCRIPTION_START, null);
+      }
     } else {
+      entityDbValue.reset();
+      final MessageSubscriptionEntity existing =
+          messageSubscriptionColumnFamily.get(messageSubscriptionIdDbKey);
+      final MessageSubscriptionType oldType = existing != null ? existing.getMessageType() : null;
+      entityDbValue.reset();
+      entityDbValue.wrap(record);
       messageSubscriptionColumnFamily.put(messageSubscriptionIdDbKey, entityDbValue);
       activityInstanceIdDbKey.wrapLong(record.getActivityInstanceId());
       messageCorrelationKeyDbKey.wrapString(record.getCorrelationKey());
@@ -269,6 +299,17 @@ public class MessageEventRepository implements MutableMessageEventRepository, Ro
           messageNameMessageCorrelationKeySubscriptionIdDbTenantAwareKey, NilType.INSTANCE);
       messageActivityInstanceIdSubscriptionIdColumnFamily.put(
           activityInstanceIdMessageSubscriptionIdDbCompositeKey, NilType.INSTANCE);
+      final int shardId = Protocol.decodeShardId(key);
+      if (existing == null) {
+        stats.onInsert(
+            shardId, BusinessStatsDomain.MESSAGE_SUBSCRIPTION_ACTIVITY, record.getMessageType());
+      } else {
+        stats.onStateChange(
+            shardId,
+            BusinessStatsDomain.MESSAGE_SUBSCRIPTION_ACTIVITY,
+            oldType,
+            record.getMessageType());
+      }
     }
   }
 

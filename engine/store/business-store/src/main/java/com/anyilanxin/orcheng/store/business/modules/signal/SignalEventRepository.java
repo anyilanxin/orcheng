@@ -31,6 +31,9 @@ import com.anyilanxin.orcheng.store.business.core.TransactionContext;
 import com.anyilanxin.orcheng.store.business.core.types.*;
 import com.anyilanxin.orcheng.store.business.modules.signal.record.SignalDistributeCorrelateEntity;
 import com.anyilanxin.orcheng.store.business.modules.signal.record.SignalSubscriptionEntity;
+import com.anyilanxin.orcheng.store.business.modules.stats.BusinessStatsDomain;
+import com.anyilanxin.orcheng.store.business.modules.stats.BusinessStatsRepository;
+import com.anyilanxin.orcheng.store.business.modules.stats.MutableBusinessStatsRepository;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -95,11 +98,21 @@ public class SignalEventRepository implements MutableSignalEventRepository, Rock
       distributeSignalSubscriptionIdSignalIdDbCompositeKey;
   private final ColumnFamily<CompositeKeyType<LongType, LongType>, SignalSubscriptionEntity>
       signalDistributeCorrelateDetailColumnFamily;
+  private final MutableBusinessStatsRepository stats;
 
   public SignalEventRepository(
       final KvStore db,
       final TransactionContext transaction,
       final DataSplitRegister splitRegister) {
+    this(db, transaction, splitRegister, new BusinessStatsRepository(db, transaction));
+  }
+
+  public SignalEventRepository(
+      final KvStore db,
+      final TransactionContext transaction,
+      final DataSplitRegister splitRegister,
+      final MutableBusinessStatsRepository stats) {
+    this.stats = stats;
     splitRegister.register(this);
     recordBuffer = new SignalSubscriptionRecord();
     signalIdDbKey = new LongType();
@@ -225,9 +238,12 @@ public class SignalEventRepository implements MutableSignalEventRepository, Rock
           startEventSignalSubscriptionCorrelationColumnFamily.delete(
               signalNameProcessDefinitionDbTenantAwareKey);
         }
+        stats.onDelete(
+            BUSINESS_RAFT_GLOBAL_SHARD, BusinessStatsDomain.SIGNAL_SUBSCRIPTION_START, null);
       }
     } else {
       if (signColumnFamily.get(signalIdDbKey) != null) {
+        final SignalSubscriptionType oldType = entityDbValue.getSignalType();
         activityInstanceIdDbKey.wrapLong(entityDbValue.getActivityInstanceId());
         tenantIdDbKey.wrapString(entityDbValue.getTenantId());
         signalNameDbKey.wrapString(entityDbValue.getSignalName());
@@ -236,6 +252,8 @@ public class SignalEventRepository implements MutableSignalEventRepository, Rock
             signalNameSignalSubscriptionIdDbTenantAwareKey);
         signalActivityInstanceIdSubscriptionIdColumnFamily.delete(
             activityInstanceIdSignalSubscriptionIdDbCompositeKey);
+        stats.onDelete(
+            Protocol.decodeShardId(key), BusinessStatsDomain.SIGNAL_SUBSCRIPTION_ACTIVITY, oldType);
       }
     }
   }
@@ -243,23 +261,43 @@ public class SignalEventRepository implements MutableSignalEventRepository, Rock
   @Override
   public void save(final long key, final SignalSubscriptionRecord record) {
     signalIdDbKey.wrapLong(key);
-    entityDbValue.wrap(record);
     tenantIdDbKey.wrapString(record.getTenantId());
     signalNameDbKey.wrapString(record.getSignalName());
     if (record.getSignalType() == SignalSubscriptionType.PROCESS_START_EVENT) {
+      final boolean existed = startEventSignColumnFamily.exists(signalIdDbKey);
+      entityDbValue.wrap(record);
       startEventSignColumnFamily.put(signalIdDbKey, entityDbValue);
       processDefinitionKeyDbKey.wrapString(record.getProcessDefinitionKey());
       startEventSignalSubscriptionCorrelationColumnFamily.put(
           signalNameProcessDefinitionDbTenantAwareKey, signalIdDbKey);
       startSignalTenantProcessDefinitionKeySignalSubscriptionIdCompositeColumnFamily.put(
           processDefinitionKeySignalSubscriptionIdDbTenantAwareKey, NilType.INSTANCE);
+      if (!existed) {
+        stats.onInsert(
+            BUSINESS_RAFT_GLOBAL_SHARD, BusinessStatsDomain.SIGNAL_SUBSCRIPTION_START, null);
+      }
     } else {
+      entityDbValue.reset();
+      final SignalSubscriptionEntity existing = signColumnFamily.get(signalIdDbKey);
+      final SignalSubscriptionType oldType = existing != null ? existing.getSignalType() : null;
+      entityDbValue.wrap(record);
       signColumnFamily.put(signalIdDbKey, entityDbValue);
       activityInstanceIdDbKey.wrapLong(record.getActivityInstanceId());
       signalSubscriptionCorrelationColumnFamily.put(
           signalNameSignalSubscriptionIdDbTenantAwareKey, NilType.INSTANCE);
       signalActivityInstanceIdSubscriptionIdColumnFamily.put(
           activityInstanceIdSignalSubscriptionIdDbCompositeKey, NilType.INSTANCE);
+      final int shardId = Protocol.decodeShardId(key);
+      if (existing == null) {
+        stats.onInsert(
+            shardId, BusinessStatsDomain.SIGNAL_SUBSCRIPTION_ACTIVITY, record.getSignalType());
+      } else {
+        stats.onStateChange(
+            shardId,
+            BusinessStatsDomain.SIGNAL_SUBSCRIPTION_ACTIVITY,
+            oldType,
+            record.getSignalType());
+      }
     }
   }
 

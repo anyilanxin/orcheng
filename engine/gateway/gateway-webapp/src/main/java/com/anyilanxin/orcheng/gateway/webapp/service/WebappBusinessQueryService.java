@@ -48,6 +48,8 @@ import com.anyilanxin.orcheng.engine.query.business.message.MessageSubscriptionP
 import com.anyilanxin.orcheng.engine.query.business.message.MessageSubscriptionQueryVo;
 import com.anyilanxin.orcheng.engine.query.business.signal.SignalSubscriptionPageVo;
 import com.anyilanxin.orcheng.engine.query.business.signal.SignalSubscriptionQueryVo;
+import com.anyilanxin.orcheng.engine.query.business.stats.BusinessStatsQueryVo;
+import com.anyilanxin.orcheng.engine.query.business.stats.BusinessStatsVo;
 import com.anyilanxin.orcheng.engine.query.business.template.TemplateDetailQueryVo;
 import com.anyilanxin.orcheng.engine.query.business.template.TemplateListQueryVo;
 import com.anyilanxin.orcheng.engine.query.business.template.TemplateListVo;
@@ -349,6 +351,23 @@ public class WebappBusinessQueryService {
         Protocol.DEPLOYMENT_PARTITION,
         new DistributionWatermarkQueryVo(Protocol.DEPLOYMENT_PARTITION),
         DistributionWatermarkVo.class,
+        language);
+  }
+
+  /**
+   * 分区级 O(1) 业务统计查询（直接读取目标分区 RocksDB 的持久化计数器）。
+   *
+   * @param query 统计请求（目标分区 + 业务域）
+   * @param language 请求语言
+   * @return 统计结果（总数、分组计数与按状态/类型细分计数）
+   */
+  public Mono<BusinessStatsVo> stats(
+      final BusinessStatsQueryVo query, final LanguageType language) {
+    return query(
+        QueryTypes.BUSINESS_STATS,
+        query.partitionId(),
+        query,
+        BusinessStatsVo.class,
         language);
   }
 

@@ -456,6 +456,36 @@ export function fetchDistributionWatermarks(): Promise<DistributionWatermarkVo> 
   return api<DistributionWatermarkVo>('/business/distribution/watermarks');
 }
 
+/** 分区级 O(1) 业务统计域 */
+export type BusinessStatsDomain =
+  | 'definition'
+  | 'template'
+  | 'instance'
+  | 'user-task'
+  | 'job'
+  | 'timer'
+  | 'message-subscription'
+  | 'signal-subscription';
+
+/** 分区级 O(1) 业务统计响应 */
+export interface BusinessStatsVo {
+  domain: string;
+  partitionId: number;
+  shardIds: number[];
+  total: number;
+  groups: Record<string, number>;
+  states: Record<string, Record<string, number>>;
+}
+
+/** 查询分区级 O(1) 业务统计指标 */
+export function queryBusinessStats(
+  domain: BusinessStatsDomain,
+  partitionId?: number,
+): Promise<BusinessStatsVo> {
+  const part = partitionId != null ? `&partitionId=${partitionId}` : '';
+  return api<BusinessStatsVo>(`/business/stats?domain=${encodeURIComponent(domain)}${part}`);
+}
+
 /** 业务分区 id 清单（集群拓扑投影去重升序；分区选择器数据源） */
 export function businessPartitionIds(brokers: Broker[]): number[] {
   const ids = new Set<number>();

@@ -20,6 +20,9 @@ import com.anyilanxin.orcheng.protocol.business.impl.record.command.activityinst
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.processinstance.ProcessInstanceRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.usertask.UserTaskRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.variable.VariableRecord;
+import com.anyilanxin.orcheng.protocol.business.record.command.processinstance.ProcessInstanceState;
+import com.anyilanxin.orcheng.protocol.business.record.command.usertask.UserTaskState;
+import com.anyilanxin.orcheng.protocol.common.Protocol;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
 import com.anyilanxin.orcheng.store.business.BusinessRepositoryColumnFamilies;
 import com.anyilanxin.orcheng.store.business.DataSplitRegister;
@@ -32,6 +35,9 @@ import com.anyilanxin.orcheng.store.business.core.types.BufferViewType;
 import com.anyilanxin.orcheng.store.business.core.types.CompositeKeyType;
 import com.anyilanxin.orcheng.store.business.core.types.LongType;
 import com.anyilanxin.orcheng.store.business.core.types.NilType;
+import com.anyilanxin.orcheng.store.business.modules.stats.BusinessStatsDomain;
+import com.anyilanxin.orcheng.store.business.modules.stats.BusinessStatsRepository;
+import com.anyilanxin.orcheng.store.business.modules.stats.MutableBusinessStatsRepository;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -101,11 +107,21 @@ public class HistoryArchiveRepository
   private final ActivityInstanceRecord activityInstanceRecordBuffer = new ActivityInstanceRecord();
   private final UserTaskRecord userTaskRecordBuffer = new UserTaskRecord();
   private final VariableRecord variableRecordBuffer = new VariableRecord();
+  private final MutableBusinessStatsRepository stats;
 
   public HistoryArchiveRepository(
       final KvStore db,
       final TransactionContext transaction,
       final DataSplitRegister splitRegister) {
+    this(db, transaction, splitRegister, new BusinessStatsRepository(db, transaction));
+  }
+
+  public HistoryArchiveRepository(
+      final KvStore db,
+      final TransactionContext transaction,
+      final DataSplitRegister splitRegister,
+      final MutableBusinessStatsRepository stats) {
+    this.stats = stats;
     splitRegister.register(this);
 
     processInstanceIdKey = new LongType();
@@ -163,8 +179,20 @@ public class HistoryArchiveRepository
   public void saveProcessInstance(
       final long processInstanceId, final ProcessInstanceRecord record) {
     processInstanceIdKey.wrapLong(~processInstanceId);
+    final BufferViewType existingFrame = processInstanceColumnFamily.get(processInstanceIdKey);
+    final ProcessInstanceState oldState =
+        existingFrame != null
+            ? decodeFrame(existingFrame, processInstanceRecordBuffer).getState()
+            : null;
     writeFrame(record, processInstanceFrameValue);
     processInstanceColumnFamily.put(processInstanceIdKey, processInstanceFrameValue);
+    final int shardId = Protocol.decodeShardId(processInstanceId);
+    if (existingFrame == null) {
+      stats.onInsert(shardId, BusinessStatsDomain.PROCESS_INSTANCE_HISTORY, record.getState());
+    } else {
+      stats.onStateChange(
+          shardId, BusinessStatsDomain.PROCESS_INSTANCE_HISTORY, oldState, record.getState());
+    }
   }
 
   @Override
@@ -180,8 +208,18 @@ public class HistoryArchiveRepository
   public void saveUserTask(final long processInstanceId, final UserTaskRecord record) {
     final long taskId = record.getTaskId();
     userTaskIdKey.wrapLong(~taskId);
+    final BufferViewType existingFrame = userTaskColumnFamily.get(userTaskIdKey);
+    final UserTaskState oldState =
+        existingFrame != null ? decodeFrame(existingFrame, userTaskRecordBuffer).getState() : null;
     writeFrame(record, userTaskFrameValue);
     userTaskColumnFamily.put(userTaskIdKey, userTaskFrameValue);
+    final int shardId = Protocol.decodeShardId(taskId);
+    if (existingFrame == null) {
+      stats.onInsert(shardId, BusinessStatsDomain.USER_TASK_HISTORY, record.getState());
+    } else {
+      stats.onStateChange(
+          shardId, BusinessStatsDomain.USER_TASK_HISTORY, oldState, record.getState());
+    }
     if (processInstanceId > 0) {
       processUserTaskInstanceIdKey.wrapLong(processInstanceId);
       processUserTaskTaskIdKey.wrapLong(taskId);
@@ -231,13 +269,28 @@ public class HistoryArchiveRepository
       processUserTaskTaskIdKey.wrapLong(taskId);
       processUserTaskColumnFamily.delete(processUserTaskKey);
       userTaskIdKey.wrapLong(~taskId);
-      userTaskColumnFamily.delete(userTaskIdKey);
+      final BufferViewType taskFrame = userTaskColumnFamily.get(userTaskIdKey);
+      if (taskFrame != null) {
+        final UserTaskState oldState = decodeFrame(taskFrame, userTaskRecordBuffer).getState();
+        userTaskColumnFamily.delete(userTaskIdKey);
+        stats.onDelete(
+            Protocol.decodeShardId(taskId), BusinessStatsDomain.USER_TASK_HISTORY, oldState);
+      }
       deleteVariableIfExists(taskId);
     }
 
     // 4. 最后删流程实例头（保证单事务原子语义）
     processInstanceIdKey.wrapLong(~processInstanceId);
-    processInstanceColumnFamily.delete(processInstanceIdKey);
+    final BufferViewType piFrame = processInstanceColumnFamily.get(processInstanceIdKey);
+    if (piFrame != null) {
+      final ProcessInstanceState oldState =
+          decodeFrame(piFrame, processInstanceRecordBuffer).getState();
+      processInstanceColumnFamily.delete(processInstanceIdKey);
+      stats.onDelete(
+          Protocol.decodeShardId(processInstanceId),
+          BusinessStatsDomain.PROCESS_INSTANCE_HISTORY,
+          oldState);
+    }
   }
 
   @Override

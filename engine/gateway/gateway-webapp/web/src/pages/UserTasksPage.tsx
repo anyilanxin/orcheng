@@ -22,7 +22,9 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { time } from '../api';
 import { useBrokers } from '../data/ClusterDataContext';
+import BusinessStatsBar, { type BusinessStatItem } from '../business/BusinessStatsBar';
 import { UserTaskVisual } from '../business/BusinessHeroVisuals';
+import { useBusinessStats } from '../business/useBusinessStats';
 import {
   businessPartitionIds,
   queryUserTasks,
@@ -67,6 +69,11 @@ export default function UserTasksPage() {
     filterKey,
     enabled: effectivePartition != null,
   });
+  const statsState = useBusinessStats({
+    domain: 'user-task',
+    partitionId: effectivePartition,
+    enabled: effectivePartition != null,
+  });
 
   const stateOptions = useMemo(() => {
     const running = ['PENDING', 'ACTIVE', 'SUSPENDED', 'TIMEOUT'];
@@ -107,6 +114,34 @@ export default function UserTasksPage() {
     [t],
   );
 
+  const statItems = useMemo<BusinessStatItem[]>(
+    () => [
+      {
+        key: 'total',
+        label: t('biz.stats.taskTotal'),
+        value: statsState.stats ? statsState.stats.total : null,
+        tone: 'blue',
+      },
+      {
+        key: 'active',
+        label: t('biz.stats.taskActive'),
+        value: statsState.stats ? (statsState.stats.groups.active ?? 0) : null,
+        tone: 'orange',
+        active: !completed,
+        breakdown: statsState.stats?.states.active,
+      },
+      {
+        key: 'completed',
+        label: t('biz.stats.taskCompleted'),
+        value: statsState.stats ? (statsState.stats.groups.completed ?? 0) : null,
+        tone: 'green',
+        active: completed,
+        breakdown: statsState.stats?.states.completed,
+      },
+    ],
+    [completed, statsState.stats, t],
+  );
+
   const applyFilters = () => setApplied({ state, assignee, definitionKey, tenantId });
 
   const { pageRef, fillHeight } = useFillHeight();
@@ -119,6 +154,13 @@ export default function UserTasksPage() {
         description={t('biz.task.description')}
         visual={<UserTaskVisual />}
         compact
+        toolbar={
+          <BusinessStatsBar
+            items={statItems}
+            loading={statsState.loading}
+            partition={{ partitionIds, value: effectivePartition, onChange: setPartitionId }}
+          />
+        }
       />
       {pager.error && <ErrorAlert message={pager.error} />}
       <BusinessTable
@@ -147,13 +189,6 @@ export default function UserTasksPage() {
               ]}
             />
             <div className="biz-filters">
-              <Select
-                className="biz-toolbar__partition"
-                value={effectivePartition}
-                onChange={setPartitionId}
-                options={partitionIds.map((id) => ({ value: id, label: t('biz.common.partition', { id }) }))}
-                placeholder={t('biz.common.partitionPlaceholder')}
-              />
               <Select
                 allowClear
                 placeholder={t('biz.common.filterState')}
@@ -190,7 +225,13 @@ export default function UserTasksPage() {
               <Button type="primary" icon={<SearchOutlined />} onClick={applyFilters}>
                 {t('biz.common.search')}
               </Button>
-              <Button icon={<ReloadOutlined />} onClick={pager.refresh}>
+              <Button
+                icon={<ReloadOutlined />}
+                onClick={() => {
+                  pager.refresh();
+                  statsState.refresh();
+                }}
+              >
                 {t('biz.common.refresh')}
               </Button>
             </div>

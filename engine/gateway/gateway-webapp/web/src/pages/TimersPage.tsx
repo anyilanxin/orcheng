@@ -29,6 +29,8 @@ import {
   type TimerRow,
 } from '../business/queryApi';
 import { useCursorPage } from '../business/useCursorPage';
+import { useBusinessStats } from '../business/useBusinessStats';
+import BusinessStatsBar, { type BusinessStatItem } from '../business/BusinessStatsBar';
 import BusinessTable from '../business/BusinessTable';
 import { useFillHeight } from '../hooks/useFillHeight';
 import { TimerScheduleVisual } from '../business/BusinessHeroVisuals';
@@ -91,6 +93,11 @@ export default function TimersPage() {
     }),
     fetcher: queryTimers,
     filterKey,
+    enabled: effectivePartition != null,
+  });
+  const statsState = useBusinessStats({
+    domain: 'timer',
+    partitionId: effectivePartition,
     enabled: effectivePartition != null,
   });
 
@@ -370,6 +377,34 @@ export default function TimersPage() {
     ];
   }, [copyConfig, effectivePartition, elementTypeTag, navigate, renderDueDate, startEvent, t]);
 
+  const statItems = useMemo<BusinessStatItem[]>(
+    () => [
+      {
+        key: 'total',
+        label: t('biz.stats.timerTotal'),
+        value: statsState.stats ? statsState.stats.total : null,
+        tone: 'orange',
+      },
+      {
+        key: 'startEvent',
+        label: t('biz.stats.timerStart'),
+        value: statsState.stats ? (statsState.stats.groups.startEvent ?? 0) : null,
+        tone: 'cyan',
+        active: startEvent,
+        breakdown: statsState.stats?.states.startEvent,
+      },
+      {
+        key: 'activity',
+        label: t('biz.stats.timerActivity'),
+        value: statsState.stats ? (statsState.stats.groups.activity ?? 0) : null,
+        tone: 'blue',
+        active: !startEvent,
+        breakdown: statsState.stats?.states.activity,
+      },
+    ],
+    [startEvent, statsState.stats, t],
+  );
+
   const applyFilters = () =>
     setApplied({ state, timerType, elementType, definitionKey, tenantId });
   const { pageRef, fillHeight } = useFillHeight();
@@ -382,6 +417,13 @@ export default function TimersPage() {
         description={t('biz.timer.description')}
         visual={<TimerScheduleVisual />}
         compact
+        toolbar={
+          <BusinessStatsBar
+            items={statItems}
+            loading={statsState.loading}
+            partition={{ partitionIds, value: effectivePartition, onChange: setPartitionId }}
+          />
+        }
       />
       {pager.error && <ErrorAlert message={pager.error} />}
       <BusinessTable
@@ -413,13 +455,6 @@ export default function TimersPage() {
               ]}
             />
             <div className="biz-filters">
-              <Select
-                className="biz-toolbar__partition"
-                value={effectivePartition}
-                onChange={setPartitionId}
-                options={partitionIds.map((id) => ({ value: id, label: t('biz.common.partition', { id }) }))}
-                placeholder={t('biz.common.partitionPlaceholder')}
-              />
               <Select
                 allowClear
                 placeholder={t('biz.common.filterState')}
@@ -465,7 +500,13 @@ export default function TimersPage() {
               <Button type="primary" icon={<SearchOutlined />} onClick={applyFilters}>
                 {t('biz.common.search')}
               </Button>
-              <Button icon={<ReloadOutlined />} onClick={pager.refresh}>
+              <Button
+                icon={<ReloadOutlined />}
+                onClick={() => {
+                  pager.refresh();
+                  statsState.refresh();
+                }}
+              >
                 {t('biz.common.refresh')}
               </Button>
             </div>

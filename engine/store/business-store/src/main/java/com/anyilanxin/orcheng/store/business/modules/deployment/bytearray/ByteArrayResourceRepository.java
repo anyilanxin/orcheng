@@ -16,6 +16,8 @@
  */
 package com.anyilanxin.orcheng.store.business.modules.deployment.bytearray;
 
+import static com.anyilanxin.orcheng.protocol.common.ClusterCommonConstant.BUSINESS_RAFT_GLOBAL_SHARD;
+
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.DeploymentRecord;
 import com.anyilanxin.orcheng.protocol.business.impl.record.command.deployment.ResourceDefinitionRecord;
 import com.anyilanxin.orcheng.protocol.business.record.command.deployment.ResourceType;
@@ -28,6 +30,9 @@ import com.anyilanxin.orcheng.store.business.core.types.LongType;
 import com.anyilanxin.orcheng.store.business.modules.deployment.bytearray.record.ResourceDefinitionEntity;
 import com.anyilanxin.orcheng.store.business.modules.deployment.deployment.DeploymentAndDefinitionRepository;
 import com.anyilanxin.orcheng.store.business.modules.deployment.deployment.record.DeploymentAndDefinitionType;
+import com.anyilanxin.orcheng.store.business.modules.stats.BusinessStatsDomain;
+import com.anyilanxin.orcheng.store.business.modules.stats.BusinessStatsRepository;
+import com.anyilanxin.orcheng.store.business.modules.stats.MutableBusinessStatsRepository;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -46,11 +51,21 @@ public final class ByteArrayResourceRepository implements MutableByteArrayResour
   private final ResourceDefinitionEntity entityDbValue;
   private final DeploymentAndDefinitionRepository deploymentAndDefinition;
   private final ColumnFamily<LongType, ResourceDefinitionEntity> deploymentAndDefinitionFamily;
+  private final MutableBusinessStatsRepository stats;
 
   public ByteArrayResourceRepository(
       final KvStore db,
       final TransactionContext transaction,
       final DataSplitRegister splitRegister) {
+    this(db, transaction, splitRegister, new BusinessStatsRepository(db, transaction));
+  }
+
+  public ByteArrayResourceRepository(
+      final KvStore db,
+      final TransactionContext transaction,
+      final DataSplitRegister splitRegister,
+      final MutableBusinessStatsRepository stats) {
+    this.stats = stats;
     deploymentAndDefinition = new DeploymentAndDefinitionRepository(db, transaction, splitRegister);
     entityDbValue = new ResourceDefinitionEntity();
     resourceDefinitionIdDbKey = new LongType();
@@ -65,21 +80,45 @@ public final class ByteArrayResourceRepository implements MutableByteArrayResour
 
   @Override
   public void save(final long key, final ResourceDefinitionRecord record) {
-    resourceDefinitionIdDbKey.wrapLong(key);
-    entityDbValue.wrap(record);
-    deploymentAndDefinitionFamily.put(resourceDefinitionIdDbKey, entityDbValue);
-
-    deploymentAndDefinition.add(
-        record.getDeploymentId(),
-        record.getResourceDefinitionId(),
-        DeploymentAndDefinitionType.RESOURCE_DEFINITION);
+    upsert(key, record, true);
   }
 
   @Override
   public void update(final long key, final ResourceDefinitionRecord record) {
+    upsert(key, record, false);
+  }
+
+  private void upsert(
+      final long key, final ResourceDefinitionRecord record, final boolean linkDeployment) {
     resourceDefinitionIdDbKey.wrapLong(key);
+    entityDbValue.reset();
+    final ResourceDefinitionEntity existing =
+        deploymentAndDefinitionFamily.get(resourceDefinitionIdDbKey);
+    final boolean wasTemplate =
+        existing != null && existing.getResourceType() == ResourceType.TEMPLATE;
+    final boolean isTemplate = record.getResourceType() == ResourceType.TEMPLATE;
     entityDbValue.wrap(record);
     deploymentAndDefinitionFamily.put(resourceDefinitionIdDbKey, entityDbValue);
+
+    if (linkDeployment) {
+      deploymentAndDefinition.add(
+          record.getDeploymentId(),
+          record.getResourceDefinitionId(),
+          DeploymentAndDefinitionType.RESOURCE_DEFINITION);
+    }
+    if (!wasTemplate && isTemplate) {
+      stats.addDelta(
+          BUSINESS_RAFT_GLOBAL_SHARD,
+          BusinessStatsDomain.TEMPLATE,
+          MutableBusinessStatsRepository.SUB_TOTAL,
+          1L);
+    } else if (wasTemplate && !isTemplate) {
+      stats.addDelta(
+          BUSINESS_RAFT_GLOBAL_SHARD,
+          BusinessStatsDomain.TEMPLATE,
+          MutableBusinessStatsRepository.SUB_TOTAL,
+          -1L);
+    }
   }
 
   @Override
@@ -87,10 +126,18 @@ public final class ByteArrayResourceRepository implements MutableByteArrayResour
     resourceDefinitionIdDbKey.wrapLong(key);
     entityDbValue.reset();
     if (deploymentAndDefinitionFamily.get(resourceDefinitionIdDbKey) != null) {
+      final boolean wasTemplate = entityDbValue.getResourceType() == ResourceType.TEMPLATE;
       final long deploymentId = entityDbValue.getDeploymentId();
       final long resourceId = entityDbValue.getResourceDefinitionId();
       deploymentAndDefinitionFamily.delete(resourceDefinitionIdDbKey);
       deploymentAndDefinition.remove(deploymentId, resourceId > 0 ? resourceId : key);
+      if (wasTemplate) {
+        stats.addDelta(
+            BUSINESS_RAFT_GLOBAL_SHARD,
+            BusinessStatsDomain.TEMPLATE,
+            MutableBusinessStatsRepository.SUB_TOTAL,
+            -1L);
+      }
     }
   }
 
