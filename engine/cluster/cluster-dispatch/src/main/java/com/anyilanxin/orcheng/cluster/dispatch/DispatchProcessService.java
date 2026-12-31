@@ -417,53 +417,74 @@ public class DispatchProcessService extends Actor implements RecordAvailableList
   public ActorFuture<Void> closeAsync() {
     final ActorFuture<Void> dispatchStopped = dispatchService.stop();
     logStream.removeRecordAvailableListener(this);
-    logEventWriter.schedulerCheckerAwares().forEach(SchedulerCheckerAware::onClose);
     final CompletableActorFuture<Void> drained = new CompletableActorFuture<>();
-    dispatchStopped.onComplete((stopIgnored, stopError) ->
-        actor
-            .run(() -> {
-              logStreamReader.close();
-              logStreamWriter.close();
-            })
-            .onComplete((ignored, error) -> {
-              if (error != null || stopError != null) {
-                actor.close();
-                drained.completeExceptionally(error != null ? error : stopError);
-                return;
-              }
-              if (lanePool == null) {
-                actor
-                    .close()
-                    .onComplete((cIgnored, cError) -> {
-                      if (cError != null) {
-                        drained.completeExceptionally(cError);
-                      } else {
-                        drained.complete(null);
-                      }
-                    });
-                return;
-              }
-              // 本回调运行在完成方（如 PartitionTransition）线程；lanePool.shutdown 内部经
-              // runOnCompletion 订阅车道关闭 future，必须在 DispatchProcessService actor
-              // 线程内注册执行，故提交回本 actor
-              actor.run(() ->
+    dispatchStopped.onComplete(
+        (stopIgnored, stopError) ->
+            actor
+                .run(() -> {
+                  Throwable failure = stopError;
+                  try {
+                    if (logEventWriter != null) {
+                      logEventWriter
+                          .schedulerCheckerAwares()
+                          .forEach(SchedulerCheckerAware::onClose);
+                    }
+                    if (logStreamReader != null) {
+                      logStreamReader.close();
+                    }
+                    if (logStreamWriter != null) {
+                      logStreamWriter.close();
+                    }
+                  } catch (final Throwable t) {
+                    if (failure == null) {
+                      failure = t;
+                    } else {
+                      failure.addSuppressed(t);
+                    }
+                  }
+                  final Throwable preShutdownFailure = failure;
+                  if (lanePool == null) {
+                    closeActorAndComplete(drained, preShutdownFailure);
+                    return;
+                  }
                   lanePool
                       .shutdown(actor)
                       .onComplete((ignored2, error2) -> {
                         primaryScheduler.close();
-                        actor
-                            .close()
-                            .onComplete((cIgnored, cError) -> {
-                              final Throwable failure = error2 != null ? error2 : cError;
-                              if (failure != null) {
-                                drained.completeExceptionally(failure);
-                              } else {
-                                drained.complete(null);
-                              }
-                            });
-                      }));
-            }));
+                        final Throwable combined =
+                            preShutdownFailure != null ? preShutdownFailure : error2;
+                        closeActorAndComplete(drained, combined);
+                      });
+                })
+                .onComplete(
+                    (ignored, runError) -> {
+                      if (runError != null && !drained.isDone()) {
+                        drained.completeExceptionally(stopError != null ? stopError : runError);
+                      }
+                    },
+                    CompletableActorFuture.INLINE_EXECUTOR),
+        CompletableActorFuture.INLINE_EXECUTOR);
     return drained;
+  }
+
+  private void closeActorAndComplete(
+      final CompletableActorFuture<Void> drained, final Throwable priorFailure) {
+    // 必须显式指定 INLINE_EXECUTOR：此处位于 DispatchProcessService 自身 actor 线程内，
+    // 无 executor 的 onComplete 会把 closeFuture 订阅注册到本 actor 上；而
+    // ActorCell.runOnActorClosedAndCleanup 在完成 closeFuture 之前会先 failAndClearSubscriptions，
+    // 必然以 IllegalStateException("Actor 'DispatchProcessService' 已关闭") 失败。
+    actor
+        .close()
+        .onComplete(
+            (cIgnored, cError) -> {
+              final Throwable failure = priorFailure != null ? priorFailure : cError;
+              if (failure != null) {
+                drained.completeExceptionally(failure);
+              } else {
+                drained.complete(null);
+              }
+            },
+            CompletableActorFuture.INLINE_EXECUTOR);
   }
 
   /** 单轮消费的记录预算：到量即让位重排，积压消化期间外部控制指令得以插队先行 */
