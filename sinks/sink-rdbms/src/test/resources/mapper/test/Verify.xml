@@ -61,4 +61,12 @@
     SELECT exported_position FROM kp_position WHERE partition_id = 1
   </select>
 
+  <select id="sinkPositionRowForPartition" resultType="java.lang.Long">
+    SELECT exported_position FROM kp_position WHERE partition_id = #{partitionId}
+  </select>
+
+  <select id="instanceCountForShard" resultType="long">
+    SELECT COUNT(*) FROM kp_process_instance WHERE shard_id = #{shardId}
+  </select>
+
 </mapper>

@@ -67,6 +67,10 @@ public class ExecutionRecordSerialize {
     recordValues[PartitionExecutionType.PARTITION_REMOVE.getValue()] = PartitionRemoveRecord::new;
     recordValues[PartitionExecutionType.PARTITION_REGISTER.getValue()] =
         PartitionRegisterRecord::new;
+    recordValues[PartitionExecutionType.PARTITION_SINK_REMOVE.getValue()] =
+        PartitionSinkRemoveRecord::new;
+    recordValues[PartitionExecutionType.PARTITION_SINK_PURGE.getValue()] =
+        PartitionSinkPurgeRecord::new;
   }
 
   /** 解码 */

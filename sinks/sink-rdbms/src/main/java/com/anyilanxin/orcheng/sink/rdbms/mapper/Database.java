@@ -162,7 +162,7 @@ public final class Database implements AutoCloseable {
     }
   }
 
-  /** 删除仅属于某个分区（resource）的业务数据（分区从集群移除时）。 */
+  /** 删除仅属于某个分区的全部业务数据与位置行（分区级 {@code purge} 时调用）。 */
   public void removePartitionData(final int shardId) {
     try (final var session = openSession()) {
       final var mappers = SinkMappers.from(session);
@@ -184,6 +184,14 @@ public final class Database implements AutoCloseable {
       mappers.decisionRequirementDefinition().removePartition(shardId);
       mappers.template().removePartition(shardId);
       mappers.sinkPosition().removePartition(shardId);
+      session.commit();
+    }
+  }
+
+  /** 仅删除指定分区的导出位置行（分区移除 {@code removed} 时调用，保留已合并至存活分区的业务数据行）。 */
+  public void removePartitionPosition(final int partitionId) {
+    try (final var session = openSession()) {
+      SinkMappers.from(session).sinkPosition().removePartition(partitionId);
       session.commit();
     }
   }

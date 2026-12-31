@@ -33,4 +33,8 @@ public interface VerificationMapper {
   Map<String, Object> processDefinitionRow();
 
   long sinkPositionRow();
+
+  Long sinkPositionRowForPartition(int partitionId);
+
+  long instanceCountForShard(int shardId);
 }

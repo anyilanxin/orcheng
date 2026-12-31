@@ -33,6 +33,8 @@ import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.Partitio
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionRemoveRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionResumeRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionScaleUpRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionSinkPurgeRecord;
+import com.anyilanxin.orcheng.protocol.admin.impl.record.command.common.PartitionSinkRemoveRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionBootstrapShardTransferRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionLeaveShardDataTransferRecord;
 import com.anyilanxin.orcheng.protocol.admin.impl.record.command.partition.PartitionLeaveShardTransferRecord;
@@ -183,6 +185,14 @@ public class BusinessDispatchExecutionExecutingProcessor
       }
       case BOOTSTRAP_SHARD_TRANSFER -> {
         final PartitionBootstrapShardTransferRecord r = decode(planData, type);
+        yield PartitionId.from(r.getPartitionGroup(), r.getPartitionId());
+      }
+      case PARTITION_SINK_REMOVE -> {
+        final PartitionSinkRemoveRecord r = decode(planData, type);
+        yield PartitionId.from(r.getPartitionGroup(), r.getPartitionId());
+      }
+      case PARTITION_SINK_PURGE -> {
+        final PartitionSinkPurgeRecord r = decode(planData, type);
         yield PartitionId.from(r.getPartitionGroup(), r.getPartitionId());
       }
       default -> null;

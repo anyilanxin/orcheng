@@ -334,6 +334,84 @@ public final class SinkService extends Actor implements HealthMonitorable, Recor
   }
 
   /**
+   * @return 本服务当前角色（LEADER / FOLLOWER）
+   */
+  public SinkRole getRole() {
+    return role;
+  }
+
+  /**
+   * 通知本分区 Leader 上的全部 Sink 执行 {@code removed()}（缩容移除分区最后一个副本前调用）。
+   *
+   * <p>串行运行在 SinkService Actor 线程上，与记录投递互斥；仅允许在 LEADER 角色上执行，且要求全部槽位已完成 {@code start}；
+   * 任一 Sink 抛出异常时仅令返回的 future 失败而不关闭 SinkService actor（调用方可据此重试，要求各 Sink 实现幂等）。
+   */
+  public ActorFuture<Void> removed() {
+    if (actor.isClosed()) {
+      return CompletableActorFuture.completedExceptionally(
+          new IllegalStateException("Sink service '" + actorName + "' is closed"));
+    }
+    final ActorFuture<Void> future = new CompletableActorFuture<>();
+    actor.run(() -> {
+      try {
+        ensureLeaderAndSlotsStarted("removed");
+        for (final var slot : slots) {
+          slot.removedSink();
+        }
+        future.complete(null);
+      } catch (final Throwable t) {
+        future.completeExceptionally(t);
+      }
+    });
+    return future;
+  }
+
+  /**
+   * 通知本分区 Leader 上的全部 Sink 执行 {@code purge()}（按分区清空外部存储数据与位置元数据）。
+   *
+   * <p>串行运行在 SinkService Actor 线程上，与记录投递互斥；仅允许在 LEADER 角色上执行，且要求全部槽位已完成 {@code start}；
+   * 任一 Sink 抛出异常时仅令返回的 future 失败而不关闭 SinkService actor（调用方可据此重试，要求各 Sink 实现幂等）。
+   */
+  public ActorFuture<Void> purge() {
+    if (actor.isClosed()) {
+      return CompletableActorFuture.completedExceptionally(
+          new IllegalStateException("Sink service '" + actorName + "' is closed"));
+    }
+    final ActorFuture<Void> future = new CompletableActorFuture<>();
+    actor.run(() -> {
+      try {
+        ensureLeaderAndSlotsStarted("purge");
+        for (final var slot : slots) {
+          slot.purgeSink();
+        }
+        refreshSinkSnapshot();
+        future.complete(null);
+      } catch (final Throwable t) {
+        future.completeExceptionally(t);
+      }
+    });
+    return future;
+  }
+
+  private void ensureLeaderAndSlotsStarted(final String operation) {
+    if (role != SinkRole.LEADER) {
+      throw new IllegalStateException(
+          "Cannot execute sink " + operation + " on non-leader partition " + partitionId);
+    }
+    for (final var slot : slots) {
+      if (!slot.isStarted()) {
+        throw new IllegalStateException(
+            "Sink '"
+                + slot.getId()
+                + "' on partition "
+                + partitionId
+                + " is not started yet for "
+                + operation);
+      }
+    }
+  }
+
+  /**
    * @return 本服务当前所处阶段
    */
   public ActorFuture<SinkPhase> getPhase() {

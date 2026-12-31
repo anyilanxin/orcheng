@@ -298,4 +298,34 @@ public final class ExecutionRecordFactory {
         .setDispatchPlanExecutionId(dispatchPlanExecutionId)
         .setExecutionMemberId(executionMemberId);
   }
+
+  /** 分区移除 Sink 通知记录（缩容 STOP 销毁最后一个副本前下发给被缩分区 Leader，触发全部 Sink 的 {@code removed}）。 */
+  public static PartitionSinkRemoveRecord sinkRemove(
+      final long dispatchPlanId,
+      final long dispatchPlanExecutionId,
+      final String executionMemberId,
+      final PartitionId partitionId) {
+    return new PartitionSinkRemoveRecord()
+        .fromPartitionId(partitionId)
+        .setExecutionType(PartitionExecutionType.PARTITION_SINK_REMOVE)
+        .setPartitionType(PartitionType.BUSINESS)
+        .setDispatchPlanId(dispatchPlanId)
+        .setDispatchPlanExecutionId(dispatchPlanExecutionId)
+        .setExecutionMemberId(executionMemberId);
+  }
+
+  /** 分区外部 Sink 数据清空记录（下发给目标分区 Leader，触发全部 Sink 的分区级 {@code purge}）。 */
+  public static PartitionSinkPurgeRecord sinkPurge(
+      final long dispatchPlanId,
+      final long dispatchPlanExecutionId,
+      final String executionMemberId,
+      final PartitionId partitionId) {
+    return new PartitionSinkPurgeRecord()
+        .fromPartitionId(partitionId)
+        .setExecutionType(PartitionExecutionType.PARTITION_SINK_PURGE)
+        .setPartitionType(PartitionType.BUSINESS)
+        .setDispatchPlanId(dispatchPlanId)
+        .setDispatchPlanExecutionId(dispatchPlanExecutionId)
+        .setExecutionMemberId(executionMemberId);
+  }
 }
