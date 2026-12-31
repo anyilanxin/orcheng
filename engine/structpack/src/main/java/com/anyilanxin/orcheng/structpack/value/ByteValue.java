@@ -64,6 +64,11 @@ public class ByteValue extends BaseValue {
   }
 
   @Override
+  public void copyFrom(final BaseValue source, final CopySlab slab) {
+    this.value = ((ByteValue) source).value;
+  }
+
+  @Override
   public void writeJSON(final StringBuilder builder) {
     builder.append(value);
   }

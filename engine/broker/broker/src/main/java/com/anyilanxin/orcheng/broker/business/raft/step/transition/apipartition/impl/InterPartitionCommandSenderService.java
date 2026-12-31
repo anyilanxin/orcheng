@@ -272,7 +272,7 @@ public final class InterPartitionCommandSenderService extends Actor
     return topologyService.getPartitionShardId(PartitionId.from(BUSINESS_RAFT_GROUP, partitionId));
   }
 
-  /** 命令值在此拷贝进消息，编码结果可以在重发之间复用。 */
+  /** 命令值在此同步编码进消息字节数组，编码结果在重发之间直接复用（免去无意义的 copyValue 整对象拷贝与反序列化）。 */
   private byte[] encode(
       final int receiverShardId,
       final ValueLifeCycle lifeCycle,
@@ -285,7 +285,7 @@ public final class InterPartitionCommandSenderService extends Actor
         lifeCycle.getValueType(),
         lifeCycle,
         recordKey,
-        valueMapper.copyValue(lifeCycle, command));
+        (BufferWriter) command);
   }
 
   private byte[] encode(
@@ -295,13 +295,13 @@ public final class InterPartitionCommandSenderService extends Actor
       final ValueLifeCycle intent,
       final Long recordKey,
       final BufferWriter command) {
+    final int commandLength = command.getLength();
     final int messageLength =
         MessageHeaderEncoder.ENCODED_LENGTH
             + InterPartitionMessageEncoder.BLOCK_LENGTH
             + InterPartitionMessageEncoder.commandHeaderLength()
-            + command.getLength();
+            + commandLength;
 
-    final int commandLength = command.getLength();
     if (reusableCommandBytes.length < commandLength) {
       reusableCommandBytes = new byte[commandLength];
     }

@@ -86,6 +86,9 @@ public class DefaultRecordValueMapper<RECORD extends UnifiedRecordValue>
   @Override
   public RECORD copyValue(final AdminValueLifeCycle lifeCycle, final RECORD value) {
     final RECORD copyRecord = getValue(lifeCycle);
+    if (value.getClass() == copyRecord.getClass()) {
+      return value.copyTo(copyRecord);
+    }
     copyRecord.wrapOwned(value.toSnapshotBytes());
     return copyRecord;
   }
@@ -93,6 +96,9 @@ public class DefaultRecordValueMapper<RECORD extends UnifiedRecordValue>
   @Override
   public RECORD copyCacheValue(final AdminValueLifeCycle lifeCycle, final RECORD value) {
     final RECORD copyRecord = getCacheValue(lifeCycle);
+    if (value.getClass() == copyRecord.getClass()) {
+      return value.copyTo(copyRecord);
+    }
     copyRecord.wrapOwned(value.toSnapshotBytes());
     return copyRecord;
   }

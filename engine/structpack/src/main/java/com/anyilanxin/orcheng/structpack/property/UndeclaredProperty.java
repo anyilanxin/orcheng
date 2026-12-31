@@ -168,6 +168,22 @@ public class UndeclaredProperty extends PackedProperty {
     taggedLength = 0;
   }
 
+  /** 纯内存深拷贝未声明属性（自有字节数组直接 System.arraycopy，零编码/解码）。 */
+  public void copyFrom(final UndeclaredProperty src) {
+    keyLength = src.keyLength;
+    keyBytes = ensure(keyBytes, keyLength);
+    if (keyLength > 0) {
+      System.arraycopy(src.keyBytes, 0, keyBytes, 0, keyLength);
+    }
+    getKey().wrap(new UnsafeBuffer(keyBytes, 0, keyLength));
+    taggedLength = src.taggedLength;
+    taggedBytes = ensure(taggedBytes, taggedLength);
+    if (taggedLength > 0) {
+      System.arraycopy(src.taggedBytes, 0, taggedBytes, 0, taggedLength);
+    }
+    set();
+  }
+
   public int getTaggedLength() {
     return taggedLength;
   }

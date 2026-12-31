@@ -603,18 +603,87 @@ public class ObjectValue extends BaseValue {
   }
 
   /**
-   * 就地脱离外部复用 buffer（安全保存当前状态）：将所有零拷贝视图（字符串/二进制/文档/嵌套对象） 打包进单块紧凑私有 {@code byte[]} 并重绑定自身，之后源 buffer
-   * 任意复用覆写均不影响本对象。
+   * 就地脱离外部复用 buffer（纯内存操作，零序列化/反序列化）：
+   * 仅将所有非空零拷贝字节视图（字符串/二进制/文档/嵌套对象）一次性拷入单块私有 {@link CopySlab}，
+   * 若全为基本类型或空视图则零分配直接清除守卫。
    */
   public ObjectValue detach() {
-    if (declaredProperties.isEmpty()) {
-      sourceEpochTracker = null;
-      sourceEpoch = 0L;
-      return this;
+    verifySourceEpoch();
+    if (!declaredProperties.isEmpty()) {
+      ensureLayout();
+      final int totalBytes = copiedBytesSize();
+      if (totalBytes > 0) {
+        final CopySlab slab = new CopySlab(totalBytes);
+        detachInto(slab);
+      }
     }
-    final byte[] ownedBytes = toSnapshotBytes();
-    wrapOwnedBytes(ownedBytes);
+    sourceEpochTracker = null;
+    sourceEpoch = 0L;
     return this;
+  }
+
+  @Override
+  public int copiedBytesSize() {
+    if (passthroughFrame != null || declaredProperties.isEmpty()) {
+      return 0;
+    }
+    ensureLayout();
+    int total = 0;
+    final BaseProperty<? extends BaseValue>[] props = declaredArray;
+    for (int i = 0, len = props.length; i < len; i++) {
+      total += props[i].copiedBytesSize();
+    }
+    return total;
+  }
+
+  /**
+   * 纯内存深度克隆（不走任何序列化/反序列化）：
+   * 标量字段直接值赋值，所有变长字节视图一次性拷入单块紧凑私有 {@link CopySlab}，100% 脱离源对象与源 buffer。
+   */
+  @Override
+  public void copyFrom(final BaseValue source, final CopySlab slab) {
+    final ObjectValue src = (ObjectValue) source;
+    src.verifySourceEpoch();
+    reset();
+    if (src.passthroughFrame != null) {
+      this.passthroughFrame = src.passthroughFrame.clone();
+    } else if (!src.declaredProperties.isEmpty()) {
+      ensureLayout();
+      src.ensureLayout();
+      CopySlab activeSlab = slab;
+      if (activeSlab == null) {
+        final int totalBytes = src.copiedBytesSize();
+        if (totalBytes > 0) {
+          activeSlab = new CopySlab(totalBytes);
+        }
+      }
+      final BaseProperty<? extends BaseValue>[] dstProps = declaredArray;
+      final BaseProperty<? extends BaseValue>[] srcProps = src.declaredArray;
+      for (int i = 0, len = dstProps.length; i < len; i++) {
+        dstProps[i].copyFrom(srcProps[i], activeSlab);
+      }
+    }
+    if (!src.undeclaredProperties.isEmpty()) {
+      for (int i = 0, len = src.undeclaredProperties.size(); i < len; i++) {
+        final UndeclaredProperty copy = newUndeclaredProperty();
+        copy.copyFrom(src.undeclaredProperties.get(i));
+        undeclaredProperties.add(copy);
+      }
+    }
+  }
+
+  @Override
+  public void detachInto(final CopySlab slab) {
+    if (declaredProperties.isEmpty()) {
+      return;
+    }
+    ensureLayout();
+    final BaseProperty<? extends BaseValue>[] props = declaredArray;
+    for (int i = 0, len = props.length; i < len; i++) {
+      props[i].detachInto(slab);
+    }
+    sourceEpochTracker = null;
+    sourceEpoch = 0L;
   }
 
   protected final void wrapOwnedBytes(final byte[] ownedBytes) {

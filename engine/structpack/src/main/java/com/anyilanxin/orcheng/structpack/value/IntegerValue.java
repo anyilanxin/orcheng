@@ -64,6 +64,11 @@ public class IntegerValue extends BaseValue {
   }
 
   @Override
+  public void copyFrom(final BaseValue source, final CopySlab slab) {
+    this.value = ((IntegerValue) source).value;
+  }
+
+  @Override
   public void writeJSON(final StringBuilder builder) {
     builder.append(value);
   }

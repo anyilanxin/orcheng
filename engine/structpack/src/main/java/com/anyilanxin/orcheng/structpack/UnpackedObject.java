@@ -108,7 +108,9 @@ public class UnpackedObject extends ObjectValue implements BufferReader, BufferW
   }
 
   /**
-   * 安全深度克隆到同类型目标对象（100% 脱离源 buffer，消除浅引用 DirectBuffer 串数据隐患）。
+   * 纯内存安全深度克隆到同类型目标对象（零序列化/零反序列化，100% 脱离源 buffer）。
+   *
+   * <p>标量字段直接值拷贝，变长字节视图合并进单块紧凑私有 {@code CopySlab}，彻底消除浅引用串数据隐患。
    */
   public <T extends UnpackedObject> T copyTo(final T target) {
     if (target == null) {
@@ -118,7 +120,7 @@ public class UnpackedObject extends ObjectValue implements BufferReader, BufferW
       throw new IllegalArgumentException(
           "类型不一致，无法克隆: " + getClass().getName() + " -> " + target.getClass().getName());
     }
-    target.wrapOwnedBytes(toSnapshotBytes());
+    target.copyFrom(this, null);
     return target;
   }
 }

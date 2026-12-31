@@ -176,6 +176,38 @@ public final class MapValue<K extends BaseValue, V extends BaseValue> extends Ba
   }
 
   @Override
+  public int copiedBytesSize() {
+    int total = 0;
+    for (int i = 0, len = keys.size(); i < len; i++) {
+      total += keys.get(i).copiedBytesSize() + values.get(i).copiedBytesSize();
+    }
+    return total;
+  }
+
+  @Override
+  @SuppressWarnings("unchecked")
+  public void copyFrom(final BaseValue source, final CopySlab slab) {
+    reset();
+    final MapValue<K, V> src = (MapValue<K, V>) source;
+    for (int i = 0, len = src.keys.size(); i < len; i++) {
+      final K k = newKey();
+      k.copyFrom(src.keys.get(i), slab);
+      final V v = newValue();
+      v.copyFrom(src.values.get(i), slab);
+      keys.add(k);
+      values.add(v);
+    }
+  }
+
+  @Override
+  public void detachInto(final CopySlab slab) {
+    for (int i = 0, len = keys.size(); i < len; i++) {
+      keys.get(i).detachInto(slab);
+      values.get(i).detachInto(slab);
+    }
+  }
+
+  @Override
   public void writeJSON(final StringBuilder builder) {
     builder.append('{');
     for (int i = 0; i < keys.size(); i++) {

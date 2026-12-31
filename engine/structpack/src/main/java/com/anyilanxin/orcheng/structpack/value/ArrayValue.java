@@ -124,6 +124,32 @@ public class ArrayValue<T extends BaseValue> extends BaseValue implements ValueA
   }
 
   @Override
+  public int copiedBytesSize() {
+    int total = 0;
+    for (int i = 0, len = values.size(); i < len; i++) {
+      total += values.get(i).copiedBytesSize();
+    }
+    return total;
+  }
+
+  @Override
+  @SuppressWarnings("unchecked")
+  public void copyFrom(final BaseValue source, final CopySlab slab) {
+    reset();
+    final ArrayValue<T> src = (ArrayValue<T>) source;
+    for (int i = 0, len = src.values.size(); i < len; i++) {
+      add().copyFrom(src.values.get(i), slab);
+    }
+  }
+
+  @Override
+  public void detachInto(final CopySlab slab) {
+    for (int i = 0, len = values.size(); i < len; i++) {
+      values.get(i).detachInto(slab);
+    }
+  }
+
+  @Override
   public void writeJSON(final StringBuilder builder) {
     builder.append('[');
     for (int i = 0; i < values.size(); i++) {
