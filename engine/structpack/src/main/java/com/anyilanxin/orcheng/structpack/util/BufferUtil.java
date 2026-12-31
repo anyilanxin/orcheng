@@ -56,6 +56,9 @@ public final class BufferUtil {
 
   /** 可写对象 → byte[] 编码拷贝 */
   public static byte[] bufferAsArray(final BufferWriter writer) {
+    if (writer instanceof final UnpackedObject unpacked) {
+      return unpacked.toSnapshotBytes();
+    }
     final var bytes = new byte[writer.getLength()];
     final var writeBuffer = new UnsafeBuffer();
     writeBuffer.wrap(bytes);
@@ -143,17 +146,16 @@ public final class BufferUtil {
       target.reset();
       return;
     }
-    final var reader = new PackerReader();
-    final var valueBuffer = new UnsafeBuffer(new byte[source.getLength()]);
-    source.write(valueBuffer, 0);
-    target.read(reader.wrap(valueBuffer, 0, valueBuffer.capacity()));
+    final byte[] snapshot = source.toSnapshotBytes();
+    final var valueBuffer = new UnsafeBuffer(snapshot);
+    final var reader = new PackerReader().wrap(valueBuffer, 0, snapshot.length);
+    target.read(reader);
   }
 
   /**
    * 同类型对象赋值：把 source 的内容赋值给 target（值语义），返回 target 便于链式使用；source 为 null 时清空 target。
    *
-   * <p>与 {@link #copyInto(UnpackedObject, BaseProperty)} 同理必须走编码桥接：嵌套对象属性子对象 实例复用且底层为 DirectBuffer
-   * 视图，直接传引用会与 source 共享 buffer，source 复用重写后 target 已赋值数据会被静默污染。两个参数经泛型约束为同一类型。
+   * <p>通过 {@link UnpackedObject#copyTo} 产出紧凑自有快照并 O(1) 绑定（零反序列化、100% 脱离源 buffer）。
    */
   public static <T extends UnpackedObject> void copyInto(final T source, final T target) {
     if (source == null) {
@@ -163,9 +165,7 @@ public final class BufferUtil {
     if (!source.getClass().equals(target.getClass())) {
       throw new RuntimeException("类型不一致，无法复制");
     }
-    final var valueBuffer = new UnsafeBuffer(new byte[source.getLength()]);
-    source.write(valueBuffer, 0);
-    target.wrap(valueBuffer, 0, valueBuffer.capacity());
+    source.copyTo(target);
   }
 
   /**

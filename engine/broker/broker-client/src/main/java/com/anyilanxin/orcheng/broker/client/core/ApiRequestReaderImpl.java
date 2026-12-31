@@ -42,6 +42,8 @@ public class ApiRequestReaderImpl implements ApiRequestReader {
   private boolean hasData;
   private DirectBuffer data;
   private DirectBuffer authorizationMetadata;
+  private final UnsafeBuffer reusableDataView = new UnsafeBuffer(0, 0);
+  private final UnsafeBuffer reusableAuthView = new UnsafeBuffer(0, 0);
   private LanguageType language = LanguageType.UNSET;
 
   @Override
@@ -122,15 +124,13 @@ public class ApiRequestReaderImpl implements ApiRequestReader {
       decoder.skipData();
       data = null;
     } else {
-      final UnsafeBuffer dataView = new UnsafeBuffer();
-      decoder.wrapData(dataView);
-      data = dataView;
+      decoder.wrapData(reusableDataView);
+      data = reusableDataView;
     }
     final int authorizationMetadataLength = decoder.authorizationMetadataLength();
     if (authorizationMetadataLength > 0) {
-      final UnsafeBuffer authView = new UnsafeBuffer();
-      decoder.wrapAuthorizationMetadata(authView);
-      authorizationMetadata = authView;
+      decoder.wrapAuthorizationMetadata(reusableAuthView);
+      authorizationMetadata = reusableAuthView;
     } else {
       decoder.skipAuthorizationMetadata();
       authorizationMetadata = null;

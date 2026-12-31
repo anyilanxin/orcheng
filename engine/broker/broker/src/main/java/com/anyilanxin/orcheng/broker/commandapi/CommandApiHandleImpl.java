@@ -41,10 +41,14 @@ import com.anyilanxin.orcheng.protocol.business.record.RecordValueMapper;
 import com.anyilanxin.orcheng.protocol.business.record.commandapi.CommandApiValueLifeCycle;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
 import com.anyilanxin.orcheng.protocol.common.VersionInfo;
+import com.anyilanxin.orcheng.structpack.PackerReader;
+import com.anyilanxin.orcheng.structpack.buffer.DirectBufferWriter;
+import com.anyilanxin.orcheng.structpack.value.ObjectValue;
 import com.anyilanxin.orcheng.utils.CloseableSilently;
 import com.anyilanxin.orcheng.utils.VersionUtil;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.LongSupplier;
+import org.agrona.DirectBuffer;
 import org.agrona.MutableDirectBuffer;
 import org.agrona.collections.Hashing;
 import org.agrona.collections.Int2ObjectHashMap;
@@ -83,6 +87,9 @@ public class CommandApiHandleImpl implements CommandApiHandle, CloseableSilently
   // the actor task returns.
   private final ApiRequestReaderImpl reusableRequestReader = new ApiRequestReaderImpl();
   private final UnsafeBuffer reusableRequestBuffer = new UnsafeBuffer(0, 0);
+  private final RecordMetadata reusableMetadata = new RecordMetadata();
+  private final DirectBufferWriter reusableValueWriter = new DirectBufferWriter();
+  private final PackerReader reusableFrameValidator = new PackerReader();
   // Pooled response-side helpers — safe for the same reason (sendResponse runs on the same actor).
   // Only the byte[] returned to the client future is allocated fresh per call.
   private final ApiResponseWriterImpl reusableResponseWriter = new ApiResponseWriterImpl();
@@ -257,15 +264,26 @@ public class CommandApiHandleImpl implements CommandApiHandle, CloseableSilently
       final EventLogWriter logStreamWriter,
       final ApiRequestReader requestReader) {
 
-    final AppendEntry appendEntry;
-    // 面别编号 → 业务面枚举（与 BusinessBrokerPlane 物化侧同一翻译惯例）
     final ValueType valueType = ValueType.valueOf((short) requestReader.valueType());
     final short lifeCycleValue = (short) requestReader.lifeCycle();
     final ValueLifeCycle lifeCycle =
         ValueLifeCycle.UNKNOWN.value() == lifeCycleValue
             ? ValueLifeCycle.UNKNOWN
             : ValueLifeCycle.fromProtocolValue(valueType, lifeCycleValue);
-    final RecordMetadata metadata = new RecordMetadata();
+    // 1) 保留 lifeCycle 注册校验（O(1) 零分配），防止未注册/UNKNOWN 非法命令进入 Raft 日志
+    valueMapper.getCacheValueForRead(lifeCycle);
+
+    // 2) 零分配 structpack v2 帧结构校验：防止损坏/截断/尾随脏字节毒化 Raft 日志
+    final DirectBuffer rawData = requestReader.data();
+    if (rawData == null) {
+      throw new IllegalArgumentException("Command payload must not be null for " + lifeCycle);
+    }
+    final int dataLength = rawData.capacity();
+    ObjectValue.validateFrame(rawData, 0, dataLength, reusableFrameValidator);
+
+    // 3) 复用 RecordMetadata（单线程 actor 内由 tryAppend 同步编码拷入帧缓冲）
+    final RecordMetadata metadata = reusableMetadata;
+    metadata.reset();
     metadata.requestId(requestId);
     metadata.valueType(valueType);
     metadata.valueLifeCycle(lifeCycle);
@@ -279,15 +297,19 @@ public class CommandApiHandleImpl implements CommandApiHandle, CloseableSilently
     metadata.language(requestReader.language());
     final long key = requestReader.key();
 
-    final UnifiedRecordValue recordValue = valueMapper.getValue(metadata.getLifeCycle());
-    recordValue.wrap(requestReader.data());
-    if (key != -1) {
-      appendEntry = RecordAppendEntryFactory.of(key, metadata, recordValue);
-    } else {
-      appendEntry = RecordAppendEntryFactory.of(metadata, recordValue);
-    }
+    // 4) 免反序列化零拷贝透传进事件日志，完成后清空视图引用避免长期 pin 住请求字节数组
+    reusableValueWriter.wrap(rawData, 0, dataLength);
+    final AppendEntry appendEntry =
+        key != -1
+            ? RecordAppendEntryFactory.ofRaw(key, metadata, reusableValueWriter)
+            : RecordAppendEntryFactory.ofRaw(metadata, reusableValueWriter);
     // 直接调用 tryAppend，避免冗余 canAppend 前置检查架空 RejectionReason.FROZEN 分支
-    final AppendResult result = logStreamWriter.tryAppend(WriteContext.USER_COMMAND, appendEntry);
+    final AppendResult result;
+    try {
+      result = logStreamWriter.tryAppend(WriteContext.USER_COMMAND, appendEntry);
+    } finally {
+      reusableValueWriter.reset();
+    }
     if (result instanceof final AppendResult.Rejected rejected) {
       switch (rejected.reason()) {
         case FROZEN ->
@@ -373,14 +395,19 @@ public class CommandApiHandleImpl implements CommandApiHandle, CloseableSilently
     apiResponseWriter.lifeCycle(response.getLifeCycle());
     // 数据
     if (response.isSuccess()) {
-      final UnifiedRecordValue value = response.getResponse();
-      final int valueLength = value.getLength();
-      if (reusableResponseDataBytes.length < valueLength) {
-        reusableResponseDataBytes = new byte[valueLength];
+      final DirectBuffer rawResponse = response.getRawResponse();
+      if (rawResponse != null) {
+        apiResponseWriter.data(rawResponse);
+      } else {
+        final UnifiedRecordValue value = response.getResponse();
+        final int valueLength = value.getLength();
+        if (reusableResponseDataBytes.length < valueLength) {
+          reusableResponseDataBytes = new byte[valueLength];
+        }
+        reusableResponseDataBuffer.wrap(reusableResponseDataBytes, 0, valueLength);
+        value.write(reusableResponseDataBuffer, 0);
+        apiResponseWriter.data(reusableResponseDataBuffer);
       }
-      reusableResponseDataBuffer.wrap(reusableResponseDataBytes, 0, valueLength);
-      value.write(reusableResponseDataBuffer, 0);
-      apiResponseWriter.data(reusableResponseDataBuffer);
       apiResponseWriter.success();
     } else {
       apiResponseWriter.fail(response.getCode(), response.getMessage());

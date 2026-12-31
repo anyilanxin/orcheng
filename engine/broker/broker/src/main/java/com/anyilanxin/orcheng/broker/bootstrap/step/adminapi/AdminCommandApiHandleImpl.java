@@ -43,9 +43,13 @@ import com.anyilanxin.orcheng.protocol.admin.record.RecordType;
 import com.anyilanxin.orcheng.protocol.admin.record.RecordValueMapper;
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
 import com.anyilanxin.orcheng.protocol.common.VersionInfo;
+import com.anyilanxin.orcheng.structpack.PackerReader;
+import com.anyilanxin.orcheng.structpack.buffer.DirectBufferWriter;
+import com.anyilanxin.orcheng.structpack.value.ObjectValue;
 import com.anyilanxin.orcheng.utils.CloseableSilently;
 import com.anyilanxin.orcheng.utils.VersionUtil;
 import java.util.concurrent.CompletableFuture;
+import org.agrona.DirectBuffer;
 import org.agrona.MutableDirectBuffer;
 import org.agrona.collections.Hashing;
 import org.agrona.collections.Long2ObjectHashMap;
@@ -73,6 +77,9 @@ public class AdminCommandApiHandleImpl implements AdminCommandApiHandle, Closeab
   // the actor task returns.
   private final ApiRequestReaderImpl reusableRequestReader = new ApiRequestReaderImpl();
   private final UnsafeBuffer reusableRequestBuffer = new UnsafeBuffer(0, 0);
+  private final AdminRecordMetadata reusableMetadata = new AdminRecordMetadata();
+  private final DirectBufferWriter reusableValueWriter = new DirectBufferWriter();
+  private final PackerReader reusableFrameValidator = new PackerReader();
   // Pooled response-side helpers — safe for the same reason (sendResponse runs on the same actor).
   // Only the byte[] returned to the client future is allocated fresh per call.
   private final ApiResponseWriterImpl reusableResponseWriter = new ApiResponseWriterImpl();
@@ -162,7 +169,6 @@ public class AdminCommandApiHandleImpl implements AdminCommandApiHandle, Closeab
       final EventLogWriter logStreamWriter,
       final ApiRequestReader requestReader) {
 
-    final AppendEntry appendEntry;
     // 面别编号 → 管理面枚举（与 AdminBrokerPlane 物化侧同一翻译惯例）
     final AdminValueType valueType = AdminValueType.valueOf((short) requestReader.valueType());
     final short lifeCycleValue = (short) requestReader.lifeCycle();
@@ -170,23 +176,40 @@ public class AdminCommandApiHandleImpl implements AdminCommandApiHandle, Closeab
         AdminValueLifeCycle.UNKNOWN.value() == lifeCycleValue
             ? AdminValueLifeCycle.UNKNOWN
             : AdminValueLifeCycle.fromProtocolValue(valueType, lifeCycleValue);
-    final AdminRecordMetadata metadata = new AdminRecordMetadata();
+    // 1) 保留 lifeCycle 注册校验，防止未注册/UNKNOWN 命令进入管理面 Raft 日志
+    valueMapper.getCacheValue(lifeCycle);
+
+    // 2) 零分配 structpack v2 帧结构校验
+    final DirectBuffer rawData = requestReader.data();
+    if (rawData == null) {
+      throw new IllegalArgumentException("Admin command payload must not be null for " + lifeCycle);
+    }
+    final int dataLength = rawData.capacity();
+    ObjectValue.validateFrame(rawData, 0, dataLength, reusableFrameValidator);
+
+    // 3) 复用 AdminRecordMetadata
+    final AdminRecordMetadata metadata = reusableMetadata;
+    metadata.reset();
     metadata.requestId(requestId);
     metadata.valueType(valueType);
     metadata.valueLifeCycle(lifeCycle);
-    //    metadata.recordType(requestReader.requestType());
     metadata.recordType(RecordType.COMMAND_API);
     metadata.brokerVersion(brokerVersion);
     final long key = requestReader.key();
-    final UnifiedRecordValue recordValue = valueMapper.getValue(metadata.getLifeCycle());
-    recordValue.wrap(requestReader.data());
-    if (key != -1) {
-      appendEntry = RecordAppendEntryFactory.of(key, metadata, recordValue);
-    } else {
-      appendEntry = RecordAppendEntryFactory.of(metadata, recordValue);
-    }
+
+    // 4) 免反序列化零拷贝透传进事件日志
+    reusableValueWriter.wrap(rawData, 0, dataLength);
+    final AppendEntry appendEntry =
+        key != -1
+            ? RecordAppendEntryFactory.ofRaw(key, metadata, reusableValueWriter)
+            : RecordAppendEntryFactory.ofRaw(metadata, reusableValueWriter);
     // 直接调用 tryAppend，精确映射冻结/关闭/背压拒绝原因
-    final AppendResult result = logStreamWriter.tryAppend(WriteContext.USER_COMMAND, appendEntry);
+    final AppendResult result;
+    try {
+      result = logStreamWriter.tryAppend(WriteContext.USER_COMMAND, appendEntry);
+    } finally {
+      reusableValueWriter.reset();
+    }
     if (result instanceof final AppendResult.Rejected rejected) {
       switch (rejected.reason()) {
         case FROZEN ->
@@ -244,14 +267,19 @@ public class AdminCommandApiHandleImpl implements AdminCommandApiHandle, Closeab
         apiResponseWriter.lifeCycle(response.getLifeCycle());
         // 数据
         if (response.isSuccess()) {
-          final UnifiedRecordValue value = response.getResponse();
-          final int valueLength = value.getLength();
-          if (reusableResponseDataBytes.length < valueLength) {
-            reusableResponseDataBytes = new byte[valueLength];
+          final DirectBuffer rawResponse = response.getRawResponse();
+          if (rawResponse != null) {
+            apiResponseWriter.data(rawResponse);
+          } else {
+            final UnifiedRecordValue value = response.getResponse();
+            final int valueLength = value.getLength();
+            if (reusableResponseDataBytes.length < valueLength) {
+              reusableResponseDataBytes = new byte[valueLength];
+            }
+            reusableResponseDataBuffer.wrap(reusableResponseDataBytes, 0, valueLength);
+            value.write(reusableResponseDataBuffer, 0);
+            apiResponseWriter.data(reusableResponseDataBuffer);
           }
-          reusableResponseDataBuffer.wrap(reusableResponseDataBytes, 0, valueLength);
-          value.write(reusableResponseDataBuffer, 0);
-          apiResponseWriter.data(reusableResponseDataBuffer);
           apiResponseWriter.success();
         } else {
           apiResponseWriter.fail(response.getCode(), response.getMessage());

@@ -17,6 +17,7 @@
 package com.anyilanxin.orcheng.broker.client.core;
 
 import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
+import org.agrona.DirectBuffer;
 
 /**
  * broker 响应编码写出器（面无关）：服务端应答编码前的结果暂存载体。
@@ -28,6 +29,7 @@ import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
  */
 public class BrokerResponseWriter<T extends UnifiedRecordValue> {
   private T response;
+  private DirectBuffer rawResponse;
   private final long requestId;
   private final int partitionId;
   private final int valueType;
@@ -51,8 +53,21 @@ public class BrokerResponseWriter<T extends UnifiedRecordValue> {
 
   public void setResponse(final T response) {
     this.response = response;
+    this.rawResponse = null;
     success = true;
     hasData = true;
+  }
+
+  /** 直接设置已序列化的只读响应帧快照（免去 copyValue 整对象拷贝与发送侧二次序列化）。 */
+  public void setRawResponse(final DirectBuffer rawResponse) {
+    this.rawResponse = rawResponse;
+    this.response = null;
+    success = true;
+    hasData = true;
+  }
+
+  public DirectBuffer getRawResponse() {
+    return rawResponse;
   }
 
   public void setError(final int code, final String message) {

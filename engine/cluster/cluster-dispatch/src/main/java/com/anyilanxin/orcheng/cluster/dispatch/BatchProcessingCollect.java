@@ -30,6 +30,7 @@ import com.anyilanxin.orcheng.protocol.common.UnifiedRecordValue;
 import com.anyilanxin.orcheng.store.admin.AdminStoreAppliers;
 import com.anyilanxin.orcheng.utils.CloseableSilently;
 import java.util.*;
+import org.agrona.concurrent.UnsafeBuffer;
 
 /**
  * 批处理收集器：聚合一批处理结果并在关闭时统一提交。
@@ -112,7 +113,8 @@ public class BatchProcessingCollect implements CloseableSilently {
       final UnifiedRecordValue recordValue) {
     final BrokerResponseWriter<UnifiedRecordValue> responseWriter =
         commandApiHandle.newResponse(lifeCycle, requestId);
-    responseWriter.setResponse(valueMapper.copyValue(lifeCycle, recordValue));
+    // 直接序列化为独立字节快照，省去 copyValue 的整对象分配、反序列化与发送侧二次序列化
+    responseWriter.setRawResponse(new UnsafeBuffer(recordValue.toSnapshotBytes()));
     this.responseWriter = Optional.of(responseWriter);
     return this;
   }

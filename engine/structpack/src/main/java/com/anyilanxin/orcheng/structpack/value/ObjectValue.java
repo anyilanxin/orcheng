@@ -19,38 +19,37 @@ package com.anyilanxin.orcheng.structpack.value;
 import com.anyilanxin.orcheng.structpack.PackerReader;
 import com.anyilanxin.orcheng.structpack.PackerWriter;
 import com.anyilanxin.orcheng.structpack.StructPackException;
+import com.anyilanxin.orcheng.structpack.buffer.BufferGuard;
+import com.anyilanxin.orcheng.structpack.buffer.DirectBufferWriter;
 import com.anyilanxin.orcheng.structpack.property.BaseProperty;
 import com.anyilanxin.orcheng.structpack.property.UndeclaredProperty;
 import java.util.ArrayList;
 import java.util.List;
+import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 
 /**
  * 对象值（嵌套对象容器），也是所有 Record/Entity 的基类载体。
  *
- * <p>wire 格式（structpack v1，key-id 帧布局，protobuf 式）：
+ * <p>wire 格式（structpack v1，key-id 紧凑自界定帧，兼顾最小帧体积、顺序缓存友好与规范头快路径）：
  *
  * <pre>
  * Record := MAGIC(0x4B 0x50) VER(0x01)
  *           FIELD_COUNT varint
- *           [FIELD_ID varint 严格升序 ...]        // id 定义于 Property 构造首参, ~1B/字段
+ *           [FIELD_ID varint 严格升序 ...]        // id 定义于 Property 构造首参, 1B/字段
  *           [VALUE_LEN varint VALUE]*             // 值自界定: 已知按类型解析, 未知按长度跳过
  *           UNDECLARED_COUNT varint
  *           { KEY_LEN varint KEY bytes 带 tag VALUE }*
  * </pre>
  *
- * <p>字段身份规则（id 定义在 Property 构造首参，由构建任务自动分配冻结）：
+ * <p>核心所有权与零拷贝安全原语：
  *
  * <ul>
- *   <li>{@code new LongProperty(1, "ORDER_ID", -1)} —— id/key/类型/默认值同在一行； {@code
- *       declareProperty(prop)} 链保持干净（与 msgpack 模块同形态）
- *   <li>同一实体内 id 与 key 均严禁重复（构造期校验）；id 由构建任务分配，<b>永不复用</b>
- *   <li>任意位置新增字段 = 任务自动分配最小未用 id，与声明顺序无关
- *   <li><b>删除字段 = 直接删那一行，零额外动作</b>——历史 id 由类内标记注释自动退休； 旧数据中的已删字段被读方按值长度直接跳过，新旧版本双向互读互不失败
- *   <li>key 改名 = 新字段（同删除+新增）；字段类型不可变更；id ≤ 127（1 字节保证，构建守卫）
+ *   <li>{@link #toSnapshotBytes()} / {@link #toSnapshotWriter()}：克隆并序列化为独立字节快照（用于直接提交 Raft / 应答写出，
+ *       免去中间 Record 分配与二次编解码）；
+ *   <li>{@link #detach()}：就地脱离外部复用 buffer（单块紧凑私有 {@code byte[]} 重绑定，避免后续复用静默覆盖）；
+ *   <li>{@link #validateFrame(DirectBuffer, int, int)}：零分配帧结构校验（供 Broker 入口免反序列化透传使用）。
  * </ul>
- *
- * <p>读入按 id 数组直读——零字符串比较；id 严格升序（规范写出序），违例视为数据损坏。 每个值带长度前缀（自界定）：<b>未知 id（新版本字段或已删字段）读长度后直接跳过</b>，
- * 新旧版本双向互读互不失败，无需任何 ghost/载体声明。<b>已知 id 永不错读</b>—— id 永不复用保证同 id 必为同字段同类型。
  *
  * @author zxuanhong
  * @since 2026.9.0
@@ -71,33 +70,30 @@ public class ObjectValue extends BaseValue {
   private final List<UndeclaredProperty> undeclaredProperties = new ArrayList<>();
   private final List<UndeclaredProperty> recycledProperties = new ArrayList<>();
 
-  private int[] ids = NO_IDS; // 与 declaredProperties 同下标, 声明期由 prop.getId() 填充
+  private int[] ids = NO_IDS;
 
   @SuppressWarnings("unchecked")
-  private BaseProperty<? extends BaseValue>[] declaredArray = NO_PROPS; // 声明槽位数组缓存（布局期构建, 写路径零分配）
+  private BaseProperty<? extends BaseValue>[] declaredArray = NO_PROPS;
 
   @SuppressWarnings("unchecked")
-  private BaseProperty<? extends BaseValue>[] sortedProps =
-      NO_PROPS; // 按 id 升序排列的属性数组（消除 sortedById 二次寻址）
+  private BaseProperty<? extends BaseValue>[] sortedProps = NO_PROPS;
 
   @SuppressWarnings("unchecked")
-  private BaseProperty<? extends BaseValue>[] requiredProps =
-      NO_PROPS; // 无默认值的必填槽位（大多数 Record 为空数组，ensureWritable O(1) 短路）
+  private BaseProperty<? extends BaseValue>[] requiredProps = NO_PROPS;
 
-  private byte[] canonicalHeader =
-      NO_BYTES; // 预编码的 [MAGIC1, MAGIC2, VER, varInt(count), id0..idN-1]
-  private int[] sortedById = NO_IDS; // 声明槽位索引, 按 id 升序（规范写出序）
-  private int[] slotById = NO_IDS; // id → 槽位+1, 0 = 未声明
-  private int[] readIds = NO_IDS; // 读入 id 块的复用暂存
+  private byte[] canonicalHeader = NO_BYTES;
+  private int[] sortedById = NO_IDS;
+  private int[] slotById = NO_IDS;
+  private int[] readIds = NO_IDS;
   private boolean layoutFrozen;
 
-  /**
-   * 纯容器模式（零声明槽位，如泛型 {@code UnifiedRecordValue} 载体）下保留的完整 structpack 帧（自有拷贝）。
-   *
-   * <p>裸容器没有槽位可派发，按声明路径解析会静默丢弃全部字段；透传模式走查校验帧结构后整帧保留、write 原样回写 （字节级一致，保持规范写出序）。具体类型的还原由上层按
-   * valueType/lifeCycle 走 RecordValueMapper 桥接。
-   */
+  /** 纯容器模式（零声明槽位，如泛型 {@code UnifiedRecordValue} 载体）下保留的完整 structpack 帧（自有拷贝）。 */
   private byte[] passthroughFrame;
+
+  /** 测试期零拷贝代数守卫（生产默认关闭，JIT 零开销）。 */
+  private BufferGuard.EpochTracker sourceEpochTracker;
+
+  private long sourceEpoch;
 
   public ObjectValue(final int initialCapacity) {
     if (initialCapacity < 0) {
@@ -169,6 +165,8 @@ public class ObjectValue extends BaseValue {
   @Override
   public void reset() {
     passthroughFrame = null;
+    sourceEpochTracker = null;
+    sourceEpoch = 0L;
     if (layoutFrozen) {
       final BaseProperty<? extends BaseValue>[] props = declaredArray;
       for (int i = 0, len = props.length; i < len; i++) {
@@ -239,7 +237,6 @@ public class ObjectValue extends BaseValue {
     for (int i = 0; i < count; i++) {
       sortedById[i] = i;
     }
-    // 按 id 升序的槽位序（插入排序, n 小且近乎有序）
     for (int i = 1; i < count; i++) {
       final int slot = sortedById[i];
       final int id = ids[slot];
@@ -251,7 +248,6 @@ public class ObjectValue extends BaseValue {
       sortedById[j + 1] = slot;
     }
 
-    // 预构建按 id 升序的紧凑属性数组与规范帧头字节（id ∈ 1..127，每 id 恒为 1 字节 varint）
     final BaseProperty<? extends BaseValue>[] sorted = new BaseProperty[count];
     final int countVarIntLen = PackerWriter.varIntLength(count);
     final byte[] header = new byte[3 + countVarIntLen + count];
@@ -332,7 +328,9 @@ public class ObjectValue extends BaseValue {
     final int magic2 = reader.readByte();
     if (magic1 != MAGIC_1 || magic2 != MAGIC_2) {
       throw new StructPackException(
-          "非法 structpack 数据: magic=0x" + Integer.toHexString(magic1) + Integer.toHexString(magic2));
+          "非法 structpack 数据: magic=0x"
+              + Integer.toHexString(magic1)
+              + Integer.toHexString(magic2));
     }
     final int version = reader.readByte();
     if (version != WIRE_VERSION) {
@@ -343,7 +341,6 @@ public class ObjectValue extends BaseValue {
     if (readIds.length < fieldCount) {
       readIds = new int[Math.max(fieldCount, readIds.length * 2)];
     }
-    // id 块（严格升序 = 规范写出序, 违例视为损坏）
     int previousId = 0;
     for (int i = 0; i < fieldCount; i++) {
       final long rawId = reader.readVarInt();
@@ -360,8 +357,6 @@ public class ObjectValue extends BaseValue {
       readIds[i] = id;
       previousId = id;
     }
-    // 值块（与 id 一一对应, 每值带长度前缀）
-    // 未知 id（新版本字段/已删字段）: 读长度直接跳过 —— 新旧版本双向互读互不失败
     final BaseProperty<? extends BaseValue>[] props = declaredArray;
     for (int i = 0; i < fieldCount; i++) {
       final int id = readIds[i];
@@ -372,7 +367,6 @@ public class ObjectValue extends BaseValue {
         props[slot - 1].read(reader);
         final int consumed = reader.getOffset() - valueStart;
         if (consumed != length) {
-          // id 不复用 + 类型不可变 ⇒ 合法数据必然一致; 不一致说明帧中段损坏, 早失败免得错位传播
           throw new StructPackException(
               getClass().getSimpleName()
                   + ": 字段 id "
@@ -395,7 +389,6 @@ public class ObjectValue extends BaseValue {
       undeclaredProperties.add(prop);
     }
 
-    // 校验: 无默认值且缺失的字段直接失败
     final BaseProperty<? extends BaseValue>[] req = requiredProps;
     for (int i = 0, len = req.length; i < len; i++) {
       if (!req[i].hasValue()) {
@@ -405,9 +398,62 @@ public class ObjectValue extends BaseValue {
   }
 
   /**
-   * 纯容器透传读：走查校验帧结构（magic/版本/id 升序/自界定长度）后整帧自有拷贝保留； undeclared 段与声明路径同构解析保留（裸容器本就是泛型吸收者）。
-   * 校验失败的坏帧同样早失败，与具体类型解析的损坏检测一致。
+   * 零分配帧结构校验（供 Broker 命令入口免反序列化透传使用）：
+   * 走查校验 magic / 版本 / 字段数 / 严格升序 id / 自界定值长度 / 可选 undeclared 段，并要求恰好消费完 {@code length} 字节。
    */
+  public static void validateFrame(
+      final DirectBuffer buffer, final int offset, final int length) {
+    validateFrame(buffer, offset, length, new PackerReader());
+  }
+
+  /** 复用调用方 {@link PackerReader} 的零分配帧结构校验（稳态零对象分配）。 */
+  public static void validateFrame(
+      final DirectBuffer buffer,
+      final int offset,
+      final int length,
+      final PackerReader reader) {
+    if (offset < 0 || length < 0 || offset + length > buffer.capacity()) {
+      throw new StructPackException(
+          "buffer 越界: offset=" + offset + ", length=" + length + ", capacity=" + buffer.capacity());
+    }
+    reader.wrap(buffer, offset, length);
+    final int magic1 = reader.readByte();
+    final int magic2 = reader.readByte();
+    if (magic1 != MAGIC_1 || magic2 != MAGIC_2) {
+      throw new StructPackException(
+          "非法 structpack 数据: magic=0x"
+              + Integer.toHexString(magic1)
+              + Integer.toHexString(magic2));
+    }
+    final int version = reader.readByte();
+    if (version != WIRE_VERSION) {
+      throw new StructPackException("不支持的 structpack 版本: " + version);
+    }
+    final int fieldCount = reader.readBoundedVarInt("字段数");
+    int previousId = 0;
+    for (int i = 0; i < fieldCount; i++) {
+      final long rawId = reader.readVarInt();
+      if (rawId <= previousId || rawId > Integer.MAX_VALUE) {
+        throw new StructPackException(
+            "字段 id 必须严格升序且为有效正整数, 实际 " + previousId + " 后出现 " + rawId + " —— 数据损坏或非规范写出");
+      }
+      previousId = (int) rawId;
+    }
+    for (int i = 0; i < fieldCount; i++) {
+      reader.skipBytes(reader.readBoundedVarInt("字段值长度"));
+    }
+    final int undeclaredCount = reader.readBoundedVarInt("未声明字段数");
+    for (int i = 0; i < undeclaredCount; i++) {
+      reader.skipBytes(reader.readBoundedVarInt("未声明字段 key 长度"));
+      reader.skipTyped();
+    }
+    if (reader.remaining() != 0) {
+      throw new StructPackException(
+          "structpack 帧长与预期不一致: 帧结束于 " + (reader.getOffset() - offset) + ", 传入长度 " + length);
+    }
+  }
+
+  /** 纯容器透传读：走查校验帧结构后整帧自有拷贝保留。 */
   private void readPassthroughFrame(final PackerReader reader) {
     reset();
     final int start = reader.getOffset();
@@ -415,7 +461,9 @@ public class ObjectValue extends BaseValue {
     final int magic2 = reader.readByte();
     if (magic1 != MAGIC_1 || magic2 != MAGIC_2) {
       throw new StructPackException(
-          "非法 structpack 数据: magic=0x" + Integer.toHexString(magic1) + Integer.toHexString(magic2));
+          "非法 structpack 数据: magic=0x"
+              + Integer.toHexString(magic1)
+              + Integer.toHexString(magic2));
     }
     final int version = reader.readByte();
     if (version != WIRE_VERSION) {
@@ -446,7 +494,6 @@ public class ObjectValue extends BaseValue {
       undeclaredProperties.add(prop);
     }
     if (fieldCount == 0 && undeclaredCount == 0) {
-      // 空帧不保留：保持空容器语义（isEmpty=true、可再写空帧）
       return;
     }
     final int length = reader.getOffset() - start;
@@ -458,6 +505,7 @@ public class ObjectValue extends BaseValue {
 
   @Override
   public int getEncodedLength() {
+    verifySourceEpoch();
     if (passthroughFrame != null) {
       return passthroughFrame.length;
     }
@@ -482,17 +530,15 @@ public class ObjectValue extends BaseValue {
 
   @Override
   public void write(final PackerWriter writer) {
+    verifySourceEpoch();
     if (passthroughFrame != null) {
-      // 透传模式整帧原样回写：字节级一致（保持原帧的规范写出序），不重新编码
       writer.writeBytes(passthroughFrame, 0, passthroughFrame.length);
       return;
     }
     ensureLayout();
     ensureWritable();
     final BaseProperty<? extends BaseValue>[] props = sortedProps;
-    // 一次性块拷贝预编码帧头（magic+version+count+升序 id 块），免去 40+ 次 writeVarInt 调用
     writer.writeBytes(canonicalHeader, 0, canonicalHeader.length);
-    // 值自界定: 预留 1 字节 + 写值 + 回填长度
     for (int i = 0, len = props.length; i < len; i++) {
       final int prefixOffset = writer.getOffset();
       writer.advance(1);
@@ -530,8 +576,68 @@ public class ObjectValue extends BaseValue {
     }
   }
 
+  // ===== 所有权与快照原语（解决 0 拷贝状态保存问题） =====
+
+  /**
+   * 克隆并序列化为独立的紧凑 {@code byte[]} 快照（不创建新 Record、零反序列化）。
+   *
+   * <p>返回的数组与当前对象及外部源 buffer 完全解耦，可直接提交 Raft/EventLog、写入应答通道或跨线程传递。
+   */
+  public byte[] toSnapshotBytes() {
+    verifySourceEpoch();
+    if (passthroughFrame != null) {
+      return passthroughFrame.clone();
+    }
+    final int len = getEncodedLength();
+    final byte[] bytes = new byte[len];
+    write(new PackerWriter().wrap(new UnsafeBuffer(bytes), 0));
+    return bytes;
+  }
+
+  /**
+   * 克隆并序列化为只读 {@link DirectBufferWriter} 快照（用于直接写入 EventLog 或应答写出， 免去 {@code copyValue} 的对象分配与二次编解码）。
+   */
+  public DirectBufferWriter toSnapshotWriter() {
+    final byte[] bytes = toSnapshotBytes();
+    return new DirectBufferWriter().wrap(new UnsafeBuffer(bytes), 0, bytes.length);
+  }
+
+  /**
+   * 就地脱离外部复用 buffer（安全保存当前状态）：将所有零拷贝视图（字符串/二进制/文档/嵌套对象） 打包进单块紧凑私有 {@code byte[]} 并重绑定自身，之后源 buffer
+   * 任意复用覆写均不影响本对象。
+   */
+  public ObjectValue detach() {
+    if (declaredProperties.isEmpty()) {
+      sourceEpochTracker = null;
+      sourceEpoch = 0L;
+      return this;
+    }
+    final byte[] ownedBytes = toSnapshotBytes();
+    wrapOwnedBytes(ownedBytes);
+    return this;
+  }
+
+  protected final void wrapOwnedBytes(final byte[] ownedBytes) {
+    final PackerReader r = new PackerReader().wrap(new UnsafeBuffer(ownedBytes), 0, ownedBytes.length);
+    read(r);
+    sourceEpochTracker = null;
+    sourceEpoch = 0L;
+  }
+
+  protected final void bindEpochTracker(final BufferGuard.EpochTracker tracker) {
+    this.sourceEpochTracker = tracker;
+    this.sourceEpoch = tracker != null ? tracker.epoch() : 0L;
+  }
+
+  protected final void verifySourceEpoch() {
+    if (BufferGuard.ENABLED && sourceEpochTracker != null) {
+      sourceEpochTracker.verify(sourceEpoch);
+    }
+  }
+
   @Override
   public void writeJSON(final StringBuilder builder) {
+    verifySourceEpoch();
     builder.append('{');
     boolean first = true;
     for (final BaseProperty<? extends BaseValue> prop : declaredProperties) {
@@ -553,7 +659,6 @@ public class ObjectValue extends BaseValue {
     builder.append('}');
   }
 
-  /** 语义等值：按规范 id 排序比较已声明属性、未声明属性与透传帧字节。 */
   @Override
   public boolean equals(final Object o) {
     if (this == o) {
@@ -562,6 +667,8 @@ public class ObjectValue extends BaseValue {
     if (!(o instanceof final ObjectValue that)) {
       return false;
     }
+    verifySourceEpoch();
+    that.verifySourceEpoch();
     if (declaredProperties.size() != that.declaredProperties.size()
         || undeclaredProperties.size() != that.undeclaredProperties.size()) {
       return false;
@@ -585,6 +692,7 @@ public class ObjectValue extends BaseValue {
 
   @Override
   public int hashCode() {
+    verifySourceEpoch();
     ensureLayout();
     int h = java.util.Arrays.hashCode(passthroughFrame);
     for (int i = 0; i < sortedById.length; i++) {

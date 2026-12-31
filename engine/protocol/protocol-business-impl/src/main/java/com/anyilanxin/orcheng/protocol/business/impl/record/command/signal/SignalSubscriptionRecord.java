@@ -78,18 +78,7 @@ public final class SignalSubscriptionRecord extends UnifiedRecordValue<SignalSub
   }
 
   public void cloneFrom(final SignalSubscriptionRecord subscriptionRecord) {
-    setSignalSubscriptionId(subscriptionRecord.getSignalSubscriptionId());
-    setSignalName(subscriptionRecord.getSignalNameBuffer());
-    setSignalType(subscriptionRecord.getSignalType());
-    setInterrupting(subscriptionRecord.isInterrupting());
-    setProcessDefinitionId(subscriptionRecord.getProcessDefinitionId());
-    setProcessDefinitionKey(subscriptionRecord.getProcessDefinitionKeyBuffer());
-    setProcessInstanceId(subscriptionRecord.getProcessInstanceId());
-    setActivityDefinitionKey(subscriptionRecord.getActivityDefinitionKeyBuffer());
-    setActivityInstanceId(subscriptionRecord.getActivityInstanceId());
-    setVariables(subscriptionRecord.getVariablesBuffer());
-    setTenantId(subscriptionRecord.getTenantIdBuffer());
-    setEventDefinitionIndex(subscriptionRecord.getEventDefinitionIndex());
+    subscriptionRecord.copyTo(this);
   }
 
   @Override

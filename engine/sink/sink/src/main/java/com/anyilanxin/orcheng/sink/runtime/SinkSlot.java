@@ -246,11 +246,16 @@ public final class SinkSlot implements SinkController {
     pendingMetadata = null;
   }
 
-  private boolean matches(final RecordMetadata metadata) {
+  boolean matches(final RecordMetadata metadata) {
     final var matcher = context.getMatcher();
     return matcher.acceptsRecordType(metadata.getRecordType())
         && matcher.acceptsValueType(metadata.getValueType())
         && matcher.acceptsIntent(metadata.getLifeCycle());
+  }
+
+  /** 是否需要解包投递此记录（已提交或元数据不匹配时无需解码 record 载荷）。 */
+  boolean needsDelivery(final long recordPosition, final RecordMetadata metadata) {
+    return committedPosition < recordPosition && matches(metadata);
   }
 
   /** 提交位置并保留既有检查点元数据（供 skipUpTo / updatePosition(pos) 使用，ENG-P1-63）。 */

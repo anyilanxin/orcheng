@@ -46,6 +46,8 @@ final class RecordDispatcher {
   private final InstantSource clock;
 
   private boolean dispatchable;
+  private boolean matchedAnySlot;
+  private long wrappedPosition;
   private int nextSlot;
 
   RecordDispatcher(
@@ -60,7 +62,7 @@ final class RecordDispatcher {
   }
 
   /**
-   * 准备一条条目的分发：把它的元数据与值解码进复用的记录视图。
+   * 准备一条条目的分发：先按元数据判断是否至少有一个槽位订阅，未命中任何槽位时免解码整条记录载荷。
    *
    * <p>密钥值域硬闸：{@code SECRET}/{@code SECRET_API} 记录一律不投递任何 sink——引擎侧保证 （密钥值不外流），不依赖各 sink 的 {@code
    * RecordMatcher} 自觉；被闸记录计 skipped 指标可观测。
@@ -69,16 +71,35 @@ final class RecordDispatcher {
    */
   void wrap(final LoggedEntry entry) {
     entry.readMetadata(rawMetadata);
+    wrappedPosition = entry.getPosition();
 
     final ValueLifeCycle lifeCycle = rawMetadata.getLifeCycle();
     final ValueType valueType = lifeCycle == null ? null : lifeCycle.getValueType();
     if (valueType == ValueType.SECRET || valueType == ValueType.SECRET_API) {
       metrics.recordSkipped(valueType);
       dispatchable = false;
+      matchedAnySlot = false;
       return;
     }
+
+    boolean anyNeedsDelivery = false;
+    for (int i = 0, size = slots.size(); i < size; i++) {
+      if (slots.get(i).needsDelivery(wrappedPosition, rawMetadata)) {
+        anyNeedsDelivery = true;
+        break;
+      }
+    }
+    if (!anyNeedsDelivery) {
+      // 无任何槽位需要投递此记录：完全跳过 payload 解码，仅在 dispatch() 中推进各槽位 skipUpTo
+      dispatchable = true;
+      matchedAnySlot = false;
+      nextSlot = 0;
+      return;
+    }
+
     final UnifiedRecordValue value = valueMapper.getCacheValueForRead(lifeCycle);
     dispatchable = value != null;
+    matchedAnySlot = dispatchable;
     if (dispatchable) {
       entry.readValue(value);
       typedRecord.wrap(entry, rawMetadata, value);
@@ -89,13 +110,23 @@ final class RecordDispatcher {
   /**
    * 把已包装的记录分发给所有槽位，从上次失败的那个开始。
    *
-   * <p>成功投递（含无缓存值记录的早退）返回 true；一旦有槽位失败立即返回 false—— 无需重新 {@link #wrap}，再次调用本方法即可正确续传。
+   * <p>成功投递（含无缓存值记录与全槽位跳过记录的早退）返回 true；一旦有槽位失败立即返回 false—— 无需重新 {@link #wrap}，再次调用本方法即可正确续传。
    * 投递指标在本方法内记：无缓存值记录不投递、不计。
    *
    * @return 所有槽位都处理完时返回 true
    */
   boolean dispatch() {
     if (!dispatchable) {
+      return true;
+    }
+
+    if (!matchedAnySlot) {
+      for (int i = 0, size = slots.size(); i < size; i++) {
+        final SinkSlot slot = slots.get(i);
+        if (!slot.matches(rawMetadata)) {
+          slot.skipUpTo(wrappedPosition);
+        }
+      }
       return true;
     }
 

@@ -80,14 +80,21 @@ public final class AdminRecordMetadata implements BufferWriter, BufferReader {
     valueType = AdminValueType.valueOf(decoder.valueType());
     valueLifeCycle = AdminValueLifeCycle.fromProtocolValue(valueType, decoder.valueLifeCycle());
     operationReference = decoder.operationReference();
-    brokerVersion =
-        Optional.ofNullable(decoder.brokerVersion())
-            .map(versionDecoder ->
-                new VersionInfo(
-                    versionDecoder.majorVersion(),
-                    versionDecoder.minorVersion(),
-                    versionDecoder.patchVersion()))
-            .orElse(VersionInfo.UNKNOWN);
+    final var versionDecoder = decoder.brokerVersion();
+    if (versionDecoder == null) {
+      brokerVersion = VersionInfo.UNKNOWN;
+    } else {
+      final int major = versionDecoder.majorVersion();
+      final int minor = versionDecoder.minorVersion();
+      final int patch = versionDecoder.patchVersion();
+      if (major == CURRENT_BROKER_VERSION.getMajorVersion()
+          && minor == CURRENT_BROKER_VERSION.getMinorVersion()
+          && patch == CURRENT_BROKER_VERSION.getPatchVersion()) {
+        brokerVersion = CURRENT_BROKER_VERSION;
+      } else {
+        brokerVersion = new VersionInfo(major, minor, patch);
+      }
+    }
 
     final int decodedRecordVersion = decoder.recordVersion();
     if (decodedRecordVersion == 0

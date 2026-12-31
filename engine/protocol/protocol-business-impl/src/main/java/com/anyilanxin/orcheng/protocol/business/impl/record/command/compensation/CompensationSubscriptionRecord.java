@@ -106,23 +106,7 @@ public final class CompensationSubscriptionRecord
   }
 
   public void cloneFrom(final CompensationSubscriptionRecord src) {
-    setCompensationSubscriptionId(src.getCompensationSubscriptionId())
-        .setProcessInstanceId(src.getProcessInstanceId())
-        .setProcessDefinitionId(src.getProcessDefinitionId())
-        .setProcessDefinitionKey(src.getProcessDefinitionKeyBuffer())
-        .setScopeActivityInstanceId(src.getScopeActivityInstanceId())
-        .setCompensableActivityInstanceId(src.getCompensableActivityInstanceId())
-        .setCompensableActivityDefinitionKey(src.getCompensableActivityDefinitionKeyBuffer())
-        .setCompensationHandlerId(src.getCompensationHandlerIdBuffer())
-        .setHandlerType(src.getHandlerType())
-        .setThrowActivityInstanceId(src.getThrowActivityInstanceId())
-        .setCompensationActivityInstanceId(src.getCompensationActivityInstanceId())
-        .setCompletionSeq(src.getCompletionSeq())
-        .setWaitForCompletion(src.isWaitForCompletion())
-        .setVariables(src.getVariablesBuffer())
-        .setTenantId(src.getTenantIdBuffer())
-        .setState(src.getState())
-        .setCancelRollback(src.isCancelRollback());
+    src.copyTo(this);
   }
 
   @Override
