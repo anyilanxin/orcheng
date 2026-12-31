@@ -63,23 +63,27 @@ Clients spread load dynamically across stateless gateways, which route each requ
 
 ## Licenses
 
-The repository is multi-licensed with **GNU-AGPL-3.0 as the default**: unless a directory is explicitly designated otherwise, all code is licensed under GNU-AGPL-3.0. A few directories use Apache-2.0 or MPL-2.0 instead — licensing follows the directory, so externally imported files without a header still fall under the license of the directory they live in. Full license texts are kept under [`licenses/`](./licenses/).
+Orcheng follows a **"strict core, open edge"** multi-licensing model — **strong copyleft to protect the engine core, permissive/weak-copyleft at the integration boundary so the ecosystem and commercial applications can adopt it freely**:
 
-### 1. Use License
+- **Strict core (GNU AGPL-3.0, repository default)**: The internal engine core (broker, Raft consensus and cluster dispatch, event log, BPMN/DMN execution engine, state store, actor runtime, and internal protocol implementations) defaults to **GNU AGPL-3.0**. Unless a directory is explicitly designated otherwise, code in this repository is licensed under AGPL-3.0 to keep core improvements open.
+- **Open edge (Apache-2.0 / MPL-2.0)**: External-facing and ecosystem layers — client SDKs, sink SPIs and exporters, the connector ecosystem, client-facing contracts, and model libraries — use permissive **Apache-2.0** or file-level weak-copyleft **MPL-2.0**, allowing business services, commercial products, and custom workers/connectors/sinks to integrate without AGPL copyleft obligations propagating into application code.
 
-1. [APACHE-2.0](./licenses/APACHE-2.0.txt)
-2. [GNU-AGPL-3.0](./licenses/GNU-AGPL-3.0.txt)
-3. [MPL 2.0](./licenses/MPL-2.0.txt)
+Licensing follows the directory (and file by file in the connector tree), so externally imported files without a header still fall under the license of their directory. Full license texts and scope details are maintained in [`licenses/`](./licenses/README.md).
 
-### 2. License Notice
+| Layer | Principle | License | Scope |
+|-------|-----------|---------|-------|
+| **Engine Core (Strict)** | Strong copyleft | [GNU-AGPL-3.0](./licenses/GNU-AGPL-3.0.txt) | Repository default: broker, execution engine, storage, event log, cluster & internals |
+| **External & Integration (Open)** | Permissive / File-level weak copyleft | [Apache-2.0](./licenses/APACHE-2.0.txt) / [MPL-2.0](./licenses/MPL-2.0.txt) | Client SDKs, sink API & exporters, connectors, external contracts & model modules |
 
-1. The license of each directory is designated by this project; see [`licenses/`](./licenses) for the full texts. File headers only carry copyright attribution.
+### 1. License Notice
+
+1. The license of each directory is designated by this project; see [`licenses/`](./licenses/README.md) for full texts and scope breakdown. File headers only carry copyright attribution.
 2. Please do not touch the copyright headers, we need to keep their copyright on their files. On new files we create, we
    will have our License headers with our copyright.
 3. Where agreement compatibility permits, most of the files have been added with our own copyright header(We made
    extensive adjustments to the file to allow for quick iteration).
 
-### 3. License Compliance Feedback
+### 2. License Compliance Feedback
 
 This repository incorporates and adapts multiple upstream projects. We make good-faith efforts to comply with every upstream license, but unintended violations may still exist (e.g., missing attribution or mis-designated licensing).
 
